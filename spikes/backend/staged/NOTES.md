@@ -3255,3 +3255,91 @@ which path was taken.
   The full `dotnet test Mist.slnx` ledger run against that build passed
   all 39,655 tests across four assemblies in 124 seconds.
   The ledger is `TestResults/ledger/20261227-050732-8-Q3xV0D/`.
+
+## MIST-4602 — Join the two step 2 branches
+
+Merge `0a1ca63de` joins `222f5795f` and `8591b3bea`.
+
+* `ProgramFacts.cs` keeps the flow-backed read and lifetime duties and brings in analysis-backed wait, inheritance and run-time value answers.
+* `BodyLowering.Optionals.cs` keeps the unified `MatchPlan` and asks `ConversionFacts.Preserves` about its selected payload.
+* `FACTS.md` combines the flow, duty, wait, inheritance, run-time value and conversion rows under their current producers.
+
+[FACTS.md](FACTS.md) tallies 53 rows from analysis flow, lifetime and wait
+content, 35 from other analysis answers and shared model helpers, two
+provisional answers behind the door, and one emitter decision. Of the
+provisional files, only `Facts/Provisional/StepEffects.cs` remains.
+The staged tree has zero imports from the old emitter's two namespaces
+and zero `[ThreadStatic]` declarations. All of its analysis imports
+are under `Facts/`.
+
+### Source lines after the merge
+
+Physical C# lines include blank lines and the last line of each file.
+Each staged emitter row counts the files directly in its folder.
+The analysis paths are relative to `Source/Mist/ProgramAnalysis/` and
+cover all 17 files added since the step 2 starting commit `82ddcc50c`.
+
+| Staged emitter folder | Files | Lines |
+| --- | ---: | ---: |
+| Root | 1 | 40 |
+| `Check` | 6 | 1,703 |
+| `Cleanup` | 3 | 463 |
+| `Data` | 20 | 1,416 |
+| `Declarations` | 2 | 442 |
+| `Facts` | 24 | 1,456 |
+| `Facts/Provisional` | 1 | 41 |
+| `Printing` | 1 | 350 |
+| `Requests` | 1 | 48 |
+| `Safety` | 1 | 199 |
+| `Steps` | 20 | 3,944 |
+| `Storage` | 5 | 514 |
+| `Tree` | 3 | 320 |
+| `Waits` | 1 | 68 |
+| Total | 89 | 11,004 |
+
+| Analysis file | Lines |
+| --- | ---: |
+| `Flow/BodyLifetimes.cs` | 248 |
+| `Flow/BodyLoans.cs` | 103 |
+| `Flow/FlowActivation.cs` | 46 |
+| `Flow/FlowConstruction.cs` | 115 |
+| `Flow/FlowControl.cs` | 100 |
+| `Flow/FlowMatches.cs` | 63 |
+| `Flow/FlowOperands.cs` | 122 |
+| `Flow/FlowPlaces.cs` | 355 |
+| `Flow/FlowWrites.cs` | 393 |
+| `Flow/LifetimeExits.cs` | 67 |
+| `Flow/MemberWaits.Releases.cs` | 158 |
+| `Flow/MemberWaits.cs` | 261 |
+| `Flow/ValueEndings.cs` | 98 |
+| `Flow/WaitMember.cs` | 154 |
+| `MemberInheritance.cs` | 111 |
+| `RuntimeValues.cs` | 59 |
+| `ValueConversions.cs` | 134 |
+| Total | 2,587 |
+
+### Verification
+
+* Fresh runs on the two parents and the merge matched exit status, stdout
+  and stderr for all 59 staged projects. Fifty exited 0. Eight returned
+  the same MIST0736 refusal and emitted no C#. `ConstructorThatThrows`
+  printed the same cleanup trace and exited 134 with the same exception.
+  Across the 51 projects that emitted C#, all 152 relative paths and file
+  contents matched both parents byte for byte.
+* Standard `AllFeaturesV2` exited 0 with empty stderr and matched all
+  112,314 bytes of `samples/__baselines__/AllFeaturesV2.out`.
+* The [census](CENSUS.md) lowered 1,486 of 2,148 bodies and 3,473 of
+  10,436 statements. The check rejected zero bodies and none crashed.
+  The merged TSV and its measurement report matched the side parent
+  byte for byte. Against the working parent the TSV changed from 35 to
+  71 waiting members and added one `__value_N` row for a separately
+  closed `RuntimeDependentValues.GridCell<unknown>`. All body outcomes
+  and refusals matched.
+* With SDK 10.0.113 and macOS background priority, `dotnet build Mist.slnx`
+  reported zero warnings and errors. `dotnet format Mist.slnx --verify-no-changes`
+  exited 0.
+* The full `dotnet test Mist.slnx` ledger passed all 39,701 cases in four
+  assemblies with zero failures or skips. It includes the parents'
+  hand-built Tier 1 and Tier 2 coverage and the Tier 6 baseline.
+  The ledger is `TestResults/ledger/20261227-051658-1-4LlTXr/`.
+  The test run used `DOTNET_USE_POLLING_FILE_WATCHER=1`.

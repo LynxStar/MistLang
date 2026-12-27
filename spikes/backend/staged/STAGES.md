@@ -84,10 +84,11 @@ has its own answers for bound slots and transport.
 prepares the request, and copies of the request share it. It answers which
 values the body must release and how: the receiver, each parameter, each
 declared local (task locals included), the storage of a release member, held
-operands, a discarded result, a replaced value, a loan, and where a hand-off
-mark, a re-arm or a swap writes an ownership flag. Each answer is `None`,
-`AtExit` or `Guarded` (only while the body still owns the value). The duties
-also answer three questions about storage:
+operands, a discarded result, a replaced value and loans. Entry, local
+and storage releases use `None`, `AtExit` or `Guarded` (only while the
+body still owns the value). The same object supplies ownership changes
+for handoffs, re-arms and swaps so lowering can update its flags. It also
+answers three questions about storage:
 
 * **Which slots a release ends.** `OfStorage` lists the slots of a declared
   release member, and the slots of `MemberBody.Routine` for a type whose

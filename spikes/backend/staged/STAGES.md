@@ -25,7 +25,9 @@ what it releases, which body it calls and when it waits are language facts.
 5. A stage consumes only inputs available from earlier stages.
 6. Emit the whole program or stop. The first unsupported construct raises
    `UnsupportedConstructException`. The driver reports one **MIST0736** naming
-   it. No fallback. Keep sources in memory until every file has printed.
+   it. The staged entry check can also report MIST0657 for an escaping
+   reference rebind identified by `RefLocalScopes` before building bodies.
+   No fallback. Keep sources in memory until every file has printed.
 7. Keep temporaries explicit in the steps. Decide folding in one place,
    `Cleanup/TemporaryFolding.cs`.
 
@@ -160,7 +162,9 @@ reads and writes against backing fields.
    uncalled methods, constructors and accessors. Generic definitions are reached
    only through concrete uses.
 2. A `MethodKey` is the original declaration, the closed owner and the ordered
-   method arguments, plus the closed contract for an abstract default.
+   method arguments, the closed contract for an abstract default and
+   `Retained`, the ordered formal indices whose caller keeps the release.
+   Calls with the same duties share a body.
    The queue, call edges, wait set and signature table compare closings
    structurally and declarations by identity.
 3. Mark a key seen before requesting its body. A getter is keyed by its
@@ -193,8 +197,10 @@ refinement argument or `unknown` uses that domain in the closed key. A
 literal normally keeps its lifted identity. Mist classes, owners with static
 storage and contracts identified for forwarding share keys across dependent
 non-pack arguments. The key uses the receiving parameter's domain even
-when an incoming argument has a narrower domain. Distinct alternatives of
-a union must remain distinguishable after canonicalization.
+when an incoming argument has a narrower domain. Eligible structs can also share a key.
+A unique fitting fixed contract keeps its literal closing. Two union
+alternatives can share storage. A callable retains its selected entry,
+and slot tests check literal and refined values on the saved payload.
 
 * `MemberTable.Fields` ends with one instance field per run-time slot of a
   concrete type, and `ClosedField.Slot` names the slot it stores. Arrays and
@@ -214,21 +220,28 @@ generic owner. Construction through a type parameter uses the constructor
 selected for the closed signature. A constraint call uses its implementation
 and a constrained accessor uses the closed conformance. A generic class
 view with `unknown` arguments is an interface. A compatible concrete
-closing supplies field getters and forwards the reached slots. Construction
-of such a view, bases or contracts on it and unsupported argument adaptations
-are refused.
+closing supplies field getters and forwards the reached slots. When an
+open body constructs the view,
+`ReachViewSlot` schedules its constructor, field initializers and reached
+implementations, including slots encountered before construction.
+`ClosedType.Bodyless` excludes those implementations from signature-only
+emission. A concrete class implements the same interface as the widened
+closings. Inheritance, reference slots and unsupported argument adaptations
+on the view are refused.
 
 When the queue reaches a non-generic class in a referenced Mist project,
 it also visits the methods a separately compiled caller can invoke. Declared type attributes bring their classes into reach.
 
 Supplied generic types and methods retain their CLR identities. Their
 arguments, enclosing types and supplied bases enter the queue without
-a Mist body. Unsupported supplied contract members, target-stored collections
-with readonly reference parameters and calls requiring a query expression
-tree stop with a named refusal. An extension block has one carrier per program,
+a Mist body. A reached Mist body on a primitive enters the ordinary queue
+under its original owner. A companion holds the emitted method and takes
+the instance explicitly when needed. Unsupported supplied contract members
+stop with a named refusal. A supplied extension has separate projections
+for query and enumerable calls. A Mist extension block has one carrier per program,
 with separate block and method substitutions. A selected top-level unit
-supplies the body and arguments for a synthetic entry. Its scope alone
-returns zero on a bare return or fallthrough.
+supplies the body and arguments for a synthetic entry. It returns
+zero on a bare return or fallthrough.
 
 ## Stage 3. The step vocabulary
 
@@ -283,7 +296,10 @@ What the lowering guarantees about these steps:
   A place keeps its identity because the construct that asked for it writes
   to it or lends it. Where a construct wants the value in a place, it binds a
   `Read` of the settled place to a temporary, and that temporary is fixed.
-  Both places of a swap are settled before either is read.
+  Both places of a swap are settled before either is read. Taking the
+  receiver of a field can still supply its storage path. Explicit Result
+  factories and implicit formation use the same wrap action. A pattern
+  borrowing a temporary Result payload keeps the temporary in scope.
 * **Calls.** A call reads the receiver, then each written input with its
   conversion, in source order. It then transfers the inputs to the parameter
   slots in order and calls. A `CallInput` keeps the settled operand and any
@@ -312,7 +328,11 @@ What the lowering guarantees about these steps:
   orders numeric and enum steps, clone and storage changes, delegate adaptation,
   tuple projection, optional mapping and union entry or spread. Projection
   uses a saved input. A lifted conversion runs inside the presence guard.
-  Missing routes and unsupported storage stop lowering.
+  Packed numeric routes use `PackNumber` and `UnpackNumber`. Decoding
+  yields absence on an invalid component or excess high bits. Checked
+  arithmetic on a clone wraps the success and preserves the error.
+  A coalescing assignment converts the incoming value only under the
+  absence guard and yields unit. Missing routes stop lowering.
 * **Run-time values at calls.** The bound capture names the expression that
   supplies an inferred slot. Where that expression is an argument, stage 3
   reserves a temporary and fills it with an `ArrayLength` or a field `Read`
@@ -381,13 +401,12 @@ What the lowering guarantees about these steps:
   Flag iteration saves the original set before the first test.
 * **Functions.** A capture names a local of the enclosing body by identity
   and shares its storage. Reads of a captured local follow the same snapshot
-  rule as other locals. A static method used as a value becomes a function
-  whose body calls it. A method group on a reference receiver binds the
-  receiver once and becomes a function that captures that temporary and
-  passes its arguments at the closed parameter types. A named local
+  rule as other locals. A method group captures its reference receiver
+  once and passes arguments at the closed parameter types. A named local
   function has one identity across forward calls, its declaration and
-  recursive calls. The closed signature drives static references and
-  calls through structural functions and named delegates. Async lambdas
+  recursive calls. `LowerReference` gives both static and local function
+  values a forwarder. Its inner call uses the declaration's convention
+  and the forwarder uses the delegate's convention. Async lambdas
   use their task's result type. Async blocks capture at formation and run
   the body as nested work. A pack forwarder projects its fixed arguments
   and collects the remainder, including on a Mist extension.
@@ -428,6 +447,9 @@ What the lowering guarantees about these steps:
   read from storage is bound to a temporary before it is ended.
   Arrays and supplied lists use the same ordered element loop. A projected
   parameter handed on does not acquire another exit release on closing.
+  List mutations use `ElementChange` for displaced values, removal,
+  clear and failed insertion. Fresh callback inputs receive a hold.
+  A repeated index can keep its loan to the end of the statement.
   Reading, watching or forwarding a task prevents a second implicit wait.
 * **Holding.** A value that owes a release is held by an `OnExit` from the
   step that fills it. A local whose initializer lends a temporary that owes
@@ -512,9 +534,11 @@ shows it.
 reached members and their bound bodies, including nested work and release
 obligations. The door supplies the bound member, closing and writer's slot
 bindings, then maps the waiting answers back to member keys and function
-types. Calls through function values depend on the function type. Starting
-work or forming a function leaves the wait with the nested body. A call
-to a declared `async` member yields a task for its caller.
+types. `CanWait` measures body effects. Indirect and caught calls follow
+the sources found by `FunctionValueUses`, including assignments, arguments,
+returns and contexts. An opaque source depends on the shared signature.
+Starting work or forming a function leaves the wait with the nested body.
+A declared `async` member still yields a task even if its body never waits.
 
 Stage 4 rewrites a `Declare` or `Evaluate` as a `Suspend` when the door
 says the operation waits at that site. Each `LoweredFunction` receives its
@@ -538,10 +562,9 @@ program carries these suspensions and both waiting sets into storage.
   class whose copies stage 3 admits gets a typed memberwise copy method.
 * A signature records owner, name, result, staticness, parameter types
   and the external, asynchronous or blocking convention. Implicit waits in
-  getters and struct members can complete synchronously. Inherited and
-  default copies, operators, initializer bodies and release members
-  receive distinct names. A run-time
-  value is an ordinary field or parameter of its domain's type.
+  constructors, getters and struct members can complete synchronously. Inherited and
+  default copies, operators, initializer bodies and release members get
+  distinct names. Runtime slots use fields or parameters of their domain.
 * Stored unit and the empty tuple use `System.ValueTuple`. Tuples through
   seven elements use constructed value tuples. `TupleStorage` nests the
   rest for wider tuples including static keys. A span is stack-only.
@@ -551,13 +574,23 @@ program carries these suspensions and both waiting sets into storage.
   or non-ref struct layouts. Each closed use keeps its type arguments.
   Reflection then sees the generic name and arguments. Other Mist generic
   classes use distinct generated names.
-* Public instance auto-properties of referenced classes and attributed
-  public instance auto-properties of classes use C# property storage.
+* Public instance auto-properties of classes use C# property storage
+  unless a transfer needs a writable field.
   Their extra accessors are internal. Class, struct, method and supported
   property attributes carry positional and named arguments, including
   type objects, enum flags and arrays.
 * A callback bridge can complete waiting work synchronously. Storage rejects
-  colliding closed signatures and unsupported by-reference nullable layouts.
+  unsupported waiting results from supplied calls. `SameParameters` checks
+  closed C# parameter shapes recursively. Distinct Mist methods whose
+  emitted signatures collide receive distinct names.
+* Supplied nested types retain the closed outer owner. An array cursor
+  uses a stack-only read-only span enumerator. Projected collection
+  parameters use the target list value slot. Actual CLR references retain
+  their passing mode. `SuppliedTypes` selects an exchange bridge for
+  nullable values, non-native enums and boxed comparison.
+* Packed regions carry byte offsets, component paths and validity ranges.
+  Reading and writing use the same bit segments. Equality and hashing
+  observe the component values.
 * `Representation.Holds` answers how a type is held: `ByValue`,
   `ByReference` or `OnStackOnly`. Stage 6 asks nothing else of C#. Spans and
   ref structs are stack-only. An unresolved newtype has no storage answer.
@@ -582,8 +615,8 @@ made later.
 
 Stage 6 refuses live stack-only and reference locals across a suspension,
 a waiting member using its own by-value receiver or a reference signature,
-a place lent across suspension, and waits in constructors or field and
-enum initializers. Blocking bodies complete synchronously and have no
+a place lent across suspension, and asynchronous suspension in constructors
+or field and enum initializers. Blocking bodies complete synchronously and have no
 suspension boundary. Nested functions receive independent surveys.
 Blocking can deadlock if completion requires the blocked thread.
 
@@ -611,6 +644,12 @@ Blocking can deadlock if completion requires the blocked thread.
   captured struct receiver uses a shared local copied back on exit, including
   failure. A closure that outlives the call retains that local. Expanded
   loans use the caller's storage, optional payload address or unboxed part.
+  Calls, caught calls, callback adapters and delegate retyping use the
+  function storage selected by stage 5. A synchronous invocation through
+  a task-returning delegate completes the task. A marked suspension uses
+  the wait path once. Intrinsic clone members use the backing receiver.
+  Per-closing static initialization runs the checked constructor body
+  against the store being initialized.
 * **Stage 8** decides folding in `TemporaryFolding`. In one block an
   initialized single-use value temporary can become an eager input if its
   initializer can cross every intervening step and every earlier input of
@@ -632,20 +671,21 @@ Blocking can deadlock if completion requires the blocked thread.
   temporary needed later can prevent this and cause a named refusal.
   A local declared without a value and read in a `finally` starts from the
   default of its type, because C# cannot see that the guard protects the
-  read.
+  read. The query bit survives wait rewriting. After folding, a quoted
+  lambda must have a supported expression body or cleanup refuses it.
 * **Stage 9** assigns distinct local names per method and prints `async`,
   `try`, `catch` and `finally`, lambdas, `await`, type tests, a supplied
   base, overrides, named local functions, reference rebindings and
   conditionals over references in tree order. Generated files enable
   nullable annotations so CLR consumers can read reference metadata.
+  A lambda inherits visible names and reserves new names in its own scope.
   Stage 7 supplies additional trees for union and Result carriers, typed `AsyncLocal` context cells
   and lazy static storage keyed by a tuple of run-time arguments.
 
 None of stages 5 to 9 selects the source of a run-time value or decides the
 order of two reads.
 
-The driver writes the sources and project file, then hands file origins and
-the startup type to `CSharpOutput.Compile`, the path both emitters share.
+Both emitters hand file origins and the startup type to `CSharpOutput.Compile`.
 
 ## Census mode
 
@@ -654,4 +694,4 @@ composed program through stage 4 and writes a report instead of sources. It
 keeps going past a refusal, records every body as lowered, refused, rejected
 by the check or crashed, records declaration refusals, and discards the reach
 of a body that did not lower. A normal staged build still stops at the first
-refusal. `CENSUS.md` holds the measurement and the commands.
+refusal. [CENSUS.md](CENSUS.md) gives the commands. The [tail report](notes/tail.md) compares execution through stage 9.

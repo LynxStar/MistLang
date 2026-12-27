@@ -4,7 +4,7 @@
 
 | matches | differs | refused | fails to compile |
 | ---: | ---: | ---: | ---: |
-| 109 | 0 | 15 | 0 |
+| 120 | 0 | 4 | 0 |
 
 Run `spikes/backend/staged/samples.sh` with .NET 10 to regenerate this table. Each executable must exit successfully with byte-identical stdout. Libraries compare build success, except `Testing`, which runs `mist test`. A shared entry-point refusal counts as refused. The [census](CENSUS.md) covers `AllFeaturesV2` separately.
 
@@ -44,10 +44,10 @@ Run `spikes/backend/staged/samples.sh` with .NET 10 to regenerate this table. Ea
 | `DependentTypeRefinementConstraints` | matches |  |
 | `DependentTypes` | matches |  |
 | `DisposableDropInterop` | matches |  |
-| `DropSemantics` | refused | MIST0736: The staged pipeline cannot emit query operator requiring a lambda expression tree. |
+| `DropSemantics` | matches |  |
 | `EfCoreMigrations/App` | matches |  |
 | `EfCoreMigrations/App.Data` | matches | library builds |
-| `EnumObjects` | refused | MIST0736: The staged pipeline cannot emit optional value storage by reference to a supplied generic method. |
+| `EnumObjects` | matches |  |
 | `EnumReadonlyRestriction` | matches |  |
 | `EnumTypeArguments` | matches |  |
 | `Enums` | matches |  |
@@ -75,9 +75,9 @@ Run `spikes/backend/staged/samples.sh` with .NET 10 to regenerate this table. Ea
 | `NestedBlockNamespaces` | matches |  |
 | `NestedGenericTypes` | matches |  |
 | `NestedScoping` | matches |  |
-| `NewtypeClones` | refused | MIST0736: The staged pipeline cannot emit supplied member ToUpper on an intrinsic newtype. |
+| `NewtypeClones` | matches |  |
 | `Newtypes` | matches |  |
-| `OpenUnions` | refused | MIST0736: The staged pipeline cannot emit overloads with identical closed signatures. |
+| `OpenUnions` | matches |  |
 | `OperatorOverloads` | matches |  |
 | `OptionalDefaultability` | matches |  |
 | `OptionalTypeParameters` | matches |  |
@@ -85,10 +85,10 @@ Run `spikes/backend/staged/samples.sh` with .NET 10 to regenerate this table. Ea
 | `OverloadedIndexers` | matches |  |
 | `Overloading` | matches |  |
 | `Ownership` | matches |  |
-| `PackedTypes` | refused | MIST0736: The staged pipeline cannot emit conversion: analysis gives no route. |
+| `PackedTypes` | matches |  |
 | `PatternMatching` | matches |  |
 | `Primitives` | matches |  |
-| `ProofArithmetic` | refused | MIST0736: The staged pipeline cannot emit missing signature for Int32.op_Multiply. |
+| `ProofArithmetic` | matches |  |
 | `Properties` | matches |  |
 | `PropertyInitializers` | matches |  |
 | `Purity` | matches |  |
@@ -102,8 +102,8 @@ Run `spikes/backend/staged/samples.sh` with .NET 10 to regenerate this table. Ea
 | `RefinementTypes` | matches |  |
 | `RegexLiterals` | matches |  |
 | `ResourceTransfer` | matches |  |
-| `ResultFoundation` | refused | MIST0736: The staged pipeline cannot emit access: field outside the supported places. |
-| `RuntimeDependentValues` | refused | MIST0736: The staged pipeline cannot emit conversion: analysis gives no route. |
+| `ResultFoundation` | matches |  |
+| `RuntimeDependentValues` | matches |  |
 | `ShapeAbstracts` | matches |  |
 | `Simpliest` | matches |  |
 | `SizedSequencePatterns` | matches |  |
@@ -111,13 +111,13 @@ Run `spikes/backend/staged/samples.sh` with .NET 10 to regenerate this table. Ea
 | `SourceList` | matches |  |
 | `StackOnlyTypes` | matches |  |
 | `StampableTypes` | matches |  |
-| `StandardList` | refused | MIST0736: The staged pipeline cannot emit readonly reference parameter on a target-stored collection. |
-| `StandardSurface` | refused | MIST0736: The staged pipeline cannot emit representation of Standard.Array<Int32, unknown>.Enumerator. |
+| `StandardList` | matches |  |
+| `StandardSurface` | matches |  |
 | `StormAnonymousGroups` | matches |  |
 | `StructInheritance` | matches |  |
 | `StructuredConcurrency` | matches |  |
 | `StructuredContext` | matches |  |
-| `SubstructuralFieldDiscipline` | refused | MIST0736: The staged pipeline cannot emit wait in a constructor (RelevantTaskHolder<>). |
+| `SubstructuralFieldDiscipline` | matches |  |
 | `SwitchExpressions` | matches |  |
 | `TargetTypedNew` | matches |  |
 | `Testing` | matches | tests pass |

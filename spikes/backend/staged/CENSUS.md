@@ -1,6 +1,6 @@
 # Staged emitter census
 
-Wave three joins conversions, patterns, closings, functions and compilation-owned analysis state.
+The [tail join](notes/tail.md) brings together routes, supplied code and waits.
 The sample is one analyzed program, including its source project references.
 The census starts with the root entry point and the non-generic declarations
 of the composed user projects. Closed generic copies and Standard members
@@ -41,25 +41,21 @@ include the exception and stack.
 
 ## AllFeaturesV2 results
 
-These measurements use the same sample and .NET SDK 10.0.113. The
-check runs on every lowered body. Rebuilding `2bfe473bc` reproduced
-the wave two counts. `cdf59c799` holds the wave three code.
+The tail measurement uses .NET SDK 10.0.113 at `9c2250b70`. The
+[wave three](notes/wave-3.md) numbers describe the starting revision
+`3000cae49`. The check runs on every lowered body.
 
 | Revision | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused | Waiting members | Body blockers | Declaration refusals |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Before `ea9092f26` | 2,680 | 2,186 | 494 | 0 | 0 | 11,601 | 6,196 | 5,405 | 91 | 221 | 30 |
 | Wave 2 | 3,189 | 3,047 | 142 | 0 | 0 | 12,653 | 10,456 | 2,197 | 129 | 92 | 8 |
 | Wave 3 | 3,409 | 3,392 | 17 | 0 | 0 | 12,880 | 12,369 | 511 | 153 | 8 | 0 |
+| Tail | 3,470 | 3,470 | 0 | 0 | 0 | 12,917 | 12,917 | 0 | 81 | 0 | 0 |
 
-Coverage rose from 95.5% to 99.5% of reached bodies and from 82.6% to
-96.0% of their statements. Of 110 bodies with at least 20 statements,
-105 now lower against 81 before. Their lowered statement count rose
-from 3,803 to 4,956.
-
-The body tables count all statements in a refused body as refused.
-Standard member keys include supplied signatures and abstract slots.
-A field slot counts on its closed owner. Distinct definitions group all
-copies of the same Standard definition, including array shapes.
+All 110 bodies of at least 20 statements lower, up from 105. This covers
+all 5,347 statements in those bodies, up from 4,956. Standard member keys
+include supplied signatures and abstract slots. Field slots count on their
+closed owners. Distinct definitions group closed copies of a definition.
 
 ### Body coverage
 
@@ -67,45 +63,37 @@ copies of the same Standard definition, including array shapes.
 
 | Scope | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused | Rejected | Crashed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| All | 3409 | 3392 | 17 | 0 | 0 | 12880 | 12369 | 511 | 0 | 0 |
-| User | 3359 | 3342 | 17 | 0 | 0 | 12753 | 12242 | 511 | 0 | 0 |
-| Standard | 50 | 50 | 0 | 0 | 0 | 127 | 127 | 0 | 0 | 0 |
+| All | 3470 | 3470 | 0 | 0 | 0 | 12917 | 12917 | 0 | 0 | 0 |
+| User | 3438 | 3438 | 0 | 0 | 0 | 12817 | 12817 | 0 | 0 | 0 |
+| Standard | 32 | 32 | 0 | 0 | 0 | 100 | 100 | 0 | 0 | 0 |
 
 **20 or more statements**
 
 | Scope | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused | Rejected | Crashed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| All | 110 | 105 | 5 | 0 | 0 | 5347 | 4956 | 391 | 0 | 0 |
-| User | 110 | 105 | 5 | 0 | 0 | 5347 | 4956 | 391 | 0 | 0 |
+| All | 110 | 110 | 0 | 0 | 0 | 5347 | 5347 | 0 | 0 | 0 |
+| User | 110 | 110 | 0 | 0 | 0 | 5347 | 5347 | 0 | 0 | 0 |
 | Standard | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ### Standard reach
 
 | Reached | Count |
 | --- | ---: |
-| Type instances | 444 |
+| Type instances | 460 |
 | Distinct type definitions | 49 |
-| Method and accessor keys | 286 |
+| Method and accessor keys | 281 |
 | Field slots | 5 |
-| Bound bodies | 50 |
-| Bound statements | 127 |
+| Bound bodies | 32 |
+| Bound statements | 100 |
 
-Stage 4 marked **153** lowered members as waiting.
+Stage 4 marked **81** lowered members as waiting.
 
 ### Body blockers
 
-Observed **8** distinct body blockers.
+Observed **0** distinct body blockers.
 
 | Construct | Bodies blocked | Statements in those bodies | Only blocker |
 | --- | ---: | ---: | ---: |
-| conversion: analysis gives no route | 9 | 278 | 8 |
-| union alternatives sharing a value closing | 3 | 32 | 3 |
-| access: field outside the supported places | 1 | 2 | 1 |
-| expression: DefaultExpression | 1 | 27 | 1 |
-| operator: built-in operator over a non-primitive | 1 | 155 | 0 |
-| query operator requiring a lambda expression tree | 1 | 30 | 1 |
-| supplied member ToUpper on an intrinsic newtype | 1 | 141 | 1 |
-| value parameter N without storage | 1 | 1 | 1 |
 
 ### Declaration refusals
 
@@ -124,22 +112,18 @@ The four stages completed with no recorded crashes.
 
 ## Changes in reach
 
-The net increase over wave two is **345 lowered bodies and 1,913 lowered
-statements**. Compare the multiset of closed owner, member signature,
-origin and statement count across the parent and all five branch tips.
-**93 lowered rows containing 323 statements** appear only in the join.
-This measures keys, not distinct source methods. In particular 79 old
-lowered rows containing 141 statements no longer have identical keys.
-A class can now share one closing for several literal arguments, a
-qualified implementation can name its contract in the signature, and a
-refusal cuts off downstream reach. For example, `Single.Size()` now
-appears under `ExplicitClosingImplementations.Sized<4>.Size()`.
-`DropSemantics.Program.AnyOverHeldResources` now stops at its query
-instead of lowering an incorrect delegate call.
+All 17 previously refused bodies lower. The net increase is 78 lowered
+bodies and 548 lowered statements. User reach grew by 79 bodies and
+64 statements. Direct Result formation removed 18 Standard bodies and
+27 statements from reach. The [wait analysis](notes/waits.md) follows
+callback sources and separates the declared task contract from the
+effects of the body. The complete graph has 81 waiting members, compared
+with 80 on the waits branch alone and 153 before the join.
 
-The [wave report](notes/wave-3.md) compares all five branches and groups
-the remaining refusals. The [sample comparison](SAMPLES.md) measures
-execution separately.
+The [sample comparison](SAMPLES.md) measures individual projects.
+The [whole program](notes/tail.md) also ran through stages 5–9 and
+matched the baseline byte for byte. A first run exposed a C# delegate
+mismatch even though the census already had no refusals or findings.
 
 ## Limits
 
@@ -160,6 +144,6 @@ that body.
 
 These counts cover closed keys discovered by the four stages. The frontend
 analyzes all of Standard. Its full inventory and the runtime work done by
-the sample suite are outside this measurement. Stages 5–9 did not run, so a
-lowered body can still encounter a representation, wait-safety or emission
-restriction. The 153 waiting members describe the lowered subgraph.
+the sample suite are outside this measurement. The census stops before
+stages 5–9. A separate run checks representation, wait safety and
+emission. The 81 waiting members describe the lowered subgraph.

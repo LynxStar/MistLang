@@ -11,6 +11,34 @@ All source paths here are relative to the staged backend unless qualified.
 | Small integers | `Storage/CSharpTree.cs` defines `CsCast.Narrows`. Tree construction uses it for arithmetic and the cast exposes `Wrap` to printing. After folding, a constant wrapping cast prints with `unchecked`. A checked cast stays checked. |
 | Member order | `Data/MethodKey.DeclarationOrder` gives the source position of methods and accessors. Stable sorting preserves first reach for closings of the same declaration. Field storage keeps its layout order. Generated groups follow the declared methods. |
 
+## Tail audit
+
+The [join](tail.md) compares all three source branches. These rows cover
+the shared decisions in declarations, steps, the check, facts, storage,
+wait analysis and safety, tree construction, cleanup and printing. The
+order audit and earlier shared decisions below still apply.
+
+| Shared decision | Owner and consumers |
+| --- | --- |
+| Host for a body on a primitive | `CloseDeclarations` registers a companion for the primitive owner. `Representation` assigns its name, and `TreeBuilder` supplies an explicit receiver when needed. This covers the overloaded family in ProofArithmetic and the single operator in ResultFoundation. The separate operator-only host is gone. |
+| Allocation through an unknown view | `TypeClasses.IsView` serves reach and construction. `ReachViewSlot` revisits earlier slots on first allocation. `ClosedType.Bodyless` supplies signature creation, collision checking and concrete member printing. `InstanceType` picks the name for allocation, defaults and the implementation. |
+| Value closing and identity | `RuntimeValues` supplies fixed contracts, domains, witnesses and slot tests. `ValueClosings` chooses the storage key. `FlowContent.Entry` keeps the selected callable entry when two alternatives use one layout. `SameParameters` checks for erased overload collisions before names reach calls and forwarders. |
+| Packed storage | `PackedFacts` projects the analyzed shape into `PackedRegionLayout`. `Pieces` splits both reads and writes at byte boundaries. Component access, nested writes, equality and numeric casts use the same leaves. |
+| Result and reference lifetime | `ValueAction.Wrap` covers implicit construction and explicit factories. `BodyLoans` extends a temporary through its payload binding. `RefLocalScopes` judges storage survival, including a suffix after an empty pack. The staged driver reports the resulting escape. |
+| Checked arithmetic and intrinsic members | `OperatorBinder.CheckedName` serves the binder and the checked clone action. `ProgramFacts.Backing` identifies the field for conversions and supplied calls. `Target` projects methods, getters and indexers. |
+| Ownership of supplied storage | `ReleaseDuties.Receiving` records retained formals on the key. Both the check and lowering read that request. `ValueEndings.Collection` describes list storage for mutation and exit. Calls, method groups and setters use the same mutation steps. |
+| Quoted functions | `QueriedLambdas.Of` selects quotation. The run chooses the projection and passes the bit to `MakeFunction`. Stage 4 preserves it. `TemporaryFolding` folds, `TreeCleanup` checks admission and `SourcePrinter` scopes names. |
+| Native enum or wrapper | `TypeLayout.Native` drives layout and exchange bridge selection. `SuppliedTypes.ArrayCursor` likewise selects nested cursor storage and its stack-only classification. |
+| Task-returning delegate | `Representation.Function` returns the chosen storage after resolving aliases. Indirect calls, caught calls, supplied callbacks and retyping all read it. The latter two share `Callback`. `TaskStorage.Complete` owns synchronous completion, including constructors. |
+| Local functions used as values | `IsLocalFunction` identifies a local declaration for calls and references. `LowerReference` shares forwarding between local and static values. A direct local invocation still names the declaration. |
+
+Two pairs of readers need different data. `WaitFacts` reports whether the
+particular operation suspends, while `FunctionStorage` describes the
+delegate shared by all sources of the same shape. A synchronous body can
+use a task-returning delegate. Similarly, a view needs its full interface
+slot list for forwarding, while the concrete implementation needs only
+the remaining bodyless slots. The two lists share the same slot records.
+
 ## Wave three audit
 
 | Shared question | Present owner and callers |

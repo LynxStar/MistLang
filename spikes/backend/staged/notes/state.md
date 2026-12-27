@@ -17,11 +17,17 @@ Its bindings and its output destination therefore have different lifetimes.
 | `BodyLowering.flags`, `gated`, `filled` | `Releases` owns the collections and the emitted changes. Callers request `Acquired`, `ApplyGatedMarks`, `SwapFlags`, `Assign` or `Deliver`. | A conditional handoff happens only on the present path. A swap snapshots both flags before either store. |
 | `BodyPaths.loops` | `IndexScope` passes a fresh read set to the index walk and unions it into the enclosing set on return. | A nested loop contributes reads to its parent without a stack to restore. |
 | `BodyPaths.tracked` | `SlotOf` adds tracked Boolean temporaries to a readonly list when it first assigns their slots. | This is a subset of the slot index, available in the same order without a second scan. |
-| `BodyContent.scopes` | `Scopes(body)` owns a lazy cache keyed by block identity. | Both reference queries need the same analysis reading for a particular body. |
+| `BodyContent.scopes` | `Scopes(body)` owns a lazy cache keyed by block identity. | The scoped-local query reuses the body reading. The staged escape check uses the source graph before lowering. |
 | `SourcePrinter.source`, `depth` | Constructor arguments choose a buffer and indentation. `Braced` gives its callback a nested printer. A lambda uses a separate buffer at the same depth. | Nested printing cannot redirect later lines in the enclosing file. |
-| `SourcePrinter.names`, `used`, `imports` | Methods get fresh local name tables. Nested printers share those tables and all printers for a file share its imports. | A nested function must see names already assigned to captured locals. |
+| `SourcePrinter.names`, `used`, `imports` | Methods get fresh local name tables. Blocks share the tables. A lambda copies them at entry. Printers for a file share its imports. | A nested function must see names already assigned to captured locals. |
 
 ## Mutable fields
+
+The [tail audit](tail.md) compares source declarations with the instance
+fields of the compiled assembly, including nested types and primary
+constructor captures. The three branches add no mutable field under `Staged/`.
+The query projection changes the key of one existing dictionary. View
+reach and primitive companions use the existing declaration queue.
 
 The tables cover all C# under `Source/Mist/Backends/CSharpTranspiler/Staged/`,
 including `Facts/`. They count readonly collections, mutable buffers, primary
@@ -57,9 +63,10 @@ in the `BodyPaths` table. A slash identifies a folder.
 | Observations | `Members`, `Parts` | Observations | Observations, Operators | Build in Observations |
 
 The only reassignable field in `BodyLowering` is the name counter. The
-`flags` in enum iteration and `filled` in coalescing are local variables.
-`StepScope` carries inputs and a binding destination. The callback's
-Boolean lives for one evaluation.
+`flags` in enum iteration is local to the loop builder.
+`StepScope` carries inputs and a binding destination. `Quoted` and
+`FreshElement` travel by value with that scope. The callback's Boolean
+lives for one evaluation.
 
 ### Check
 
@@ -74,7 +81,8 @@ Boolean lives for one evaluation.
 | BodyPaths | `releases`, `flagStores`, `declarations` | Index | Index | Index |
 | BodyPaths | `flags` | Index | Index, Exits | Index |
 | BodyPaths | `presence` (ordered) | Index | Index, base, Steps | Index |
-| BodyPaths | `copies`, `sources`, `yielded` (reach order) | Index | Index | Index |
+| BodyPaths | `copies`, `sources` | Index | Index | Index |
+| BodyPaths | `yielded` (reach order) | Index | Index | Index via Yield, including ReleasedInput acquisitions |
 | BodyPaths | `held` (ordered) | Index | Index, base, Steps | Index |
 | BodyPaths | `own` | Index | Steps, Exits | Index |
 | BodyPaths | `functions` | Index | base | Index |
@@ -95,20 +103,22 @@ a declaration with a duty. It has no access to the builder's flag map.
 | ValueClosings | `exceptions` | Data/ValueClosings | ExceptionSlot, WithAssociations | ExceptionSlot on first use of a key |
 | ValueClosings | `types`, `implicitConstructors` | Data/ValueClosings | base | base |
 | ValueClosings | `Carriers` | Data/ValueClosings | StagedProgram, BodyLowering.Deferred, BodyLowering.Extensions | Data/ExtensionCarriers |
-| ExtensionCarriers | `carriers`, `projected` | Data/ExtensionCarriers | base | base |
+| ExtensionCarriers | `carriers` | Data/ExtensionCarriers | Of, Close via Of | Of on first reach of a block |
+| ExtensionCarriers | `projected` | Data/ExtensionCarriers | Supplied | Supplied on first reach of a method and query flag |
 | StagedCensus | `rows` | Data/StagedCensus | base via Rows, then Driver/StagedCensusReport | base |
 | CensusRow | `Details` | Data/StagedCensus | Driver/StagedCensusReport | Build in Data/StagedCensus |
 | BodyRefusals | `reasons` | Data/StagedCensus | Data/StagedCensus | Data/StagedCensus |
 | LoweredBlock | `Statements` | Data/Statements | BodyLowering, BodyLowering.Statements, BodyLowering.Chosen, BodyLowering.Closed, BodyPaths, BodyPaths.Index, BodyShape, StepWalk, WaitAnalysis, WaitSafety, TreeBuilder | BodyLowering, BodyLowering.Statements, BodyLowering.Chosen, WaitAnalysis on copies |
-| CloseDeclarations | `types` (reach order), `methods`, `pending`, `supplied`, `members` | Declarations/CloseDeclarations | base | base |
-| CloseDeclarations | `declarations` (ordered) | base | base, Views | base |
-| CloseDeclarations | `signatures` | base | base | base, Views |
+| CloseDeclarations | `types` (reach order), `methods`, `supplied`, `members` | Declarations/CloseDeclarations | base | base |
+| CloseDeclarations | `pending` | base | From | base, Views via ReachViewSlot and ReachViewBody |
+| CloseDeclarations | `declarations` (ordered) | base | base, Views | base including primitive companions, Views on first allocation |
+| CloseDeclarations | `signatures` | base | base, Views | base, Views |
 | CloseDeclarations | `values` | base | base | Data/ValueClosings |
 | CloseDeclarations | `census` | base | base | Data/StagedCensus |
-| BodyRequest | `Values` | Requests/AnalysisHandoff | BodyLowering and its Accessors, Alternatives, Arrays, Attempts, Calls, Deferred, Expressions, Extensions, Iteration, Optionals, Packs, Patterns, StorageCopies, TuplePatterns and Values parts | Initialized in AnalysisHandoff or StagedProgram, contents in Data/ValueClosings |
+| BodyRequest | `Values` | Requests/AnalysisHandoff | BodyLowering and its Accessors, Alternatives, Arrays, Attempts, Calls, Closed, Defaults, Deferred, Expressions, Extensions, Iteration, Optionals, Packs, Patterns, Places, StorageCopies, TuplePatterns and Values parts | Initialized in AnalysisHandoff or StagedProgram, contents in Data/ValueClosings |
 | WaitSafety.Scope | `Locals`, `Following`, `After` | Safety/WaitSafety | Enter, Visit | Enter builds the suffix array and copies locals, Visit sets After and adds declarations |
 | WaitSafety | `waits` | Safety/WaitSafety | base | base |
-| TreeBuilder | `locals` | Tree/TreeBuilder | base | base |
+| TreeBuilder | `locals` | Tree/TreeBuilder | Local, Reference | Local, MethodOf for the explicit companion receiver, MemberBlock for captured self |
 | TreeBuilder | `sharedCalls` | base | base | Build in base |
 | TreeBuilder | `patterns` (ordered) | Regex | Regex, base | Regex on first reach |
 | TreeBuilder | `contexts` | Contexts | Contexts, base | Contexts |
@@ -118,7 +128,9 @@ a declaration with a duty. It has no access to the builder's flag map.
 | TemporaryFolding | `uses` | Cleanup/TemporaryFolding | base | base, shared with TreeCleanup |
 | TemporaryFolding | `parameters` | base | base | Build in TreeCleanup |
 | TemporaryFolding | `output` | Cleanup/TemporaryFolding | TreeCleanup, TemporaryFolding | TreeCleanup, TemporaryFolding |
-| SourcePrinter | `source`, `names`, `used`, `imports` | Printing/SourcePrinter | base | base |
+| SourcePrinter | `source` | Printing/SourcePrinter | PrintFile, lambda printing | Line |
+| SourcePrinter | `names`, `used` | base | local naming and nested lambda creation | Method reserves imports, local naming reserves identifiers, lambda printer copies both tables |
+| SourcePrinter | `imports` | base | Method, type name printing | PrintFile |
 
 `BodyRequest.Values` points at the program's `ValueClosings`. The door
 wraps analysis services, including `FlowContent`, `BodyLifetimes` and
@@ -130,7 +142,12 @@ the coordinator passes the same closings to declarations and requests.
 `TreeBuilder.copied` is an immutable index over fields and properties. The
 transfer bit tells field generation which storage receives writes. The
 per-body `StepScope` carries the entry flag and the current loan by value.
-The program passes a frozen set of forwarded contracts into `ValueClosings`.
+The program passes a frozen set of forwarded contracts and fixed
+contract and argument queries into `ValueClosings`. The per-call retained
+indices and function flags are immutable. The companion and instance
+name maps in `Representation.Choose` are local to that call. The monitor
+in an exchange bridge, context cells and per-closing stores belong to the
+emitted program.
 `ProgramFacts` uses the bound program's graph for body queries and keeps
 a separate graph for declaration queries without inferred ownership.
 See [caches](caches.md) for analysis state and [homes](homes.md) for

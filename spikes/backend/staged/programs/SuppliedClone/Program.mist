@@ -1,0 +1,13 @@
+using Standard;
+
+public type Word = new string;
+
+public class Program
+{
+    public static void Main()
+    {
+        Word title = "MiST";
+        Word tail = title.Substring(1);
+        Console.WriteLine($"{title.Length} {tail} {title.ToUpper()}");
+    }
+}

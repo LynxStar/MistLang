@@ -10,20 +10,20 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 internal sealed class ExtensionCarriers
 {
     private readonly Dictionary<ExtensionBlock, ClassType> carriers = [];
-    private readonly Dictionary<Method, Method> projected = [];
+    private readonly Dictionary<(Method, bool), Method> projected = [];
 
-    public MethodKey Supplied(Method method, ExtensionBlock block, TypeSubstitution closing)
+    public MethodKey Supplied(Method method, ExtensionBlock block, TypeSubstitution closing, bool query = false)
     {
-        if(!projected.TryGetValue(method, out var target))
+        if(!projected.TryGetValue((method, query), out var target))
         {
-            var carrier = new ClassType(block.CarrierName, block.NamespaceName, null, null, null) { Assembly = MistAssembly.Ambient };
+            var carrier = new ClassType(query ? "Queryable" : block.CarrierName, block.NamespaceName, null, null, null) { Assembly = MistAssembly.Ambient };
             var receiver = new Parameter(block.ReceiverParameterName, block.ResolvedReceiverType!, method.ClrReceiver!.Value);
             target = new Method(method.Name, method.ReturnType, [receiver, .. method.ParametersList], method.Modifiers with { IsStatic = true })
             {
                 DeclaringType = carrier,
             };
             target.TypeParametersList.AddRange(block.TypeParametersList.Concat(method.TypeParametersList).OrderBy(parameter => parameter.Ordinal));
-            projected.Add(method, target);
+            projected.Add((method, query), target);
         }
 
         var arguments = target.TypeParametersList.Select(parameter => closing.Apply(parameter, null)).ToArray();

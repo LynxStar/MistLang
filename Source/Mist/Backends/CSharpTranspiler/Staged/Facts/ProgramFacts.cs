@@ -31,23 +31,21 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member);
     }
 
-    public (BodyContent Content, ReleaseDuties Duties) Read(Method method, Block body, TypeSubstitution closing, object? owner)
+    public (BodyContent Content, ReleaseDuties Duties) Read(Method method, Block body, TypeSubstitution closing, object? owner, IReadOnlyList<int>? retained = null)
     {
         var sources = new LoanSources(
             expression => FreshReceivers.Within(flowGraphs, expression).ToArray(),
             expression => LentValues.Within(flowGraphs, expression).ToArray(),
             expression => LentValues.Initializing(flowGraphs, expression).ToArray(),
             expression => LentValues.InitializerReceivers(flowGraphs, expression).ToArray());
-        var content = new FlowContent(flowGraphs.Clones, flowGraphs.GraphOf(body), closing, slotClones: CloneDerivation.Empty);
+        var content = new FlowContent(flowGraphs.Clones, flowGraphs.GraphOf(body), closing, slotClones: CloneDerivation.Empty)
+        {
+            Arithmetic = model.FindType("Standard", "ResultArithmetic") as MemberType,
+        };
         var plan = LocalLifetimes.Plan(flowGraphs, body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
         var duties = new ReleaseDuties(declarations, method, body, closing, plan, model.Clones, owner, sources,
-            type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content);
+            type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content, retained);
         return (new BodyContent(content, flowGraphs.Compounds, refinements), duties);
-    }
-
-    public static bool RequiresExpressionTree(InvocationExpression call)
-    {
-        return QueriedLambdas.Of(call).Any();
     }
 
     public static bool SameContext(IMistType left, IMistType right)
@@ -235,7 +233,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
                     : selected.Declaration is MemberBody { SetterFor: not null }
                         ? MemberBody.Setter(answer.Member, selected.Owner, selected.Declaration.ReturnType)
                         : MemberBody.Getter((Property)answer.Member, selected.Owner);
-                return Resolve(target, null);
+                return Resolve(target with { Retained = selected.Retained }, null);
             }
         }
 
@@ -256,8 +254,10 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
             owner = closing ?? owner;
         }
 
-        return new MethodKey(method, owner, selected.Arguments)
+        return selected with
         {
+            Declaration = method,
+            Owner = owner,
             Contract = method.DeclaringType is AbstractType && TypeClasses.Declaration(owner) is ConcreteType ? closing as ConstructedType : null,
         };
     }

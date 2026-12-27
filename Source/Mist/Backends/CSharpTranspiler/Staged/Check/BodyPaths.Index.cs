@@ -153,7 +153,7 @@ internal sealed partial class BodyPaths
         declaredAt[local] = order[declare];
         locals.Add(local);
         declarations.Add(declare);
-        Yield(local, ending);
+        Yield(local, ending || local.Origin is ReleasedInput);
         if(local is { Kind: LoweredLocalKind.OwnershipFlag, Origin: { } owner })
         {
             _ = flags.TryAdd(owner, local);

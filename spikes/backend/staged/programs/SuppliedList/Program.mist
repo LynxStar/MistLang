@@ -1,0 +1,25 @@
+using Standard;
+
+public linear class Item
+{
+    public void Drop() { Console.WriteLine("released"); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var kept = new Item();
+        {
+            var items = new List<readonly ref Item>();
+            items.Add(kept);
+            items.Clear();
+            Console.WriteLine($"{items.Count}");
+        }
+
+        var ownedItems = new List<Item>();
+        ownedItems.Add(new Item());
+        ownedItems.RemoveAt(0);
+        Console.WriteLine("end");
+    }
+}

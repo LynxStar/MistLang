@@ -51,6 +51,8 @@ internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bo
 
     public bool External { get; init; }
 
+    public bool ExchangeBridge { get; init; }
+
     public bool Blocks { get; init; }
 
     public ImmutableArray<ArgumentPassing> Passing { get; init; } = [];
@@ -134,7 +136,10 @@ internal sealed record CsThis : CsExpression;
 
 internal sealed record CsAwait(CsExpression Work) : CsExpression;
 
-internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async, CsType? LocalResult = null, bool RefResult = false, bool ReadonlyResult = false) : CsExpression;
+internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async, CsType? LocalResult = null, bool RefResult = false, bool ReadonlyResult = false) : CsExpression
+{
+    public bool Quoted { get; init; }
+}
 
 internal sealed record CsConditional(CsExpression Condition, CsExpression Then, CsExpression Else) : CsExpression;
 

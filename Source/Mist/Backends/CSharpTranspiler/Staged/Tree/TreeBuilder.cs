@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.Backends.Contracts;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
@@ -31,6 +32,14 @@ internal sealed partial class TreeBuilder(Representation representation)
                 if(StepWalk.FunctionOf(StepWalk.OperationOf(step)) is { } function)
                 {
                     visit(function.Block, custom);
+                }
+
+                foreach(var field in StepWalk.Operands(step).OfType<StaticPlace>().Select(place => place.Field).OfType<Field>())
+                {
+                    if(custom)
+                    {
+                        _ = seen.TryAdd((field.DeclaringType, field.Name), false);
+                    }
                 }
 
                 foreach(var place in StepWalk.Operands(step).OfType<MemberPlace>().Where(place => custom || place.Transfer))
@@ -72,6 +81,12 @@ internal sealed partial class TreeBuilder(Representation representation)
         var files = program.Declarations
             .Where(type => layout.Types[type.Type] is not CsConstructed || definitions.Add(type.Declaration))
             .Select(builder.FileOf).ToList();
+        var exchanges = program.Supplied.Select(item => layout.Signatures[item.Key]).Where(signature => signature.ExchangeBridge).ToArray();
+        if(exchanges.Length > 0)
+        {
+            files.Add(builder.ExchangeFile(exchanges));
+        }
+
         if(builder.patterns.Count > 0)
         {
             files.Add(builder.PatternFile());
@@ -89,6 +104,13 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         var declared = type.Declaration;
         var layout = representation.Layouts[type.Type];
+        if(type.Companion)
+        {
+            var host = (CsNamed)representation.Signatures[type.Members[0].Signature.Key].Owner;
+            var helpers = type.Members.OrderBy(member => member.Signature.Key.DeclarationOrder).Select(member => MethodOf(member, type.Overrides));
+            return new CsFile(DeclarationOrigin.SupportFile, new CsDeclaration(host, Accessibility.Internal, CsKind.Class, true, false, [], [], [.. helpers]));
+        }
+
         if(declared is EnumType enumeration)
         {
             return EnumFile(type, enumeration, layout);
@@ -115,7 +137,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
             !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type))
         {
-            Property = layout.Automatic.GetValueOrDefault(field.Declaration.Name),
+            Property = copied.GetValueOrDefault((field.Declaration.DeclaringType, field.Declaration.Name)) ? null
+                : layout.Automatic.GetValueOrDefault(field.Declaration.Name),
         });
         var owner = (CsNamed)representation.Types[type.Type];
         var methods = type.Members.Where(member => member.Signature.Key.Declaration is not Constructor { Modifiers.IsStatic: true })
@@ -190,8 +213,17 @@ internal sealed partial class TreeBuilder(Representation representation)
             access = Accessibility.Internal;
         }
 
+        var parameters = new List<CsLocal>();
+        if(signature.Static && member.Body.Self is { } self)
+        {
+            var receiver = new CsLocal("receiver", signature.Parameters[0], false);
+            locals.Add(self, receiver);
+            parameters.Add(receiver);
+        }
+
+        parameters.AddRange(member.Body.Parameters.Select(Local));
         var bodyTree = MemberBlock(member.Body, signature.Blocks);
-        return new CsMethod(access, signature, [.. member.Body.Parameters.Select(Local)], null,
+        return new CsMethod(access, signature, [.. parameters], null,
             bodyTree, signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null },
             Override: overrides.Contains(method is MemberBody body ? body.Origin : method));
     }
@@ -303,7 +335,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Construct { Type: ITupleType } tuple => TupleStorage.Construct(representation.Types[tuple.Type], Arguments(tuple.Arguments)),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
-            MakeFunction made => Lambda(made.Function),
+            MakeFunction made => Lambda(made.Function) with { Quoted = made.Quoted },
             Start started => TaskStorage.Start(Lambda(started.Work)),
             Attempt attempt => Catch(attempt),
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
@@ -326,7 +358,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
             Call call when call.Target.Declaration.Name is "IsMatch" or "IsFullMatch" && TypeClasses.Is(call.Target.Owner, WellKnownTypes.Regex) => RegexCall(call),
             GetProperty { Receiver: { } regex } get when TypeClasses.Is(get.Target.Owner, WellKnownTypes.Regex) => RegexText(Value(regex)),
-            Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments, representation.Signatures[call.Target].External)),
+            Call call => InvokeMember(call),
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
@@ -470,7 +502,7 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         if(member is Indexer)
         {
-            return new CsElement(Value(call.Receiver!), Value(call.Arguments[0].Value));
+            return new CsElement(Target(call.Target, call.Receiver).Receiver, Value(call.Arguments[0].Value));
         }
 
         return Target(call.Target, call.Receiver) with { Name = ((Property)member).Name };
@@ -480,6 +512,11 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         var method = representation.Signatures[key];
         var target = receiver is null ? new CsTypeName(method.Owner) : Value(receiver);
+        if(method.External && Backing(key.Owner) is { } field)
+        {
+            target = receiver is null ? new CsTypeName(representation.Types[field.Type]) : new CsMember(target, field.Name);
+        }
+
         return new CsMember(target, method.Name) { TypeArguments = method.TypeArguments };
     }
 

@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -87,13 +88,50 @@ internal static class ValueEndings
         }
 
 
-        if(declared.IsTargetStored && declared.PropertiesList.Find(property => property.Name == "Count" && property.Getter is not null) is { } count
-            && value is ConstructedType { TypeArguments: [var element] })
+        return declared.IsTargetStored ? Collection(value) : new ValueEnding.Storage(declared);
+    }
+
+    public static ValueEnding.Elements? Collection(IMistType receiver)
+    {
+        var (type, reached, _) = ConformanceAnalyzer.ReceiverChain(OwnedTypes.Unwrapped(receiver)).FirstOrDefault(link => link.Type.IsTargetStored);
+        return type is not ClassType { ProjectionMode: OwnershipKind.Borrowed or OwnershipKind.ReadonlyRef or OwnershipKind.Frozen }
+            && reached is ConstructedType { TypeArguments: [var element] } && BorrowedElements.Lease(element) is null
+            && Releases(element) && type.PropertiesList.Find(property => property.Name == "Count" && property.Getter is not null) is { } count
+            ? new ValueEnding.Elements(count, element) : null;
+    }
+
+    public static ElementChange? Change(Method method, bool setter)
+    {
+        if(method.DeclaringType is not ConcreteType { IsTargetStored: true } owner)
         {
-            return new ValueEnding.Elements(count, element);
+            return null;
         }
 
-        return new ValueEnding.Storage(declared);
+        return (method.Name, method.ParametersList.Count) switch
+        {
+            (_, 2) when setter => new ElementChange.Replace(),
+            ("RemoveAt", 1) => new ElementChange.Replace(),
+            ("Clear", 0) => new ElementChange.Empty(),
+            ("Add", 1) => new ElementChange.Accept(0),
+            ("Insert", 2) => new ElementChange.Accept(1),
+            ("Remove", 1) when owner.MethodsList.Find(m => m.Name == "IndexOf") is { } search
+                && owner.MethodsList.Find(m => m.Name == "RemoveAt") is { } at => new ElementChange.Remove(search, at),
+            _ => null,
+        };
+    }
+
+    public static IEnumerable<ConcreteType> CollectionSubtypes(IMistType type, CloneDerivation clones)
+    {
+        if(PurityJudge.DefinitionOf(type) is ConcreteType owner && Collection(type) is not null)
+        {
+            foreach(var child in clones.SubclassesOf(owner).Where(child => child.TypeParametersList.Count == 0))
+            {
+                if(child.BaseType is { } reached && Defaultability.ClosingComparer.Equals(reached, type))
+                {
+                    yield return child;
+                }
+            }
+        }
     }
 
     private static IMistType ResultOf(IMistType receiver, Method drop)

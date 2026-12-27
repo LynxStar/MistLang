@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -92,5 +93,34 @@ public sealed class ValueEndingTests
         var action = Assert.IsType<ValueEnding.Elements>(ValueEndings.Action(closed, _ => true));
         Assert.Same(count, action.Count);
         Assert.Same(f.Token, action.Element);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(OwnershipKind.ReadonlyRef)]
+    [InlineData(OwnershipKind.Borrowed)]
+    [InlineData(OwnershipKind.Frozen)]
+    public void ALoanProjectionKeepsTheReleaseWithTheLender(OwnershipKind mode)
+    {
+        var list = new ClassType("List<>", "Standard", null, null, null) { StoredByTarget = true, ProjectionMode = mode };
+        list.PropertiesList.Add(new Property("Count", f.Int32, default) { Getter = new() });
+
+        Assert.Null(ValueEndings.Collection(new ConstructedType(list, [f.Token])));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void RemovalByValueEndsTheItemAtTheFirstMatchingSlot()
+    {
+        var list = new ClassType("List<>", "Standard", null, null, null) { StoredByTarget = true };
+        var search = new Method("IndexOf", f.Int32, [new Parameter("value", f.Shared)], default);
+        var at = new Method("RemoveAt", f.Void, [new Parameter("index", f.Int32)], default);
+        list.MethodsList.AddRange([search, at]);
+        var remove = new Method("Remove", f.Boolean, search.ParametersList, default) { DeclaringType = list };
+
+        var change = Assert.IsType<ElementChange.Remove>(ValueEndings.Change(remove, false));
+
+        Assert.Same(search, change.Search);
+        Assert.Same(at, change.At);
     }
 }

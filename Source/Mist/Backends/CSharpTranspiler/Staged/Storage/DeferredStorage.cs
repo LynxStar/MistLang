@@ -11,6 +11,29 @@ internal sealed record TaskStorage(CsType Type)
         return new TaskStorage(result is CsVoid ? Task : new CsConstructed(Task, [result]));
     }
 
+    public static CsExpression Combine(CsSignature method, CsExpression tasks)
+    {
+        var target = new CsMember(new CsTypeName(Task), method.Name);
+        var call = new CsCall(target, [tasks]);
+        if(method.Name == "WhenAny")
+        {
+            var extensions = new CsTypeName(new CsNamed("System.Threading.Tasks", "TaskExtensions"));
+            return new CsCall(new CsMember(extensions, "Unwrap"), [call]);
+        }
+
+        if(method.Parameters[0] is not CsArray { Element: CsNamed } array || method.Result is not CsConstructed { Arguments: [CsArray result] } type)
+        {
+            return call;
+        }
+
+        var input = new CsLocal("pending", array, false);
+        var values = new CsVariable(input);
+        var wait = new CsEvaluate(Wait(new CsCall(target, [values])));
+        var units = new CsNewArray(result.Element, new CsMember(values, "Length"));
+        var work = new CsLambda([input], new CsBlock([wait, new CsReturn(units)]), true);
+        return new CsCall(new CsNew(FunctionStorage.Choose([array], type, false).Type, [work]), [tasks]);
+    }
+
     public static CsExpression Wait(CsExpression work)
     {
         return new CsAwait(work);

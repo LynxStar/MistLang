@@ -51,19 +51,20 @@ internal sealed partial class BodyLowering
 
         var parameters = type.ParameterTypes.Select((part, index) =>
             new LoweredLocal($"arg{index}", part, LoweredLocalKind.Parameter, group)).ToArray();
-        var function = Function(frame, group, parameters, type.ReturnType, _ =>
+        var function = Function(frame, group, parameters, type.ReturnType, nested =>
         {
             var arguments = plan.Forwarded.Select(index =>
                 new LoweredArgument(new LocalValue(group, parameters[index]), ArgumentPassing.Value, plan.Inputs[index].Formal, parameters[index].Type)).ToArray();
             var call = block is null ? new Call(group, target, held, arguments, type.ReturnType)
                 : new Call(group, target, null, [new LoweredArgument(held, ArgumentPassing.Value, null), .. arguments], type.ReturnType);
+            var run = InvokeMember(nested, call);
             if(OptionalUnionIsUnit(type.ReturnType))
             {
-                Emit(new Evaluate(group, call));
+                Emit(new Evaluate(group, run));
             }
             else
             {
-                Emit(new Return(group, Hold(call)));
+                Emit(new Return(group, Hold(run)));
             }
         });
         return new MakeFunction(group, function, type);
@@ -97,8 +98,13 @@ internal sealed partial class BodyLowering
             result = TypeClasses.Awaited(result) ?? throw new UnsupportedConstructException("async function without a task result");
         }
 
-        var function = Function(frame, lambda, parameters, result, nested =>
+        var function = Function(frame with { FreshElement = false }, lambda, parameters, result, nested =>
         {
+            if(frame.FreshElement && parameters.Count > 0)
+            {
+                ProtectInput(nested, lambda, new LocalValue(lambda, parameters[0]));
+            }
+
             if(activation.Body is Block body)
             {
                 LowerStatements(nested, body.Statements);
@@ -108,7 +114,7 @@ internal sealed partial class BodyLowering
                 Yield(nested, lambda, value);
             }
         });
-        return new MakeFunction(lambda, function, TypeOf(lambda));
+        return new MakeFunction(lambda, function, TypeOf(lambda)) { Quoted = frame.Quoted };
     }
 
     private void Yield(StepScope frame, object origin, Expression value)
@@ -168,6 +174,13 @@ internal sealed partial class BodyLowering
         return new Copy(wait, new LocalValue(wait, result));
     }
 
+    private void ProtectInput(StepScope frame, object site, Operand value)
+    {
+        var source = new ReleasedInput(site);
+        var saved = Capture(new Copy(source, value));
+        HoldUntilExit(frame, source, source, new LocalPlace(source, saved.Local), false, true);
+    }
+
     private Operation LowerValueCall(StepScope frame, InvocationExpression invocation, MemberRun plan)
     {
         if(ProgramFacts.Function(TypeClasses.Unaliased(TypeOf(invocation.Receiver))) is not { } function || plan.Forwarded.Count() != function.ParameterTypes.Count)
@@ -183,6 +196,28 @@ internal sealed partial class BodyLowering
 
         Operand? receiver = null;
         var passed = Inputs(frame, plan, () => receiver = Snapshot(Value(frame, plan.ReceiverExpression!)));
-        return new Invoke(invocation, receiver!, passed, TypeOf(invocation));
+        var call = new Invoke(invocation, receiver!, passed, TypeOf(invocation));
+        var fresh = duties.FreshInputs(plan).ToArray();
+        if(fresh.Length == 0)
+        {
+            return call;
+        }
+
+        var result = OptionalUnionIsUnit(call.Type) ? null : Temporary(call.Type, invocation);
+        if(result is not null)
+        {
+            Emit(new Declare(invocation, result, null));
+        }
+
+        Emit(Scope(invocation, () =>
+        {
+            foreach(var index in fresh)
+            {
+                ProtectInput(frame, invocation, passed[index].Value);
+            }
+
+            Emit(result is null ? new Evaluate(invocation, call) : new Store(invocation, new LocalPlace(invocation, result), Hold(call)));
+        }));
+        return new Copy(invocation, result is null ? new Constant(invocation, null, call.Type, ConstantKind.Unit) : new LocalValue(invocation, result));
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -103,6 +104,11 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         }
     }
 
+    public static bool Native(EnumDefinition? definition)
+    {
+        return definition is { NativeAllowed: true } && definition.Variants.All(variant => variant.Number is not null);
+    }
+
     public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
         ILookup<IMistType, MethodKey> slots)
     {
@@ -114,7 +120,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         var kind = type.Declaration switch
         {
             StructType { IsRef: true } => CsKind.RefStruct,
-            EnumType when type.Enumeration is { NativeAllowed: true } definition && definition.Variants.All(variant => variant.Number is not null) => CsKind.Enum,
+            EnumType when Native(type.Enumeration) => CsKind.Enum,
             EnumType or StructType => CsKind.Struct,
             AbstractType => CsKind.Interface,
             _ => CsKind.Class,
@@ -150,8 +156,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
         var member = (MemberType)type.Declaration;
         var automatic = member.PropertiesList.Where(property => member is ClassType && property is
-        { Getter.IsAuto: true, Setter: null or { IsAuto: true }, Modifiers.IsStatic: false, Modifiers.Accessibility: Accessibility.Public }
-            && (member.Assembly.Kind == MistAssemblyKind.Reference || property.DeclaredAttributesList.Count > 0));
+        { Getter.IsAuto: true, Setter: null or { IsAuto: true }, Modifiers.IsStatic: false, Modifiers.Accessibility: Accessibility.Public });
         return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable())
         {
             Regions = [.. PackedFacts.Regions(type.Type, represent)],

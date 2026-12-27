@@ -138,4 +138,37 @@ public sealed class TreeCleanupTests
         Assert.Same(chain, cleaned.Initializer);
         Assert.Empty(cleaned.Body.Statements);
     }
+
+    [Fact]
+    public void AQuotedFunctionAndItsSingleEvaluationFoldIntoTheCall()
+    {
+        var saved = new CsLocal("t", integer, true);
+        var read = new CsCall(new CsMember(new CsThis(), "Read"), []);
+        var body = new CsBlock([new CsDeclarationStatement(saved, read), new CsReturn(new CsVariable(saved))]);
+        var lambda = new CsLambda([], body, false) { Quoted = true };
+        var callback = new CsLocal("f", new CsNamed("Test", "Callback"), true);
+        var call = new CsCall(new CsMember(new CsThis(), "Select"), [new CsVariable(callback)]);
+
+        var result = TreeCleanup.Clean(Method(new CsDeclarationStatement(callback, lambda), new CsReturn(call)));
+
+        Assert.True(result.Body.Statements is [CsReturn
+        {
+            Value: CsCall
+            {
+                Arguments: [CsLambda
+                { Quoted: true, Body.Statements: [CsReturn { Value: var value }] }]
+            }
+        }] && value == read);
+    }
+
+    [Fact]
+    public void AQuotedFunctionWithAnEffectBeforeTheResultIsRefused()
+    {
+        var effect = new CsEvaluate(new CsCall(new CsMember(new CsThis(), "Visit"), []));
+        var lambda = new CsLambda([], new CsBlock([effect, new CsReturn(new CsLiteral(1, integer))]), false) { Quoted = true };
+
+        var refusal = Assert.Throws<UnsupportedConstructException>(() => TreeCleanup.Clean(Method(new CsReturn(lambda))));
+
+        Assert.Contains("lambda expression tree", refusal.Message);
+    }
 }

@@ -46,13 +46,13 @@ internal sealed class AnalysisHandoff(Model model, ProgramFacts facts)
 
     public ProgramFacts Facts { get; } = facts;
 
-    public BodyRequest Request(Method method, TypeSubstitution closing)
+    public BodyRequest Request(Method method, TypeSubstitution closing, IReadOnlyList<int>? retained = null)
     {
         var body = method.Body ?? (method is CastOperator { CopiesClone: true } or { IsDerivedClone: true }
             ? new Block(new BlockNode())
             : throw new UnsupportedConstructException($"bodyless member {method.Name}"));
         var owner = Facts.Receiver(method);
-        var (content, duties) = Facts.Read(method, body, closing, owner);
+        var (content, duties) = Facts.Read(method, body, closing, owner, retained);
         return new BodyRequest(method, body, closing, content, duties, model.Clones,
             Required(WellKnownTypes.Boolean), Integer, owner, Unit)
         {

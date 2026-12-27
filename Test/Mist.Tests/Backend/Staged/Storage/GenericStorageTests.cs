@@ -125,4 +125,32 @@ public sealed class GenericStorageTests
         var final = Assert.IsType<CsNew>(rest.Arguments[^1]);
         Assert.Equal(14, Assert.IsType<CsLiteral>(Assert.Single(final.Arguments)).Value);
     }
+
+    [Fact]
+    public void AnArrayCursorDoesNotNeedARepresentationForItsUnknownLength()
+    {
+        var model = new HandBuiltModel();
+        var array = model.Type("Array<,>");
+        var storage = new ConstructedType(array, [model.Type("Int32"), new UnknownValueType(model.Type("Int32"))]);
+        var cursor = new StructType("Enumerator", "Standard", null, array, null) { Assembly = MistAssembly.Ambient };
+        var closed = new ConstructedType(cursor, [], storage);
+        var element = new CsNamed("System", "Int32");
+
+        var nested = Assert.IsType<CsNested>(SuppliedTypes.Closed(closed, type => type == storage ? new CsArray(element) : throw new InvalidOperationException()));
+
+        Assert.True(nested.Owner is CsConstructed { Definition.Name: "ReadOnlySpan", Arguments: [var item] } && item == element);
+        Assert.Equal(Held.OnStackOnly, Representation.Holds(closed));
+    }
+
+    [Fact]
+    public void ClosedMethodsWithDifferentParameterDutiesStayDistinct()
+    {
+        var owner = HandBuiltModel.Class("Consumer");
+        var member = new Method("Use", owner, [new Parameter("item", owner)], default) { DeclaringType = owner };
+        var receiving = MethodKey.Plain(member);
+        var lending = receiving with { Retained = [0] };
+
+        Assert.NotEqual(receiving, lending);
+        Assert.Equal(lending, receiving with { Retained = [0] });
+    }
 }

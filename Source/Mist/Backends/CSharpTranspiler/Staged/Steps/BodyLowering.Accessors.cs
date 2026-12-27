@@ -189,7 +189,7 @@ internal sealed partial class BodyLowering
             setter = ResolveAccessor(MemberBody.Setter(member, owner, facts.Unit!), holder);
         }
 
-        return new AccessTarget(holder, index, getter, setter)
+        return new AccessTarget(holder, index, getter is null ? null : duties.Receiving(getter, run), setter is null ? null : duties.Receiving(setter, run))
         {
             Keys = holder is null ? ClosingArguments(plan.Site, owner, WrittenOwner(plan.Receiver)) : [],
         };

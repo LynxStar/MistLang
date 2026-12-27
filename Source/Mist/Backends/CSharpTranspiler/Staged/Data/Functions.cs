@@ -25,6 +25,8 @@ internal sealed class LoweredFunction(
 internal sealed class MakeFunction(object origin, LoweredFunction function, IMistType type) : Operation(origin, type)
 {
     public LoweredFunction Function { get; } = function;
+
+    public bool Quoted { get; init; }
 }
 
 internal sealed class Start(object origin, LoweredFunction work, IMistType type) : Operation(origin, type)

@@ -1,0 +1,15 @@
+using Standard;
+using System.Threading;
+
+public enum Status { default Open, Closed }
+
+public class Program
+{
+    public static void Main()
+    {
+        Status? slot = void;
+        var before = Interlocked.CompareExchange<Status?>(ref slot, Status.Closed, void);
+        var after = Interlocked.CompareExchange<Status?>(ref slot, Status.Open, void);
+        Console.WriteLine($"[{before}] {after} {slot}");
+    }
+}

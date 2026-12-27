@@ -29,6 +29,27 @@ internal sealed partial class BodyLowering
     {
         var type = TypeClasses.Unaliased(held.Type);
         var ending = duties.Ending(type);
+        var subtypes = routine ? [] : duties.CollectionSubtypes(type).ToList();
+        void dispatch(int index)
+        {
+            if(index == subtypes.Count)
+            {
+                EndStatic(frame, origin, held, ending, routine);
+                return;
+            }
+
+            var child = subtypes[index];
+            var matches = RuntimeTest(frame, origin, held, child);
+            var found = Scope(origin, () => EndValue(frame, origin, new Convert(origin, ConvertKind.Take, held, child)));
+            Emit(new Branch(origin, matches, found, Scope(origin, () => dispatch(index + 1))));
+        }
+
+        dispatch(0);
+    }
+
+    private void EndStatic(StepScope frame, object origin, Operand held, ValueEnding? ending, bool routine)
+    {
+        var type = TypeClasses.Unaliased(held.Type);
         switch(ending)
         {
             case ValueEnding.Elements elements:

@@ -92,7 +92,20 @@ internal sealed partial class BodyLowering
                 break;
 
             case ExpressionStatement expression:
-                WithLoans(frame, expression.Expression, PrepareLoans(frame, expression.Expression), () => Discard(frame, expression.Expression));
+                void evaluate()
+                {
+                    WithLoans(frame, expression.Expression, PrepareLoans(frame, expression.Expression), () => Discard(frame, expression.Expression));
+                }
+
+                if(duties.StatementHolds(expression.Expression))
+                {
+                    Emit(Scope(expression, evaluate));
+                }
+                else
+                {
+                    evaluate();
+                }
+
                 break;
 
             case IfStatement branch:

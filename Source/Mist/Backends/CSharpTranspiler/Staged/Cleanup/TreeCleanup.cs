@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Cleanup;
@@ -22,6 +23,16 @@ internal sealed class TreeCleanup(CsMethod method)
     {
         var lambdas = TreeWalk.Expressions(method.Body).OfType<CsLambda>().Select(lambda => lambda.Body);
         var body = new TreeCleanup(method).Fold(Started(method.Body, [.. lambdas.Prepend(method.Body).SelectMany(ReadInCleanup)]));
+        foreach(var lambda in TreeWalk.Expressions(body).OfType<CsLambda>().Where(lambda => lambda.Quoted))
+        {
+            if(lambda.Async || lambda.Body.Statements is not [CsReturn { Value: not null }]
+                || TreeWalk.Expressions(lambda.Body).Any(part => part is CsReference or CsChoose or CsAwait or CsNotNull
+                    or CsVariable { Local.Passing: not ArgumentPassing.Value } or CsVariable { Local.Storage: Held.OnStackOnly }))
+            {
+                throw new UnsupportedConstructException("lambda expression tree requiring statements or unsupported expressions");
+            }
+        }
+
         return ConstructorDelegation.Place(method with { Body = body });
     }
 

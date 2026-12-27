@@ -1,0 +1,14 @@
+using Standard;
+
+public class Program
+{
+    public static void Main()
+    {
+        int[2] data = [11, 15];
+        var walker = data.GetEnumerator();
+        walker.MoveNext();
+        var second = walker;
+        second.MoveNext();
+        Console.WriteLine($"{walker.Current} {second.Current}");
+    }
+}

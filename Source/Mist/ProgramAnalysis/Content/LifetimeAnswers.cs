@@ -26,6 +26,16 @@ internal readonly record struct ReplacementDuty(object? Owner, ConstructionFact 
 
 internal readonly record struct LoanScope(IReadOnlyList<Expression> Scope, IReadOnlyList<Expression> Evaluation);
 
+internal abstract record ElementChange
+{
+    public sealed record Empty : ElementChange;
+    public sealed record Replace : ElementChange;
+    public sealed record Accept(int Item) : ElementChange;
+    public sealed record Remove(Method Search, Method At) : ElementChange;
+}
+
+internal sealed record ReleasedInput(object Site);
+
 internal abstract record ValueEnding
 {
     public sealed record Present(IMistType Payload) : ValueEnding;

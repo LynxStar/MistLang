@@ -1,0 +1,19 @@
+using Standard;
+
+public class Program
+{
+    public static int Compute(int n, int d)
+    {
+        var result = n / d * 3;
+        return result switch
+        {
+            int value => value,
+            DivisionError error => -1
+        };
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine($"{Compute(12, 2)} {Compute(12, 0)}");
+    }
+}

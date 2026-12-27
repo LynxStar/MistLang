@@ -123,11 +123,6 @@ internal sealed partial class BodyLowering
         var passed = LowerArguments(frame, plan, callee.ParametersList, invocation.ParameterTypes, Parameterized(callee), receive,
             () => ValueArguments(frame, invocation, plan.TypeArguments, callee, typeArguments, extra));
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
-        if(receiver is not null && callee.IsSupplied && ProgramFacts.Backing(owner) is not null)
-        {
-            throw new UnsupportedConstructException($"supplied member {callee.Name} on an intrinsic newtype");
-        }
-
         var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
         if(selected.Declaration.DeclaringType is AbstractType contract)
         {
@@ -144,7 +139,7 @@ internal sealed partial class BodyLowering
             passed.AddRange(ClosingArguments(invocation, holder, WrittenOwner((invocation.Receiver as MemberAccessExpression)?.Receiver)));
         }
 
-        return new Call(invocation, target, receiver, passed, result);
+        return InvokeMember(frame, new Call(invocation, duties.Receiving(target, plan), receiver, passed, result));
     }
 
     private bool OnSelf(Operand? receiver)

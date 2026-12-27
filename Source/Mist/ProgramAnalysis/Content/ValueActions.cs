@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 
@@ -14,6 +15,8 @@ internal sealed record ValueProbe(IMistType Type, bool Absent, bool Entry, IRead
 
 internal abstract record ValueAction
 {
+    public sealed record CheckedClone(Method Helper, IMistType Success, IMistType Error) : ValueAction;
+
     public sealed record Wrap(Expression Source, IMistType Payload, bool Success, bool Absent) : ValueAction;
 
     public sealed record RegexConversion(Expression Source, bool Compile) : ValueAction;

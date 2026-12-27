@@ -36,7 +36,10 @@ internal sealed partial class TreeBuilder
             var member = field.Declaration;
             var storage = $"value_{member.Name}";
             fields.Add(new CsField(Accessibility.Internal, false, member.Modifiers.IsReadonly, representation.Types[field.Type],
-                storage, EnumInitializer(field.Type)));
+                storage, EnumInitializer(field.Type))
+            {
+                Attributes = CsAttribute.Project(member.DeclaredAttributesList, source => representation.Types[source]),
+            });
             if(field.Initializer is { } initializer)
             {
                 var value = new CsCall(Target(initializer, null), arguments);

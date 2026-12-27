@@ -57,7 +57,7 @@ internal static class StagedEmission
 
             var tree = TreeBuilder.Build(safe, paths);
             var cleaned = TreeCleanup.Run(tree);
-            var sources = SourcePrinter.Print(cleaned);
+            var sources = StagedLocale.Add(SourcePrinter.Print(cleaned), input.Options.EffectivePlatform, input.Options.OutputType, StagedLocale.Runtime);
             return Compile(sources, input, model.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0));
         }
         catch(UnsupportedConstructException unsupported)

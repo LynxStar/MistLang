@@ -126,7 +126,7 @@ internal sealed partial class TreeBuilder
 
         reads.AddRange(assemble);
         reads.Add(new CsReturn(new CsVariable(result)));
-        return new CsMethod(field.Access, new CsSignature(owner, field.Name, component.Type, false, []), [], null, new CsBlock([.. reads]), Getter: true)
+        return new CsMethod(field.Access, new CsSignature(owner, field.Name, component.Type, false, []) { Attributes = field.Attributes }, [], null, new CsBlock([.. reads]), Getter: true)
         {
             Setter = new CsBlock([.. writes]),
         };

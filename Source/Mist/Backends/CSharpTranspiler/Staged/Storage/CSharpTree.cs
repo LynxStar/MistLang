@@ -47,6 +47,8 @@ internal sealed record CsField(Accessibility Access, bool Static, bool Readonly,
 {
     public AccessorLayout? Property { get; init; }
 
+    public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
+
     public int? Offset { get; init; }
 }
 
@@ -81,6 +83,8 @@ internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
     bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsType? Implements = null, bool Conversion = false, bool Override = false)
 {
+    public ImmutableArray<ImmutableArray<CsAttribute>> ParameterAttributes { get; init; } = [];
+
     public OperatorLayout? Operator { get; init; }
 
     public bool Virtual { get; init; }

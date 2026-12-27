@@ -173,6 +173,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         {
             return new TypeLayout(kind, [], [], [])
             {
+                Attributes = CsAttribute.Project(((EnumType)type.Declaration).DeclaredAttributesList, represent),
                 EnumDefault = enumeration.Default,
                 Flags = kind == CsKind.Struct && enumeration.Flags is { } flags ? FlagLayout.Choose(flags) : null,
             };
@@ -208,7 +209,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         {
             Regions = [.. PackedFacts.Regions(type.Type, represent)],
             Backing = ProgramFacts.Backing(type.Type)?.Name,
-            Attributes = [.. member.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))],
+            Attributes = CsAttribute.Project(member.DeclaredAttributesList, represent),
         };
     }
 }

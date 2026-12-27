@@ -100,6 +100,7 @@ internal sealed class SourcePrinter
     {
         foreach(var field in declaration.Fields)
         {
+            Attributes(field.Attributes);
             if(field.Offset is { } offset)
             {
                 Line($"[{Type(new CsNamed("System.Runtime.InteropServices", "FieldOffset"))}({offset})]");
@@ -144,19 +145,20 @@ internal sealed class SourcePrinter
         return readOnly ? "ref readonly " : reference ? "ref " : "";
     }
 
-    private string Parameters(IEnumerable<CsLocal> parameters, CsSignature? signature = null)
+    private string Parameters(IEnumerable<CsLocal> parameters, CsMethod? method = null)
     {
-        var expanded = parameters.SelectMany(local => local.Expanded).ToArray();
+        var signature = method?.Signature;
+        var expanded = parameters.SelectMany((local, index) => local.Expanded.Select(part => (Local: part, Index: part == local ? index : -1))).ToArray();
         string prefix(CsLocal local)
         {
             if(local.Passing == ArgumentPassing.Value && signature is not null)
             {
-                if(signature.Extension && local == expanded[0])
+                if(signature.Extension && local == expanded[0].Local)
                 {
                     return "this ";
                 }
 
-                if(signature.Params && local == expanded[^1])
+                if(signature.Params && local == expanded[^1].Local)
                 {
                     return "params ";
                 }
@@ -165,7 +167,12 @@ internal sealed class SourcePrinter
             return Prefix(local.Passing);
         }
 
-        return string.Join(", ", expanded.Select(local => $"{prefix(local)}{Type(local.Type)} {Name(local)}"));
+        return string.Join(", ", expanded.Select(item =>
+        {
+            var attributes = method is not null && item.Index >= 0 && item.Index < method.ParameterAttributes.Length
+                ? string.Concat(method.ParameterAttributes[item.Index].Select(attribute => Attribute(attribute) + " ")) : "";
+            return $"{attributes}{prefix(item.Local)}{Type(item.Local.Type)} {Name(item.Local)}";
+        }));
     }
 
     private static string Prefix(ArgumentPassing passing)
@@ -184,10 +191,15 @@ internal sealed class SourcePrinter
     {
         foreach(var attribute in attributes)
         {
-            var arguments = attribute.Arguments.Select(pair =>
-                (pair.Name is null ? "" : Identifier(pair.Name) + " = ") + Expression(pair.Value));
-            Line($"[{Type(attribute.Type)}({string.Join(", ", arguments)})]");
+            Line(Attribute(attribute));
         }
+    }
+
+    private string Attribute(CsAttribute attribute)
+    {
+        var arguments = attribute.Arguments.Select(pair =>
+            (pair.Name is null ? "" : Identifier(pair.Name) + " = ") + Expression(pair.Value));
+        return $"[{Type(attribute.Type)}({string.Join(", ", arguments)})]";
     }
 
     private static string Modifier(Accessibility? access)
@@ -211,7 +223,7 @@ internal sealed class SourcePrinter
         }
 
         var signature = method.Signature;
-        var parameters = Parameters(method.Parameters, signature);
+        var parameters = Parameters(method.Parameters, method);
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
         var resultPrefix = ResultPrefix(signature.RefResult, signature.ReadonlyResult);

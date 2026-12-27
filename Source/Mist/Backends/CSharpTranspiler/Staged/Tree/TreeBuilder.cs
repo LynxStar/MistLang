@@ -101,7 +101,8 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         if(declared is EnumType enumeration)
         {
-            return EnumFile(type, enumeration, layout);
+            var file = EnumFile(type, enumeration, layout);
+            return file with { Declaration = file.Declaration with { Attributes = layout.Attributes } };
         }
 
         var modifiers = ((MemberType)declared).Modifiers;
@@ -126,6 +127,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type))
         {
             Property = layout.Stored(field.Declaration),
+            Attributes = CsAttribute.Project(field.Declaration.DeclaredAttributesList, source => representation.Types[source]),
         });
         var owner = (CsNamed)InstanceType(type.Type);
         var methods = type.Members.Where(member => member.Signature.Key.Declaration is not Constructor { Modifiers.IsStatic: true })
@@ -197,6 +199,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             bodyTree, signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null },
             Override: isOverride)
         {
+            ParameterAttributes = ParameterAttributes(method, source => representation.Types[source], signature.Static && member.Body.Self is not null),
             Virtual = method.IsDerivedClone && !isOverride && layout.CloneVirtual,
             Sealed = SealedOverride(method, isOverride),
         };

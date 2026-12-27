@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -45,7 +46,10 @@ internal sealed partial class TreeBuilder
 
         var initial = member.Initializer is { } initializer ? new CsCall(Target(initializer, null), []) : null;
         return new CsMethod(signature.Access, signature, Parameters(signature), null, new CsBlock([]),
-            Getter: key.Declaration is MemberBody { Origin: Property }, Bodyless: true, Initial: initial);
+            Getter: key.Declaration is MemberBody { Origin: Property }, Bodyless: true, Initial: initial)
+        {
+            ParameterAttributes = ParameterAttributes(key.Declaration, source => representation.Types[source], false),
+        };
     }
 
     private static ImmutableArray<CsLocal> Parameters(CsSignature signature)
@@ -132,7 +136,18 @@ internal sealed partial class TreeBuilder
         return new CsMethod(Accessibility.Internal, signature, [value], null, body);
     }
 
-    private static IEnumerable<CsMethod> Surface(TypeLayout layout, MethodKey key, CsMethod method)
+    internal static ImmutableArray<ImmutableArray<CsAttribute>> ParameterAttributes(Method method, Func<IMistType, CsType> represent, bool companion)
+    {
+        if(!method.ParametersList.Exists(parameter => parameter.DeclaredAttributesList.Count != 0))
+        {
+            return [];
+        }
+
+        var attributes = method.ParametersList.Select(parameter => CsAttribute.Project(parameter.DeclaredAttributesList, represent));
+        return companion || ProgramFacts.ExtensionReceiver(method) is not null ? [[], .. attributes] : [.. attributes];
+    }
+
+    internal static IEnumerable<CsMethod> Surface(TypeLayout layout, MethodKey key, CsMethod method)
     {
         if(layout.Operators.TryGetValue(key, out var op))
         {
@@ -140,7 +155,7 @@ internal sealed partial class TreeBuilder
             var receiver = new CsTypeName(signature.Owner);
             var call = new CsCall(new CsMember(receiver, signature.Name), [.. method.Parameters.Select(local => new CsVariable(local))]);
             yield return method with { Operator = op, Body = new CsBlock([new CsReturn(call)]) };
-            yield return method with { Access = Accessibility.Internal, Signature = signature with { Attributes = [] } };
+            yield return method with { Access = Accessibility.Internal, Signature = signature with { Attributes = [] }, ParameterAttributes = [] };
             yield break;
         }
 
@@ -157,7 +172,7 @@ internal sealed partial class TreeBuilder
 
             if(!method.Bodyless)
             {
-                yield return method with { Access = Accessibility.Internal, Override = false, Sealed = false };
+                yield return method with { Access = Accessibility.Internal, Override = false, Sealed = false, ParameterAttributes = [] };
             }
 
             yield break;

@@ -12,6 +12,11 @@ internal sealed record CsAttributeArray(CsType Element, ImmutableArray<CsExpress
 
 internal sealed record CsAttribute(CsType Type, ImmutableArray<(string? Name, CsExpression Value)> Arguments)
 {
+    public static ImmutableArray<CsAttribute> Project(IEnumerable<DeclaredAttribute> attributes, Func<IMistType, CsType> represent)
+    {
+        return [.. attributes.Select(attribute => Of(attribute, represent))];
+    }
+
     public static CsAttribute Of(DeclaredAttribute attribute, Func<IMistType, CsType> represent)
     {
         CsExpression argument(Expression expression)

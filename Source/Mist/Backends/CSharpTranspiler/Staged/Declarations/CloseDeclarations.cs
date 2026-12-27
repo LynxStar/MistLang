@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -163,6 +164,12 @@ internal sealed partial class CloseDeclarations(
         {
             supplied.Add(signature);
             return;
+        }
+
+        ReachAttributes(method.DeclaredAttributesList);
+        foreach(var parameter in method.ParametersList)
+        {
+            ReachAttributes(parameter.DeclaredAttributesList);
         }
 
         if(declarations.GetValueOrDefault(key.Owner) is { IsView: true } view && method is not MemberBody { Origin: Field or DefaultValueEntry })
@@ -396,9 +403,15 @@ internal sealed partial class CloseDeclarations(
 
         declarations.Add(type, closed);
         ReachClone(closed);
-        foreach(var attribute in declaration.DeclaredAttributesList)
+        ReachAttributes(declaration.DeclaredAttributesList);
+        foreach(var property in declaration.PropertiesList)
         {
-            Reach(attribute.AttributeType);
+            ReachAttributes(property.DeclaredAttributesList);
+        }
+
+        foreach(var indexer in declaration.IndexersList)
+        {
+            ReachAttributes(indexer.DeclaredAttributesList);
         }
 
         foreach(var view in Views(closed).ToArray())
@@ -434,6 +447,7 @@ internal sealed partial class CloseDeclarations(
 
         foreach(var field in table.Fields)
         {
+            ReachAttributes(field.Declaration.DeclaredAttributesList);
             census?.Reach(type, field.Declaration);
             Reach(field.Type);
             if(!closed.IsView && field.Initializer is { } initializer)
@@ -457,6 +471,40 @@ internal sealed partial class CloseDeclarations(
         }
     }
 
+    private void ReachAttributes(List<DeclaredAttribute> attributes)
+    {
+        void argument(Expression value)
+        {
+            Reach(value.Type);
+            if(value is TypeLiteralExpression literal)
+            {
+                Reach(literal.ReferencedType);
+            }
+            else if(value is ArrayLiteralExpression array)
+            {
+                Reach(array.ElementType);
+                foreach(var item in array.Elements)
+                {
+                    argument(item);
+                }
+            }
+        }
+
+        foreach(var attribute in attributes)
+        {
+            Reach(attribute.AttributeType);
+            if(declarations.TryGetValue(attribute.AttributeType, out var owner))
+            {
+                ReachMembers(owner.Table);
+            }
+
+            foreach(var value in attribute.PositionalArguments.Concat(attribute.NamedArguments.Select(pair => pair.Value)))
+            {
+                argument(value);
+            }
+        }
+    }
+
     private void ReachEnum(IMistType owner, EnumType type)
     {
         if(owner is not ConstructedType && (TypeClasses.Enclosing(type) || type.TypeParametersList.Count != 0))
@@ -467,6 +515,7 @@ internal sealed partial class CloseDeclarations(
         var definition = EnumFacts.Definition(type, owner);
         var table = new MemberTable(owner, null, [], [], [], []);
         declarations.Add(owner, new ClosedType(owner, type, table, [], []) { Enumeration = definition });
+        ReachAttributes(type.DeclaredAttributesList);
         Reach(definition.Payload);
         foreach(var variant in definition.Variants)
         {

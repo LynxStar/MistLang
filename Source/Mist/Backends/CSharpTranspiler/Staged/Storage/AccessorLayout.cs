@@ -127,7 +127,7 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
                 Indexed = indexer is not null,
                 IndexerName = indexer is not null && indexName != "Item" ? indexName : null,
                 Setter = setter,
-                Attributes = property is null ? [] : [.. property.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))],
+                Attributes = CsAttribute.Project(property?.DeclaredAttributesList ?? indexer!.DeclaredAttributesList, represent),
             };
         }
 

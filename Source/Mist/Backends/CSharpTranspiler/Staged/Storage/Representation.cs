@@ -253,7 +253,7 @@ internal sealed record Representation(
                     ProgramFacts.LentParts(parameter, signature.Parameters[index]).Select(typeOf).ToImmutableArray())] : [],
                 Passing = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
                     ProgramFacts.Passing(parameter, signature.Parameters[index]))] : [],
-                Attributes = external ? [] : [.. method.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, typeOf))],
+                Attributes = external ? [] : CsAttribute.Project(method.DeclaredAttributesList, typeOf),
                 TypeArguments = external && !exchange ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
         });

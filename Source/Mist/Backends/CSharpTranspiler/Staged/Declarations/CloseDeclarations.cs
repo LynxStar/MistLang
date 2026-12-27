@@ -198,6 +198,22 @@ internal sealed partial class CloseDeclarations(
         }
 
         pending.Enqueue(signature);
+        if(method.IsDerivedClone)
+        {
+            foreach(var reached in declarations.Values.ToArray())
+            {
+                ReachClone(reached);
+            }
+        }
+    }
+
+    private void ReachClone(ClosedType type)
+    {
+        if(type.Declaration is ClassType { DerivedClone: { } clone } && !type.IsView
+            && CloneSlot.Overrides(type.Table, methods.Contains))
+        {
+            Reach(new MethodKey(clone, type.Type, []));
+        }
     }
 
     private void Reach(IMistType type)
@@ -293,6 +309,11 @@ internal sealed partial class CloseDeclarations(
             return;
         }
 
+        if(TypeClasses.Declaration(type) is DeclaredType { Assembly.HasMistSource: true, DeclaringType: { } outer })
+        {
+            Reach((type as ConstructedType)?.Enclosing ?? outer);
+        }
+
         if(TypeClasses.Declaration(type) is EnumType { Assembly.HasMistSource: true } enumeration)
         {
             ReachEnum(type, enumeration);
@@ -363,6 +384,7 @@ internal sealed partial class CloseDeclarations(
         }
 
         declarations.Add(type, closed);
+        ReachClone(closed);
         foreach(var attribute in declaration.DeclaredAttributesList)
         {
             Reach(attribute.AttributeType);

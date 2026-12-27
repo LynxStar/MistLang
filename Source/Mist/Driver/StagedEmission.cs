@@ -44,7 +44,7 @@ internal static class StagedEmission
                 return new Emission(new CompilerResult(true, null, diagnostics.ToImmutableArray()), 0);
             }
 
-            var representation = Representation.Choose(analyzed);
+            var representation = Representation.Choose(analyzed, facts.ReadonlyReceivers());
             var safe = WaitSafety.Check(representation);
             var units = model.SelfAssembly!.CompilationUnits;
             var paths = units.SelectMany(unit => unit.Types.Select(type => (type, unit.SourcePath)))

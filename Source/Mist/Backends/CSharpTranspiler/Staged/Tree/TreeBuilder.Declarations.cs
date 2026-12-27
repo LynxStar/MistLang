@@ -38,12 +38,12 @@ internal sealed partial class TreeBuilder
                 ? Stored((CsNamed)signature.Owner, property.Name, keys.Select(key => new CsVariable(key)))
                 : new CsMember(receiver, property.Name);
             CsStatement action = body.SetterFor is null ? new CsReturn(storage) : new CsAssign(storage, new CsVariable(parameters[0]));
-            var access = representation.Layouts[key.Owner].Automatic.ContainsKey(property.Name) || sharedCalls.Contains(key) ? Accessibility.Internal : body.Modifiers.Accessibility;
+            var access = representation.Layouts[key.Owner].Automatic.ContainsKey(property.Name) ? Accessibility.Internal : signature.Access;
             return new CsMethod(access, signature, parameters, null, new CsBlock([action]), Getter: body.SetterFor is null && parameters.IsEmpty);
         }
 
         var initial = member.Initializer is { } initializer ? new CsCall(Target(initializer, null), []) : null;
-        return new CsMethod(key.Declaration.Modifiers.Accessibility, signature, Parameters(signature), null, new CsBlock([]),
+        return new CsMethod(signature.Access, signature, Parameters(signature), null, new CsBlock([]),
             Getter: key.Declaration is MemberBody { Origin: Property }, Bodyless: true, Initial: initial);
     }
 
@@ -129,6 +129,21 @@ internal sealed partial class TreeBuilder
         var value = new CsLocal("value", type, false);
         var body = new CsBlock([new CsAssign(new CsMember(new CsThis(), field), new CsVariable(value))]);
         return new CsMethod(Accessibility.Internal, signature, [value], null, body);
+    }
+
+    private static IEnumerable<CsMethod> Surface(TypeLayout layout, MethodKey key, CsMethod method)
+    {
+        if(layout.Operators.TryGetValue(key, out var op))
+        {
+            var signature = method.Signature;
+            var receiver = new CsTypeName(signature.Owner);
+            var call = new CsCall(new CsMember(receiver, signature.Name), [.. method.Parameters.Select(local => new CsVariable(local))]);
+            yield return method with { Operator = op, Body = new CsBlock([new CsReturn(call)]) };
+            yield return method with { Access = Accessibility.Internal, Signature = signature with { Attributes = [] } };
+            yield break;
+        }
+
+        yield return method;
     }
 
     private static CsMethod CopyMethod(CsSignature signature)

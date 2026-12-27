@@ -7,7 +7,12 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
 internal abstract record CsType;
 
-internal sealed record CsNamed(string Namespace, string Name) : CsType;
+internal sealed record CsNamed(string Namespace, string Name) : CsType
+{
+    public CsNamed? Parent { get; init; }
+
+    public string Path => Namespace.Length == 0 ? Name : Namespace + "." + Name;
+}
 
 internal sealed record CsConstructed(CsNamed Definition, ImmutableArray<CsType> Arguments) : CsType;
 
@@ -49,6 +54,14 @@ internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bo
 {
     public ImmutableArray<ImmutableArray<CsType>> LentParts { get; init; } = [];
 
+    public Accessibility Access { get; init; }
+
+    public bool Readonly { get; init; }
+
+    public bool Extension { get; init; }
+
+    public bool Params { get; init; }
+
     public bool External { get; init; }
 
     public bool ExchangeBridge { get; init; }
@@ -66,6 +79,12 @@ internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
     bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsType? Implements = null, bool Conversion = false, bool Override = false)
 {
+    public OperatorLayout? Operator { get; init; }
+
+    public bool Virtual { get; init; }
+
+    public bool Sealed { get; init; }
+
     public CsBinaryKind? BinaryOperator { get; init; }
 
     public bool Complement { get; init; }

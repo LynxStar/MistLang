@@ -39,6 +39,8 @@ internal sealed record SignatureOnly(ClosedSignature Signature, MethodKey? Initi
 internal sealed record ClosedType(IMistType Type, DeclaredType Declaration, MemberTable Table,
     ImmutableArray<ClosedMember> Members, ImmutableArray<SignatureOnly> Signatures)
 {
+    public IMistType? Enclosing => (Type as ConstructedType)?.Enclosing ?? Declaration.DeclaringType;
+
     public bool Companion { get; init; }
 
     public bool IsView { get; init; }

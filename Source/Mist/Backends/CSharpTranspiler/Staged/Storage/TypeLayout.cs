@@ -27,11 +27,24 @@ internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Gett
 
 internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
 
+internal sealed record FieldLayout(Accessibility Access, bool Readonly);
+
 internal sealed record AutomaticProperty(bool PublicSetter, ImmutableArray<CsAttribute> Attributes);
 
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
 {
+    public ImmutableDictionary<Field, FieldLayout> Fields { get; init; } = ImmutableDictionary<Field, FieldLayout>.Empty;
+
+    public Accessibility Access { get; init; }
+
+    public bool Readonly { get; init; }
+
+    internal static bool ReadonlyType(DeclaredType type)
+    {
+        return type is StructType { Modifiers.IsReadonly: true } or StructType { CloneSource.IsIntrinsic: true };
+    }
+
     public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
 
     public ImmutableDictionary<string, AutomaticProperty> Automatic { get; init; } = ImmutableDictionary<string, AutomaticProperty>.Empty;
@@ -45,6 +58,12 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     public EnumMember? EnumDefault { get; init; }
 
     public FlagLayout? Flags { get; init; }
+
+    public ImmutableDictionary<MethodKey, OperatorLayout> Operators { get; init; } = ImmutableDictionary<MethodKey, OperatorLayout>.Empty;
+
+    public bool CloneOverride { get; init; }
+
+    public bool CloneVirtual { get; init; }
 
     public CsSignature? Copy { get; init; }
 

@@ -36,11 +36,18 @@ internal sealed class SourcePrinter
     {
         var main = program.Main is { } type ? Qualified(type) : null;
         var declared = NameScope.Declarations(program);
-        return new Sources(main, [.. program.Files.Select(file => new SourcePrinter(new StringBuilder(), 0,
-            new NameScope(file.Declaration, declared)).PrintFile(file))]);
+        var children = program.Files.Select(file => file.Declaration).ToLookup(type => type.Type.Parent);
+        IEnumerable<CsDeclaration> descendants(CsNamed owner)
+        {
+            return children[owner].SelectMany(child => descendants(child.Type).Prepend(child));
+        }
+
+        return new Sources(main, [.. program.Files.Where(file => file.Declaration.Type.Parent is null)
+            .Select(file => new SourcePrinter(new StringBuilder(), 0,
+                new NameScope(file.Declaration, declared, descendants(file.Declaration.Type))).PrintFile(file, children))]);
     }
 
-    private SourceFile PrintFile(CsFile file)
+    private SourceFile PrintFile(CsFile file, ILookup<CsNamed?, CsDeclaration> children)
     {
         Line("#nullable enable annotations");
         var declaration = file.Declaration;
@@ -55,6 +62,14 @@ internal sealed class SourcePrinter
             Line($"namespace {Namespace(type.Namespace)};");
         }
 
+        Declaration(declaration, children);
+        var suffix = declaration.Arity == 0 ? "" : $"`{declaration.Arity}";
+        return new SourceFile(Qualified(type) + suffix + ".g.cs", file.Origin, source.ToString());
+    }
+
+    private void Declaration(CsDeclaration declaration, ILookup<CsNamed?, CsDeclaration> children)
+    {
+        var type = declaration.Type;
         Attributes(declaration.Attributes);
         if(declaration.ExplicitSize is { } size)
         {
@@ -71,9 +86,14 @@ internal sealed class SourcePrinter
         var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(type => Type(type)));
         var parameters = declaration.Arity == 0 ? "" : "<" + string.Join(", ", Enumerable.Range(0, declaration.Arity).Select(index => $"T{index}")) + ">";
         Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{parameters}{contracts}");
-        Braced(inner => inner.Members(declaration));
-        var suffix = declaration.Arity == 0 ? "" : $"`{declaration.Arity}";
-        return new SourceFile(Qualified(type) + suffix + ".g.cs", file.Origin, source.ToString());
+        Braced(inner =>
+        {
+            inner.Members(declaration);
+            foreach(var child in children[type])
+            {
+                inner.Declaration(child, children);
+            }
+        });
     }
 
     private void Members(CsDeclaration declaration)
@@ -117,9 +137,28 @@ internal sealed class SourcePrinter
         return readOnly ? "ref readonly " : reference ? "ref " : "";
     }
 
-    private string Parameters(IEnumerable<CsLocal> parameters)
+    private string Parameters(IEnumerable<CsLocal> parameters, CsSignature? signature = null)
     {
-        return string.Join(", ", parameters.SelectMany(local => local.Expanded).Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
+        var expanded = parameters.SelectMany(local => local.Expanded).ToArray();
+        string prefix(CsLocal local)
+        {
+            if(local.Passing == ArgumentPassing.Value && signature is not null)
+            {
+                if(signature.Extension && local == expanded[0])
+                {
+                    return "this ";
+                }
+
+                if(signature.Params && local == expanded[^1])
+                {
+                    return "params ";
+                }
+            }
+
+            return Prefix(local.Passing);
+        }
+
+        return string.Join(", ", expanded.Select(local => $"{prefix(local)}{Type(local.Type)} {Name(local)}"));
     }
 
     private static string Prefix(ArgumentPassing passing)
@@ -155,12 +194,17 @@ internal sealed class SourcePrinter
         }
 
         var signature = method.Signature;
-        var parameters = Parameters(method.Parameters);
+        var parameters = Parameters(method.Parameters, signature);
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
         var resultPrefix = ResultPrefix(signature.RefResult, signature.ReadonlyResult);
         var head = signature.Result is null ? Identifier(((CsNamed)signature.Owner).Name) : $"{resultPrefix}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
-        if(method.BinaryOperator is { } binary)
+        if(method.Operator is { } op)
+        {
+            head = op.Symbol is { } symbol ? $"{Type(signature.Result!)} operator {symbol}"
+                : $"{(op.Implicit ? "implicit" : "explicit")} operator {Type(signature.Result!)}";
+        }
+        else if(method.BinaryOperator is { } binary)
         {
             head = $"{Type(signature.Result!)} operator {Operator(binary)}";
         }
@@ -173,7 +217,7 @@ internal sealed class SourcePrinter
             head = $"implicit operator {Type(signature.Result!)}";
         }
 
-        var declaration = $"{access}{(method.Override ? "override " : "")}{(signature.Static ? "static " : "")}{(signature.Async && !method.Bodyless ? "async " : "")}{head}";
+        var declaration = $"{access}{(method.Virtual ? "virtual " : "")}{(method.Sealed ? "sealed " : "")}{(signature.Readonly ? "readonly " : "")}{(method.Override ? "override " : "")}{(signature.Static ? "static " : "")}{(signature.Async && !method.Bodyless ? "async " : "")}{head}";
         if(method.Bodyless)
         {
             var initial = method.Initial is null ? "" : $" = {Expression(method.Initial)};";

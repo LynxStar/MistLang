@@ -167,6 +167,23 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
             ? (index, tuple.ElementTypes.Count) : null;
     }
 
+    public static Accessibility DeclaredAccess(DeclaredType type)
+    {
+        return ProgramAnalysis.Declarations.ModifiersOf(type)?.Accessibility ?? Accessibility.Public;
+    }
+
+    public Func<Method, bool> ReadonlyReceivers()
+    {
+        var inference = new ReadonlyInference(flowGraphs);
+        return method => method switch
+        {
+            MemberBody { Origin: Property property } => inference.IsReadonlyGetter(property),
+            MemberBody { Origin: Indexer indexer } => inference.IsReadonlyGetter(indexer),
+            MemberBody => false,
+            _ => inference.IsReadonly(method),
+        };
+    }
+
     public static Accessibility TypeAccess(IMistType type)
     {
         return ProgramAnalysis.Declarations.Effective(type) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;

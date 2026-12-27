@@ -47,9 +47,14 @@ internal sealed class ClosingNames
             || (entry is { Declaration.IsTopLevelProgram: true } && entry.Owner == item.Type);
     }
 
-    public CsNamed Declaration(ClosedType item, MethodKey? entry)
+    public CsNamed Declaration(ClosedType item, MethodKey? entry, CsNamed? parent = null)
     {
         var declaration = item.Declaration;
+        if(parent is not null && item.Type is not ConstructedType)
+        {
+            return new CsNamed(parent.Path, declaration.Name) { Parent = parent };
+        }
+
         if(!Generated(item, entry))
         {
             return new CsNamed(declaration.NamespaceName, declaration.Name);
@@ -63,7 +68,8 @@ internal sealed class ClosingNames
                 .Concat(item.Fields.Select(field => field.Declaration.Name)),
             _ => [],
         };
-        return Claim(item.Companion ? "" : declaration.NamespaceName, Describe(item.Type) + (item.Companion ? "Members" : ""), members.ToHashSet(StringComparer.Ordinal));
+        var scope = parent?.Path ?? (item.Companion ? "" : declaration.NamespaceName);
+        return Claim(scope, Describe(item.Type) + (item.Companion ? "Members" : ""), members.ToHashSet(StringComparer.Ordinal)) with { Parent = parent };
     }
 
     public CsNamed Carrier(IMistType type)

@@ -13,18 +13,21 @@ internal sealed class NameScope
 
     public ImmutableArray<CsNamed> Imports { get; }
 
-    public NameScope(CsDeclaration declaration, ImmutableHashSet<string> declared)
+    public NameScope(CsDeclaration declaration, ImmutableHashSet<string> declared, IEnumerable<CsDeclaration>? children = null)
     {
         this.declared = declared;
         scopes = [.. Enclosing(declaration.Type.Namespace)];
-        members = [.. declaration.Fields.Select(field => field.Name), .. declaration.Methods.Select(method => method.Signature.Name)];
-        var references = declaration.Methods.SelectMany(method => TreeWalk.Expressions(method.Body)).OfType<CsTypeName>();
+        var family = (children ?? []).Prepend(declaration).ToArray();
+        members = [.. family.SelectMany(type => type.Fields).Select(field => field.Name),
+            .. family.SelectMany(type => type.Methods).Select(method => method.Signature.Name),
+            .. family.Where(type => type.Type.Parent is not null).Select(type => type.Type.Name)];
+        var references = family.SelectMany(type => type.Methods).SelectMany(method => TreeWalk.Expressions(method.Body)).OfType<CsTypeName>();
         Imports = [.. references.Select(reference => reference.Type).OfType<CsNamed>().Distinct()
             .Where(type => type.Namespace is "System" or "System.Globalization" && Keyword(type) is null
                 && !scopes.Contains(type.Namespace + ".") && !members.Contains(type.Name)
                 && !scopes.Any(scope => declared.Contains(scope + type.Name)))
             .GroupBy(type => type.Name).Where(group => group.Count() == 1).Select(group => group.Single())
-            .OrderBy(FullName, StringComparer.Ordinal)];
+            .OrderBy(type => type.Path, StringComparer.Ordinal)];
     }
 
     public static ImmutableHashSet<string> Declarations(CsProgram program)
@@ -33,7 +36,7 @@ internal sealed class NameScope
         foreach(var file in program.Files)
         {
             var type = file.Declaration.Type;
-            _ = paths.Add(FullName(type));
+            _ = paths.Add(type.Path);
             foreach(var prefix in Enclosing(type.Namespace))
             {
                 if(prefix.Length > 0)
@@ -99,7 +102,7 @@ internal sealed class NameScope
             return type.Name;
         }
 
-        var path = FullName(type);
+        var path = type.Path;
         foreach(var prefix in scopes)
         {
             if(!path.StartsWith(prefix, StringComparison.Ordinal))
@@ -146,14 +149,9 @@ internal sealed class NameScope
         };
     }
 
-    private static string FullName(CsNamed type)
-    {
-        return type.Namespace.Length == 0 ? type.Name : $"{type.Namespace}.{type.Name}";
-    }
-
     public static string Qualified(CsNamed type)
     {
-        return Namespace(FullName(type));
+        return Namespace(type.Path);
     }
 
     public static string Identifier(string name)

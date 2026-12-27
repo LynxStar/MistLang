@@ -20,58 +20,6 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 internal sealed partial class TreeBuilder(Representation representation)
 {
     private readonly Dictionary<LoweredLocal, CsLocal> locals = [];
-    private readonly HashSet<MethodKey> sharedCalls = [.. SeparateBodies(representation).SelectMany(member => member.Body.References.Calls)];
-    private readonly ImmutableDictionary<(MemberType?, string), bool> copied = CopiedStorage(representation);
-
-    private static ImmutableDictionary<(MemberType?, string), bool> CopiedStorage(Representation representation)
-    {
-        var seen = ImmutableDictionary.CreateBuilder<(MemberType?, string), bool>();
-        void visit(LoweredBlock body, bool custom)
-        {
-            foreach(var step in StepWalk.Statements(body))
-            {
-                if(StepWalk.FunctionOf(StepWalk.OperationOf(step)) is { } function)
-                {
-                    visit(function.Block, custom);
-                }
-
-                foreach(var field in StepWalk.Operands(step).OfType<StaticPlace>().Select(place => place.Field).OfType<Field>())
-                {
-                    if(custom)
-                    {
-                        _ = seen.TryAdd((field.DeclaringType, field.Name), false);
-                    }
-                }
-
-                foreach(var place in StepWalk.Operands(step).OfType<MemberPlace>().Where(place => custom || place.Transfer))
-                {
-                    var key = place.Field is { } field ? (field.DeclaringType, field.Name) : (place.Property!.DeclaringType, place.Property.Name);
-                    var writes = step is Store store && store.Target == place && place.Transfer;
-                    seen[key] = writes || (seen.TryGetValue(key, out var initialized) && initialized);
-                }
-            }
-        }
-
-        foreach(var member in representation.Analysis.Program.Declarations.SelectMany(type => type.Members))
-        {
-            visit(member.Body.Block, SeparateBody(member));
-        }
-
-        return seen.ToImmutable();
-    }
-
-    private static IEnumerable<ClosedMember> SeparateBodies(Representation representation)
-    {
-        return representation.Analysis.Program.Declarations.SelectMany(type => type.Members)
-            .Where(SeparateBody);
-    }
-
-    private static bool SeparateBody(ClosedMember member)
-    {
-        return member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null }
-            or { IsDerivedClone: true } or { DeclaringType.DeclaringType: not null };
-    }
-
     public static CsProgram Build(WaitSafeProgram safe, IReadOnlyDictionary<DeclaredType, string> sources)
     {
         var layout = safe.Representation;
@@ -123,7 +71,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             var slots = type.Signatures.OrderBy(slot => slot.Signature.Key.DeclarationOrder).Select(slot => new CsMethod(Accessibility.Public, representation.Signatures[slot.Signature.Key],
                 Parameters(representation.Signatures[slot.Signature.Key]), null, new CsBlock([]),
                 Getter: slot.Signature.Key.Declaration is MemberBody { Origin: Property }, Bodyless: true));
-            var access = ProgramFacts.TypeAccess(type.Type);
+            var access = representation.Layouts[type.Type].Access;
             var view = new CsDeclaration(owner, access, CsKind.Interface, false, false, [], [], [.. slots, .. ViewFields(type, null)]);
             yield return new CsFile(FacadeTypeSelection.OriginOf(type.Declaration.Assembly), view);
             if(!type.InstantiatedView)
@@ -172,8 +120,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             stores.Add(StoreFile(type));
         }
 
-        var fields = type.Fields.Where(field => !dynamicSlots || !field.Declaration.Modifiers.IsStatic).Select(field => new CsField(FieldAccess(field.Declaration),
-            field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly && !copied.GetValueOrDefault((field.Declaration.DeclaringType, field.Declaration.Name)),
+        var fields = type.Fields.Where(field => !dynamicSlots || !field.Declaration.Modifiers.IsStatic).Select(field => new CsField(layout.Fields[field.Declaration].Access,
+            field.Declaration.Modifiers.IsStatic, layout.Fields[field.Declaration].Readonly,
             Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
             !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type))
         {
@@ -183,7 +131,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var methods = type.Members.Where(member => member.Signature.Key.Declaration is not Constructor { Modifiers.IsStatic: true })
             .Select(member => (member.Signature.Key, Method: MethodOf(member, type.Overrides)))
             .Concat(type.Bodyless.Select(item => (item.Signature.Key, Method: SignatureOf(item))))
-            .OrderBy(item => item.Key.DeclarationOrder).Select(item => item.Method)
+            .OrderBy(item => item.Key.DeclarationOrder).SelectMany(item => Surface(layout, item.Key, item.Method))
             .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
         if(layout.Default is { } initial)
         {
@@ -213,36 +161,24 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         methods = methods.Concat(type.Views.SelectMany(view => ViewFields(view, owner)));
-        var access = ProgramFacts.TypeAccess(type.Type);
+        var access = representation.Layouts[type.Type].Access;
         var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
             layout.Contracts, [.. fields], [.. methods])
-        { Attributes = layout.Attributes };
+        { Attributes = layout.Attributes, Readonly = layout.Readonly };
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), layout.Regions.IsEmpty ? declaration : Pack(declaration, layout));
     }
 
-    private Accessibility FieldAccess(Field field)
+    internal static bool SealedOverride(Method method, bool overrides)
     {
-        var access = field.Modifiers.Accessibility;
-        if((field.DeclaringType is StructType && access == Accessibility.Protected)
-            || (copied.ContainsKey((field.DeclaringType, field.Name))
-                && access is Accessibility.Private or Accessibility.Protected))
-        {
-            return Accessibility.Internal;
-        }
-
-        return access;
+        return overrides && method.Modifiers.IsSealed;
     }
 
     private CsMethod MethodOf(ClosedMember member, ImmutableHashSet<object> overrides)
     {
         var method = member.Signature.Key.Declaration;
         var signature = representation.Signatures[member.Signature.Key];
-        var access = method.Modifiers.Accessibility;
-        if(member.Signature.Key.Qualified || (sharedCalls.Contains(member.Signature.Key) && access is Accessibility.Private or Accessibility.Protected))
-        {
-            access = Accessibility.Internal;
-        }
-
+        var layout = representation.Layouts[member.Signature.Key.Owner];
+        var isOverride = method.IsDerivedClone ? layout.CloneOverride : overrides.Contains(method is MemberBody body ? body.Origin : method);
         var parameters = new List<CsLocal>();
         if(signature.Static && member.Body.Self is { } self)
         {
@@ -252,13 +188,17 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         parameters.AddRange(member.Body.Parameters.Select(Local));
-        var bodyTree = MemberBlock(member.Body, signature.Blocks);
-        return new CsMethod(access, signature, [.. parameters], null,
+        var bodyTree = MemberBlock(member.Body, signature.Blocks, signature.Readonly || layout.Readonly);
+        return new CsMethod(signature.Access, signature, [.. parameters], null,
             bodyTree, signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null },
-            Override: overrides.Contains(method is MemberBody body ? body.Origin : method));
+            Override: isOverride)
+        {
+            Virtual = method.IsDerivedClone && !isOverride && layout.CloneVirtual,
+            Sealed = SealedOverride(method, isOverride),
+        };
     }
 
-    private CsBlock MemberBlock(LoweredBody body, bool blocks)
+    private CsBlock MemberBlock(LoweredBody body, bool blocks, bool readOnly = false)
     {
         if(!CapturesOwnStorage(body))
         {
@@ -273,6 +213,11 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var shared = new CsLocal("receiver", representation.Types[self.Type], false);
         locals.Add(self, shared);
+        if(readOnly)
+        {
+            return new CsBlock([new CsDeclarationStatement(shared, new CsThis()), .. Block(body.Block, blocks).Statements]);
+        }
+
         var restore = new CsBlock([new CsAssign(new CsThis(), new CsVariable(shared))]);
         return new CsBlock([new CsDeclarationStatement(shared, new CsThis()), new CsTry(Block(body.Block, blocks), restore)]);
     }

@@ -161,13 +161,6 @@ internal static partial class TypeClasses
             && (contract.Assembly.Kind == MistAssemblyKind.Ambient || ClrSpelling.MetadataName(contract) is not null);
     }
 
-    public static bool FlatCopy(IMistType type)
-    {
-        return Unaliased(type) is ClassType { IsOwned: true, BaseType: null, DerivedClone: not null, SynthesizedDrop: null } owner
-            && !ProgramFacts.OwesRelease(type) && owner.FieldsList.All(field => field.Modifiers.IsStatic || IsPrimitive(field.Type))
-            && owner.PropertiesList.All(property => !property.UsesBackingField && property.Getter is not { IsAuto: true });
-    }
-
     public static IMistType Declaration(IMistType type)
     {
         return Unaliased(type) is ConstructedType constructed ? constructed.Definition : Unaliased(type);

@@ -6,6 +6,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -60,7 +61,7 @@ internal sealed record Representation(
             || (!method.Modifiers.IsStatic && method.DeclaringBlock is null && Holds(key.Owner) == Held.ByValue));
     }
 
-    public static Representation Choose(AnalyzedProgram analysis)
+    public static Representation Choose(AnalyzedProgram analysis, Func<Method, bool>? readOnly = null)
     {
         var program = analysis.Program;
         var types = new Dictionary<IMistType, CsType>(Defaultability.ClosingComparer);
@@ -86,10 +87,24 @@ internal sealed record Representation(
             return candidate;
         }
 
+        var declarations = ordered.ToDictionary(item => item.Type, Defaultability.ClosingComparer);
+        CsNamed declare(ClosedType item)
+        {
+            if(types.TryGetValue(item.Type, out var allocated))
+            {
+                return (CsNamed)allocated;
+            }
+
+            var parent = item.Enclosing is { } enclosing ? declare(declarations[enclosing]) : null;
+            var name = closingNames.Declaration(item, program.Entry, parent);
+            types.Add(item.Type, name);
+            return name;
+        }
+
         foreach(var item in ordered)
         {
             var declaration = item.Declaration;
-            var name = closingNames.Declaration(item, program.Entry);
+            var name = item.Companion ? closingNames.Declaration(item, program.Entry) : declare(item);
             _ = reserved.Add(name.Name);
             if(item.Companion)
             {
@@ -97,7 +112,6 @@ internal sealed record Representation(
                 continue;
             }
 
-            types.Add(item.Type, name);
             if(declaration is EnumType enumeration)
             {
                 reserved.UnionWith(enumeration.MembersList.Select(member => member.Name));
@@ -191,7 +205,8 @@ internal sealed record Representation(
         reserved.UnionWith(instances.Values.Select(instance => instance.Name));
         var stores = ordered.Where(item => item.Fields.Any(field => field.Declaration.Modifiers.IsStatic) && ValueClosings.Fields(item.Type).Any())
             .Select(item => (CsNamed)types[item.Type])
-            .ToImmutableDictionary(owner => owner, owner => closingNames.Claim(owner.Namespace, owner.Name + "__Storage"));
+            .ToImmutableDictionary(owner => owner, owner => closingNames.Claim(owner.Namespace, owner.Name + "__Storage") with { Parent = owner.Parent });
+        var access = new DeclarationAccess(program);
         var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)
             .Concat(type.Bodyless.Select(item => item.Signature))).Concat(program.Supplied);
         var signatures = methods.ToImmutableDictionary(signature => signature.Key, signature =>
@@ -200,7 +215,8 @@ internal sealed record Representation(
             var method = key.Declaration;
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
             var external = TypeClasses.NativeContract(key.Owner) || method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method is MemberBody { External: true };
-            var name = external ? method.Name
+            var extension = !external && method is not MemberBody && ProgramFacts.ExtensionReceiver(method) is not null && key.Retained.IsEmpty;
+            var name = external || extension ? method.Name
                 : copy || key.Qualified || !key.Retained.IsEmpty || !key.Arguments.IsEmpty || method is Operator or CastOperator
                 or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
@@ -224,6 +240,11 @@ internal sealed record Representation(
                 companion is not null || method.Modifiers.IsStatic || method.DeclaringBlock is not null,
                 [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
             {
+                Access = external ? method.Modifiers.Accessibility : access.Method(signature),
+                Readonly = !external && TypeClasses.Declaration(key.Owner) is StructType && method is not Constructor && !method.Modifiers.IsStatic
+                    && SignatureModifiers.ReadonlyReceiver(key, readOnly?.Invoke(method) ?? method.Modifiers.IsReadonly),
+                Extension = extension,
+                Params = !external && SignatureModifiers.Collection(signature),
                 External = external,
                 ExchangeBridge = exchange,
                 Blocks = blocks,
@@ -267,12 +288,22 @@ internal sealed record Representation(
             {
                 var layout = TypeLayout.Choose(type, typeOf, signatures, slots) with
                 {
+                    Access = type.Members.Any(member => signatures[member.Signature.Key] is { Extension: true, Access: Accessibility.Public })
+                        ? Accessibility.Public : DeclarationAccess.Type(type),
+                    Readonly = TypeLayout.ReadonlyType(type.Declaration),
+                    Operators = OperatorLayout.Choose(type, signatures),
+                    Fields = type.Fields.ToImmutableDictionary(field => field.Declaration, field => access.Storage(type, field)),
                     Default = DefaultConstructor.Choose(type, defaults[type.Type]),
                     Instance = instances.GetValueOrDefault(type.Type),
                 };
-                return typeOf(type.Type) is CsNamed owner && (TypeClasses.FlatCopy(type.Type)
-                    || (type.Declaration is ClassType && type.Members.Any(member => member.Signature.Key.Declaration.IsDerivedClone)))
-                    ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }
+                return typeOf(type.Type) is CsNamed owner && type.Declaration is ClassType declaration
+                    && type.Members.Any(member => member.Signature.Key.Declaration.IsDerivedClone)
+                    ? layout with
+                    {
+                        Copy = new CsSignature(owner, unique("Copy"), owner, false, []),
+                        CloneOverride = CloneSlot.Overrides(type.Table, signatures.ContainsKey),
+                        CloneVirtual = !declaration.Modifiers.IsSealed,
+                    }
                     : layout;
             }, Defaultability.ClosingComparer);
         return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures,
@@ -307,7 +338,7 @@ internal sealed record Representation(
         // An empty class needs no specialized members, so its CLR type can retain the observable generic identity.
         if(item.Type is not ConstructedType { TypeArguments.Count: > 0 } construction
             || item.Declaration is not ClassType { DeclaringType: null, BaseType: null, Modifiers.IsStatic: false, DeclaredAttributesList.Count: 0 } declaration
-            || item.IsView || !item.Views.IsEmpty || !item.Fields.IsEmpty || !item.Members.IsEmpty || !item.Signatures.IsEmpty || !item.Table.Contracts.IsEmpty
+            || item.Declaration.NestedTypes.Any() || item.IsView || !item.Views.IsEmpty || !item.Fields.IsEmpty || !item.Members.IsEmpty || !item.Signatures.IsEmpty || !item.Table.Contracts.IsEmpty
             || declaration.TypeParametersList.Count != construction.TypeArguments.Count
             || !construction.TypeArguments.All(argument => argument is ClassType or StructType { Modifiers.IsRef: false } && names.ContainsKey(argument)))
         {

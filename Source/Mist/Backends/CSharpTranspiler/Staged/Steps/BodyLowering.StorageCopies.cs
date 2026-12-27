@@ -9,11 +9,6 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private bool FlatCopy(IMistType type)
-    {
-        return TypeClasses.FlatCopy(type) && !ProgramFacts.NeedsDispatch(type, facts.Clones);
-    }
-
     private Operation CopyValue(CloneExpression clone, Operand value)
     {
         var plan = facts.Content.Of(clone).Runs;
@@ -24,11 +19,6 @@ internal sealed partial class BodyLowering
 
         Operation copy(Operand input)
         {
-            if(FlatCopy(input.Type))
-            {
-                return new Clone(clone, input);
-            }
-
             var target = ProgramFacts.Resolve(new MethodKey(selected, TypeClasses.Unaliased(input.Type), []), null);
             return new Call(clone, target, input, [], input.Type);
         }

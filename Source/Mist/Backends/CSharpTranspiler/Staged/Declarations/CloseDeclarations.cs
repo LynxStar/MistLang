@@ -160,6 +160,14 @@ internal sealed class CloseDeclarations(
             }
 
             signatures.Add(new SignatureOnly(signature, null));
+            if(!key.Arguments.IsEmpty)
+            {
+                foreach(var concrete in declarations.Values.ToArray())
+                {
+                    ReachImplementations(concrete.Table, key);
+                }
+            }
+
             return;
         }
 
@@ -285,6 +293,14 @@ internal sealed class CloseDeclarations(
         }
 
         declarations.Add(type, closed);
+        if(table.Bindings.Any(binding => binding.Slot.Declaration.TypeParametersList.Count > 0))
+        {
+            foreach(var slot in signatures.Select(item => item.Signature.Key).Where(key => !key.Arguments.IsEmpty).ToArray())
+            {
+                ReachImplementations(table, slot);
+            }
+        }
+
         foreach(var contract in table.Contracts)
         {
             Reach(contract);
@@ -306,6 +322,14 @@ internal sealed class CloseDeclarations(
         }
     }
 
+    private void ReachImplementations(MemberTable table, MethodKey slot)
+    {
+        foreach(var binding in table.Bindings.Where(binding => binding.Slot == (slot with { Arguments = [] })))
+        {
+            Reach(binding.Target with { Arguments = slot.Arguments });
+        }
+    }
+
     private void ReachMembers(MemberTable table)
     {
         foreach(var key in table.Methods)
@@ -318,21 +342,8 @@ internal sealed class CloseDeclarations(
     {
         if(declaration is AbstractType contract)
         {
-            if(contract.TypeParametersList.Count > 0)
-            {
-                throw new UnsupportedConstructException($"generic abstract {type.Name}");
-            }
-
-            if(census is null && (contract.MethodsList.Exists(CensusRoots.UnsupportedSlot)
-                || contract.PropertiesList.Exists(property => property.Modifiers.IsStatic)))
-            {
-                throw new UnsupportedConstructException($"static or generic slot on {type.Name}");
-            }
-
-            var slots = census is null
-                ? contract.MethodsList.Select(MethodKey.Plain).Concat(MemberTable.Getters(type, contract.PropertiesList, null))
-                : CensusRoots.Slots(type, contract, census);
-            return new MemberTable(type, null, [], [.. slots], [.. InheritedMembers.ContractsOf(contract, census)], []);
+            var slots = CensusRoots.Slots(type, contract, census);
+            return new MemberTable(type, null, [], [.. slots], [.. InheritedMembers.ContractsOf(type, census)], []);
         }
 
         if(declaration is not ConcreteType concrete)

@@ -34,9 +34,9 @@ internal sealed record MemberTable(
         var getters = Getters(owner, declaration.PropertiesList, census);
         var bindings = InheritedMembers.Bindings(parent, owner, answers);
         var indexers = declaration.IndexersList.Where(MemberBody.Supports).Select(indexer => MemberBody.Index(indexer, owner));
-        var methods = inherited.Concat(own).Concat(getters).Concat(indexers).Concat(bindings.Select(binding => binding.Target)).Distinct();
+        var methods = inherited.Concat(own).Concat(getters).Concat(indexers).Concat(bindings.Where(binding => binding.Slot.Declaration.TypeParametersList.Count == 0).Select(binding => binding.Target)).Distinct();
         return new MemberTable(owner, parent, [.. flattened?.Fields.Where(InheritedMembers.Inherited) ?? [], .. fields, .. ValueClosings.Fields(owner)],
-            [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
+            [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(owner, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
 
     public static IEnumerable<MethodKey> Getters(IMistType owner, IEnumerable<Property> properties, StagedCensus? census)

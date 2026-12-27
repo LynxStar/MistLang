@@ -111,9 +111,11 @@ internal sealed class ProgramFacts(Model model)
 
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
     {
+        var contract = selected.Declaration.DeclaringType as AbstractType;
+        var closing = contract is null ? null : MemberInheritance.ContractOf(selected.Owner, contract, selected.Contract);
         Method? binding()
         {
-            var slot = selected with { Owner = selected.Declaration.DeclaringType! };
+            var slot = new MethodKey(selected.Declaration, closing ?? contract!, []);
             return writer!.Bindings.FirstOrDefault(item => item.Slot == slot)?.Target.Declaration;
         }
 
@@ -123,8 +125,15 @@ internal sealed class ProgramFacts(Model model)
         {
             owner = DeclaringReceiver(owner, method.DeclaringType) ?? owner;
         }
+        else if(method.DeclaringType is AbstractType && TypeClasses.Declaration(owner) is AbstractType)
+        {
+            owner = closing ?? owner;
+        }
 
-        return new MethodKey(method, owner, selected.Arguments);
+        return new MethodKey(method, owner, selected.Arguments)
+        {
+            Contract = method.DeclaringType is AbstractType && TypeClasses.Declaration(owner) is ConcreteType ? closing as ConstructedType : null,
+        };
     }
 
     public static ArgumentPassing Transport(InputMode mode)

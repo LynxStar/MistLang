@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -24,60 +25,83 @@ internal static class MemberInheritance
         return !field.Modifiers.IsStatic;
     }
 
-    public static IEnumerable<IMistType> Contracts(MemberType declaration)
+    public static IEnumerable<IMistType> Contracts(IMistType owner)
     {
+        var declaration = (MemberType)PurityJudge.DefinitionOf(owner);
+        var closing = TypeSubstitution.ForReceiver(owner as ConstructedType);
         var concrete = declaration as ConcreteType;
         return declaration.BaseAbstractTypes.Where(type => type != concrete?.DerivedCloneConformance)
-            .Concat(concrete?.ConformancesList.Select(mapping => mapping.AbstractType) ?? []);
+            .Concat(concrete?.ConformancesList.Select(mapping => mapping.AbstractType) ?? [])
+            .Select(contract => closing.Apply(contract, interner: null));
     }
 
-    public static IEnumerable<T> Preferred<T>(IEnumerable<T> current, IEnumerable<T> inherited, Func<T, object> slot)
+    public static IEnumerable<T> Preferred<T, TSlot>(IEnumerable<T> current, IEnumerable<T> inherited, Func<T, TSlot> slot)
     {
-        return current.Concat(inherited).DistinctBy(slot, ReferenceEqualityComparer.Instance);
+        return current.Concat(inherited).DistinctBy(slot);
     }
 
-    public static IEnumerable<(object Slot, object? Target)> Answers(IMistType receiver, IEnumerable<AbstractType> inherited,
-        Func<MemberType, IEnumerable<AbstractType>>? contracts = null)
+    public static IMistType? ContractOf(IMistType receiver, AbstractType contract, IMistType? selected)
     {
-        contracts ??= type => Contracts(type).OfType<AbstractType>();
+        if(PurityJudge.DefinitionOf(receiver) == contract)
+        {
+            return receiver;
+        }
+
+        if(selected is not null && PurityJudge.DefinitionOf(selected) == contract)
+        {
+            return selected;
+        }
+
+        var reached = PurityJudge.DefinitionOf(receiver) is AbstractType
+            ? AbstractInheritance.Reached([receiver], null).Where(each => each.Definition == contract).Select(each => each.Type)
+            : QualifiedAnswers.Reached(receiver).Where(each => each.Abstract == contract).Select(each => each.Closing);
+        return reached.Distinct(Defaultability.ClosingComparer).Take(2).ToArray() is [var only] ? only : null;
+    }
+
+    public static IEnumerable<(IMistType Closing, object Slot, object? Target)> Answers(IMistType receiver, IEnumerable<IMistType> inherited,
+        Func<IMistType, IEnumerable<IMistType>>? contracts = null)
+    {
+        contracts ??= Contracts;
         var declaration = (ConcreteType)PurityJudge.DefinitionOf(receiver);
-        var roots = contracts(declaration).Concat(inherited).ToArray();
+        var roots = contracts(receiver).Concat(inherited).ToArray();
         if(roots.Length == 0)
         {
             yield break;
         }
 
+        var chain = TypeSubstitution.ForReceiver(receiver as ConstructedType);
         var fillers = ConformanceAnalyzer.Fillers(receiver).ToList();
-        var seen = new HashSet<AbstractType>();
+        var seen = new HashSet<IMistType>(Defaultability.ClosingComparer);
         foreach(var root in roots)
         {
-            var mapping = declaration.ConformancesList.Find(item => item.AbstractType == root);
+            var mapping = declaration.ConformancesList.Find(item => Defaultability.ClosingComparer.Equals(chain.Apply(item.AbstractType, null), root));
             foreach(var answer in bind(root, mapping))
             {
                 yield return answer;
             }
         }
 
-        IEnumerable<(object Slot, object? Target)> bind(AbstractType contract, ConformanceDeclaration? mapping)
+        IEnumerable<(IMistType Closing, object Slot, object? Target)> bind(IMistType closing, ConformanceDeclaration? mapping)
         {
-            if(!seen.Add(contract))
+            if(!seen.Add(closing) || PurityJudge.DefinitionOf(closing) is not AbstractType contract)
             {
                 yield break;
             }
 
-            foreach(var slot in contract.MethodsList)
+            var substitution = TypeSubstitution.ForReceiver(closing as ConstructedType);
+            foreach(var slot in contract.MethodsList.Where(method => !method.Modifiers.IsStatic))
             {
-                var answer = ConformanceAnswers.Method(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver, closing: contract);
-                yield return (slot, answer?.Member ?? (slot.Body is not null ? slot : null));
+                var answer = ConformanceAnswers.Method(slot, substitution, fillers, mapping, interner: null, receiver, closing);
+                yield return (closing, slot, answer?.Member ?? (slot.Body is not null ? slot : null));
             }
 
-            foreach(var slot in contract.PropertiesList)
+            foreach(var slot in contract.PropertiesList.Where(property => !property.Modifiers.IsStatic))
             {
-                var answer = ConformanceAnswers.Property(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: receiver, closing: contract);
-                yield return (slot, answer?.Member ?? slot);
+                var answer = ConformanceAnswers.Property(slot, substitution, fillers, mapping, interner: null, receiver: receiver, closing: closing);
+                yield return (closing, slot, answer?.Member ?? slot);
             }
 
-            foreach(var ancestor in contracts(contract))
+            foreach(var ancestor in contracts(closing))
             {
                 foreach(var answer in bind(ancestor, mapping))
                 {

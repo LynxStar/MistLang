@@ -25,6 +25,23 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
 {
     public CsSignature? Copy { get; init; }
 
+    private static IEnumerable<Forwarder> ForwardersFor(SlotBinding binding, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
+    {
+        if(binding.Slot.Declaration.TypeParametersList.Count == 0)
+        {
+            yield return new Forwarder(signatures[binding.Slot], signatures[binding.Target], binding.Slot.Declaration is MemberBody { Origin: Property });
+            yield break;
+        }
+
+        foreach(var (key, signature) in signatures)
+        {
+            if((key with { Arguments = [] }) == binding.Slot)
+            {
+                yield return new Forwarder(signature, signatures[binding.Target with { Arguments = key.Arguments }], false);
+            }
+        }
+    }
+
     public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
     {
         var kind = type.Declaration switch
@@ -47,8 +64,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
             conversions.Add(new BaseConversion((CsNamed)represent(ancestor.Owner), [.. fields.Select(field => field.Declaration.Name)]));
         }
 
-        var forwards = type.Table.Bindings.Select(binding => new Forwarder(signatures[binding.Slot], signatures[binding.Target],
-            binding.Slot.Declaration is MemberBody { Origin: Property }));
+        var forwards = type.Table.Bindings.SelectMany(binding => ForwardersFor(binding, signatures));
         var bases = type.Table.Contracts.Select(contract => (CsNamed)represent(contract));
         if(type.Declaration is ClassType { BaseType: { } parent })
         {

@@ -14,13 +14,13 @@ internal static class InheritedMembers
         return MemberInheritance.Inherited(field.Declaration);
     }
 
-    public static IEnumerable<AbstractType> ContractsOf(MemberType declaration, StagedCensus? census)
+    public static IEnumerable<IMistType> ContractsOf(IMistType declaration, StagedCensus? census)
     {
         foreach(var contract in MemberInheritance.Contracts(declaration))
         {
-            if(contract is AbstractType { IsSupplied: false } supported && supported.Assembly.HasMistSource)
+            if(TypeClasses.Declaration(contract) is AbstractType { IsSupplied: false } supported && supported.Assembly.HasMistSource)
             {
-                yield return supported;
+                yield return contract;
                 continue;
             }
 
@@ -42,25 +42,28 @@ internal static class InheritedMembers
 
     public static ImmutableArray<SlotBinding> Bindings(MemberTable? parent, IMistType owner, IEnumerable<SlotBinding> answers)
     {
-        var inherited = (parent?.Bindings ?? []).Select(binding => binding with { Target = binding.Target with { Owner = owner } });
-        return [.. MemberInheritance.Preferred(answers, inherited, binding => Origin(binding.Slot))];
+        var inherited = (parent?.Bindings ?? []).Select(binding => binding with
+        {
+            Target = TypeClasses.Declaration(owner) is ClassType ? binding.Target : binding.Target with { Owner = owner },
+        });
+        return [.. MemberInheritance.Preferred(answers, inherited, binding => binding.Slot)];
     }
 
     public static IEnumerable<SlotBinding> Answers(IMistType owner, MemberTable? parent, StagedCensus? census)
     {
-        var inherited = (parent?.Contracts ?? []).Cast<AbstractType>();
-        foreach(var (slot, target) in MemberInheritance.Answers(owner, inherited, type => ContractsOf(type, census)))
+        var inherited = parent?.Contracts ?? [];
+        foreach(var (closing, slot, target) in MemberInheritance.Answers(owner, inherited, type => ContractsOf(type, census)))
         {
             if(slot is Property property && target is Property getter)
             {
-                if(MemberTable.Getter(property.DeclaringType!, property, census) is { } source && MemberTable.Getter(owner, getter, census) is { } destination)
+                if(MemberTable.Getter(closing, property, census) is { } source && MemberTable.Getter(owner, getter, census) is { } destination)
                 {
-                    yield return new SlotBinding(source, ProgramFacts.Resolve(destination, null));
+                    yield return Bind(source, destination);
                 }
             }
             else if(target is Method method)
             {
-                yield return new SlotBinding(MethodKey.Plain((Method)slot), ProgramFacts.Resolve(new MethodKey(method, owner, []), null));
+                yield return Bind(new MethodKey((Method)slot, closing, []), new MethodKey(method, owner, []));
             }
             else
             {
@@ -74,6 +77,16 @@ internal static class InheritedMembers
                 census.Refuse(owner.FullyQualifiedName, name, StagedCensus.Origin(owner), reason);
             }
         }
+    }
+
+    private static SlotBinding Bind(MethodKey slot, MethodKey target)
+    {
+        if(target.Declaration.DeclaringType is AbstractType && slot.Owner is ConstructedType contract)
+        {
+            target = target with { Contract = contract };
+        }
+
+        return new SlotBinding(slot, ProgramFacts.Resolve(target, null));
     }
 
     public static MemberTable Writer(MemberTable table, Method method)

@@ -21,29 +21,11 @@ internal static class CensusRoots
         return units;
     }
 
-    public static bool UnsupportedSlot(Method method)
+    public static IEnumerable<MethodKey> Slots(IMistType type, AbstractType contract, StagedCensus? census)
     {
-        return method.Modifiers.IsStatic || method.TypeParametersList.Count > 0;
-    }
-
-    public static IEnumerable<MethodKey> Slots(IMistType type, AbstractType contract, StagedCensus census)
-    {
-        foreach(var method in contract.MethodsList)
+        foreach(var method in contract.MethodsList.Where(method => !method.Modifiers.IsStatic && method.TypeParametersList.Count == 0))
         {
-            var key = MethodKey.Plain(method);
-            if(UnsupportedSlot(method))
-            {
-                census.Refuse(type.FullyQualifiedName, StagedCensus.MemberName(key), StagedCensus.Origin(type), "static or generic slot");
-            }
-            else
-            {
-                yield return key;
-            }
-        }
-
-        foreach(var property in contract.PropertiesList.Where(property => property.Modifiers.IsStatic))
-        {
-            census.Refuse(type.FullyQualifiedName, property.Name, StagedCensus.Origin(type), "static or generic slot");
+            yield return new MethodKey(method, type, []);
         }
 
         foreach(var key in MemberTable.Getters(type, contract.PropertiesList.Where(property => !property.Modifiers.IsStatic), census))

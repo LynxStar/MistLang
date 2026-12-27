@@ -10,6 +10,8 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
 internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableArray<IMistType> Arguments)
 {
+    public ConstructedType? Contract { get; init; }
+
     private object Identity => Declaration is MemberBody body ? body.Origin : Declaration;
 
     public static MethodKey Plain(Method method)
@@ -21,6 +23,7 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
     {
         return other is not null && ReferenceEquals(Identity, other.Identity)
             && Defaultability.ClosingComparer.Equals(Owner, other.Owner)
+            && Defaultability.ClosingComparer.Equals(Contract, other.Contract)
             && Arguments.SequenceEqual(other.Arguments, Defaultability.ClosingComparer);
     }
 
@@ -29,6 +32,11 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
         var hash = new HashCode();
         hash.Add(Identity);
         hash.Add(Owner, Defaultability.ClosingComparer);
+        if(Contract is not null)
+        {
+            hash.Add(Contract, Defaultability.ClosingComparer);
+        }
+
         foreach(var argument in Arguments)
         {
             hash.Add(argument, Defaultability.ClosingComparer);
@@ -40,6 +48,7 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
     public ClosedSignature Close(MemberTable? writer = null, ValueClosings? values = null)
     {
         var closing = TypeSubstitution.ForReceiver((writer?.Owner ?? Owner) as ConstructedType)
+            .Extend(TypeSubstitution.ForReceiver(Contract))
             .Extend(TypeSubstitution.ForMethod(Declaration, Arguments));
         IMistType apply(IMistType type)
         {

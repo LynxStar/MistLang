@@ -42,7 +42,7 @@ internal sealed partial class BodyLowering
 
         var typeArguments = plan.TypeArguments.Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.EmptySpreads.Count > 0 || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
+        if(invocation.EmptySpreads.Count > 0 || invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
         }
@@ -90,6 +90,13 @@ internal sealed partial class BodyLowering
             () => ValueArguments(invocation, plan.TypeArguments, callee, typeArguments, extra));
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
         var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        if(selected.Declaration.DeclaringType is AbstractType contract)
+        {
+            var closing = invocation.DefaultClosing ?? callee.DefaultClosing ?? plan.Closing.EnclosingInstantiation(contract, null)
+                ?? facts.Closing.EnclosingInstantiation(contract, null);
+            selected = selected with { Contract = closing is null ? null : Close(closing) as ConstructedType };
+        }
+
         var target = ProgramFacts.Resolve(selected, OnSelf(receiver) ? facts.Writer : null);
         if(receiver is not null && gated.Remove(invocation, out var updates))
         {

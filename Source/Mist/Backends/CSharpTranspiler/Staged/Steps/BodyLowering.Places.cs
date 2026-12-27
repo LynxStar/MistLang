@@ -27,21 +27,14 @@ internal sealed partial class BodyLowering
 
         switch(source)
         {
-            case MemberAccessExpression or PropertyReferenceExpression or IndexExpression when plan.Access == Acquisition.Returned:
-                var alias = new LoweredLocal($"ref{++temporaries}", TypeOf(source), LoweredLocalKind.Temporary, source)
+            case MemberAccessExpression or PropertyReferenceExpression or IndexExpression or InvocationExpression when plan.Access == Acquisition.Returned:
+                var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(source), LoweredLocalKind.Temporary, source)
                 {
                     Passing = plan.IsReadonlyReference ? ArgumentPassing.ReadonlyReference : ArgumentPassing.Reference,
                 };
-                Emit(new Declare(source, alias, AccessorRead(plan, alias.Type, opened)));
-                return new LocalPlace(source, alias);
-
-            case InvocationExpression call when plan.Access == Acquisition.Returned:
-                var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(call), LoweredLocalKind.Temporary, call)
-                {
-                    Passing = plan.IsReadonlyReference ? ArgumentPassing.ReadonlyReference : ArgumentPassing.Reference,
-                };
-                Emit(new Declare(call, reference, LowerInvocation(call)));
-                return new LocalPlace(call, reference);
+                var read = source is InvocationExpression call ? LowerInvocation(call) : AccessorRead(plan, reference.Type, opened);
+                Emit(new Declare(source, reference, read));
+                return new LocalPlace(source, reference);
 
             case LocalReferenceExpression:
                 var whole = new LocalPlace(source, LocalOf(plan.Root.Binding!));

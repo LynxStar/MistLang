@@ -117,7 +117,7 @@ internal sealed partial class BodyLowering
         if(loans.TryGetValue(expression, out var loan))
         {
             Emit(new Store(expression, new LocalPlace(expression, loan), Hold(operation)));
-            Emit(new Store(expression, new LocalPlace(expression, flags[expression]), Answer(expression, true)));
+            Acquired(expression, expression);
             operation = new Copy(expression, new LocalValue(expression, loan));
         }
 
@@ -141,6 +141,43 @@ internal sealed partial class BodyLowering
 
         ApplyMarks(expression, marks);
         return operation;
+    }
+
+    private void Acquired(object origin, object owner)
+    {
+        Emit(new Store(origin, new LocalPlace(origin, flags[owner]), Answer(origin, true)));
+    }
+
+    private void ApplyGatedMarks(InvocationExpression invocation, Operand? receiver)
+    {
+        if(receiver is not null && gated.Remove(invocation, out var updates))
+        {
+            var present = Hold(new Test(invocation, TestKind.IsPresent, receiver, null, Truth));
+            Emit(new Branch(invocation, present, Scope(invocation, () => updates.ForEach(Emit)), null));
+        }
+    }
+
+    private void SwapFlags(SwapExpression swap)
+    {
+        var changes = new List<Store>();
+        foreach(var side in duties.SwappedAt(swap))
+        {
+            if(!flags.TryGetValue(side.Owner, out var target))
+            {
+                continue;
+            }
+
+            var held = side.Holding switch
+            {
+                { IsOwned: true } => Answer(swap, true),
+                { IsUnowned: true } => Answer(swap, false),
+                _ when side.Source is not null && flags.TryGetValue(side.Source, out var source) => Snapshot(new LocalValue(swap, source)),
+                _ => throw new UnsupportedConstructException("swap: source ownership unavailable"),
+            };
+            changes.Add(new Store(swap, new LocalPlace(swap, target), held));
+        }
+
+        changes.ForEach(Emit);
     }
 
     private void MarkOwnership(Expression expression, bool atArgument = false)
@@ -186,14 +223,18 @@ internal sealed partial class BodyLowering
     private void Assign(AssignmentExpression assignment, Place target, Operand value)
     {
         var flag = Filling(assignment);
-        if(duties.ReplacementOf(assignment) is not { } replacement)
+        void install(Operand incoming)
         {
-            Emit(new Store(assignment, target, value));
+            Emit(new Store(assignment, target, incoming));
             if(flag is not null)
             {
                 Emit(new Store(assignment, new LocalPlace(assignment, flag), Answer(assignment, true)));
             }
+        }
 
+        if(duties.ReplacementOf(assignment) is not { } replacement)
+        {
+            install(value);
             return;
         }
 
@@ -216,23 +257,16 @@ internal sealed partial class BodyLowering
                 Emit(new Branch(assignment, new LocalValue(assignment, guard), Scope(assignment, () => EndOld(assignment, target, replacement.TestPresence)), null));
             }
         });
-        var install = Scope(assignment, () =>
-        {
-            Emit(new Store(assignment, target, incoming));
-            if(flag is not null)
-            {
-                Emit(new Store(assignment, new LocalPlace(assignment, flag), Answer(assignment, true)));
-            }
-        });
+        var installation = Scope(assignment, () => install(incoming));
 
         if(replacement.InstallOnFailure)
         {
-            Emit(new OnExit(assignment, during, install));
+            Emit(new OnExit(assignment, during, installation));
         }
         else
         {
             Emit(during);
-            Emit(install);
+            Emit(installation);
         }
     }
 

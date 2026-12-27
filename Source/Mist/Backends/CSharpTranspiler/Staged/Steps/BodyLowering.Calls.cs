@@ -127,11 +127,7 @@ internal sealed partial class BodyLowering
         }
 
         var target = ProgramFacts.Invocation(selected, plan, OnSelf(receiver) ? facts.Writer : null);
-        if(receiver is not null && gated.Remove(invocation, out var updates))
-        {
-            var present = Hold(new Test(invocation, TestKind.IsPresent, receiver, null, Truth));
-            Emit(new Branch(invocation, present, Scope(invocation, () => updates.ForEach(Emit)), null));
-        }
+        ApplyGatedMarks(invocation, receiver);
 
         passed.AddRange(extra);
         if(holder is not null && !callee.IsSupplied)

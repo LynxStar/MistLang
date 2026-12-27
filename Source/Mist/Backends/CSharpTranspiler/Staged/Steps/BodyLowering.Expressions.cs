@@ -179,7 +179,7 @@ internal sealed partial class BodyLowering
             MemberAccessExpression { IsConditional: false, Member: TypeResult found } access
                 when(found.Slot ?? found.Type) is TypeParameter { IsDependent: true } slot =>
                 ReadSlot(access, Value(access.Receiver), slot),
-            MemberAccessExpression { MemberName: "Length" } length when TypeClasses.SequenceElement(TypeOf(length.Receiver)) is not null =>
+            MemberAccessExpression length when IsSequenceLength(length) =>
                 new ArrayLength(length, Value(length.Receiver), type),
             MemberAccessExpression access when ResultTypes.IsPayload(access.Member) =>
                 new Convert(access, ConvertKind.ResultValue, Value(access.Receiver), type),

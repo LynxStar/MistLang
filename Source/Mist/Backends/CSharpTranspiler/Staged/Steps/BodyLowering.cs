@@ -235,18 +235,17 @@ internal sealed partial class BodyLowering
 
     private IMistType TypeOf(Expression expression)
     {
-        if(expression is MemberAccessExpression access && facts.Content.PackLength(access) is not null)
-        {
-            return facts.Integer;
-        }
-
-        if(expression is MemberAccessExpression { MemberName: "Length", IsConditional: false } length
-            && TypeClasses.SequenceElement(Close(length.Receiver.Type)) is not null)
+        if(expression is MemberAccessExpression access && (facts.Content.PackLength(access) is not null || IsSequenceLength(access)))
         {
             return facts.Integer;
         }
 
         return expression is ThisExpression && self is not null ? self.Type : Close(expression.Type);
+    }
+
+    private bool IsSequenceLength(MemberAccessExpression access)
+    {
+        return access is { MemberName: "Length", IsConditional: false } && TypeClasses.SequenceElement(TypeOf(access.Receiver)) is not null;
     }
 
     private static bool OptionalUnionIsUnit(IMistType type)

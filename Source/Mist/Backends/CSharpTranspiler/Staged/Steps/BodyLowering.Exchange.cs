@@ -38,27 +38,4 @@ internal sealed partial class BodyLowering
             }
         }
     }
-
-    private void SwapFlags(SwapExpression swap)
-    {
-        var changes = new List<Store>();
-        foreach(var side in duties.SwappedAt(swap))
-        {
-            if(!flags.TryGetValue(side.Owner, out var target))
-            {
-                continue;
-            }
-
-            var held = side.Holding switch
-            {
-                { IsOwned: true } => Answer(swap, true),
-                { IsUnowned: true } => Answer(swap, false),
-                _ when side.Source is not null && flags.TryGetValue(side.Source, out var source) => Snapshot(new LocalValue(swap, source)),
-                _ => throw new UnsupportedConstructException("swap: source ownership unavailable"),
-            };
-            changes.Add(new Store(swap, new LocalPlace(swap, target), held));
-        }
-
-        changes.ForEach(Emit);
-    }
 }

@@ -54,7 +54,7 @@ internal sealed partial class BodyLowering
                 Emit(new Store(scope, place, Hold(Entering(scope.Value, type))));
                 if(release.IsOwed)
                 {
-                    Emit(new Store(scope, new LocalPlace(scope, flags[owner]), Answer(scope, true)));
+                    Acquired(scope, owner);
                 }
             });
         }

@@ -169,7 +169,7 @@ internal sealed partial class BodyLowering
             WithLoans(initial, lent, () =>
             {
                 Emit(new Store(declaration, place, Hold(Entering(initial, local.Type))));
-                Emit(new Store(declaration, new LocalPlace(declaration, flags[declaration.Local]), Answer(declaration, true)));
+                Acquired(declaration, declaration.Local);
             });
             return;
         }

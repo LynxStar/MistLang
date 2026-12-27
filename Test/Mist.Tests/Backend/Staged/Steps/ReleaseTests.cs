@@ -12,7 +12,7 @@ using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.Backend.Staged.Steps;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class ReleaseTests
 {
     private readonly LifetimeFragments f = new();
@@ -311,14 +311,18 @@ public sealed class ReleaseTests
     }
 
     [Fact]
-    public void TakingAFieldInstallsItsStorageDefaultAndReturnsThePreviousValue()
+    public void TakingAClassFieldInstallsAFreshDefaultAndReturnsThePreviousValue()
     {
         var take = new ReplaceExpression(Node(), LifetimeFragments.Ref(f.First), new DefaultExpression(Node(), f.Token), f.Token, isTake: true);
         var method = new Method("Take", f.Token, [], default) { DeclaringType = f.Holder, Body = Block(LifetimeFragments.Return(take)) };
 
         var steps = Lower(method, Plan());
 
-        Assert.True(steps is [Declare { Initial: StorageDefault }, Declare { Initial: Read }, Store, Return]);
-        Assert.Same(Assert.IsType<Declare>(steps[1]).Local, Assert.IsType<LocalValue>(Assert.IsType<Return>(steps[^1]).Value).Local);
+        Assert.True(steps is [
+            Declare { Initial: Construct { Type: var type }, Local: var fresh },
+            Declare { Initial: Read { Place: MemberPlace { Member: var read } }, Local: var previous },
+            Store { Target: MemberPlace { Member: var written }, Value: LocalValue installed },
+            Return { Value: LocalValue result }]
+            && type == f.Token && read == f.First && written == f.First && installed.Local == fresh && result.Local == previous);
     }
 }

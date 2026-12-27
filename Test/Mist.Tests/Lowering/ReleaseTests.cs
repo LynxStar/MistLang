@@ -292,7 +292,7 @@ public sealed class ReleaseTests
     }
 
     [Fact]
-    public void AClosedReferenceBorrowLendsAPrivateSlot()
+    public void ABorrowClosedOverAClassTakesTheReferenceByValue()
     {
         var token = LifetimeFragments.Owned("value", f.Token);
         var borrow = LifetimeFragments.Owned("loan", f.Open(), OwnershipKind.Borrowed);
@@ -305,8 +305,8 @@ public sealed class ReleaseTests
 
         var copy = Assert.IsType<Declare>(steps[0]);
         var argument = Assert.Single(Assert.IsType<Call>(Assert.IsType<Evaluate>(steps[1]).Operation).Arguments);
-        Assert.Equal(ArgumentPassing.Reference, argument.Passing);
-        Assert.Same(copy.Local, Assert.IsType<LocalPlace>(argument.Value).Local);
+        Assert.Equal(ArgumentPassing.Value, argument.Passing);
+        Assert.Same(copy.Local, Assert.IsType<LocalValue>(argument.Value).Local);
     }
 
     [Fact]

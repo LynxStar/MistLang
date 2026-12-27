@@ -59,7 +59,7 @@ internal sealed partial class BodyLowering
 
         if(ProgramFacts.Backing(from) is { } backing && TypeClasses.IsNumber(to))
         {
-            value = Hold(CopyCall(UnwrapKey(from, backing.Type), value, backing.Type, origin));
+            value = Unwrapped(value, from, backing.Type, origin);
             from = backing.Type;
         }
 

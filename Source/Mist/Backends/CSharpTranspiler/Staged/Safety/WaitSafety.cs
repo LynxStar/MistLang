@@ -63,7 +63,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
             throw new UnsupportedConstructException($"reference signature on a member that waits ({key.Declaration.Name})");
         }
 
-        if(body.Self is { } self && holds(self.Type) == Held.ByValue && Uses(body.Block).Any(operand => Parts(operand).Contains(self)))
+        if(body.Self is { } self && holds(self.Type) == Held.ByValue && Uses(body.Block).Any(operand => ReferencedLocals(operand).Contains(self)))
         {
             throw new UnsupportedConstructException($"a struct's own storage used by its member that waits ({key.Declaration.Name})");
         }
@@ -79,7 +79,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
             }
         }
 
-        _ = StepWalk.Walk(body, new Scope([.. entering], []), Visit, Enter);
+        StepWalk.Visit(body, new Scope([.. entering], []), Visit, Enter);
         foreach(var function in StepWalk.Functions(body))
         {
             _ = Survey(function.Block, function.Parameters.Concat(function.Captures));
@@ -112,13 +112,8 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         return new Scope([.. outer.Locals], following);
     }
 
-    private void Visit(LoweredStatement step, Scope scope, int? index)
+    private void Visit(LoweredStatement step, Scope scope, int i)
     {
-        if(index is not { } i)
-        {
-            return;
-        }
-
         scope.After = scope.Following[i + 1];
         if(step is Suspend wait)
         {
@@ -158,7 +153,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
             {
                 survivors.Add(new Survivor(operand, Keep(local)));
             }
-            else if(operand is Place and not LocalPlace && Parts(operand).All(scope.Contains))
+            else if(operand is Place and not LocalPlace && ReferencedLocals(operand).All(scope.Contains))
             {
                 survivors.Add(new Survivor(operand, Survival.Respelled));
             }
@@ -177,7 +172,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         return Survival.Kept;
     }
 
-    private static IEnumerable<LoweredLocal> Parts(Operand operand)
+    private static IEnumerable<LoweredLocal> ReferencedLocals(Operand operand)
     {
         return StepWalk.Parts(operand).Select(StepWalk.LocalOf).OfType<LoweredLocal>();
     }

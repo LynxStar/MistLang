@@ -53,12 +53,14 @@ internal sealed partial class BodyPaths
 
     private void Index(LoweredBlock block, bool ending)
     {
-        _ = StepWalk.Walk(block, new IndexScope(null, ending, null, []), IndexStep, Enter, Leave);
+        StepWalk.Visit(block, new IndexScope(null, ending, null, []), IndexStep, Enter, Leave);
     }
 
     private IndexScope Enter(IndexScope outer, LoweredStatement parent, LoweredBlock block)
     {
-        outer = outer with { Locals = declared[block] = [] };
+        var locals = new List<LoweredLocal>();
+        declared[block] = locals;
+        outer = outer with { Locals = locals };
         return parent switch
         {
             Branch { Condition: LocalValue { Local: { Kind: LoweredLocalKind.OwnershipFlag } flag } } branch when block == branch.Then =>
@@ -69,13 +71,8 @@ internal sealed partial class BodyPaths
         };
     }
 
-    private void IndexStep(LoweredStatement step, IndexScope scope, int? index)
+    private void IndexStep(LoweredStatement step, IndexScope scope, int index)
     {
-        if(index is null)
-        {
-            return;
-        }
-
         var (guard, ending, loopReads, locals) = scope;
         order[step] = order.Count;
         if(ending)
@@ -353,7 +350,7 @@ internal sealed partial class BodyPaths
             return ReferenceEquals(key, body.Self) && duties.OfReceiver() is { IsOwed: true } owned ? ExpectedHold(owned.IsGuarded, receiver) : null;
         }
 
-        if(key is LoweredLocal yield && yielded.Items.Contains(yield))
+        if(key is LoweredLocal yield && yielded.Contains(yield))
         {
             return new Expected(null, null, false);
         }

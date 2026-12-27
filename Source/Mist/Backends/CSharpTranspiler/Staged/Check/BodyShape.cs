@@ -46,7 +46,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
     private void Block(LoweredBlock block)
     {
-        _ = StepWalk.Walk(block, new Scope(block, 0, false), Step, static (outer, parent, inner) => parent switch
+        StepWalk.Visit(block, new Scope(block, 0, false), Step, static (outer, parent, inner) => parent switch
         {
             Loop => new Scope(inner, outer.Loops + 1, outer.Cleanup),
             Release => new Scope(inner, 0, true),
@@ -55,10 +55,10 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
         });
     }
 
-    private void Step(LoweredStatement step, Scope scope, int? index)
+    private void Step(LoweredStatement step, Scope scope, int i)
     {
         var (block, loops, cleanup) = scope;
-        if(index is { } i && i < block.Statements.Count - 1 && step is Return or Break or Continue or Unreachable)
+        if(i < block.Statements.Count - 1 && step is Return or Break or Continue or Unreachable)
         {
             report(BodyRule.StructuredExits, $"{block.Statements[i + 1].GetType().Name} follows {step.GetType().Name} in its block");
         }

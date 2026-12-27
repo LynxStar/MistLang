@@ -19,10 +19,22 @@ internal static class StepWalk
 
     public static LoweredBlock Rewrite(LoweredBlock block, Func<LoweredStatement, LoweredStatement> rewrite)
     {
-        return (LoweredBlock)Walk(block, rewrite, rewrite: rewrite);
+        return (LoweredBlock)Walk<object?>(block, null, rewrite: rewrite);
     }
 
-    public static LoweredStatement Walk<T>(LoweredStatement root, T scope,
+    public static void Visit<T>(LoweredBlock block, T scope, Action<LoweredStatement, T, int> visit,
+        Func<T, LoweredStatement, LoweredBlock, T>? enter = null, Action<T, LoweredStatement, T>? leave = null)
+    {
+        _ = Walk(block, scope, (step, current, index) =>
+        {
+            if(index is { } position)
+            {
+                visit(step, current, position);
+            }
+        }, enter, leave);
+    }
+
+    private static LoweredStatement Walk<T>(LoweredStatement root, T scope,
         Action<LoweredStatement, T, int?>? visit = null,
         Func<T, LoweredStatement, LoweredBlock, T>? enter = null,
         Action<T, LoweredStatement, T>? leave = null,

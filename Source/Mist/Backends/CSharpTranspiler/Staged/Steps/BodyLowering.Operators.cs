@@ -16,15 +16,16 @@ internal sealed partial class BodyLowering
         return TypeClasses.IsPrimitive(ProgramFacts.Backing(type)?.Type ?? type);
     }
 
-    private static MethodKey UnwrapKey(IMistType type, IMistType source)
+    private Operand Unwrapped(Operand operand, IMistType type, IMistType source, object? origin)
     {
-        return ProgramFacts.ToSource(type, source) ?? throw new UnsupportedConstructException("operator without a conversion to its intrinsic source");
+        var key = ProgramFacts.ToSource(type, source) ?? throw new UnsupportedConstructException("operator without a conversion to its intrinsic source");
+        return Hold(CopyCall(key, operand, source, origin));
     }
 
     private Operand Unwrapped(Operand operand, object? origin)
     {
         return ProgramFacts.Backing(operand.Type) is { } backing
-            ? Hold(CopyCall(UnwrapKey(operand.Type, backing.Type), operand, backing.Type, origin)) : operand;
+            ? Unwrapped(operand, operand.Type, backing.Type, origin) : operand;
     }
 
     private Operation Wrapped(Expression origin, IMistType type, Func<IMistType, Operation> operation)

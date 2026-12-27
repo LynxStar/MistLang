@@ -68,6 +68,33 @@ public sealed class DeclaredLayoutTests
     }
 
     [Fact]
+    public void GenericForwardersFollowTheReachedSlotsEvenWhenSignaturesArriveInReverse()
+    {
+        var owner = Class("Reader");
+        var contract = new AbstractType("Source", "Probe", null, null, null);
+        var method = new Method("Read", owner, [], default) { DeclaringType = contract };
+        method.TypeParametersList.Add(new TypeParameter("T", 0, new(null), null));
+        var slot = MethodKey.Plain(method);
+        var target = MethodKey.Plain(new Method("Read", owner, [], default) { DeclaringType = owner });
+        var table = new MemberTable(owner, null, [], [], [], [new SlotBinding(slot, target)]);
+        var closed = new ClosedType(owner, owner, table, [], []);
+        var first = slot with { Arguments = [Class("Left")] };
+        var second = slot with { Arguments = [Class("Right")] };
+        var type = new CsNamed("Probe", "Reader");
+        var signatures = new Dictionary<MethodKey, CsSignature>
+        {
+            [second] = new(type, "Second", type, false, []),
+            [first] = new(type, "First", type, false, []),
+            [target with { Arguments = second.Arguments }] = new(type, "Right", type, false, []),
+            [target with { Arguments = first.Arguments }] = new(type, "Left", type, false, []),
+        };
+
+        var layout = TypeLayout.Choose(closed, _ => type, signatures, new[] { first, second }.ToLookup(key => key.Owner));
+
+        Assert.Equal([("First", "Left"), ("Second", "Right")], layout.Forwarders.Select(item => (item.Slot.Name, item.Target.Name)));
+    }
+
+    [Fact]
     public void ARefStructKeepsStackStorageAndItsDeclarationModifier()
     {
         var stack = Struct("Stack");

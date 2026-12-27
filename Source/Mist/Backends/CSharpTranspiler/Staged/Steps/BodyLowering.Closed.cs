@@ -34,7 +34,7 @@ internal sealed partial class BodyLowering
 
     private void CheckClosed(LoweredBlock block)
     {
-        _ = StepWalk.Walk(block, this, static (step, lowering, _) => lowering.CheckStep(step));
+        StepWalk.Visit(block, this, static (step, lowering, _) => lowering.CheckStep(step));
     }
 
     private void CheckStep(LoweredStatement statement)

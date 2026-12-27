@@ -15,7 +15,8 @@ internal static class ConversionFacts
     {
         return source is LiteralExpression or UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression }
             && TypeClasses.IsInteger(from) && TypeClasses.IsInteger(to)
-            && ConstantConversion.IntegerConstant((Expression)source) is { } number && ConstantConversion.Fits(number, from, to);
+            && (ValueConversions.Direct(from, to) is ValueConversion.Retype or ValueConversion.Widen
+                || (ConstantConversion.IntegerConstant((Expression)source) is { } number && ConstantConversion.Fits(number, from, to)));
     }
 
     public static List<(ConvertKind Kind, IMistType To)>? Route(CloneDerivation clones, IMistType from, IMistType to)

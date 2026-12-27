@@ -13,6 +13,11 @@ internal sealed class ReachOrder<T>(IEqualityComparer<T>? comparer = null)
 
     public IReadOnlyList<T> Items => items;
 
+    public bool Contains(T value)
+    {
+        return seen.Contains(value);
+    }
+
     public bool Add(T value)
     {
         if(!seen.Add(value))

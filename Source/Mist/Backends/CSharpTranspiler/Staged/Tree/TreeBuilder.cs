@@ -34,7 +34,10 @@ internal sealed partial class TreeBuilder(Representation representation)
         var builder = new TreeBuilder(layout);
         var program = layout.Analysis.Program;
         var main = program.Entry is { } entry ? (CsNamed)layout.Signatures[entry].Owner : null;
-        var files = program.Declarations.Select(builder.FileOf).ToList();
+        var definitions = new HashSet<DeclaredType>();
+        var files = program.Declarations
+            .Where(type => layout.Types[type.Type] is not CsConstructed || definitions.Add(type.Declaration))
+            .Select(builder.FileOf).ToList();
         if(builder.contexts.Count > 0)
         {
             files.Add(builder.ContextFile());
@@ -53,6 +56,15 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         var modifiers = ((MemberType)declared).Modifiers;
+        if(representation.Types[type.Type] is CsConstructed generic)
+        {
+            var empty = new CsDeclaration(generic.Definition, modifiers.Accessibility, CsKind.Class, false, modifiers.IsSealed, [], [], [])
+            {
+                Arity = generic.Arguments.Length,
+            };
+            return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), empty);
+        }
+
         var dynamicSlots = ValueClosings.Fields(type.Type).Any();
         if(dynamicSlots && type.Fields.Any(field => field.Declaration.Modifiers.IsStatic))
         {
@@ -61,9 +73,12 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var fields = type.Fields.Where(field => !dynamicSlots || !field.Declaration.Modifiers.IsStatic).Select(field => new CsField(FieldAccess(field.Declaration),
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
-            !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type)));
+            !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type))
+        {
+            Property = layout.Automatic.GetValueOrDefault(field.Declaration.Name),
+        });
         var owner = (CsNamed)representation.Types[type.Type];
-        var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) })
+        var methods = type.Members.Select(member => MethodOf(member, type.Overrides))
             .Concat(type.Signatures.Select(SignatureOf))
             .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
         if(layout.Default is { } initial)
@@ -100,7 +115,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         methods = methods.Concat(type.Views.SelectMany(view => ViewFields(view, owner)));
         var access = TypeAccess(declared, modifiers.Accessibility);
         var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, !type.IsView && modifiers.IsSealed,
-            layout.Contracts, [.. fields], [.. methods]);
+            layout.Contracts, [.. fields], [.. methods]) { Attributes = layout.Attributes };
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
     }
 
@@ -122,7 +137,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         return access;
     }
 
-    private CsMethod MethodOf(ClosedMember member)
+    private CsMethod MethodOf(ClosedMember member, ImmutableHashSet<object> overrides)
     {
         var method = member.Signature.Key.Declaration;
         if(CapturesOwnStorage(member.Body))
@@ -138,7 +153,8 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         return new CsMethod(access, signature, [.. member.Body.Parameters.Select(Local)], null,
-            Block(member.Body.Block), signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null });
+            Block(member.Body.Block), signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null },
+            Override: overrides.Contains(method is MemberBody body ? body.Origin : method));
     }
 
     internal static bool CapturesOwnStorage(LoweredBody body)
@@ -219,6 +235,9 @@ internal sealed partial class TreeBuilder(Representation representation)
             Call { Target.Declaration: { Modifiers.IsIntrinsic: true, Name: "Of" }, Arguments: [var input] } intrinsic
                 when TypeClasses.Is(intrinsic.Target.Owner, WellKnownTypes.Type) =>
                 new CsCall(new CsMember(Value(input.Value), "GetType"), []),
+            Call { Target.Declaration: { DeclaringBlock: { Assembly.Kind: MistAssemblyKind.Standard, ResolvedReceiverType: UnknownType },
+                Name: "ToString" or "GetHashCode" }, Arguments: [var receiver] } universal =>
+                new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),

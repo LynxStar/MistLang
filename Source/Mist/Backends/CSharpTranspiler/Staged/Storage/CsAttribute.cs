@@ -3,22 +3,34 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
-internal sealed record CsAttribute(CsType Type, ImmutableArray<CsExpression> Arguments)
+internal sealed record CsAttributeArray(CsType Element, ImmutableArray<CsExpression> Items) : CsExpression;
+
+internal sealed record CsAttribute(CsType Type, ImmutableArray<(string? Name, CsExpression Value)> Arguments)
 {
     public static CsAttribute Of(DeclaredAttribute attribute, Func<IMistType, CsType> represent)
     {
-        if(attribute.NamedArguments.Count != 0 || attribute.AttributeType is not ClassType { Assembly.Kind: MistAssemblyKind.Ambient })
+        CsExpression argument(Expression expression)
         {
-            throw new UnsupportedConstructException($"method attribute {attribute.AttributeType.Name}");
+            return expression switch
+            {
+                TypeLiteralExpression type => new CsTypeOf(represent(type.ReferencedType)),
+                ArrayLiteralExpression array => new CsAttributeArray(represent(array.ElementType), [.. array.Elements.Select(argument)]),
+                MemberAccessExpression { Member: EnumMemberResult member } =>
+                    new CsMember(new CsTypeName(represent(member.DeclaringType)), member.Member.Name),
+                BinaryExpression { OperatorKind: BinaryOperatorKind.BitwiseOr } flags =>
+                    new CsBinary(CsBinaryKind.BitwiseOr, argument(flags.Left), argument(flags.Right)),
+                _ when ProgramFacts.Constant(expression) is { } value => new CsLiteral(value, represent(expression.Type)),
+                _ => throw new UnsupportedConstructException($"argument {expression.GetType().Name} of attribute {attribute.AttributeType.Name}"),
+            };
         }
 
-        var arguments = attribute.PositionalArguments.Select(argument =>
-            ProgramFacts.Constant(argument) is { } value ? new CsLiteral(value, represent(argument.Type))
-                : throw new UnsupportedConstructException($"argument of method attribute {attribute.AttributeType.Name}"));
-        return new CsAttribute(represent(attribute.AttributeType), [.. arguments]);
+        return new CsAttribute(represent(attribute.AttributeType),
+            [.. attribute.PositionalArguments.Select(value => ((string?)null, argument(value))),
+                .. attribute.NamedArguments.Select(pair => ((string?)pair.Name, argument(pair.Value)))]);
     }
 }

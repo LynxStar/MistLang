@@ -21,7 +21,7 @@ internal sealed record ClosedType(IMistType Type, DeclaredType Declaration, Memb
 
     public EnumDefinition? Enumeration { get; init; }
 
-    public ImmutableHashSet<Method> Overrides { get; init; } = [];
+    public ImmutableHashSet<object> Overrides { get; init; } = [];
 
     public ImmutableArray<ClosedField> Fields => Table.Fields;
 }

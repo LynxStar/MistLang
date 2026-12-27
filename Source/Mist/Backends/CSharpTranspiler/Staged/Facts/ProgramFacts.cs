@@ -20,9 +20,9 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal sealed class ProgramFacts(Model model, SlotRefinements? refinements = null)
 {
-    public IEnumerable<Method> Overrides(ConcreteType type)
+    public IEnumerable<object> Overrides(ConcreteType type)
     {
-        return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member).OfType<Method>();
+        return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member);
     }
 
     public (BodyContent Content, ReleaseDuties Duties) Read(Method method, Block body, TypeSubstitution closing, object? owner)

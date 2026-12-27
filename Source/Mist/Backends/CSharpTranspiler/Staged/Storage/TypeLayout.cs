@@ -21,9 +21,15 @@ internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Gett
 
 internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
 
+internal sealed record AutomaticProperty(bool Setter, ImmutableArray<CsAttribute> Attributes);
+
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
 {
+    public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
+
+    public ImmutableDictionary<string, AutomaticProperty> Automatic { get; init; } = ImmutableDictionary<string, AutomaticProperty>.Empty;
+
     public DefaultConstructor? Default { get; init; }
 
     public EnumMember? EnumDefault { get; init; }
@@ -122,6 +128,16 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             bases = bases.Prepend(represent(type.Table.Base?.Owner ?? parent));
         }
 
-        return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable()) { Backing = ProgramFacts.Backing(type.Type)?.Name };
+        var member = (MemberType)type.Declaration;
+        var automatic = member.PropertiesList.Where(property => member is ClassType && property is
+            { Getter.IsAuto: true, Setter: null or { IsAuto: true }, Modifiers.IsStatic: false, Modifiers.Accessibility: Accessibility.Public }
+            && (member.Assembly.Kind == MistAssemblyKind.Reference || property.DeclaredAttributesList.Count > 0));
+        return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable())
+        {
+            Backing = ProgramFacts.Backing(type.Type)?.Name,
+            Attributes = [.. member.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))],
+            Automatic = automatic.ToImmutableDictionary(property => property.Name, property => new AutomaticProperty(
+                property.Setter is not null, [.. property.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))])),
+        };
     }
 }

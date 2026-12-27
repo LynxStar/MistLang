@@ -72,7 +72,7 @@ internal sealed partial class TreeBuilder
 
         var wrapper = new EnumWrapper(owner, payload, definition);
         return new CsFile(origin, new CsDeclaration(owner, access, CsKind.Struct, false, false, [],
-            [.. wrapper.Fields(initial)], [.. type.Members.Select(MethodOf), .. wrapper.Methods()])
+            [.. wrapper.Fields(initial)], [.. type.Members.Select(member => MethodOf(member, type.Overrides)), .. wrapper.Methods()])
         { Readonly = true });
     }
 

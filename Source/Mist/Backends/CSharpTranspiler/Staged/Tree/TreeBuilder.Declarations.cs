@@ -36,7 +36,8 @@ internal sealed partial class TreeBuilder
                 ? Stored((CsNamed)signature.Owner, property.Name, keys.Select(key => new CsVariable(key)))
                 : new CsMember(receiver, property.Name);
             CsStatement action = body.SetterFor is null ? new CsReturn(storage) : new CsAssign(storage, new CsVariable(parameters[0]));
-            return new CsMethod(body.Modifiers.Accessibility, signature, parameters, null, new CsBlock([action]), Getter: body.SetterFor is null && parameters.IsEmpty);
+            var access = representation.Layouts[key.Owner].Automatic.ContainsKey(property.Name) ? Accessibility.Internal : body.Modifiers.Accessibility;
+            return new CsMethod(access, signature, parameters, null, new CsBlock([action]), Getter: body.SetterFor is null && parameters.IsEmpty);
         }
 
         var initial = member.Initializer is { } initializer ? new CsCall(Target(initializer, null), []) : null;

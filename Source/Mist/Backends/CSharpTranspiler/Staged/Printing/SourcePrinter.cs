@@ -48,6 +48,7 @@ internal sealed class SourcePrinter
             Line($"namespace {Namespace(type.Namespace)};");
         }
 
+        Attributes(declaration.Attributes);
         if(declaration.ExplicitSize is { } size)
         {
             Line($"[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Explicit, Size = {size})]");
@@ -61,7 +62,8 @@ internal sealed class SourcePrinter
         var modifier = declaration.Readonly ? "readonly " : declaration.Static ? "static " : declaration.Sealed && declaration.Kind == CsKind.Class ? "sealed " : "";
         var kind = declaration.Kind == CsKind.RefStruct ? "ref struct" : declaration.Kind.ToString().ToLowerInvariant();
         var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(Type));
-        Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{contracts}");
+        var parameters = declaration.Arity == 0 ? "" : "<" + string.Join(", ", Enumerable.Range(0, declaration.Arity).Select(index => $"T{index}")) + ">";
+        Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{parameters}{contracts}");
         Open();
         foreach(var field in declaration.Fields)
         {
@@ -78,7 +80,17 @@ internal sealed class SourcePrinter
 
             var storage = (field.Static ? "static " : "") + (field.Readonly ? "readonly " : "");
             var initial = field.Initial is null ? "" : $" = {Expression(field.Initial)}";
-            Line($"{Access(field.Access)} {storage}{Type(field.Type)} {Identifier(field.Name)}{initial};");
+            var head = $"{Access(field.Access)} {storage}{Type(field.Type)} {Identifier(field.Name)}";
+            if(field.Property is { } property)
+            {
+                Attributes(property.Attributes);
+                var accessors = property.Setter ? "{ get; set; }" : "{ get; }";
+                Line($"{head} {accessors}{(field.Initial is null ? "" : initial + ";")}");
+            }
+            else
+            {
+                Line($"{head}{initial};");
+            }
         }
 
         foreach(var method in declaration.Methods)
@@ -87,7 +99,8 @@ internal sealed class SourcePrinter
         }
 
         Close();
-        return new SourceFile(Qualified(type) + ".g.cs", file.Origin, source.ToString());
+        var suffix = declaration.Arity == 0 ? "" : $"`{declaration.Arity}";
+        return new SourceFile(Qualified(type) + suffix + ".g.cs", file.Origin, source.ToString());
     }
 
     private static string Prefix(ArgumentPassing passing)
@@ -102,15 +115,22 @@ internal sealed class SourcePrinter
         };
     }
 
+    private void Attributes(ImmutableArray<CsAttribute> attributes)
+    {
+        foreach(var attribute in attributes)
+        {
+            var arguments = attribute.Arguments.Select(pair =>
+                (pair.Name is null ? "" : Identifier(pair.Name) + " = ") + Expression(pair.Value));
+            Line($"[{Type(attribute.Type)}({string.Join(", ", arguments)})]");
+        }
+    }
+
     private void Method(CsMethod method)
     {
         names.Clear();
         used.Clear();
         used.UnionWith(imports.Select(type => type.Name));
-        foreach(var attribute in method.Signature.Attributes)
-        {
-            Line($"[{Type(attribute.Type)}({Arguments(attribute.Arguments)})]");
-        }
+        Attributes(method.Signature.Attributes);
 
         if(method.JsonConstructor)
         {
@@ -263,6 +283,7 @@ internal sealed class SourcePrinter
             CsLambda lambda => Lambda(lambda),
             CsConditional conditional => $"({Expression(conditional.Condition)} ? {Expression(conditional.Then)} : {Expression(conditional.Else)})",
             CsChoose choice => $"({Expression(choice.Condition)} ? ref {Expression(choice.Then)} : ref {Expression(choice.Else)})",
+            CsAttributeArray array => $"new {Type(array.Element)}[] {{ {Arguments(array.Items)} }}",
             CsTypeOf token => $"typeof({Type(token.Type)})",
             CsDefault missing => $"default({Type(missing.Type)})",
             CsIs test => $"({Expression(test.Value)} is {Type(test.Type)})",

@@ -25,6 +25,10 @@ internal sealed record CsDeclaration(
     CsNamed Type, Accessibility Access, CsKind Kind, bool Static, bool Sealed, ImmutableArray<CsType> Contracts,
     ImmutableArray<CsField> Fields, ImmutableArray<CsMethod> Methods)
 {
+    public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
+
+    public int Arity { get; init; }
+
     public int? ExplicitSize { get; init; }
 
     public bool Flags { get; init; }
@@ -34,6 +38,8 @@ internal sealed record CsDeclaration(
 
 internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial)
 {
+    public AutomaticProperty? Property { get; init; }
+
     public int? Offset { get; init; }
 }
 

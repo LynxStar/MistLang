@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -128,6 +127,14 @@ internal sealed record Representation(
             return analysis.WaitingFunctions.Contains(value) || ((TypeClasses.SequenceElement(value) ?? TypeClasses.Payload(value)) is { } part && yields(part));
         }
 
+        foreach(var item in program.Declarations)
+        {
+            if(SharedDefinition(item, types) is { } generic)
+            {
+                types[item.Type] = generic;
+            }
+        }
+
         foreach(var supplied in program.Supplied)
         {
             if(supplied.Parameters.Append(supplied.Result).Any(yields))
@@ -170,8 +177,7 @@ internal sealed record Representation(
             type =>
             {
                 var layout = TypeLayout.Choose(type, typeOf, signatures) with { Default = DefaultConstructor.Choose(type, defaults[type.Type]) };
-                var owner = (CsNamed)typeOf(type.Type);
-                return TypeClasses.FlatCopy(type.Type)
+                return typeOf(type.Type) is CsNamed owner && TypeClasses.FlatCopy(type.Type)
                     ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }
                     : layout;
             }, Defaultability.ClosingComparer);
@@ -180,6 +186,22 @@ internal sealed record Representation(
         {
             Carriers = carriers.ToImmutableDictionary(carriers.Comparer),
         };
+    }
+
+    internal static CsConstructed? SharedDefinition(ClosedType item, IReadOnlyDictionary<IMistType, CsType> names)
+    {
+        // An empty class needs no specialized members, so its CLR type can retain the observable generic identity.
+        if(item.Type is not ConstructedType { TypeArguments.Count: > 0 } construction
+            || item.Declaration is not ClassType { DeclaringType: null, BaseType: null, Modifiers.IsStatic: false, DeclaredAttributesList.Count: 0 } declaration
+            || item.IsView || !item.Views.IsEmpty || !item.Fields.IsEmpty || !item.Members.IsEmpty || !item.Signatures.IsEmpty || !item.Table.Contracts.IsEmpty
+            || declaration.TypeParametersList.Count != construction.TypeArguments.Count
+            || !construction.TypeArguments.All(argument => argument is ClassType or StructType { Modifiers.IsRef: false } && names.ContainsKey(argument)))
+        {
+            return null;
+        }
+
+        var definition = new CsNamed(declaration.NamespaceName, declaration.Name.Split('<')[0]);
+        return new CsConstructed(definition, [.. construction.TypeArguments.Select(argument => names[argument])]);
     }
 
     private static CsType ChooseType(IMistType type, Func<IMistType, CsType> represent)

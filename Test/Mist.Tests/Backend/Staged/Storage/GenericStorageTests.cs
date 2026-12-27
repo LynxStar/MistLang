@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -57,5 +59,41 @@ public sealed class GenericStorageTests
 
         Assert.Same(source, Assert.Single(signature.Parameters));
         Assert.Same(target, signature.Result);
+    }
+
+    [Fact]
+    public void OnlyAnEmptyClosingCanShareTheClrDefinition()
+    {
+        var owner = HandBuiltModel.Class("Tag<>");
+        owner.TypeParametersList.Add(new TypeParameter("T", 0, new(null), owner));
+        var argument = HandBuiltModel.Class("Item");
+        var type = new ConstructedType(owner, [argument]);
+        var table = new MemberTable(type, null, [], [], [], []);
+        var closed = new ClosedType(type, owner, table, [], []);
+        var item = new CsNamed("Probe", "Item");
+        var names = new Dictionary<IMistType, CsType> { [argument] = item };
+
+        var shared = Assert.IsType<CsConstructed>(Representation.SharedDefinition(closed, names));
+
+        Assert.Equal(new CsNamed("Probe", "Tag"), shared.Definition);
+        Assert.Same(item, Assert.Single(shared.Arguments));
+        Assert.Null(Representation.SharedDefinition(closed with { IsView = true }, names));
+        var field = new ClosedField(new Field("item", argument, default, default), argument, null);
+        Assert.Null(Representation.SharedDefinition(closed with { Table = table with { Fields = [field] } }, names));
+    }
+
+    [Fact]
+    public void ATypeArgumentInAnAttributeNamesTheRepresentedType()
+    {
+        var target = HandBuiltModel.Class("Converter");
+        var literal = new TypeLiteralExpression(HandBuiltModel.Node(), target, HandBuiltModel.Class("Type"));
+        var attribute = new DeclaredAttribute(HandBuiltModel.Node(), HandBuiltModel.Class("Mark"), [literal], [("Other", literal)]);
+        var converter = new CsNamed("Example", "Converter");
+
+        var result = CsAttribute.Of(attribute, type => type == target ? converter : new CsNamed("Example", "Mark"));
+
+        Assert.Null(result.Arguments[0].Name);
+        Assert.Equal("Other", result.Arguments[1].Name);
+        Assert.All(result.Arguments, pair => Assert.Same(converter, Assert.IsType<CsTypeOf>(pair.Value).Type));
     }
 }

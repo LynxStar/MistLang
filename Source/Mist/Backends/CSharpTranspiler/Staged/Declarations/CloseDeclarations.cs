@@ -12,7 +12,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Declarations;
 internal sealed partial class CloseDeclarations(
     Func<ClosedSignature, LoweredBody> lower,
     StagedCensus? census = null,
-    Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<Method>>? overrides = null,
+    Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<object>>? overrides = null,
     ValueClosings? closings = null, IMistType? unit = null)
 {
     private readonly ValueClosings values = closings ?? new();
@@ -343,13 +343,18 @@ internal sealed partial class CloseDeclarations(
             closed = closed with { IsView = true };
         }
 
-        if(declaration is ClassType { BaseType: { Assembly.Kind: MistAssemblyKind.Ambient } parent } derived)
+        if(declaration is ClassType { BaseType: { } parent } derived && TypeClasses.Declaration(parent).Assembly.Kind == MistAssemblyKind.Ambient)
         {
             Reach(parent);
             closed = closed with { Overrides = [.. overrides?.Invoke(derived) ?? []] };
         }
 
         declarations.Add(type, closed);
+        foreach(var attribute in declaration.DeclaredAttributesList)
+        {
+            Reach(attribute.AttributeType);
+        }
+
         foreach(var view in Views(closed).ToArray())
         {
             foreach(var slot in signatures.Where(slot => Defaultability.ClosingComparer.Equals(slot.Signature.Key.Owner, view.Type)).ToArray())
@@ -391,7 +396,8 @@ internal sealed partial class CloseDeclarations(
             }
         }
 
-        if(declaration is AbstractType || table.Base is not null || !table.Contracts.IsEmpty)
+        if(declaration is AbstractType || table.Base is not null || !table.Contracts.IsEmpty
+            || type is ClassType { Assembly.Kind: MistAssemblyKind.Reference })
         {
             ReachMembers(table);
         }

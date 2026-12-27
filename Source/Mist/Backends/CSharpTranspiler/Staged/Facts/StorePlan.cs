@@ -71,7 +71,6 @@ internal sealed partial class BodyContent
 
     public object? FilledSlot(AssignmentExpression assignment)
     {
-        return new FlowStep(FlowStepKind.Evaluate, assignment).Content(content).Writes
-            .FirstOrDefault(write => write.Kind is WriteKind.Assign or WriteKind.TakeDestination or WriteKind.Coalescing)?.Destination.ReceiverSlot;
+        return content.FilledSlot(assignment);
     }
 }

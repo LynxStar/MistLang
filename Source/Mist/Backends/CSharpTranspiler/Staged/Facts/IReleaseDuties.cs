@@ -13,13 +13,6 @@ internal enum ReleaseWhen
     Guarded,
 }
 
-internal enum ConstructionState
-{
-    PathDependent,
-    Empty,
-    Constructed,
-}
-
 internal enum OwnershipState
 {
     Unknown,
@@ -32,37 +25,21 @@ internal readonly record struct SwapSide(object Owner, object? Source, Ownership
 
 internal readonly record struct OwnershipMark(object Owner, bool Owned, InvocationExpression? Gate, bool Conditional);
 
-internal interface IReleaseDuties
+internal partial interface IReleaseDuties
 {
     IEnumerable<Field> ReplacedFields { get; }
 
     ReleaseWhen OfReceiver();
 
-    bool Holds(Parameter parameter, IMistType closed);
-
-    ReleaseWhen Of(Parameter parameter, IMistType closed);
+    ReleaseWhen Of(Parameter parameter);
 
     OwnershipState EntryOf(Parameter parameter);
 
-    ReleaseWhen Of(LocalDeclarationStatement declaration, IMistType closed);
-
-    bool TaskUsed(LocalDeclarationStatement declaration);
-
-    bool FilledLate(LocalDeclarationStatement declaration);
-
-    bool EndsInStorage(IMistType type);
-
-    bool EndsStorage(IMistType type);
-
     IEnumerable<(InstanceStorage Slot, IMistType Type, ReleaseWhen Release)> OfStorage();
 
-    ReleaseWhen OfHeld(Expression operand, IMistType closed);
+    ReleaseWhen OfHeld(Expression operand);
 
-    bool EndsAtStatement(Expression value, IMistType closed);
-
-    bool Replaces(AssignmentExpression assignment, IMistType closed, out object? owner);
-
-    ConstructionState ConstructionBefore(AssignmentExpression assignment);
+    bool EndsAtStatement(Expression value);
 
     bool Lends(object? value);
 

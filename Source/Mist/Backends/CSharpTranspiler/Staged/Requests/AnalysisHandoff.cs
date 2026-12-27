@@ -20,7 +20,6 @@ internal sealed record BodyRequest(
     IMistType Truth,
     IMistType Integer,
     object? OwnedReceiver = null,
-    TemporaryOwners? Temporaries = null,
     IMistType? Unit = null,
     IMistType? Receiver = null,
     MemberTable? Writer = null)
@@ -39,7 +38,7 @@ internal sealed class AnalysisHandoff(Model model)
         var temporaries = Facts.Temporaries();
         var content = Facts.Content(body, closing);
         return new BodyRequest(method, body, closing, content, Facts.Duties(method, body, closing, owner, temporaries, content), model.Clones,
-            Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, temporaries, Required(WellKnownTypes.Void));
+            Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, Required(WellKnownTypes.Void));
     }
 
     private IMistType Required(WellKnownType type)

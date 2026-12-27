@@ -139,7 +139,7 @@ internal sealed partial class BodyPaths
 
     private void Yield(LoweredLocal local, bool ending)
     {
-        if(ending && (ProgramFacts.Releases(local.Type) || duties.EndsInStorage(local.Type)))
+        if(ending && duties.EndsYield(local.Type))
         {
             _ = yielded.Add(local);
         }
@@ -382,7 +382,6 @@ internal sealed partial class BodyPaths
 
     private Expected? ExpectedOf(Release release, object key)
     {
-        var type = release.Target.Type;
         if(request.OwnedReceiver is { } receiver && ReferenceEquals(release.Origin, receiver))
         {
             return ReferenceEquals(key, body.Self) ? Guarded(duties.OfReceiver(), receiver) : null;
@@ -402,19 +401,19 @@ internal sealed partial class BodyPaths
         switch(release.Origin)
         {
             case LocalDeclarationStatement declaration when ReferenceEquals(local.Origin, declaration.Local):
-                return Guarded(duties.Of(declaration, local.Type), declaration.Local);
+                return Guarded(duties.Local(declaration).When, declaration.Local);
 
             case Parameter parameter when ReferenceEquals(local.Origin, parameter):
-                return Guarded(duties.Of(parameter, local.Type), parameter);
+                return Guarded(duties.Of(parameter), parameter);
 
-            case AssignmentExpression assignment when duties.Replaces(assignment, type, out var replaced):
-                var flag = replaced is null || duties.ConstructionBefore(assignment) == ConstructionState.Constructed ? null : flags.GetValueOrDefault(replaced);
+            case AssignmentExpression assignment when duties.ReplacementOf(assignment) is { } replacement:
+                var flag = replacement is { Conditional: true, Owner: { } replaced } ? flags.GetValueOrDefault(replaced) : null;
                 return new Expected(null, flag, flag is not null);
 
-            case Expression expression when duties.OfHeld(expression, type) is var owed and not ReleaseWhen.None:
+            case Expression expression when duties.OfHeld(expression) is var owed and not ReleaseWhen.None:
                 return Guarded(owed, expression);
 
-            case Expression expression when duties.EndsAtStatement(expression, type):
+            case Expression expression when duties.EndsAtStatement(expression):
                 return new Expected(null, null, false);
 
             case Expression expression when duties.Lends(expression):
@@ -449,7 +448,7 @@ internal sealed partial class BodyPaths
 
         foreach(var parameter in body.Parameters)
         {
-            if(parameter.Origin is Parameter declaration && duties.Of(declaration, parameter.Type) != ReleaseWhen.None && !held.ContainsKey(parameter))
+            if(parameter.Origin is Parameter declaration && duties.Of(declaration) != ReleaseWhen.None && !held.ContainsKey(parameter))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"{parameter.Name} is never released");
             }
@@ -458,7 +457,7 @@ internal sealed partial class BodyPaths
         foreach(var declare in declarations)
         {
             if(declare is { Origin: LocalDeclarationStatement statement, Local: { Origin: LocalVariable variable } local }
-                && ReferenceEquals(statement.Local, variable) && duties.Of(statement, local.Type) != ReleaseWhen.None && !held.ContainsKey(local))
+                && ReferenceEquals(statement.Local, variable) && duties.Local(statement).When != ReleaseWhen.None && !held.ContainsKey(local))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"{local.Name} is never released");
             }

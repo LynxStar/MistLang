@@ -1,0 +1,98 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Flow;
+
+internal abstract record ValueEnding
+{
+    public sealed record Present(IMistType Payload) : ValueEnding;
+
+    public sealed record Await(IMistType Result, bool EndResult) : ValueEnding;
+
+    public sealed record Call(Method Drop, IMistType Result, bool EndResult, bool Recursive) : ValueEnding;
+
+    public sealed record Storage(ConcreteType Owner) : ValueEnding;
+}
+
+internal static class ValueEndings
+{
+    public static bool IsOwned(IMistType type, CloneDerivation clones)
+    {
+        var value = OwnedTypes.Unwrapped(type);
+        return OptionalUnion.InnerType(value) is { } payload ? OwesRelease(payload)
+            : !TaskResult.Awaits(value) && (OwnedTypes.DisciplineOf(value) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(value, clones));
+    }
+
+    public static bool OwesRelease(IMistType type)
+    {
+        return OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+    }
+
+    public static bool IsRelevant(IMistType type)
+    {
+        return OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant;
+    }
+
+    public static bool Releases(IMistType type)
+    {
+        var value = OwnedTypes.Unwrapped(type);
+        return OptionalUnion.InnerType(value) is { } payload ? Releases(payload) : TaskResult.IsTask(value) || OwesRelease(value);
+    }
+
+    public static ValueEnding? Action(IMistType type, Func<ConcreteType, bool>? synthesizes)
+    {
+        var value = OwnedTypes.Unwrapped(type);
+        if(OptionalUnion.InnerType(value) is { } payload)
+        {
+            return new ValueEnding.Present(payload);
+        }
+
+        if(TaskResult.Of(value) is { } awaited)
+        {
+            return new ValueEnding.Await(awaited, Releases(awaited));
+        }
+
+        if(FlowContent.DropOf(value) is { } drop)
+        {
+            var result = ResultOf(value, drop);
+            return new ValueEnding.Call(drop, result, Releases(result), Recurs(value, result));
+        }
+
+        return PurityJudge.DefinitionOf(value) is ConcreteType declared && synthesizes?.Invoke(declared) == true
+            ? new ValueEnding.Storage(declared) : null;
+    }
+
+    private static IMistType ResultOf(IMistType receiver, Method drop)
+    {
+        return TypeSubstitution.ForReceiver(receiver as ConstructedType).Apply(drop.ReturnType, interner: null);
+    }
+
+    private static bool Recurs(IMistType start, IMistType result)
+    {
+        var seen = new HashSet<IMistType>(Defaultability.ClosingComparer);
+        var next = OwnedTypes.Unwrapped(result);
+        while(Releases(next) && seen.Add(next))
+        {
+            if(Defaultability.ClosingComparer.Equals(next, start))
+            {
+                return true;
+            }
+
+            var yielded = OptionalUnion.InnerType(next) ?? TaskResult.Of(next)
+                ?? (FlowContent.DropOf(next) is { } drop ? ResultOf(next, drop) : null);
+            if(yielded is null)
+            {
+                break;
+            }
+
+            next = OwnedTypes.Unwrapped(yielded);
+        }
+
+        return false;
+    }
+}

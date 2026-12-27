@@ -1,0 +1,65 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Members;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+public sealed class ValueEndingTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AffineValuesHaveAnOwnerButNoRequiredRelease()
+    {
+        Assert.True(ValueEndings.IsOwned(f.Once, new([])));
+        Assert.False(ValueEndings.OwesRelease(f.Once));
+        Assert.False(ValueEndings.IsRelevant(f.Token));
+        Assert.True(ValueEndings.IsRelevant(f.Shared));
+        Assert.True(ValueEndings.OwesRelease(f.Shared));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnOptionalOnlyOwesItsPresentPayload()
+    {
+        var optional = f.Optional(f.Token);
+        Assert.True(ValueEndings.IsOwned(optional, new([])));
+        Assert.False(ValueEndings.IsOwned(f.Optional(f.Once), new([])));
+        Assert.Same(f.Token, Assert.IsType<ValueEnding.Present>(ValueEndings.Action(optional, null)).Payload);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AClosedDropResultCanReturnToItsReceiverThroughATaskAndAnOptional()
+    {
+        var slot = f.Open();
+        f.Holder.TypeParametersList.Add(slot);
+        var drop = new Method("Drop", slot, [], default) { DeclaringType = f.Holder };
+        f.Holder.MethodsList.Add(drop);
+        var closed = f.Model.Interner.GetOrCreateConstructedType(f.Holder, [f.Token]);
+        f.Token.MethodsList.Clear();
+        var pending = f.TaskOf(f.Optional(closed));
+        f.Token.MethodsList.Add(new Method("Drop", pending, [], default) { DeclaringType = f.Token });
+
+        var call = Assert.IsType<ValueEnding.Call>(ValueEndings.Action(closed, _ => true));
+        Assert.Same(drop, call.Drop);
+        Assert.Same(f.Token, call.Result);
+        Assert.True(call.EndResult);
+        Assert.True(call.Recursive);
+        Assert.True(Assert.IsType<ValueEnding.Await>(ValueEndings.Action(pending, null)).EndResult);
+        Assert.False(Assert.IsType<ValueEnding.Await>(ValueEndings.Action(f.Task, null)).EndResult);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AChainEnteringAnotherTypesCycleIsNotItselfRecursive()
+    {
+        f.Token.MethodsList.Clear();
+        f.Token.MethodsList.Add(new Method("Drop", f.Token, [], default) { DeclaringType = f.Token });
+        f.Holder.MethodsList.Add(new Method("Drop", f.Token, [], default) { DeclaringType = f.Holder });
+
+        Assert.False(Assert.IsType<ValueEnding.Call>(ValueEndings.Action(f.Holder, null)).Recursive);
+        Assert.True(Assert.IsType<ValueEnding.Call>(ValueEndings.Action(f.Token, null)).Recursive);
+    }
+}

@@ -21,21 +21,16 @@ internal sealed partial class BodyLowering
             HoldUntilExit(owner, owner, new LocalPlace(owner, self), duties.OfReceiver(), true);
         }
 
-        foreach(var parameter in method.ParametersList)
+        foreach(var parameter in duties.Parameters)
         {
             var place = new LocalPlace(parameter, locals[parameter]);
-            if(!duties.Holds(parameter, place.Type))
-            {
-                continue;
-            }
-
             var entry = duties.EntryOf(parameter);
             if(entry == OwnershipState.Conditional)
             {
                 throw new UnsupportedConstructException("release: parameter ownership carried from a constructor chain");
             }
 
-            HoldUntilExit(parameter, parameter, place, duties.Of(parameter, place.Type), entry == OwnershipState.Owned);
+            HoldUntilExit(parameter, parameter, place, duties.Of(parameter), entry == OwnershipState.Owned);
         }
     }
 
@@ -128,7 +123,7 @@ internal sealed partial class BodyLowering
             operation = new Copy(expression, new LocalValue(expression, loan));
         }
 
-        var held = loans.ContainsKey(expression) ? ReleaseWhen.None : duties.OfHeld(expression, operation.Type);
+        var held = duties.OfHeld(expression);
         var holds = held != ReleaseWhen.None;
         var marks = duties.MarksAfter(expression);
         if(!holds && marks.Count == 0)
@@ -193,9 +188,8 @@ internal sealed partial class BodyLowering
     /// </summary>
     private void Assign(AssignmentExpression assignment, Place target, Operand value)
     {
-        var before = duties.ConstructionBefore(assignment);
         var flag = Filling(assignment);
-        if(before == ConstructionState.Empty || !duties.Replaces(assignment, target.Type, out var owner))
+        if(duties.ReplacementOf(assignment) is not { } replacement)
         {
             Emit(new Store(assignment, target, value));
             if(flag is not null)
@@ -206,9 +200,9 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        flag ??= owner is null ? null : flags.GetValueOrDefault(owner);
-        var guard = before == ConstructionState.Constructed ? null : flag;
-        if(guard is null && before == ConstructionState.PathDependent && KeepsItsStateBeside(target))
+        flag ??= replacement.Owner is { } owner ? flags.GetValueOrDefault(owner) : null;
+        var guard = replacement.Conditional ? flag : null;
+        if(guard is null && replacement.Conditional && KeepsItsStateBeside(target))
         {
             throw new UnsupportedConstructException("construction: a static field or an array element whose first store is known only at run time");
         }
@@ -218,11 +212,11 @@ internal sealed partial class BodyLowering
         {
             if(guard is null)
             {
-                EndOld(assignment, target);
+                EndOld(assignment, target, replacement.TestPresence);
             }
             else
             {
-                Emit(new Branch(assignment, new LocalValue(assignment, guard), Scope(assignment, () => EndOld(assignment, target)), null));
+                Emit(new Branch(assignment, new LocalValue(assignment, guard), Scope(assignment, () => EndOld(assignment, target, replacement.TestPresence)), null));
             }
         });
         var install = Scope(assignment, () =>
@@ -233,14 +227,22 @@ internal sealed partial class BodyLowering
                 Emit(new Store(assignment, new LocalPlace(assignment, flag), Answer(assignment, true)));
             }
         });
-        Emit(new OnExit(assignment, during, install));
+        if(replacement.InstallOnFailure)
+        {
+            Emit(new OnExit(assignment, during, install));
+        }
+        else
+        {
+            Emit(during);
+            Emit(install);
+        }
     }
 
-    private void EndOld(AssignmentExpression assignment, Place target)
+    private void EndOld(AssignmentExpression assignment, Place target, bool testPresence)
     {
         var old = Capture(new Read(assignment, target));
         var place = new LocalPlace(assignment, old.Local);
-        if(ClassOf(target.Type) == TypeClass.Reference)
+        if(testPresence)
         {
             var present = Hold(new Test(assignment, TestKind.IsPresent, old, null, Truth));
             Emit(new Branch(assignment, present, Scope(assignment, () => Emit(Ending(assignment, place))), null));
@@ -253,7 +255,7 @@ internal sealed partial class BodyLowering
 
     private bool KeepsItsStateBeside(Place target)
     {
-        return ClassOf(target.Type) == TypeClass.Value && ProgramFacts.OwesRelease(target.Type)
+        return ClassOf(target.Type) == TypeClass.Value
             && target is ElementPlace or StaticPlace { Field.Initializer: null };
     }
 }

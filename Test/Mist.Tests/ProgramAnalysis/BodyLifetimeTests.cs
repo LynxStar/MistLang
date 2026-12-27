@@ -1,0 +1,199 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltModel;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class BodyLifetimeTests
+{
+    private readonly LifetimeFragments f = new();
+
+    private BodyLifetimes Read(Method method, LifetimePlan plan, TypeSubstitution? closing = null,
+        LoanSources? sources = null, ConcreteType? storage = null)
+    {
+        closing ??= TypeSubstitution.Empty;
+        return new BodyLifetimes(method, method.Body!, closing, plan, new([]), null, sources,
+            type => type == f.Token || type == f.Shared, type => type == f.Holder, new FlowContent(closing), storage);
+    }
+
+    [Fact]
+    public void ClosingOnePlanFiltersTheParameterLocalHeldOperandDiscardAndReplacementTogether()
+    {
+        var open = f.Open();
+        open.ConstraintsList.Clear();
+        open.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
+        var input = Owned("input", open);
+        var local = Declare(f.Local("item", open), Ref(input));
+        var value = Ref(local.Local);
+        var write = Assign(local.Local, value);
+        var discarded = Ref(local.Local);
+        var method = f.Function("Use", Block(local, Run(write), Run(discarded)), input);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [local.Local] = local });
+        plan.Cover(input);
+        plan.Owe(input);
+        plan.Cover(value);
+        plan.HoldOperand(value);
+        plan.Owe(value);
+        plan.EndAtStatement(discarded);
+        plan.Replace(write, local.Local, Holding.Owned);
+        var linear = Read(method, plan, TypeSubstitution.Empty.With(open, f.Token));
+        var affine = Read(method, plan, TypeSubstitution.Empty.With(open, f.Once));
+
+        Assert.Equal(LifetimeRelease.None, affine.Of(input));
+        Assert.Equal(LifetimeRelease.None, affine.Local(local).Release);
+        Assert.Equal(LifetimeRelease.None, affine.OfHeld(value));
+        Assert.False(affine.EndsAtStatement(discarded));
+        Assert.Null(affine.Replacement(write));
+        Assert.Equal(LifetimeRelease.AtExit, linear.Of(input));
+        Assert.Equal(LifetimeRelease.AtExit, linear.Local(local).Release);
+        Assert.Equal(LifetimeRelease.AtExit, linear.OfHeld(value));
+        Assert.True(linear.EndsAtStatement(discarded));
+        Assert.Same(local.Local, linear.Replacement(write)?.Owner);
+    }
+
+    [Fact]
+    public void FollowedRelevantParametersEndOnlyOnPathsThatRetainThem()
+    {
+        var alias = Owned("alias", f.Shared, OwnershipKind.Borrowed);
+        var frozen = Owned("frozen", f.Token, OwnershipKind.Frozen);
+        var input = new Parameter("input", f.Shared);
+        var moved = new Parameter("moved", f.Shared);
+        var method = f.Function("Observe", Block(), alias, frozen, input, moved);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Follow(moved);
+        plan.Follow(input);
+        plan.Mark(Ref(input), input, false);
+        plan.Owe(input);
+
+        var reading = Read(method, plan);
+        Assert.Equal([input, moved], reading.Parameters);
+        Assert.Equal(LifetimeRelease.None, reading.Of(alias));
+        Assert.Equal(LifetimeRelease.None, reading.Of(moved));
+        Assert.Equal(LifetimeRelease.Guarded, reading.Of(input));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUnreadTaskEndsAtExitAndAUsedOneIsDistinguished(bool used)
+    {
+        var pending = Declare(f.Local("pending", f.Task), null);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [pending.Local] = pending });
+        plan.HoldTask(pending.Local, used ? HeldTask.Read : HeldTask.Unread);
+
+        var hold = Read(f.Function("Wait", Block(pending)), plan).Local(pending);
+        Assert.Equal(used, hold.UsedTask);
+        Assert.Equal(LifetimeRelease.AtExit, hold.Release);
+        Assert.False(hold.Acquired);
+    }
+
+    [Fact]
+    public void OnlyTheInitializerReceiverEndsBeforeTheInitializedLocal()
+    {
+        var receiver = f.New(1);
+        var argument = f.New(2);
+        var initial = f.Call(f.Make);
+        var local = Declare(f.Local("result"), initial);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [local.Local] = local });
+        plan.Owe(local.Local);
+        var sources = new LoanSources(_ => [], _ => [receiver, argument], _ => [argument, receiver], _ => [receiver]);
+        var reading = Read(f.Function("Make", Block(local)), plan, sources: sources);
+
+        Assert.Equal(new LocalHold(LifetimeRelease.Guarded, true, false, false), reading.Local(local));
+        Assert.Equal([argument], reading.Loans.At(initial).Scope);
+        Assert.Equal([receiver], reading.Loans.At(initial).Evaluation);
+        Assert.True(reading.Loans.Lends(argument));
+        Assert.True(reading.Loans.Lends(receiver));
+        Assert.False(reading.Loans.Lends(initial));
+    }
+
+    [Fact]
+    public void ARepeatedReceiverEndsOnEachTestAndIterationButAnOrdinaryOneLastsToScopeExit()
+    {
+        var test = f.Condition();
+        var iterate = f.Call(f.Risky);
+        var once = f.Call(f.Risky);
+        var loop = new ForStatement(null, test, iterate, Block());
+        var sources = new LoanSources(root => [root == once ? f.New(1) : f.New(2)], _ => [], _ => [], _ => []);
+        var loans = Read(f.Function("Loop", Block(Run(once), loop)), LifetimePlan.Empty, sources: sources).Loans;
+
+        Assert.Empty(loans.At(once).Evaluation);
+        Assert.True(loans.Lends(Assert.Single(loans.At(once).Scope)));
+        Assert.Empty(loans.At(test).Scope);
+        Assert.True(loans.Lends(Assert.Single(loans.At(test).Evaluation)));
+        Assert.True(loans.Lends(Assert.Single(loans.At(iterate).Evaluation)));
+    }
+
+    [Fact]
+    public void TheDeclaredDropUsesThePlanForCoveredSlotsAndStorageForTheRest()
+    {
+        var method = f.HolderDrop(Block());
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Cover(f.First);
+        var reading = Read(method, plan);
+
+        Assert.IsType<ValueEnding.Call>(reading.Ending(f.Holder));
+        Assert.Same(f.Second, Assert.Single(reading.Storage).Slot.Member);
+    }
+
+    [Fact]
+    public void SynthesizedDropsEndOnlyDroppableStorageInDeclarationOrder()
+    {
+        f.Holder.FieldsList.Add(new Field("other", f.Int32, OwnershipKind.Unrestricted, default));
+        var reading = Read(f.Function("End", Block()), LifetimePlan.Empty, storage: f.Holder);
+
+        Assert.IsType<ValueEnding.Storage>(reading.Ending(f.Holder));
+        Assert.Equal([f.First, f.Second], reading.Storage.Select(hold => hold.Slot.Member));
+        Assert.All(reading.Storage, hold => Assert.Equal(LifetimeRelease.AtExit, hold.Release));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ConstructorFailureOwesOnlyStoredOrPreviouslyFilledFields(bool sibling, bool initialized)
+    {
+        if(initialized)
+        {
+            f.Second.Initializer = f.New(2);
+        }
+
+        var method = new Constructor("Holder", f.Holder, [], default)
+        {
+            DeclaringType = f.Holder,
+            Body = Block(Run(Store(f.First, f.New(1)))),
+            ChainKind = sibling ? ConstructorChainKind.This : ConstructorChainKind.None,
+        };
+
+        var reading = Read(method, LifetimePlan.Empty);
+        Assert.Equal(sibling, reading.FieldHeldOnEntry(f.First));
+        Assert.True(reading.Builds(f.First));
+        Assert.Equal(sibling || initialized, reading.FieldHeldOnEntry(f.Second));
+        Assert.Equal(sibling || initialized, reading.Builds(f.Second));
+        Assert.All(reading.Storage, hold => Assert.Equal(LifetimeRelease.Guarded, hold.Release));
+    }
+
+    [Fact]
+    public void FailureDuringReleaseStillInstallsTheIncomingValueAndAnEmptySlotEndsNothing()
+    {
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var full = Store(f.First, f.New(1));
+        var empty = Store(f.Second, f.New(2));
+        plan.Replace(full, f.First, Holding.Owned);
+        plan.Replace(empty, f.Second, Holding.Owned);
+        plan.RecordConstruction(full, ConstructionFact.Constructed);
+        plan.RecordConstruction(empty, ConstructionFact.Empty);
+        var reading = Read(f.Function("Replace", Block(Run(full), Run(empty))), plan);
+
+        Assert.Equal(new ReplacementDuty(f.First, ConstructionFact.Constructed, true, true), reading.Replacement(full));
+        Assert.Null(reading.Replacement(empty));
+    }
+}

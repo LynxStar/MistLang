@@ -9,16 +9,11 @@ internal sealed partial class BodyLowering
 {
     private readonly Dictionary<Expression, LoweredLocal> loans = new(ReferenceEqualityComparer.Instance);
 
-    private List<Expression> PrepareLoans(Expression root, bool repeated = false, bool initializer = false)
+    private IReadOnlyList<Expression> PrepareLoans(Expression root)
     {
-        if(facts.Temporaries is not { } owners)
-        {
-            return [];
-        }
-
-        var loansHere = ProgramFacts.Loans(owners, root, repeated, initializer);
-        Reserve(loansHere.Scope);
-        return [.. loansHere.Expression.Where(value => !loans.ContainsKey(value))];
+        var (scope, evaluation) = duties.Loans(root);
+        Reserve(scope);
+        return evaluation;
     }
 
     private void Reserve(IEnumerable<Expression> values)
@@ -26,7 +21,7 @@ internal sealed partial class BodyLowering
         foreach(var value in values)
         {
             var type = TypeOf(value);
-            if(loans.ContainsKey(value) || !Owned(type) || !ProgramFacts.OwesRelease(type))
+            if(loans.ContainsKey(value))
             {
                 continue;
             }
@@ -38,7 +33,7 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private void WithLoans(Expression root, List<Expression> values, Action evaluate)
+    private void WithLoans(Expression root, IReadOnlyList<Expression> values, Action evaluate)
     {
         if(values.Count == 0)
         {
@@ -53,9 +48,9 @@ internal sealed partial class BodyLowering
         }));
     }
 
-    private Operand Condition(Expression condition, bool repeated)
+    private Operand Condition(Expression condition)
     {
-        var values = PrepareLoans(condition, repeated);
+        var values = PrepareLoans(condition);
         if(values.Count == 0)
         {
             return Value(condition);
@@ -75,7 +70,7 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        var values = PrepareLoans(initial, initializer: true);
+        var values = PrepareLoans(initial);
         if(values.Count == 0)
         {
             Emit(new Declare(declaration, local, Entering(initial, local.Type)));

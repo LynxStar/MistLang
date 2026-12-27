@@ -210,34 +210,14 @@ internal sealed class ProgramFacts(Model model)
         return RuntimeValues.StoredSlots(declaration, construction);
     }
 
-    public static bool Releases(IMistType type)
-    {
-        return Endings.Releases(type);
-    }
-
     public static bool OwesRelease(IMistType type)
     {
-        return Endings.OwesRelease(type);
-    }
-
-    public static bool IsRelevant(IMistType type)
-    {
-        return Endings.IsRelevant(type);
-    }
-
-    public static bool Recurs(IMistType type)
-    {
-        return Endings.Recurs(type);
-    }
-
-    public static Method? DropOf(IMistType type)
-    {
-        return FlowContent.DropOf(TypeClasses.Unaliased(type));
+        return ValueEndings.OwesRelease(type);
     }
 
     public static bool IsOwned(IMistType type, CloneDerivation clones)
     {
-        return Endings.IsOwned(type, clones);
+        return ValueEndings.IsOwned(type, clones);
     }
 
     public static List<LoweredLocal> Captured(LoweredBlock block, IReadOnlyList<LoweredLocal> parameters)
@@ -273,12 +253,6 @@ internal sealed class ProgramFacts(Model model)
     public static ConvertKind? Conversion(CloneDerivation clones, IMistType from, IMistType to)
     {
         return new Conversions(clones).Conversion(from, to);
-    }
-
-    public static (IEnumerable<Expression> Scope, IEnumerable<Expression> Expression) Loans(
-        TemporaryOwners owners, Expression root, bool repeated, bool initializer)
-    {
-        return LoanScopes.Of(owners, root, repeated, initializer);
     }
 
     public static bool IsLength(IMistType owner, TypeParameter slot)

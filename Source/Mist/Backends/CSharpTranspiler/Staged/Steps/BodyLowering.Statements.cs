@@ -112,11 +112,17 @@ internal sealed partial class BodyLowering
         }
 
         var place = new LocalPlace(declaration, local);
-        if(initializer is { } initial && duties.FilledLate(declaration) && Planned(declaration, local.Type) is var late and not ReleaseWhen.None)
+        var hold = duties.Local(declaration);
+        if(hold.UsedTask)
         {
-            var lent = PrepareLoans(initial, initializer: true);
+            throw new UnsupportedConstructException("release: a task that was read, watched or handed on");
+        }
+
+        if(initializer is { } initial && hold.BeforeInitializer)
+        {
+            var lent = PrepareLoans(initial);
             Emit(new Declare(declaration, local, null));
-            HoldUntilExit(declaration, declaration.Local, place, late, false);
+            HoldUntilExit(declaration, declaration.Local, place, hold.When, hold.Acquired);
             WithLoans(initial, lent, () =>
             {
                 Emit(new Store(declaration, place, Hold(Entering(initial, local.Type))));
@@ -126,7 +132,7 @@ internal sealed partial class BodyLowering
         }
 
         Initialize(declaration, local, initializer);
-        HoldUntilExit(declaration, declaration.Local, place, Planned(declaration, local.Type), initializer is not null);
+        HoldUntilExit(declaration, declaration.Local, place, hold.When, hold.Acquired);
     }
 
     private void Discard(Expression expression)
@@ -146,7 +152,7 @@ internal sealed partial class BodyLowering
         }
 
         var operation = Lower(expression);
-        if(duties.EndsAtStatement(expression, operation.Type))
+        if(duties.EndsAtStatement(expression))
         {
             var value = Capture(operation);
             Emit(Ending(expression, new LocalPlace(expression, value.Local)));
@@ -163,7 +169,7 @@ internal sealed partial class BodyLowering
         {
             var edges = facts.Content.Branch(branch);
             var settled = closedTests;
-            var condition = Condition(edges.Test, repeated: false);
+            var condition = Condition(edges.Test);
             var closed = closedTests > settled && condition is Constant { Value: bool };
             var then = closed && Fails(condition) ? new LoweredBlock(edges.Positive) : Scope(edges.Positive, () => LowerStatements(edges.Positive.Statements));
             var otherwise = edges.Negative switch
@@ -218,7 +224,7 @@ internal sealed partial class BodyLowering
 
     private void RepeatTest(Expression test)
     {
-        var condition = Condition(test, repeated: true);
+        var condition = Condition(test);
         Emit(new Branch(test, condition, new LoweredBlock(test), Leaving(test)));
     }
 
@@ -229,7 +235,7 @@ internal sealed partial class BodyLowering
 
     private void Iterate(Expression iterator)
     {
-        WithLoans(iterator, PrepareLoans(iterator, repeated: true), () => Discard(iterator));
+        WithLoans(iterator, PrepareLoans(iterator), () => Discard(iterator));
     }
 
     private void LowerEach(ForEachStatement each)

@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using LocalSources = Mist.ProgramAnalysis.FunctionValueUses.LocalSources;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -101,13 +102,7 @@ internal sealed partial class MemberWaits
 
     private Node Function(IMistType type)
     {
-        if(!functions.TryGetValue(type, out var node))
-        {
-            node = new Node();
-            functions.Add(type, node);
-        }
-
-        return node;
+        return Slot(functions, type);
     }
 
     private void Read(WaitMember member, Node node)
@@ -128,7 +123,7 @@ internal sealed partial class MemberWaits
             var content = new FlowContent(flowGraphs.Clones, member.Closing);
             foreach(var run in content.Of(constructor).Runs)
             {
-                Follow(member, node, content, run);
+                Follow(member, node, content, run, null);
             }
         }
         else if(member.Declaration is ConcreteType type && PurityJudge.ChainedOf(type) is { } chained)
@@ -192,6 +187,7 @@ internal sealed partial class MemberWaits
             Entry(node, member, method, plan);
         }
 
+        var sources = new LocalSources(flowGraphs, root);
         foreach(var step in steps)
         {
             if(lifted.Contains(step.Node))
@@ -212,10 +208,13 @@ internal sealed partial class MemberWaits
                 }
             }
 
-            foreach(var run in step.Content(content).Runs)
+            var effects = step.Content(content);
+            foreach(var run in effects.Runs)
             {
-                Follow(member, node, content, run);
+                Follow(member, node, content, run, sources);
             }
+
+            Transfers(member, node, step, effects, sources);
 
             Exits(node, member, step, plan);
         }
@@ -233,7 +232,7 @@ internal sealed partial class MemberWaits
         return function;
     }
 
-    private void Follow(WaitMember owner, Node node, FlowContent content, MemberRun run)
+    private void Follow(WaitMember owner, Node node, FlowContent content, MemberRun run, LocalSources? sources)
     {
         switch(run.Kind)
         {
@@ -243,7 +242,7 @@ internal sealed partial class MemberWaits
             case RunKind.Indirect:
             case RunKind.Caught:
                 var callable = (Expression)run.Receiver.Source!;
-                node.Needs(Function(owner.Closing.Apply(callable.Type, null)));
+                Invocation(owner, node, run.Site, callable, sources);
                 return;
             case RunKind.Drop when run.Receiver.Source is ForEachStatement { GetEnumerator: { } get }:
                 node.Needs(Require(WaitMember.Release(owner.Closing.Apply(get.ReturnType, null))));
@@ -256,6 +255,7 @@ internal sealed partial class MemberWaits
         if(content.TargetOf(run, owner) is { } target)
         {
             var callee = Require(target);
+            Arguments(owner, target, run, sources);
             if(!DeclaredAsync(target))
             {
                 node.Needs(callee);

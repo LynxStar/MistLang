@@ -224,6 +224,53 @@ public sealed class MemberWaitsTests
     }
 
     [Fact]
+    public void ReassignmentChangesWhichCallWaitsWithoutChangingDelegateStorage()
+    {
+        var shape = new FunctionType([], type);
+        var value = new LocalVariable("callback", shape);
+        var slow = new LambdaExpression(Node(), [], Wait(), null, false, shape);
+        var fast = new LambdaExpression(Node(), [], Literal(type), null, false, shape);
+        LocalReferenceExpression read() => new(Node(), value);
+        var first = new InvocationExpression(Node(), read(), [], type, null, []);
+        var second = new InvocationExpression(Node(), read(), [], type, null, []);
+        var method = Method("Use");
+        method.Body!.Statements = [new LocalDeclarationStatement(value, slow), new ExpressionStatement(first),
+            new ExpressionStatement(new AssignmentExpression(Node(), read(), fast, shape)), new ExpressionStatement(second)];
+        var owner = WaitMember.Of(method);
+
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [owner]);
+
+        Assert.True(waits.Suspends(owner, first, shape));
+        Assert.False(waits.Suspends(owner, second, shape));
+        Assert.True(waits.Suspends(shape));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AForwardedParameterOnlyDependsOnTheValuesPassedToIt(bool passSlow)
+    {
+        var shape = new FunctionType([], type);
+        var parameter = new Parameter("f", shape);
+        var local = new LocalVariable("f", shape) { Parameter = parameter };
+        var invoke = new InvocationExpression(Node(), new LocalReferenceExpression(Node(), local), [], type, null, []);
+        var use = new Method("Apply", type, [parameter], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = type,
+            Body = Block(new ReturnStatement(invoke, type)),
+        };
+        var slow = new LambdaExpression(Node(), [], Wait(), null, false, shape);
+        var fast = new LambdaExpression(Node(), [], Literal(type), null, false, shape);
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), use, []), [passSlow ? slow : fast], type, use, []);
+        var caller = WaitMember.Of(Method("Caller", slow, call));
+
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [caller]);
+
+        Assert.Equal(passSlow, waits.Waits(caller));
+        Assert.Equal(passSlow, waits.Waits(WaitMember.Of(use)));
+    }
+
+    [Fact]
     public void AsyncMethodAndFunctionHandBackTheirTasksAndLiftedWorkRunsSeparately()
     {
         var asyncMethod = new Method("Fetch", task, [], new MemberModifiers { IsAsync = true, IsStatic = true }) { Body = Block() };

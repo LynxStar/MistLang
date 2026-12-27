@@ -299,7 +299,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private CsExpression Wait(Operation work, bool blocks)
     {
-        var value = Expression(work);
+        var value = OperationValue(work);
         if(work is Call call && representation.Signatures[call.Target].Blocks)
         {
             return value;
@@ -310,18 +310,32 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private CsExpression Expression(Operation operation)
     {
+        var value = OperationValue(operation);
+        var function = operation switch
+        {
+            Invoke { Function: Constant { Kind: ConstantKind.LocalFunction } } => null,
+            Invoke invoke => invoke.Function,
+            Attempt attempt => attempt.Function,
+            _ => null,
+        };
+        return function is not null && representation.Analysis.WaitingFunctions.Contains(function.Type)
+            ? TaskStorage.Complete(value) : value;
+    }
+
+    private CsExpression OperationValue(Operation operation)
+    {
         return operation switch
         {
             Clone clone when representation.Layouts[TypeClasses.Unaliased(clone.Type)].Copy is { } method =>
                 new CsCall(new CsMember(Value(clone.Value), method.Name), []),
             Copy copy => Value(copy.Value),
             Read read => Value(read.Place),
-            Construct { Uninitialized: true } copy => Uninitialized(representation.Types[copy.Type]),
+            Construct { Uninitialized: true } copy => Uninitialized(InstanceType(copy.Type)),
             Construct { DefaultFields.Count: > 0 } creation => DefaultInstance(creation),
             Construct { Arguments: [var pattern] } creation when TypeClasses.Is(creation.Type, WellKnownTypes.Regex) =>
                 CompiledRegex(representation.Types[creation.Type], Value(pattern.Value)),
             Construct { Type: ITupleType } tuple => TupleStorage.Construct(representation.Types[tuple.Type], Arguments(tuple.Arguments)),
-            Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
+            Construct creation => new CsNew(InstanceType(creation.Type), Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
             MakeFunction made => Lambda(made.Function),
             Start started => TaskStorage.Start(Lambda(started.Work)),

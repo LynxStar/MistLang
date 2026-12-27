@@ -28,6 +28,34 @@ internal sealed partial class FunctionValueUses(FlowGraphs flowGraphs,
     private readonly HashSet<(object Root, TypeSubstitution Closing)> reachedBodies = [];
     private bool sawEscape;
 
+    private bool TrackOrigins { get; init; }
+
+    internal sealed class LocalSources(FlowGraphs graphs, object root)
+    {
+        private readonly Lazy<Dictionary<Expression, Sources>> reads = new(() => ReadSources(graphs, root));
+
+        public IEnumerable<Expression>? Of(Expression read)
+        {
+            var origins = reads.Value.GetValueOrDefault(read);
+            return origins is { Count: > 0 } && origins.All(origin => origin.Expression is not null)
+                ? origins.Select(origin => origin.Expression!) : null;
+        }
+    }
+
+    private static Dictionary<Expression, Sources> ReadSources(FlowGraphs graphs, object root)
+    {
+        var uses = new FunctionValueUses(graphs, (_, _, _) => [], (_, _) => [], includeEscapes: false) { TrackOrigins = true };
+        var reads = new Dictionary<Expression, Sources>(ReferenceEqualityComparer.Instance);
+        uses.Solve(uses.RegisterRoot(root, null), false, (state, step) =>
+        {
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression read } && Locations(state, read) is { } slots)
+            {
+                reads[read] = reads.GetValueOrDefault(read, []).Union(ReadLocations(state, slots));
+            }
+        });
+        return reads;
+    }
+
     public static Reachability FindReachability(FlowGraphs flowGraphs, IEnumerable<SourceRoot> roots, ILookup<object, SourceRoot> callers,
         Func<Expression, Method, TypeSubstitution, IEnumerable<Target>> targetsOf,
         Func<Expression, TypeSubstitution, IEnumerable<GetterTarget>> gettersOf, IReadOnlySet<object> trackedGetters, bool includeEscapes)
@@ -167,7 +195,9 @@ internal sealed partial class FunctionValueUses(FlowGraphs flowGraphs,
             case { Kind: FlowStepKind.Evaluate, Node: MemberAccessExpression access } when Position(access) is { } position:
                 return Remember(state, access, Select(ValueOf(state, access.Receiver), position));
             case { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read }:
-                return Remember(state, read, ReadLocal(state, read.Local));
+                var origins = ReadLocal(state, read.Local);
+                return Remember(state, read, TrackOrigins && origins.SetEquals(Unknown) && read.Type is IFunctionType
+                    ? [Capture(read, state)] : origins);
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
                 return Exchange(state, (Expression)step.Node, report);
             case { Kind: FlowStepKind.Evaluate, Node: FunctionReferenceExpression or LambdaExpression }:
@@ -176,7 +206,7 @@ internal sealed partial class FunctionValueUses(FlowGraphs flowGraphs,
             case { Kind: FlowStepKind.Evaluate, Node: AsyncBlockExpression block }:
                 return ReplayWrites(state, Join(state, Invoke(Capture(block, state), state, report, call: null))!, report);
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
-                state = Remember(state, call, Unknown);
+                state = Remember(state, call, TrackOrigins && call.Type is IFunctionType ? [Capture(call, state)] : Unknown);
                 return call.Method is { } method
                     ? InvokeMethod(call, method, state.Frame.Closing, null, state, report, call)
                     : InvokeDelegate(call, state, report);

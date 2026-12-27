@@ -83,9 +83,9 @@ internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = 
         {
             var parameters = (construction.Definition as MemberType)?.TypeParametersList;
             var keyed = (construction.Definition is AbstractType contract && forwarded?.Contains(contract) == true)
-                || construction.Definition is ConcreteType { IsSupplied: false } declared
+                || (construction.Definition is ConcreteType { IsSupplied: false } declared
                 && (declared is ClassType || declared.FieldsList.Exists(field => field.Modifiers.IsStatic)
-                    || declared.PropertiesList.Exists(property => property.Modifiers.IsStatic && property.HasBackingStorage));
+                    || declared.PropertiesList.Exists(property => property.Modifiers.IsStatic && property.HasBackingStorage)));
             var arguments = construction.TypeArguments.Select((argument, i) =>
             {
                 var parameter = parameters?.ElementAtOrDefault(i);

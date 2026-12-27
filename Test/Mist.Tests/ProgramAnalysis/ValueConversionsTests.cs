@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
@@ -110,7 +111,7 @@ public sealed class ValueConversionsTests
     }
 
     [Fact]
-    public void SpreadingRequiresEveryOriginalConstituent()
+    public void SpreadingReusesExactEntriesAndMapsOnlyThePresentPayload()
     {
         var unit = model.Type("Void");
         var source = new UnionType([number, unit]);
@@ -118,6 +119,64 @@ public sealed class ValueConversionsTests
         var changed = new UnionType([other, wide, unit]);
 
         Assert.Equal((ValueConversion.Spread, wider), Assert.Single(ValueConversions.Route(source, wider)!));
-        Assert.Null(ValueConversions.Route(source, changed));
+        Assert.Equal((ValueConversion.MapPresent, changed), Assert.Single(ValueConversions.Route(source, changed)!));
+        Assert.Null(ValueConversions.Route(source, new UnionType([other, unit])));
+    }
+
+    [Fact]
+    public void AStructChangesStorageBeforeEnteringAnOptional()
+    {
+        var packet = Struct("Packet");
+        var size = new TypeParameter("N", 0, new(null), packet) { IsDependent = true, Domain = number };
+        packet.TypeParametersList.Add(size);
+        var literal = new ConstructedType(packet, [new LiftedType(number, 5L)]);
+        var variable = new ConstructedType(packet, [new UnknownValueType(number)]);
+        var target = new UnionType([variable, model.Type("Void")]);
+
+        Assert.Collection(ValueConversions.Route(literal, target)!,
+            step => Assert.Equal((ValueConversion.Storage, variable), step),
+            step => Assert.Equal((ValueConversion.Present, target), step));
+    }
+
+    [Fact]
+    public void TupleConversionRequiresARouteAtEachPositionAndTheSameArity()
+    {
+        var source = new TupleType([number, other]);
+        var target = new TupleType([wide, UnknownType.Instance]);
+
+        Assert.Equal((ValueConversion.Tuple, target), Assert.Single(ValueConversions.Route(source, target)!));
+        Assert.Null(ValueConversions.Route(source, new TupleType([wide, wide])));
+        Assert.Null(ValueConversions.Route(source, new TupleType([wide])));
+    }
+
+    [Fact]
+    public void OnlyAnExplicitCastCanNarrowANonconstantNumber()
+    {
+        Assert.Null(ValueConversions.Route(wide, number));
+        Assert.Equal((ValueConversion.Number, number), Assert.Single(ValueConversions.Route(wide, number, explicitCast: true)!));
+    }
+
+    [Fact]
+    public void AUnionRemapsOnlyIfEveryEntryCanReachTheDestination()
+    {
+        var source = new UnionType([number, other]);
+        var target = new UnionType([wide, other]);
+
+        Assert.Equal((ValueConversion.MapUnion, target), Assert.Single(ValueConversions.Route(source, target)!));
+        Assert.Null(ValueConversions.Route(source, new UnionType([wide, Class("Unrelated")])));
+    }
+
+    [Fact]
+    public void AnErasedClassClosingStillTestsItsLiteralValue()
+    {
+        var cell = Class("Cell");
+        var slot = new TypeParameter("N", 0, new(null), cell) { IsDependent = true, Domain = number };
+        cell.TypeParametersList.Add(slot);
+        var subject = new ConstructedType(cell, [new UnknownValueType(number)]);
+        var target = new ConstructedType(cell, [new LiftedType(number, 5L)]);
+
+        var test = Assert.Single(RuntimeValues.Tests(subject, target, null)!);
+        Assert.Same(slot, test.Slot);
+        Assert.Equal(new SlotInterval(5, 5), Assert.Single(test.Intervals));
     }
 }

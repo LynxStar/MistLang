@@ -1,0 +1,4 @@
+name = "IndexerStruct"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -1,0 +1,45 @@
+using Standard;
+
+namespace PropertyStorage;
+
+public class Meter
+{
+    public static int Created { get; set; }
+    public int Id { get; }
+    public int Total { get; set; } = 4;
+
+    public int Level
+    {
+        get;
+        set
+        {
+            if (value >= 0)
+            {
+                field = value;
+            }
+        }
+    }
+
+    public Meter()
+    {
+        Created++;
+        Id = Created;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var m = new Meter();
+        m.Level = 8;
+        m.Level = -1;
+        var before = m.Total++;
+        m.Total += m.Level;
+        Console.WriteLine($"{m.Id} {before} {m.Total} {m.Level}");
+        var other = new Meter();
+        other.Total = m.Total;
+        var old = other.Total =: 99;
+        Console.WriteLine($"{Meter.Created} {m.Total} {old} {other.Total}");
+    }
+}

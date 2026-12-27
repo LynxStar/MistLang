@@ -37,6 +37,42 @@ internal sealed partial class BodyLowering
         }
     }
 
+    private Operation InitializeMembers(StepContent content, Operation construction)
+    {
+        if(!content.HasEntries)
+        {
+            return construction;
+        }
+
+        var instance = Capture(construction);
+        var receiver = Reached(instance);
+        foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Entry))
+        {
+            var entry = facts.Content.Of(action.Site);
+            if(entry.Writes is not [{ Kind: WriteKind.Initialize, Incoming: { } input, Destination: var target }])
+            {
+                throw new UnsupportedConstructException("construction: initializer block");
+            }
+
+            var value = Hold(Entering(input, facts.Values.Canonical(target.Type)));
+            if(entry.Runs is [{ Kind: RunKind.Set, Member: Property property }])
+            {
+                var setter = MemberBody.Setter(property, receiver.Type, facts.Unit!);
+                Emit(new Evaluate(action.Site, new AccessTarget(receiver, null, null, setter).Store(action.Site, value)));
+            }
+            else if(target.Member is Field field)
+            {
+                Emit(new Store(action.Site, new MemberPlace(action.Site, receiver, field, value.Type), value));
+            }
+            else
+            {
+                throw new UnsupportedConstructException("construction: initializer block");
+            }
+        }
+
+        return new Copy(construction.Origin, instance);
+    }
+
     private WriteTarget? Destination(FlowWrite write)
     {
         var plan = write.Destination;
@@ -51,7 +87,7 @@ internal sealed partial class BodyLowering
             return null;
         }
 
-        return Acquire(plan, retain: true, backing: write.UsesBacking) is { } storage ? new WriteTarget(storage.Type, storage, null) : null;
+        return Acquire(plan, retain: true) is { } storage ? new WriteTarget(storage.Type, storage, null) : null;
     }
 
     private Operation AccessorRead(FlowPlace plan, IMistType type, Operand? opened = null)
@@ -78,6 +114,11 @@ internal sealed partial class BodyLowering
         LoweredArgument? index = null;
         void receive()
         {
+            if(opened is null && plan.Receiver is null && self is null)
+            {
+                throw new UnsupportedConstructException("call: instance member without a receiver");
+            }
+
             holder = opened ?? (plan.Receiver is { } receiver ? Holder(receiver, retain: true, plan.ReceiverStorage) : SelfHolder(plan.Site));
         }
 
@@ -88,12 +129,11 @@ internal sealed partial class BodyLowering
                 return;
             }
 
-            if(use.Count is { } count)
+            if(use.Offset is { } offset)
             {
-                var offset = use.FromEnd ?? throw new UnsupportedConstructException("indexer: computed Index");
-                var distance = Snapshot(Value(offset));
-                var length = Hold(GetterCall(plan.Site, count, holder!, facts.Integer));
-                var position = Hold(new BinaryOperation(plan.Site, BinaryOperatorKind.Subtract, length, distance, facts.Integer));
+                var position = offset.Compute(distance => Snapshot(Value(distance ?? throw new UnsupportedConstructException("indexer: computed Index"))),
+                    count => Hold(GetterCall(plan.Site, count, holder!, facts.Integer)),
+                    (kind, left, right) => Hold(new BinaryOperation(plan.Site, kind, left, right, facts.Integer)));
                 index = new LoweredArgument(position, ProgramFacts.Transport(input.Mode), input.Formal, facts.Integer);
                 return;
             }

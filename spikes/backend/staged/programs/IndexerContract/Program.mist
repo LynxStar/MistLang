@@ -1,0 +1,29 @@
+using Standard;
+
+namespace IndexerContract;
+
+public abstract Table
+{
+    int this[int key] { get; set; }
+}
+
+public class Ledger : Table
+{
+    private int amount;
+    public int this[int key]
+    {
+        get => amount + key;
+        set => amount = value - key;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Table ledger = new Ledger();
+        ledger[3] = 9;
+        var before = ledger[2]++;
+        Console.WriteLine($"{before} {ledger[3]}");
+    }
+}

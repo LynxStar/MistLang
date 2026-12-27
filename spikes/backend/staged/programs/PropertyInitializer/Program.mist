@@ -1,0 +1,38 @@
+using Standard;
+
+namespace PropertyInitializer;
+
+public class Entry
+{
+    public int Code { get; init; }
+    public int? Amount
+    {
+        get
+        {
+            Console.WriteLine("read");
+            return field;
+        }
+        set
+        {
+            Console.WriteLine("store");
+            field = value;
+        }
+    }
+}
+
+public class Program
+{
+    public static int Next()
+    {
+        Console.WriteLine("next");
+        return 5;
+    }
+
+    public static void Main()
+    {
+        var entry = new Entry() { Code = 9 };
+        entry.Amount ??= Next();
+        entry.Amount ??= Next();
+        Console.WriteLine($"{entry.Code} {entry.Amount}");
+    }
+}

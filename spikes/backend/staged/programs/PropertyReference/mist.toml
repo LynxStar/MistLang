@@ -1,0 +1,4 @@
+name = "PropertyReference"
+
+[global_usings]
+namespaces = ["Standard"]

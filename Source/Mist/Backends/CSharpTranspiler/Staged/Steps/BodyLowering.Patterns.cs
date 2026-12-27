@@ -429,7 +429,7 @@ internal sealed partial class BodyLowering
             return Hold(new Read(sub, new MemberPlace(sub, holder, member, type)));
         }
 
-        return !copied && facts.Content.Getter(sub) is { } property && ProgramFacts.Runs(property) ? Hold(GetterCall(sub, property, holder, type)) : null;
+        return facts.Content.Getter(sub) is { } property && ProgramFacts.Runs(property) ? Hold(GetterCall(sub, property, holder, type)) : null;
     }
 
     private Operand All(object origin, List<Func<Operand>> steps, Action? matched)

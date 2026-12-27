@@ -10,6 +10,8 @@ internal sealed partial class MemberBody
 {
     public object? SetterFor { get; private init; }
 
+    public bool External { get; private init; }
+
     public bool Automatic { get; private init; }
 
     public static bool Supports(Indexer indexer)
@@ -29,13 +31,13 @@ internal sealed partial class MemberBody
 
     public static MethodKey Getter(Property property, IMistType owner)
     {
-        return Accessor(property, property.Getter!, owner, null);
+        return Accessor(property, property.Getter ?? throw new UnsupportedConstructException($"missing getter for {property.Name}"), owner, null);
     }
 
     public static MethodKey Setter(object member, IMistType owner, IMistType unit)
     {
         var setter = member is Property property ? property.Setter : ((Indexer)member).Setter;
-        return Accessor(member, setter!, owner, unit);
+        return Accessor(member, setter ?? throw new UnsupportedConstructException("missing setter"), owner, unit);
     }
 
     public static IEnumerable<MethodKey> Accessors(object member, IMistType owner, IMistType? unit)
@@ -66,9 +68,10 @@ internal sealed partial class MemberBody
             parameters = [.. parameters, new Parameter("value", type)];
         }
 
-        var automatic = accessor.IsAuto && declaring is ConcreteType && !supplied;
+        var external = supplied || declaring?.Assembly.Kind == MistAssemblyKind.Ambient;
+        var automatic = accessor.IsAuto && member is Property && declaring is ConcreteType && !external;
         var body = accessor.Body;
-        if(body is null && !automatic && !supplied && declaring?.Assembly.Kind != MistAssemblyKind.Ambient
+        if(body is null && !automatic && !external
             && (declaring is not AbstractType || accessor.ExpressionBody is not null))
         {
             body = setter && accessor.ExpressionBody is { } value
@@ -82,6 +85,7 @@ internal sealed partial class MemberBody
             DeclaringType = declaring,
             SetterFor = setter ? member : null,
             Automatic = automatic,
+            External = external,
             Body = body,
         };
         return new MethodKey(method, TypeClasses.Unaliased(owner), []);

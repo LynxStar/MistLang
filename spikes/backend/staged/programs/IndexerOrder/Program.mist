@@ -1,0 +1,45 @@
+using Standard;
+
+namespace IndexerOrder;
+
+public class Lookup
+{
+    private int stored;
+    public int this[int key]
+    {
+        get
+        {
+            Console.WriteLine($"get {key}");
+            return stored;
+        }
+        set
+        {
+            Console.WriteLine($"set {key} {value}");
+            stored = value;
+        }
+    }
+}
+
+public class Program
+{
+    public static Lookup Pick(Lookup table)
+    {
+        Console.WriteLine("holder");
+        return table;
+    }
+
+    public static int Mark(int n)
+    {
+        Console.WriteLine($"input {n}");
+        return n;
+    }
+
+    public static void Main()
+    {
+        var table = new Lookup();
+        Pick(table)[Mark(1)] = Mark(10);
+        Pick(table)[Mark(2)] += Mark(4);
+        var old = table[3]++;
+        Console.WriteLine($"{old} {table[3]}");
+    }
+}

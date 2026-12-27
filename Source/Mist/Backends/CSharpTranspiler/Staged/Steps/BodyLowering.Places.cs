@@ -17,7 +17,7 @@ internal sealed partial class BodyLowering
         return Acquire(plan, opened);
     }
 
-    private Place? Acquire(FlowPlace plan, Operand? opened = null, bool retain = false, bool backing = false)
+    private Place? Acquire(FlowPlace plan, Operand? opened = null, bool retain = false)
     {
         var source = plan.Source;
         if(!plan.HasStorage)
@@ -63,7 +63,8 @@ internal sealed partial class BodyLowering
                 return ChosenPlaceOf(selection, plan);
 
             default:
-                if(!SupportedAccess(plan.Site) || (!plan.Tuple && plan.Access != Acquisition.Backing && !ProgramFacts.Stored(plan.Member!)) || plan.Conditional != (opened is not null))
+                if(!SupportedAccess(plan.Site) || (!plan.Tuple && !ProgramFacts.Stored(plan.Member!) && plan.Hops is not [.., { Kind: HopKind.Backing }])
+                    || plan.Conditional != (opened is not null))
                 {
                     return null;
                 }
@@ -89,7 +90,7 @@ internal sealed partial class BodyLowering
 
                 var holder = opened ?? (receiver is null ? SelfHolder(source) : Holder(receiver, retain, plan.ReceiverStorage));
                 var type = opened is null ? TypeOf(source) : Present((MemberAccessExpression)source);
-                return new MemberPlace(source, holder, member, type) { Storage = backing || plan.Access == Acquisition.Backing };
+                return new MemberPlace(source, holder, member, type) { Storage = plan.Access == Acquisition.Backing };
         }
     }
 

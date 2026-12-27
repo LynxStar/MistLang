@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
@@ -89,8 +90,12 @@ internal sealed partial class TreeBuilder(Representation representation)
         return step switch
         {
             LoweredBlock block => Block(block),
+            Declare { Initial: null, Local.Origin: LocalVariable { IsPatternBound: true } } binding =>
+                new CsDeclarationStatement(Local(binding.Local), new CsDefault(Local(binding.Local).Type)),
             Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
             Store store => new CsAssign(Value(store.Target), Value(store.Value)),
+            Evaluate { Operation: Call { Target.Declaration: MemberBody { External: true, SetterFor: { } member } } setter } =>
+                new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
             Loop loop => new CsWhile(new CsLiteral(true, new CsNamed("System", "Boolean")), Block(loop.Body)),
@@ -122,6 +127,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
             AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size), array.OnStack),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
+            Call { Target.Declaration: MemberBody { External: true, Origin: Indexer indexer } } getter => ExternalAccess(getter, indexer),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
@@ -181,6 +187,16 @@ internal sealed partial class TreeBuilder(Representation representation)
         var convert = new CsTypeName(new CsNamed("System", "Convert"));
         var culture = new CsTypeName(new CsNamed("System.Globalization", "CultureInfo"));
         return new CsCall(new CsMember(convert, "ToString"), [value, new CsMember(culture, "InvariantCulture")]);
+    }
+
+    private CsExpression ExternalAccess(Call call, object member)
+    {
+        if(member is Indexer)
+        {
+            return new CsElement(Value(call.Receiver!), Value(call.Arguments[0].Value));
+        }
+
+        return Target(call.Target, call.Receiver) with { Name = ((Property)member).Name };
     }
 
     private CsMember Target(MethodKey key, Operand? receiver)

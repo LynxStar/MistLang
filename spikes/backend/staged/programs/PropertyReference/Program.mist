@@ -1,0 +1,32 @@
+using Standard;
+
+namespace PropertyReference;
+
+public struct Cell
+{
+    public int Number;
+}
+
+public class Holder
+{
+    private Cell item;
+    public ref Cell Current
+    {
+        get
+        {
+            Console.WriteLine("address");
+            return ref item;
+        }
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var holder = new Holder();
+        holder.Current.Number = 3;
+        holder.Current.Number += 5;
+        Console.WriteLine(holder.Current.Number);
+    }
+}

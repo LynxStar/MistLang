@@ -15,21 +15,16 @@ internal sealed partial class MemberBody(object origin, string name, IMistType r
 
     public static MethodKey? Initializer(Field field, IMistType owner)
     {
-        return Initializer(field, field.Name, field.Type, field.Initializer, field.DeclaringType, owner);
-    }
-
-    private static MethodKey? Initializer(object origin, string name, IMistType type, Expression? value, MemberType? declaring, IMistType owner)
-    {
-        if(value is null)
+        if(field.Initializer is not { } value)
         {
             return null;
         }
 
         var modifiers = new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Private };
-        var method = new MemberBody(origin, $"Initialize_{name}", type, modifiers)
+        var method = new MemberBody(field, $"Initialize_{field.Name}", field.Type, modifiers)
         {
-            DeclaringType = declaring,
-            Body = Returning(value, type, name),
+            DeclaringType = field.DeclaringType,
+            Body = Returning(value, field.Type, field.Name),
         };
         return new MethodKey(method, owner, []);
     }

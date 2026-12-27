@@ -1,0 +1,4 @@
+name = "IndexerContract"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -158,7 +158,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, !type.IsView && modifiers.IsSealed,
             layout.Contracts, [.. fields], [.. methods])
         { Attributes = layout.Attributes };
-        return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
+        return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), layout.Regions.IsEmpty ? declaration : Pack(declaration, layout));
     }
 
     private static Accessibility TypeAccess(DeclaredType declared, Accessibility access)
@@ -254,7 +254,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsDeclarationStatement(Local(binding.Local), new CsDefault(Local(binding.Local).Type)),
             Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
             Store { Rebind: true } store => new CsAssign(Value(store.Target), new CsReference(Value(store.Value), ArgumentPassing.Reference)),
-            Store store => new CsAssign(Value(store.Target), Value(store.Value)),
+            Store store => Write(store),
             Evaluate { Operation: Call { Target.Declaration: MemberBody { External: true, SetterFor: { } member } } setter } =>
                 new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
@@ -344,6 +344,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsIs(Boxed(test.Value), representation.Types[held]),
             Test { Kind: TestKind.Entry, Tested: { } entry } test =>
                 new CsBinary(CsBinaryKind.Equal, Tag(test.Value), TagOf(entry)),
+            Conversion { Kind: ConvertKind.PackNumber or ConvertKind.UnpackNumber } packet => PackedCast(packet),
             Conversion { Kind: ConvertKind.EnumValue } payload => EnumPayload(payload),
             Conversion { Kind: ConvertKind.EnumBits } bits => EnumBits(bits),
             Conversion { Kind: ConvertKind.Enter or ConvertKind.Spread or ConvertKind.Success or ConvertKind.Failure } wrap => Wrap(wrap),

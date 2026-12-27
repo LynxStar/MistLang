@@ -272,7 +272,7 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(binary);
         if(binary.OperatorKind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
-            && (ProgramFacts.AnonymousEquality(binary) || (OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
+            && (ProgramFacts.AnonymousEquality(binary) || PackedFacts.Equality(binary) || (OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
                 || (TypeClasses.Is(TypeOf(binary.Left), WellKnownTypes.Type) && TypeClasses.Is(TypeOf(binary.Right), WellKnownTypes.Type))))
         {
             return new BinaryOperation(binary, binary.OperatorKind, Snapshot(Value(frame, binary.Left)), Value(frame, binary.Right), type) { ValueEquality = true };

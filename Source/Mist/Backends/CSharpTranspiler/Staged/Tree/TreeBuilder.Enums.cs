@@ -91,7 +91,7 @@ internal sealed partial class TreeBuilder
 
         public IEnumerable<CsField> Fields(Func<EnumVariant, CsExpression> initial)
         {
-            yield return new CsField(Accessibility.Private, false, true, index, position.Name, null);
+            yield return new CsField(Accessibility.Internal, false, true, index, position.Name, null);
             foreach(var (i, variant) in definition.Variants.Index())
             {
                 var value = new CsNew(owner, [new CsLiteral(Position(i), index), new CsLiteral(true, BooleanType)]);

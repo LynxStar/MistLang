@@ -37,6 +37,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
     public DefaultConstructor? Default { get; init; }
 
+    public ImmutableArray<PackedRegionLayout> Regions { get; init; } = [];
+
     public EnumMember? EnumDefault { get; init; }
 
     public FlagLayout? Flags { get; init; }
@@ -152,6 +154,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             && (member.Assembly.Kind == MistAssemblyKind.Reference || property.DeclaredAttributesList.Count > 0));
         return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable())
         {
+            Regions = [.. PackedFacts.Regions(type.Type, represent)],
             Backing = ProgramFacts.Backing(type.Type)?.Name,
             Attributes = [.. member.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))],
             Automatic = automatic.ToImmutableDictionary(property => property.Name, property => new AutomaticProperty(

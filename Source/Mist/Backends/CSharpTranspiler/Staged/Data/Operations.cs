@@ -99,6 +99,10 @@ internal enum ConvertKind
 
     EnumBits,
 
+    PackNumber,
+
+    UnpackNumber,
+
     Widen,
 
     Upcast,

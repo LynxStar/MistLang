@@ -116,7 +116,7 @@ internal sealed partial class TreeBuilder
         var signature = new CsSignature(owner, owner.Name, null, false, [type]);
         var value = new CsLocal("value", type, false);
         var body = new CsBlock([new CsAssign(new CsMember(new CsThis(), field), new CsVariable(value))]);
-        return new CsMethod(Accessibility.Private, signature, [value], null, body);
+        return new CsMethod(Accessibility.Internal, signature, [value], null, body);
     }
 
     private static CsMethod CopyMethod(CsSignature signature)

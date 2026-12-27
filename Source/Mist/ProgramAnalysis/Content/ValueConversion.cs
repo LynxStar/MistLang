@@ -3,6 +3,8 @@ namespace Mist.ProgramAnalysis.Content;
 internal enum ValueConversion
 {
     Number,
+    PackNumber,
+    UnpackNumber,
     Storage,
     Delegate,
     Clone,

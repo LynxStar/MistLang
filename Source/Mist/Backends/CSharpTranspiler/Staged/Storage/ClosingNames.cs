@@ -13,9 +13,14 @@ internal sealed class ClosingNames
     private const int Limit = 160;
     internal const string Context = "MistContext";
     internal const string Patterns = "MistRegexPatterns";
-    private readonly HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> taken;
 
     public ClosingNames(ClosedProgram program)
+    {
+        taken = Reserved(program).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IEnumerable<string> Reserved(ClosedProgram program)
     {
         foreach(var item in program.Declarations)
         {
@@ -23,14 +28,14 @@ internal sealed class ClosingNames
             var scope = declaration.NamespaceName;
             while(scope.Length > 0)
             {
-                _ = taken.Add(scope);
+                yield return scope;
                 var dot = scope.LastIndexOf('.');
                 scope = dot < 0 ? "" : scope[..dot];
             }
 
             if(!Generated(item, program.Entry))
             {
-                _ = taken.Add(PathOf(declaration.NamespaceName, declaration.Name));
+                yield return PathOf(declaration.NamespaceName, declaration.Name);
             }
         }
     }

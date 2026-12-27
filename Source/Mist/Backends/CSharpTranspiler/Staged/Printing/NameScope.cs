@@ -24,7 +24,7 @@ internal sealed class NameScope
                 && !scopes.Contains(type.Namespace + ".") && !members.Contains(type.Name)
                 && !scopes.Any(scope => declared.Contains(scope + type.Name)))
             .GroupBy(type => type.Name).Where(group => group.Count() == 1).Select(group => group.Single())
-            .OrderBy(Qualified, StringComparer.Ordinal)];
+            .OrderBy(FullName, StringComparer.Ordinal)];
     }
 
     public static ImmutableHashSet<string> Declarations(CsProgram program)
@@ -72,10 +72,10 @@ internal sealed class NameScope
 
             if((type is CsConstructed closed ? closed.Definition : type) is CsNamed named && Keyword(named) is null)
             {
-                var spelling = Reference(named, true);
+                var spelling = Binding(named, true);
                 if(!spelling.StartsWith("global::", StringComparison.Ordinal))
                 {
-                    yield return spelling.Split('.')[0].TrimStart('@');
+                    yield return spelling.Split('.')[0];
                 }
             }
         }
@@ -88,9 +88,15 @@ internal sealed class NameScope
             return keyword;
         }
 
+        var path = Binding(type, receiver);
+        return path.StartsWith("global::", StringComparison.Ordinal) ? "global::" + Qualified(type) : Namespace(path);
+    }
+
+    internal string Binding(CsNamed type, bool receiver)
+    {
         if(Imports.Contains(type))
         {
-            return Identifier(type.Name);
+            return type.Name;
         }
 
         var path = FullName(type);
@@ -110,11 +116,11 @@ internal sealed class NameScope
 
             if(!scopes.TakeWhile(scope => scope != prefix).Any(scope => declared.Contains(scope + first)))
             {
-                return Namespace(candidate);
+                return candidate;
             }
         }
 
-        return "global::" + Qualified(type);
+        return "global::" + path;
     }
 
     private static string? Keyword(CsNamed type)

@@ -34,7 +34,7 @@ internal abstract record ValueEnding
 
     public sealed record Call(Method Drop, IMistType Result, bool EndResult, bool Recursive) : ValueEnding;
 
-    public sealed record Elements(Property Count, IMistType Element) : ValueEnding;
+    public sealed record Elements(Property? Count, IMistType Element) : ValueEnding;
 
     public sealed record Storage(ConcreteType Owner) : ValueEnding;
 }

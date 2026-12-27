@@ -67,6 +67,20 @@ public sealed class ValueEndingTests
 
     [Fact]
     [Trait("Tier", "1")]
+    public void ArrayCleanupEndsOnlyOccupiedElementsThroughTheOptionalAnswer()
+    {
+        var element = f.Optional(f.Token);
+        var storage = new ConstructedType(f.Model.Type("Array<,>"), [element, UnknownType.Instance]);
+
+        var answer = Assert.IsType<ValueEnding.Elements>(ValueEndings.Action(storage, null, new([])));
+
+        Assert.Null(answer.Count);
+        Assert.Same(element, answer.Element);
+        Assert.Same(f.Token, Assert.IsType<ValueEnding.Present>(ValueEndings.Action(answer.Element, null)).Payload);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
     public void SuppliedStorageEndsItsClosedElementsOnlyWhenCleanupIsRequired()
     {
         var list = new ClassType("List<>", "Standard", null, null, null) { StoredByTarget = true };

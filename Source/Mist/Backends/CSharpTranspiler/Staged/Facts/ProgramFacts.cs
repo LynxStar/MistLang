@@ -190,9 +190,9 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return DefaultValues.Implicit(plan, TypeClasses.Unaliased(type));
     }
 
-    public static DefaultValue Default(IMistType type)
+    public static DefaultValue Default(IMistType type, bool stamp = false)
     {
-        return DefaultValues.Of(TypeClasses.Unaliased(type));
+        return DefaultValues.Of(TypeClasses.Unaliased(type), stamp);
     }
 
     public static IMistType ContractResult(Method method)

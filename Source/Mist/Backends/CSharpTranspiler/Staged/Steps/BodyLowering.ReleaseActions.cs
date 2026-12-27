@@ -33,7 +33,8 @@ internal sealed partial class BodyLowering
         {
             case ValueEnding.Elements elements:
                 var list = held is LocalPlace place ? new LocalValue(origin, place.Local) : held;
-                var length = Hold(GetterCall(origin, elements.Count, list, facts.Integer));
+                var length = Hold(elements.Count is { } count ? GetterCall(origin, count, list, facts.Integer)
+                    : new ArrayLength(origin, list, facts.Integer));
                 IndexedLoop(origin, length, index =>
                     EndValue(frame, origin, new Read(origin, new ElementPlace(origin, list, index, elements.Element))), finishOnFailure: true);
                 break;

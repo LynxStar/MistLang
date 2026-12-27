@@ -117,7 +117,7 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
 
     public ValueEnding? Ending(IMistType type)
     {
-        return ValueEndings.Action(type, synthesizes);
+        return ValueEndings.Action(type, synthesizes, clones);
     }
 
     public bool EndsYield(IMistType type)

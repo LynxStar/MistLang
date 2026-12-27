@@ -41,12 +41,12 @@ internal static class ValueEndings
             : Action(type, synthesizes) is not null;
     }
 
-    public static ValueEnding? Action(IMistType type, Func<ConcreteType, bool>? synthesizes)
+    public static ValueEnding? Action(IMistType type, Func<ConcreteType, bool>? synthesizes, CloneDerivation? clones = null)
     {
         var value = OwnedTypes.Unwrapped(type);
         if(value is IQualifiedType { Ownership: OwnershipKind.Owned } owned)
         {
-            return Action(owned.ReferentType, synthesizes);
+            return Action(owned.ReferentType, synthesizes, clones);
         }
 
         if(OptionalUnion.InnerType(value) is { } payload)
@@ -74,6 +74,11 @@ internal static class ValueEndings
         {
             var result = ResultOf(value, drop);
             return new ValueEnding.Call(drop, result, Releases(result), Recurs(value, result));
+        }
+
+        if(clones is not null && OwnedTypes.DroppableArrayElement(value, clones) is { } item)
+        {
+            return new ValueEnding.Elements(null, item);
         }
 
         if(PurityJudge.DefinitionOf(value) is not ConcreteType declared || synthesizes?.Invoke(declared) != true)

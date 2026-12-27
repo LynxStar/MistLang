@@ -16,14 +16,19 @@ internal static class DefaultValues
             ? Of(type) : null;
     }
 
-    public static DefaultValue Of(IMistType type)
+    public static DefaultValue Of(IMistType type, bool stamp = false)
     {
-        return Read(type, [], new(Defaultability.ClosingComparer));
+        return Read(type, [], new(Defaultability.ClosingComparer), stamp);
     }
 
-    private static DefaultValue Read(IMistType type, IReadOnlyList<DefaultEntry> overrides, HashSet<IMistType> path)
+    private static DefaultValue Read(IMistType type, IReadOnlyList<DefaultEntry> overrides, HashSet<IMistType> path, bool stamp)
     {
         var declaration = PurityJudge.DefinitionOf(type);
+        if(stamp && type is not ITupleType && declaration is not StructType)
+        {
+            return new(type, EnumSemantics.Default(type) is null ? DefaultKind.Zero : DefaultKind.Enumeration);
+        }
+
         if(declaration.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName)
         {
             return new(type, DefaultKind.Text);
@@ -36,7 +41,7 @@ internal static class DefaultValues
 
         if(type is ITupleType tuple)
         {
-            return new(type, DefaultKind.Tuple, [.. tuple.ElementTypes.Select(element => new DefaultFill(element, element, Read(element, [], path), null))]);
+            return new(type, DefaultKind.Tuple, [.. tuple.ElementTypes.Select(element => new DefaultFill(element, element, Read(element, [], path, stamp), null))]);
         }
 
         if(OptionalUnion.IsOptional(type) || declaration is StructType { IsSupplied: true } or StructType { Assembly.Kind: MistAssemblyKind.Ambient })
@@ -73,8 +78,8 @@ internal static class DefaultValues
             }
 
             var child = entry is DefaultBindingEntry { BoundType: { } bound } binding
-                ? Read(closing.Apply(bound, null), binding.NestedEntries, path)
-                : Read(target, [], path);
+                ? Read(closing.Apply(bound, null), binding.NestedEntries, path, stamp)
+                : Read(target, [], path, stamp);
             if(child.Kind != DefaultKind.Zero)
             {
                 fills.Add(new(slot.Member, target, child, null));
@@ -82,6 +87,11 @@ internal static class DefaultValues
         }
 
         _ = path.Remove(type);
+        if(stamp && fills.Count == 0)
+        {
+            return new(type, DefaultKind.Zero);
+        }
+
         return bypass && owner.BaseType is not null ? new(type, DefaultKind.Unsupported)
             : new DefaultValue(type, DefaultKind.Instance, [.. fills]) { BypassConstructor = bypass };
     }

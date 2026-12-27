@@ -97,7 +97,8 @@ internal sealed partial class BodyLowering
             throw new InvalidOperationException("Missing allocation action.");
         }
 
-        if(slots.Count == 0 && EnumFacts.Default(element) is null)
+        var initial = slots.Count == 0 ? ProgramFacts.Default(element, stamp: true) : null;
+        if(initial?.Kind == DefaultKind.Zero)
         {
             return allocation;
         }
@@ -114,7 +115,7 @@ internal sealed partial class BodyLowering
         }
 
         var result = Capture(allocation);
-        var stamp = slots.Count == 0 ? StorageInitial(site, element)
+        var stamp = initial is not null ? Default(frame, site, initial)
             : new Construct(site, element, facts.Values.Implicit((StructType)TypeClasses.Declaration(element)),
                 [.. slots.Select(pair => new LoweredArgument(pair.Value, ArgumentPassing.Value, null, pair.Field.Type))]);
         IndexedLoop(site, Hold(new ArrayLength(site, result, facts.Integer)), position =>

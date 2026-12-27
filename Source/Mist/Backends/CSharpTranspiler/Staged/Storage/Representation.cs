@@ -23,6 +23,8 @@ internal sealed record Representation(
 
     public CsNamed Context { get; init; } = new("", ClosingNames.Context);
 
+    public CsNamed Text { get; init; } = new("", ClosingNames.Text);
+
     public CsNamed Patterns { get; init; } = new("", ClosingNames.Patterns);
 
     public ImmutableDictionary<CsNamed, CsNamed> Stores { get; init; } = ImmutableDictionary<CsNamed, CsNamed>.Empty;
@@ -278,6 +280,7 @@ internal sealed record Representation(
         {
             Carriers = carriers.ToImmutableDictionary(carriers.Comparer),
             Context = closingNames.Claim("", ClosingNames.Context),
+            Text = closingNames.Claim("", ClosingNames.Text),
             Patterns = closingNames.Claim("", ClosingNames.Patterns),
             Stores = stores,
         };

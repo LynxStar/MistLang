@@ -25,13 +25,13 @@ internal sealed partial class BodyLowering
 
     private Operation Wrapped(Expression origin, IMistType type, Func<IMistType, Operation> operation)
     {
-        if(ProgramFacts.Backing(type) is not { } backing)
+        if(ProgramFacts.Backing(type) is null)
         {
             return operation(type);
         }
 
         var key = ProgramFacts.Wrap(type) ?? throw new UnsupportedConstructException("operator without a conversion from its intrinsic source");
-        return CopyCall(key, Hold(operation(backing.Type)), type, origin);
+        return CopyCall(key, Hold(Wrapped(origin, key.Close().Parameters[0], operation)), type, origin);
     }
 
     private Operation CheckedClone(BinaryExpression site, IMistType type, ValueAction.CheckedClone action, List<Operand> inputs)
@@ -50,7 +50,7 @@ internal sealed partial class BodyLowering
                 var value = Hold(new Data.Convert(site, ConvertKind.ResultValue, checkedValue, payload));
                 if(ok)
                 {
-                    value = Hold(CopyCall(ProgramFacts.Wrap(action.Success)!, value, action.Success, site));
+                    value = Hold(Wrapped(site, action.Success, _ => new Copy(site, value)));
                 }
 
                 var wrapped = Hold(new Data.Convert(site, ok ? ConvertKind.Success : ConvertKind.Failure, value, type));

@@ -44,7 +44,7 @@ internal sealed partial class BodyLowering
         }
         else
         {
-            _ = CheckCallee(method, [], group);
+            _ = CheckCallee(method, [], receiver);
             held = Capture(receiver is null ? new Copy(group, new LocalValue(group, Self!)) : Lower(frame, receiver));
             target = ProgramFacts.Resolve(new MethodKey(method, TypeClasses.Unaliased(held.Type), []), null);
         }

@@ -5,6 +5,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -96,6 +97,11 @@ internal sealed partial class TreeBuilder(Representation representation)
             files.Add(builder.ExchangeFile(exchanges));
         }
 
+        if(builder.invariantMethods.Count > 0)
+        {
+            files.Add(builder.TextFile());
+        }
+
         if(builder.patterns.Count > 0)
         {
             files.Add(builder.PatternFile());
@@ -117,7 +123,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             var slots = type.Signatures.OrderBy(slot => slot.Signature.Key.DeclarationOrder).Select(slot => new CsMethod(Accessibility.Public, representation.Signatures[slot.Signature.Key],
                 Parameters(representation.Signatures[slot.Signature.Key]), null, new CsBlock([]),
                 Getter: slot.Signature.Key.Declaration is MemberBody { Origin: Property }, Bodyless: true));
-            var access = TypeAccess(type.Declaration, ((MemberType)type.Declaration).Modifiers.Accessibility);
+            var access = ProgramFacts.TypeAccess(type.Type);
             var view = new CsDeclaration(owner, access, CsKind.Interface, false, false, [], [], [.. slots, .. ViewFields(type, null)]);
             yield return new CsFile(FacadeTypeSelection.OriginOf(type.Declaration.Assembly), view);
             if(!type.InstantiatedView)
@@ -171,8 +177,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
             !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type))
         {
-            Property = copied.GetValueOrDefault((field.Declaration.DeclaringType, field.Declaration.Name)) ? null
-                : layout.Automatic.GetValueOrDefault(field.Declaration.Name),
+            Property = layout.Automatic.GetValueOrDefault(field.Declaration.Name),
         });
         var owner = (CsNamed)InstanceType(type.Type);
         var methods = type.Members.Where(member => member.Signature.Key.Declaration is not Constructor { Modifiers.IsStatic: true })
@@ -199,7 +204,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         if(layout.Backing is { } backing)
         {
-            methods = methods.Append(WrapperConstructor(owner, backing, fields.Single().Type));
+            methods = methods.Append(WrapperConstructor(owner, backing, fields.Single().Type)).Append(WrapperText(owner, backing));
         }
 
         if(type.InstantiatedView)
@@ -208,16 +213,11 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         methods = methods.Concat(type.Views.SelectMany(view => ViewFields(view, owner)));
-        var access = TypeAccess(declared, modifiers.Accessibility);
+        var access = ProgramFacts.TypeAccess(type.Type);
         var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
             layout.Contracts, [.. fields], [.. methods])
         { Attributes = layout.Attributes };
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), layout.Regions.IsEmpty ? declaration : Pack(declaration, layout));
-    }
-
-    private static Accessibility TypeAccess(DeclaredType declared, Accessibility access)
-    {
-        return declared.DeclaringType is null || access == Accessibility.Public ? access : Accessibility.Internal;
     }
 
     private Accessibility FieldAccess(Field field)
@@ -371,6 +371,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Clone clone when representation.Layouts[TypeClasses.Unaliased(clone.Type)].Copy is { } method =>
                 new CsCall(new CsMember(Value(clone.Value), method.Name), []),
             Copy copy => Value(copy.Value),
+            Read { Place: PayloadPlace payload } => Optional(payload.Optional).Unwrap(Value(payload.Optional)),
             Read read => Value(read.Place),
             Construct { Uninitialized: true } copy => Uninitialized(InstanceType(copy.Type)),
             Construct { DefaultFields.Count: > 0 } creation => DefaultInstance(creation),
@@ -399,7 +400,8 @@ internal sealed partial class TreeBuilder(Representation representation)
                     Name: "ToString" or "GetHashCode"
                 }, Arguments: [var receiver]
             } universal =>
-                new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
+                universal.Target.Declaration.Name == "ToString" ? InvariantText(Value(receiver.Value))
+                    : new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
             Call call when call.Target.Declaration.Name is "IsMatch" or "IsFullMatch" && TypeClasses.Is(call.Target.Owner, WellKnownTypes.Regex) => RegexCall(call),
             GetProperty { Receiver: { } regex } get when TypeClasses.Is(get.Target.Owner, WellKnownTypes.Regex) => RegexText(Value(regex)),
             Call call => InvokeMember(call),
@@ -435,8 +437,6 @@ internal sealed partial class TreeBuilder(Representation representation)
             Conversion { Kind: ConvertKind.Text } text when TypeClasses.Is(text.Value.Type, WellKnownTypes.Regex) => RegexText(Value(text.Value)),
             Conversion { Kind: ConvertKind.Text } text when representation.Types[text.Value.Type] is CsVoid =>
                 new CsLiteral("Void", representation.Types[text.Type]),
-            Conversion { Kind: ConvertKind.Text } text when TypeClasses.Unaliased(text.Value.Type) is EnumType =>
-                InvariantText(new CsCast(ObjectType, Value(text.Value))),
             Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),
             Conversion { Kind: ConvertKind.AsSpan } view =>
                 new CsCall(new CsMember(new CsTypeName(new CsNamed("System", "MemoryExtensions")), "AsSpan"), [Value(view.Value)]),
@@ -535,13 +535,6 @@ internal sealed partial class TreeBuilder(Representation representation)
             : throw new UnsupportedConstructException($"presence check on {operand.Type.Name}");
     }
 
-    private static CsCall InvariantText(CsExpression value)
-    {
-        var convert = new CsTypeName(new CsNamed("System", "Convert"));
-        var culture = new CsTypeName(new CsNamed("System.Globalization", "CultureInfo"));
-        return new CsCall(new CsMember(convert, "ToString"), [value, new CsMember(culture, "InvariantCulture")]);
-    }
-
     private CsExpression ExternalAccess(Call call, object member)
     {
         if(member is Indexer)
@@ -556,7 +549,11 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         var method = representation.Signatures[key];
         var target = receiver is null ? new CsTypeName(method.Owner) : Value(receiver);
-        if(method.External && Backing(key.Owner) is { } field)
+        if(receiver is not null && TypeClasses.NativeContract(key.Owner) && !Defaultability.ClosingComparer.Equals(receiver.Type, key.Owner))
+        {
+            target = new CsCast(method.Owner, target);
+        }
+        else if(method.External && Backing(key.Owner) is { } field)
         {
             target = receiver is null ? new CsTypeName(representation.Types[field.Type]) : new CsMember(target, field.Name);
         }

@@ -143,10 +143,11 @@ internal static class ValueConversions
             return [(ValueConversion.Clone, to)];
         }
 
-        if(CloneConversions.Backing(from) is { } field && OperatorAdmissibility.IsNumeric(target)
-            && CloneConversions.ToSource(from, field.Type) is not null && Route(field.Type, to, explicitCast: explicitCast) is { } underlying)
+        if(ConversionRelation.CloneSourceOf(from) is { } parent && CloneConversions.Backing(from) is { } field
+            && (OperatorAdmissibility.IsNumeric(target) || TypeIdentity.Same(field.Type, target))
+            && CloneConversions.ToSource(from, parent) is not null && Route(parent, to, explicitCast: explicitCast) is { } underlying)
         {
-            return [(ValueConversion.Clone, field.Type), .. underlying];
+            return [(ValueConversion.Clone, parent), .. underlying];
         }
 
         if((source is not FunctionType || target is not FunctionType || DifferentDelegates(source, target))

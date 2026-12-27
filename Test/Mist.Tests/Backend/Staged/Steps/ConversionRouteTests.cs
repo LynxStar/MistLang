@@ -20,6 +20,28 @@ public sealed class ConversionRouteTests
     private readonly HandBuiltModel model = new();
 
     [Fact]
+    public void AStaticMethodValueKeepsTheWrittenGenericOwner()
+    {
+        var integer = model.Type("Int32");
+        var owner = HandBuiltModel.Class("Source<>");
+        var element = new TypeParameter("T", 0, new(null), owner);
+        owner.TypeParametersList.Add(element);
+        var closing = new ConstructedType(owner, [integer]);
+        var target = new Method("Read", element, [], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var type = new FunctionType([], integer);
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), closing);
+        var reference = new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, target, type);
+        var method = new Method("Make", type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Holder") };
+        var body = HandBuiltModel.Block(new ReturnStatement(reference, type));
+        var request = TestRequests.Create(method, body, TypeSubstitution.Empty, LifetimePlan.Empty, new CloneDerivation([]),
+            model.Type("Boolean"), integer);
+
+        var lowered = BodyLowering.Lower(request);
+
+        Assert.Same(closing, Assert.Single(lowered.References.Calls).Owner);
+    }
+
+    [Fact]
     public void ALocalFunctionValueForwardsToItsOwnDeclarationInsideTheDelegate()
     {
         var integer = model.Type("Int32");

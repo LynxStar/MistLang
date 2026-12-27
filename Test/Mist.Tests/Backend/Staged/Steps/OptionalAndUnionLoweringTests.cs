@@ -269,6 +269,32 @@ public sealed class OptionalAndUnionLoweringTests
     }
 
     [Fact]
+    public void AConditionalExtensionReadsThePayloadBeforePassingItByValue()
+    {
+        var extension = new ExtensionBlock("self", "Probe", new(null), null)
+        {
+            Assembly = new MistAssembly("Probe", MistAssemblyKind.Self),
+            CarrierName = "Extensions",
+            Receiver = new LocalVariable("self", gauge),
+            ResolvedReceiverType = gauge,
+        };
+        var member = new Method("Inspect", number, [], default) { DeclaringBlock = extension };
+        var optionalGauge = Optional(gauge);
+        var slot = new LocalVariable("slot", optionalGauge);
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), Read(slot), "Inspect", optionalNumber, isConditional: true);
+        var call = new InvocationExpression(HandBuiltModel.Node(), receiver, [], optionalNumber, member, []);
+
+        var lowered = Lower(optionalNumber, [],
+            new LocalDeclarationStatement(slot, Absent(optionalGauge)),
+            new ReturnStatement(call, optionalNumber));
+
+        var branch = Assert.Single(lowered.Block.Statements.OfType<Branch>());
+        var steps = branch.Then.Statements.OfType<Declare>().ToArray();
+        Assert.True(steps is [{ Initial: Read { Place: PayloadPlace }, Local: var saved },
+        { Initial: Call { Arguments: [{ Value: LocalValue input }] } }, ..] && saved == input.Local);
+    }
+
+    [Fact]
     public void AConditionalCallOnAStructRunsOnWhatTheOptionalHoldsInPlace()
     {
         var bump = new Method("Bump", number, [], new MemberModifiers()) { DeclaringType = gauge };

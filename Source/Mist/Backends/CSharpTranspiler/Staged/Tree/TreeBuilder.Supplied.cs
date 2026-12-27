@@ -32,6 +32,12 @@ internal sealed partial class TreeBuilder
             return TaskStorage.Combine(method, Value(tasks.Value));
         }
 
+        if(method.External && method.Name == "ToString" && method.Result == TextType && call.Arguments.Count == 0
+            && call.Receiver is { } formatted && Representation.Holds(formatted.Type) != Held.OnStackOnly)
+        {
+            return InvariantText(Value(formatted));
+        }
+
         var target = Target(call.Target, call.Receiver);
         if(method.Result is CsNested { Owner: var sequence } && method.Owner is CsArray && call.Receiver is not null)
         {
@@ -55,6 +61,7 @@ internal sealed partial class TreeBuilder
             return Backing(call.Type) is null ? forwarded : new CsNew(representation.Types[call.Type], [forwarded]);
         }
 
-        return new CsCall(target, Arguments(call.Arguments, method.External));
+        var invocation = new CsCall(target, Arguments(call.Arguments, method.External));
+        return method.External ? StandardCall(call.Target, method, target, invocation) : invocation;
     }
 }

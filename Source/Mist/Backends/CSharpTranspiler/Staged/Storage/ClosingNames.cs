@@ -12,6 +12,7 @@ internal sealed class ClosingNames
 {
     private const int Limit = 160;
     internal const string Context = "MistContext";
+    internal const string Text = "MistText";
     internal const string Patterns = "MistRegexPatterns";
     private readonly HashSet<string> taken;
 

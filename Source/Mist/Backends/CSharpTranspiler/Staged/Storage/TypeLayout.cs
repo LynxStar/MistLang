@@ -27,7 +27,7 @@ internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Gett
 
 internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
 
-internal sealed record AutomaticProperty(bool Setter, ImmutableArray<CsAttribute> Attributes);
+internal sealed record AutomaticProperty(bool PublicSetter, ImmutableArray<CsAttribute> Attributes);
 
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
@@ -170,7 +170,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             Backing = ProgramFacts.Backing(type.Type)?.Name,
             Attributes = [.. member.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))],
             Automatic = automatic.ToImmutableDictionary(property => property.Name, property => new AutomaticProperty(
-                property.Setter is not null, [.. property.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))])),
+                property.Setter is { Accessibility: Accessibility.Public }, [.. property.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))])),
         };
     }
 }

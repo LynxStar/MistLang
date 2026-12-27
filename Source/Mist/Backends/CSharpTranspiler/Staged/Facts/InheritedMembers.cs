@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -76,7 +77,14 @@ internal static class InheritedMembers
             }
             else
             {
-                var name = ((Method)slot).Name;
+                var missing = (Method)slot;
+                if(TypeClasses.NativeContract(closing) && missing.DeclaringType is AbstractType contract
+                    && NativeDefaults.Answer(missing, contract, [.. QualifiedAnswers.Reached(owner).Select(item => item.Abstract)]))
+                {
+                    continue;
+                }
+
+                var name = missing.Name;
                 var reason = $"unfilled slot {name}";
                 if(census is null)
                 {

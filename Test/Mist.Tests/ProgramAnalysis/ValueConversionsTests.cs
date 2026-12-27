@@ -22,6 +22,29 @@ public sealed class ValueConversionsTests
     }
 
     [Fact]
+    public void NestedNumericCopiesVisitEachDeclaredSourceBeforeWidening()
+    {
+        var primitive = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        StructType copy(string name, StructType source)
+        {
+            var result = Struct(name);
+            result.CloneSource = primitive;
+            result.CloneSourceType = source;
+            result.FieldsList.Add(new Field("Value", primitive, default, default) { DeclaringType = result });
+            result.CastOperatorsList.Add(new CastOperator(source, new Parameter("value", result), true, default) { CopiesClone = true });
+            return result;
+        }
+
+        var inner = copy("Inner", primitive);
+        var outer = copy("Outer", inner);
+
+        Assert.Collection(ValueConversions.Route(outer, wide)!,
+            step => Assert.Equal((ValueConversion.Clone, inner), step),
+            step => Assert.Equal((ValueConversion.Clone, primitive), step),
+            step => Assert.Equal((ValueConversion.Widen, wide), step));
+    }
+
+    [Fact]
     public void ACompletePacketConvertsExplicitlyAndDecodingRequiresAnOptional()
     {
         var packet = Struct("Packet");

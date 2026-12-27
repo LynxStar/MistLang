@@ -210,7 +210,7 @@ internal sealed partial class BodyLowering
 
     private IMistType Present(MemberAccessExpression access)
     {
-        return Close(access.PresentType ?? access.Type);
+        return facts.Values.ValueType(Close(access.PresentType ?? access.Type));
     }
 
     private Operand Reached(Operand opened)
@@ -222,6 +222,11 @@ internal sealed partial class BodyLowering
     {
         return WherePresent(frame, access, TypeOf(access), opened =>
         {
+            if(IsSequenceLength(access))
+            {
+                return new ArrayLength(access, ReceiverValue(opened), facts.Integer);
+            }
+
             if(PlaceOf(frame, access, opened) is { } place)
             {
                 return new Read(access, place);

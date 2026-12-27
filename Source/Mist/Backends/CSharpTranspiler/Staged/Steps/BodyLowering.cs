@@ -256,18 +256,24 @@ internal sealed partial class BodyLowering
 
     private IMistType TypeOf(Expression expression)
     {
-        if(expression is MemberAccessExpression access && (facts.Content.PackLength(access) is not null || IsSequenceLength(access)))
+        if(expression is MemberAccessExpression access && (facts.Content.PackLength(access) is not null || (!access.IsConditional && IsSequenceLength(access))))
         {
             return facts.Integer;
         }
 
         var type = expression is ThisExpression && Self is not null ? Self.Type : Close(expression.Type);
-        return type is LiftedType literal ? literal.Type : type;
+        return facts.Values.ValueType(type);
     }
 
     private bool IsSequenceLength(MemberAccessExpression access)
     {
-        return access is { MemberName: "Length", IsConditional: false } && TypeClasses.SequenceElement(TypeOf(access.Receiver)) is not null;
+        if(access.MemberName != "Length")
+        {
+            return false;
+        }
+
+        var receiver = TypeOf(access.Receiver);
+        return TypeClasses.SequenceElement(access.IsConditional ? TypeClasses.Payload(receiver) ?? receiver : receiver) is not null;
     }
 
     private static bool OptionalUnionIsUnit(IMistType type)
@@ -387,7 +393,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("local: receiver or context binding");
             }
 
-            var type = Close(local.Type);
+            var type = facts.Values.ValueType(Close(local.Type));
             _ = Supported(type, "local");
             found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local)
             {

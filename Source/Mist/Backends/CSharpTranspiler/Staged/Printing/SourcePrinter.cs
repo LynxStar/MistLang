@@ -97,7 +97,7 @@ internal sealed class SourcePrinter
             if(field.Property is { } property)
             {
                 Attributes(property.Attributes);
-                var accessors = property.Setter ? "{ get; set; }" : "{ get; }";
+                var accessors = property.PublicSetter ? "{ get; set; }" : "{ get; internal set; }";
                 Line($"{head} {accessors}{(field.Initial is null ? "" : initial + ";")}");
             }
             else

@@ -75,7 +75,7 @@ internal sealed partial class BodyLowering
         }
 
         var typeArguments = plan.TypeArguments.Select(Close).ToList();
-        var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
+        var holder = CheckCallee(callee, typeArguments, (invocation.Receiver as MemberAccessExpression)?.Receiver);
         if(invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
@@ -153,7 +153,7 @@ internal sealed partial class BodyLowering
         return callee.TypeParametersList.Count > 0 || (callee.DeclaringType is { } declaring && Enclosing(declaring).Count > 0);
     }
 
-    private IMistType? CheckCallee(Method callee, List<IMistType> typeArguments, Expression named)
+    private IMistType? CheckCallee(Method callee, List<IMistType> typeArguments, Expression? named)
     {
         IMistType? holder = null;
         if(callee.SourceDeclaration is not null)
@@ -179,7 +179,7 @@ internal sealed partial class BodyLowering
         }
         else if(callee.Modifiers.IsStatic)
         {
-            holder = StaticHolder(callee.DeclaringType, named is MemberAccessExpression access ? access.Receiver : null, "call");
+            holder = StaticHolder(callee.DeclaringType, named, "call");
         }
 
         if(callee.ReceiverBlock is not null || callee.ClosedBlock is not null)

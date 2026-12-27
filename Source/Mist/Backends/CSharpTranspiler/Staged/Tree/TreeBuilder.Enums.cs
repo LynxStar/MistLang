@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
@@ -46,7 +47,7 @@ internal sealed partial class TreeBuilder
         var owner = (CsNamed)representation.Types[type.Type];
         var definition = type.Enumeration!;
         var payload = representation.Types[definition.Payload];
-        var access = TypeAccess(enumeration, enumeration.Modifiers.Accessibility);
+        var access = ProgramFacts.TypeAccess(type.Type);
         var origin = FacadeTypeSelection.OriginOf(enumeration.Assembly);
         if(layout.Kind == CsKind.Enum)
         {

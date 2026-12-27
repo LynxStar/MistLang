@@ -60,7 +60,7 @@ internal sealed partial class BodyLowering
         }
 
         var types = plan.TypeArguments.Select(Close).ToList();
-        var owner = CheckCallee(method, types, reference.Receiver ?? reference)
+        var owner = CheckCallee(method, types, reference.Receiver)
             ?? throw new UnsupportedConstructException("function reference without a declaring type");
         var target = new MethodKey(method, owner, [.. types]);
         var closed = target.Close(values: facts.Values);

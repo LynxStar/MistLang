@@ -13,7 +13,8 @@ internal sealed partial class TreeBuilder
     private static CsNew CompiledRegex(CsType type, CsExpression pattern)
     {
         var options = new CsTypeName(new CsNamed("System.Text.RegularExpressions", "RegexOptions"));
-        return new CsNew(type, [pattern, new CsMember(options, "Compiled")]);
+        var flags = new CsBinary(CsBinaryKind.BitwiseOr, new CsMember(options, "Compiled"), new CsMember(options, "CultureInvariant"));
+        return new CsNew(type, [pattern, flags]);
     }
 
     private static CsCall RegexText(CsExpression regex)
@@ -36,7 +37,7 @@ internal sealed partial class TreeBuilder
         return call.Target.Declaration.Name switch
         {
             "IsMatch" => new CsCall(new CsMember(regex, "IsMatch"), [argument]),
-            "IsFullMatch" => new CsCall(new CsMember(new CsTypeName(type), "IsMatch"), [argument, Anchored(RegexText(regex))]),
+            "IsFullMatch" => new CsCall(new CsMember(CompiledRegex(type, Anchored(RegexText(regex))), "IsMatch"), [argument]),
             _ => throw new UnsupportedConstructException("unrecognized regex operation"),
         };
     }

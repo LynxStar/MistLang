@@ -183,7 +183,10 @@ and static members stay on their own type. Each closed abstract has its own
 slots. A generic method slot reaches implementations on existing and future
 conformers as each method closing enters the queue. The door binds concrete
 slots from conformance answers, including `with` mappings. A default supplies
-the body of a slot left unfilled. A type that inherits a body keeps the
+the body of a slot left unfilled. When `NativeDefaults.Answer` finds a CLR
+default, the interface supplies the body. The call targets that closed
+interface, including for a direct call on a concrete receiver.
+A type that inherits a body keeps the
 writer’s table for it, even where its own binding for a slot differs. A class with a supplied base keeps
 that base, and a call through a supplied declaration keeps that declaration
 as its owner. A qualified implementation keeps the contract
@@ -532,7 +535,8 @@ shows it.
 
 `ProgramFacts.Waits` asks `MemberWaits` for the fixed point over the
 reached members and their bound bodies, including nested work and release
-obligations. The door supplies the bound member, closing and writer's slot
+obligations. Every emitted function is a root, including local functions
+with no callers. The door supplies the bound member, closing and writer's slot
 bindings, then maps the waiting answers back to member keys and function
 types. `CanWait` measures body effects. Indirect and caught calls follow
 the sources found by `FunctionValueUses`, including assignments, arguments,
@@ -574,9 +578,9 @@ program carries these suspensions and both waiting sets into storage.
   or non-ref struct layouts. Each closed use keeps its type arguments.
   Reflection then sees the generic name and arguments. Other Mist generic
   classes use distinct generated names.
-* Public instance auto-properties of classes use C# property storage
-  unless a transfer needs a writable field.
-  Their extra accessors are internal. Class, struct, method and supported
+* Public instance auto-properties of classes keep property storage across
+  projects. A public setter stays public. Otherwise an internal setter
+  permits generated transfers. Extra accessors are internal. Class, struct, method and supported
   property attributes carry positional and named arguments, including
   type objects, enum flags and arrays.
 * A callback bridge can complete waiting work synchronously. Storage rejects
@@ -634,8 +638,11 @@ Blocking can deadlock if completion requires the blocked thread.
   runs again. A presence test of a value held by reference compares the
   reference, whether or not its type was written as optional. An `Attempt`
   becomes a function with a `CsCatch`, and a payload test a `CsIs`. The tree
-  maps Standard’s universal `ToString` and `GetHashCode` calls to the CLR
-  receiver and `Type.Of` to `GetType`. It carries reference prefixes, reference
+  maps Standard’s universal `GetHashCode` to the CLR receiver and `Type.Of`
+  to `GetType`. Text conversion, casing, regex and Standard sorting use
+  invariant culture. A helper saves and restores the caller's culture in
+  a `finally` for formatting and sorting that can reach nested values.
+  The tree carries reference prefixes, reference
   returns, stack allocation and the casts C# needs after it promotes small integer arithmetic. Integer
   addition, subtraction and multiplication use `unchecked` for wrapping
   constant expressions. Wide stack sizes use a checked conversion to

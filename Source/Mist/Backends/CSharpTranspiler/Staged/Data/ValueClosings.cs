@@ -56,6 +56,21 @@ internal sealed class ValueClosings(ImmutableHashSet<MemberType>? forwarded = nu
 
     public ExtensionCarriers Carriers { get; } = new();
 
+    public IMistType ValueType(IMistType type)
+    {
+        if(type is UnionType union && TypeClasses.Payload(type) is UnknownValueType payload)
+        {
+            return types.GetOrCreateUnionType([.. union.Constituents.Select(part => part == payload ? payload.Domain : part)]);
+        }
+
+        return type switch
+        {
+            UnknownValueType runtime => runtime.Domain,
+            LiftedType literal => literal.Type,
+            _ => type,
+        };
+    }
+
     public IMistType Canonical(IMistType type)
     {
         return Canonical(type, null);

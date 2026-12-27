@@ -24,7 +24,7 @@ internal sealed partial class BodyLowering
         {
             var parameter = key.Declaration.ParametersList[0];
             var mode = ProgramFacts.Written(parameter);
-            var value = mode == ArgumentPassing.Value ? Snapshot(opened ?? Value(frame, source))
+            var value = mode == ArgumentPassing.Value ? ReceiverValue(opened ?? Value(frame, source))
                 : Acquire(frame, facts.Content.Location(source), opened, retain: true)
                     ?? throw new UnsupportedConstructException("supplied extension requiring a receiver location");
             receiver = new LoweredArgument(value, mode, parameter, value.Type);
@@ -64,6 +64,11 @@ internal sealed partial class BodyLowering
         return new Call(invocation, key, null, [.. arguments, .. inputs, .. extra], yields ?? TypeOf(invocation));
     }
 
+    private Operand ReceiverValue(Operand receiver)
+    {
+        return receiver is Place place ? Hold(new Read(place.Origin, place)) : Snapshot(receiver);
+    }
+
     private void ExtensionReceiver(StepScope frame, MethodKey key, MemberRun plan, Operand? opened, List<LoweredArgument> arguments)
     {
         if(ProgramFacts.ExtensionReceiver(key.Declaration) is null)
@@ -74,6 +79,6 @@ internal sealed partial class BodyLowering
         var slot = key.Close(values: facts.Values).Parameters[0];
         var receiver = opened ?? (plan.ReceiverExpression is { } source ? Hold(Entering(frame, source, slot))
             : throw new UnsupportedConstructException("extension without a receiver"));
-        arguments.Add(new LoweredArgument(Snapshot(receiver), ArgumentPassing.Value, null, slot));
+        arguments.Add(new LoweredArgument(ReceiverValue(receiver), ArgumentPassing.Value, null, slot));
     }
 }

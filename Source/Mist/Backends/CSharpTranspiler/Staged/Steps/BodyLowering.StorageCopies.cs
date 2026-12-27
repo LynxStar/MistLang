@@ -89,21 +89,27 @@ internal sealed partial class BodyLowering
 
     private void CopyStorage(CastOperator conversion, LoweredLocal source, IMistType delivered)
     {
-        var input = new LocalValue(conversion, source);
-        if(ProgramFacts.Backing(source.Type) is { } backing)
+        Operand input = new LocalValue(conversion, source);
+        var backing = ProgramFacts.Backing(source.Type);
+        var destination = ProgramFacts.Backing(delivered);
+        if(backing is null && destination is null)
         {
-            Emit(new Return(conversion, Capture(new Read(conversion, new MemberPlace(conversion, input, backing, delivered)))));
+            Emit(new Return(conversion, Hold(TransferStorage(conversion, input, delivered))));
             return;
         }
 
-        if(ProgramFacts.Backing(delivered) is not null)
+        if(backing is not null)
         {
-            var argument = new LoweredArgument(input, ArgumentPassing.Value, conversion.SourceParameter, source.Type);
-            Emit(new Return(conversion, Capture(new Construct(conversion, delivered, null, [argument]))));
-            return;
+            input = Capture(new Read(conversion, new MemberPlace(conversion, input, backing, backing.Type)));
         }
 
-        Emit(new Return(conversion, Hold(TransferStorage(conversion, input, delivered))));
+        if(destination is not null)
+        {
+            var argument = new LoweredArgument(input, ArgumentPassing.Value, conversion.SourceParameter, input.Type);
+            input = Capture(new Construct(conversion, delivered, null, [argument]));
+        }
+
+        Emit(new Return(conversion, input));
     }
 
     private Copy TransferStorage(object? origin, Operand input, IMistType target)

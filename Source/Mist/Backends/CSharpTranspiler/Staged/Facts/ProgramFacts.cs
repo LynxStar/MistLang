@@ -167,6 +167,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
             ? (index, tuple.ElementTypes.Count) : null;
     }
 
+    public static Accessibility TypeAccess(IMistType type)
+    {
+        return ProgramAnalysis.Declarations.Effective(type) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
+    }
+
     public static IMistType? DeclaringReceiver(IMistType receiver, MemberType? declaring)
     {
         return declaring is AbstractType contract && TypeClasses.Declaration(receiver) is AbstractType
@@ -229,6 +234,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
     {
         var contract = selected.Declaration.DeclaringType as AbstractType;
         var closing = contract is null ? null : MemberInheritance.ContractOf(selected.Owner, contract, selected.Contract ?? context?.EnclosingInstantiation(contract, null));
+        if(closing is not null && TypeClasses.NativeContract(closing))
+        {
+            return selected with { Owner = closing, Contract = null };
+        }
+
         if(writer is null && closing is not null && TypeClasses.Declaration(selected.Owner) is ConcreteType)
         {
             var origin = selected.Declaration is MemberBody body ? body.SetterFor ?? body.Origin : selected.Declaration;

@@ -9,6 +9,18 @@ namespace Mist.Tests.Backend.Staged.Steps;
 public sealed class ValueSlotStorageTests
 {
     [Fact]
+    public void AnOptionalRuntimeValueKeepsPresenceButStoresItsDomain()
+    {
+        var model = new HandBuiltModel();
+        var number = model.Type("Int32");
+        var length = new UnknownValueType(number);
+        var values = new ValueClosings();
+
+        Assert.Same(number, values.ValueType(length));
+        Assert.Same(number, TypeClasses.Payload(values.ValueType(new UnionType([length, model.Type("Void")]))));
+    }
+
+    [Fact]
     public void ForwardedUnknownUsesTheReceivingClassDomain()
     {
         var model = new HandBuiltModel();

@@ -27,9 +27,23 @@ internal sealed class WaitFacts : IWaitFacts
                 });
         }
 
-        waits = MemberWaits.Analyze(flowGraphs, readings.Values);
+        var roots = program.Declarations.SelectMany(type => type.Members)
+            .SelectMany(member => Roots(readings[member.Signature.Key], member.Body.Block));
+        waits = MemberWaits.Analyze(flowGraphs, roots);
         Members = [.. readings.Where(pair => waits.CanWait(pair.Value)).Select(pair => pair.Key)];
         Types = waits.WaitingTypes.ToImmutableHashSet(Defaultability.ClosingComparer);
+    }
+
+    internal static IEnumerable<WaitMember> Roots(WaitMember owner, LoweredBlock block)
+    {
+        yield return owner;
+        foreach(var function in StepWalk.Functions(block))
+        {
+            foreach(var nested in Roots(owner with { Declaration = function.Origin }, function.Block))
+            {
+                yield return nested;
+            }
+        }
     }
 
     public ImmutableHashSet<MethodKey> Members { get; }

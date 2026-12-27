@@ -37,6 +37,11 @@ internal static class ValueEndings
     public static ValueEnding? Action(IMistType type, Func<ConcreteType, bool>? synthesizes)
     {
         var value = OwnedTypes.Unwrapped(type);
+        if(value is IQualifiedType { Ownership: OwnershipKind.Owned } owned)
+        {
+            return Action(owned.ReferentType, synthesizes);
+        }
+
         if(OptionalUnion.InnerType(value) is { } payload)
         {
             return new ValueEnding.Present(payload);
@@ -76,22 +81,45 @@ internal static class ValueEndings
     private static bool Recurs(IMistType start, IMistType result)
     {
         var seen = new HashSet<IMistType>(Defaultability.ClosingComparer);
-        var next = OwnedTypes.Unwrapped(result);
-        while(Releases(next) && seen.Add(next))
+        var pending = new Stack<IMistType>();
+        pending.Push(result);
+        while(pending.TryPop(out var type))
         {
+            var next = OwnedTypes.Unwrapped(type);
+            if(!Releases(next) || !seen.Add(next))
+            {
+                continue;
+            }
+
             if(Defaultability.ClosingComparer.Equals(next, start))
             {
                 return true;
             }
 
-            var yielded = OptionalUnion.InnerType(next) ?? TaskResult.Of(next)
-                ?? (FlowContent.DropOf(next) is { } drop ? ResultOf(next, drop) : null);
-            if(yielded is null)
+            if(next is IQualifiedType owned)
             {
-                break;
+                pending.Push(owned.ReferentType);
             }
-
-            next = OwnedTypes.Unwrapped(yielded);
+            else if(next is UnionType union)
+            {
+                foreach(var part in union.Constituents)
+                {
+                    pending.Push(part);
+                }
+            }
+            else if(ResultTypes.Of(next) is { } cases)
+            {
+                pending.Push(cases.Success);
+                pending.Push(cases.Error);
+            }
+            else if(TaskResult.Of(next) is { } awaited)
+            {
+                pending.Push(awaited);
+            }
+            else if(FlowContent.DropOf(next) is { } drop)
+            {
+                pending.Push(ResultOf(next, drop));
+            }
         }
 
         return false;

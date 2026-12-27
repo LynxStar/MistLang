@@ -17,7 +17,7 @@ internal sealed partial class TreeBuilder
         CsBlock result(bool success, CsExpression value)
         {
             var tag = new CsLiteral(success, new CsNamed("System", "Boolean"));
-            return new CsBlock([new CsReturn(new CsNew(storage, [tag, value]))]);
+            return new CsBlock([new CsReturn(new CsNew(storage, [tag, new CsDefault(TextType), value]))]);
         }
 
         var call = FunctionStorage.Call(Value(attempt.Function), [.. attempt.Arguments.Select(Value)]);

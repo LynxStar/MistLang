@@ -41,7 +41,7 @@ internal sealed partial class BodyLowering
 
         if(ConversionFacts.Route(facts.Clones, type, slot) is not { } route)
         {
-            throw new UnsupportedConstructException($"conversion: {Describe(type)} to {Describe(slot)}");
+            return new Copy(expression, MapPresent(expression, Hold(operation), type, slot));
         }
 
         return new Convert(expression, route[^1].Kind, Along(route[..^1], Hold(operation), expression), slot);
@@ -61,7 +61,7 @@ internal sealed partial class BodyLowering
 
         if(ConversionFacts.Route(facts.Clones, from, to) is not { } route)
         {
-            throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
+            return MapPresent(origin, value, from, to);
         }
 
         return Along(route, value, origin);

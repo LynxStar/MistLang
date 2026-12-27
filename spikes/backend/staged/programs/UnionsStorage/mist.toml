@@ -1,0 +1,4 @@
+name = "UnionsStorage"
+
+[global_usings]
+namespaces = ["Standard"]

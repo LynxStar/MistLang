@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -44,6 +45,12 @@ internal static class ValueConversions
             {
                 return ValueConversion.Widen;
             }
+        }
+
+        if(source is FunctionType { IsPure: true } pure && target is FunctionType { IsPure: false } ordinary
+            && DelegateShape.SameShape(pure, ordinary))
+        {
+            return ValueConversion.Retype;
         }
 
         if(source is MemberType narrow && target is MemberType wide && narrow.FullyQualifiedName != WellKnownTypes.Char.FullyQualifiedName
@@ -139,6 +146,13 @@ internal static class ValueConversions
         return Direct(from, destination) is { } first ? [(first, destination), (into, to)] : null;
     }
 
+    public static IMistType? PresentSource(IMistType from, IMistType to)
+    {
+        return OptionalUnion.InnerType(Requirement.Unrefined(from)) is { } payload
+            && Requirement.Unrefined(to) is UnionType union && OptionalUnion.ContainsVoid(union)
+            && Route(payload, to) is not null ? payload : null;
+    }
+
     public static IMistType? Entered(IMistType from, UnionType union)
     {
         if(union.Constituents.FirstOrDefault(part => TypeIdentity.Same(from, part)) is { } exact)
@@ -153,6 +167,28 @@ internal static class ValueConversions
     public static bool Preserves(IMistType source, IMistType target)
     {
         return Direct(source, target) is ValueConversion.Retype or ValueConversion.Upcast;
+    }
+
+    public static IEnumerable<ValueProbe> Probes(IMistType source, IMistType target)
+    {
+        var input = Requirement.Unrefined(source);
+        var tested = Requirement.Unrefined(target);
+        if(tested is UnionType alternatives)
+        {
+            return alternatives.Constituents.SelectMany(part => Probes(source, part));
+        }
+
+        var entry = input is UnionType union && tested is FunctionType function
+            && union.Constituents.Select(Requirement.Unrefined).OfType<FunctionType>()
+                .Any(other => other.IsPure != function.IsPure && DelegateShape.SameShape(other, function));
+        return [new(tested, OptionalUnion.IsVoid(tested), entry, RequiredLength(tested))];
+    }
+
+    public static int? RequiredLength(IMistType type)
+    {
+        return Requirement.Unrefined(type) is ConstructedType { Definition: var definition, TypeArguments: [_, LiftedType literal] }
+            && Lengths.IsIndexable(definition) && (literal.Value is int || (literal.Value is long length && length is >= 0 and <= int.MaxValue))
+            ? Convert.ToInt32(literal.Value, System.Globalization.CultureInfo.InvariantCulture) : null;
     }
 
     public static bool? KnownTest(IMistType source, IMistType target, bool varies)

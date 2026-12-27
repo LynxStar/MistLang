@@ -1,0 +1,29 @@
+public class Program
+{
+    public static Result<void, string> Complete(bool fail)
+    {
+        if (fail)
+        {
+            return "failure";
+        }
+        return void.AsSuccess();
+    }
+
+    public static Result<int, string> Use(bool fail)
+    {
+        Complete(fail)!;
+        Console.WriteLine("success");
+        return 5;
+    }
+
+    public static void Main()
+    {
+        var value = Complete(false).Value;
+        Console.WriteLine(value is void);
+        Console.WriteLine(Use(false).IsSuccess);
+        Console.WriteLine(Use(true).IsSuccess);
+        int? nothing = void;
+        unknown anything = nothing;
+        Console.WriteLine($"{anything is void} {anything is int}");
+    }
+}

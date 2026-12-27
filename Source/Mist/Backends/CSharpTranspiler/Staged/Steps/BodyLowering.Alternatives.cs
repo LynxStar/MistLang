@@ -1,8 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Types;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -54,6 +54,25 @@ internal sealed partial class BodyLowering
         }
     }
 
+    private Operand MapPresent(object? origin, Operand value, IMistType from, IMistType to)
+    {
+        if(ConversionFacts.PresentSource(facts.Clones, from, to) is not { } payload)
+        {
+            throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
+        }
+
+        var subject = Snapshot(value);
+        var result = Temporary(to, origin);
+        Emit(new Declare(origin, result, new Copy(origin, new Constant(origin, null, to, ConstantKind.Absent))));
+        var test = Hold(new Test(origin, TestKind.IsPresent, subject, null, Truth));
+        Emit(new Branch(origin, test, Scope(origin, () =>
+        {
+            var opened = Hold(new Convert(origin, ConvertKind.Unwrap, subject, payload));
+            Emit(new Store(origin, new LocalPlace(origin, result), Converted(opened, payload, to, origin)));
+        }), null));
+        return new LocalValue(origin, result);
+    }
+
     private Operation CheckedView(Expression site, IMistType type, ValueAction.View view)
     {
         var subject = Snapshot(Value(view.Source));
@@ -85,16 +104,29 @@ internal sealed partial class BodyLowering
     private Operand RuntimeTest(object site, Operand subject, IMistType target)
     {
         _ = Supported(target, "tested type");
-        if(TypeClasses.Unaliased(target) is UnionType union)
-        {
-            return Any(site, [.. union.Constituents.Select<IMistType, Func<Operand>>(part => () => RuntimeTest(site, subject, part))]);
-        }
+        return Any(site, [.. ConversionFacts.Probes(subject.Type, target).Select<ValueProbe, Func<Operand>>(probe => () => ProbeHeld(site, subject, probe))]);
+    }
 
-        if(OptionalUnionIsUnit(target))
+    private Operand ProbeHeld(object site, Operand subject, ValueProbe probe)
+    {
+        if(probe.Absent)
         {
             return Asked(site, TestKind.IsAbsent, subject);
         }
 
-        return Asked(site, TestKind.Holds, subject, target);
+        var target = facts.Values.Canonical(probe.Type);
+        var test = Asked(site, probe.Entry ? TestKind.Entry : TestKind.Holds, subject, target);
+        if(probe.Length is not { } length)
+        {
+            return test;
+        }
+
+        return All(site, [() => test, () => LengthIs(site, Hold(new Convert(site, ConvertKind.Take, subject, target)), length)], null);
+    }
+
+    private Operand LengthIs(object site, Operand value, int length)
+    {
+        var actual = Hold(new ArrayLength(site, value, facts.Integer));
+        return Hold(new BinaryOperation(site, BinaryOperatorKind.Equal, actual, new Constant(site, length, facts.Integer), Truth));
     }
 }

@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -18,6 +17,8 @@ internal sealed record Representation(
     ImmutableDictionary<IMistType, FunctionStorage> Functions,
     ImmutableDictionary<IMistType, TypeLayout> Layouts)
 {
+    public ImmutableDictionary<IMistType, CarrierLayout> Carriers { get; init; } = ImmutableDictionary<IMistType, CarrierLayout>.Empty;
+
     public static CsType Stored(CsType type)
     {
         return type is CsVoid ? new CsNamed("System", "ValueTuple") : type;
@@ -29,7 +30,7 @@ internal sealed record Representation(
         {
             _ when TypeClasses.SpanElement(type) is not null => Held.OnStackOnly,
             QualifiedType qualified => Holds(qualified.ReferentType),
-            ITupleType => Held.ByValue,
+            UnionType or ITupleType => Held.ByValue,
             StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
             StructType or EnumType => Held.ByValue,
             Newtype => throw new UnsupportedConstructException($"how a value of {type.Name} is held"),
@@ -42,6 +43,7 @@ internal sealed record Representation(
         var program = analysis.Program;
         var types = new Dictionary<IMistType, CsType>(Defaultability.ClosingComparer);
         var optionals = new Dictionary<IMistType, OptionalStorage>(Defaultability.ClosingComparer);
+        var carriers = new Dictionary<IMistType, CarrierLayout>(Defaultability.ClosingComparer);
         var functions = new Dictionary<IMistType, FunctionStorage>(Defaultability.ClosingComparer);
         var reserved = program.Declarations.Select(item => item.Declaration.Name).ToHashSet(StringComparer.Ordinal);
         var serial = 0;
@@ -93,6 +95,13 @@ internal sealed record Representation(
 
                 types.Add(type, storage.Type);
                 return storage.Type;
+            }
+
+            if(ReferenceEquals(type, value) && CarrierLayout.Choose(type, reserved, unique) is { } carrier)
+            {
+                carriers.Add(type, carrier);
+                types.Add(type, carrier.Type);
+                return carrier.Type;
             }
 
             if(value is FunctionType function)
@@ -160,7 +169,10 @@ internal sealed record Representation(
                     : layout;
             }, Defaultability.ClosingComparer);
         return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures,
-            functions.ToImmutableDictionary(functions.Comparer), layouts);
+            functions.ToImmutableDictionary(functions.Comparer), layouts)
+        {
+            Carriers = carriers.ToImmutableDictionary(carriers.Comparer),
+        };
     }
 
     private static CsType ChooseType(IMistType type, Func<IMistType, CsType> represent)
@@ -201,24 +213,9 @@ internal sealed record Representation(
             return TaskStorage.Of(represent(awaited)).Type;
         }
 
-        if(ResultTypes.Of(type) is not null)
-        {
-            return new CsConstructed(new CsNamed("System", "Tuple"), [new CsNamed("System", "Boolean"), new CsNamed("System", "Object")]);
-        }
-
         if(type is EnumType { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: null } enumeration)
         {
             return new CsNamed(enumeration.NamespaceName, enumeration.Name);
-        }
-
-        if(type is UnionType union)
-        {
-            if(union.Constituents.Any(part => Holds(part) == Held.OnStackOnly))
-            {
-                throw new UnsupportedConstructException("union with stack-only storage");
-            }
-
-            return new CsNamed("System", "Object");
         }
 
         if(type is MemberType { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: null, TypeParametersList.Count: 0 } supplied)

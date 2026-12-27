@@ -152,6 +152,8 @@ internal enum TestKind
     IsAbsent,
 
     Holds,
+
+    Entry,
 }
 
 internal sealed class Test(object? origin, TestKind kind, Operand value, IMistType? tested, IMistType boolean) : Operation(origin, boolean)

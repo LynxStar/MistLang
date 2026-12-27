@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -24,7 +25,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var builder = new TreeBuilder(layout);
         var program = layout.Analysis.Program;
         var main = program.Entry is { } entry ? layout.Signatures[entry].Owner : null;
-        return new CsProgram(main, [.. program.Declarations.Select(builder.FileOf)]);
+        return new CsProgram(main, [.. program.Declarations.Select(builder.FileOf), .. layout.Carriers.Values.Select(CarrierFile)]);
     }
 
     private CsFile FileOf(ClosedType type)
@@ -180,6 +181,9 @@ internal sealed partial class TreeBuilder(Representation representation)
             AllocateArray array => Allocation(array),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call { Target.Declaration: MemberBody { External: true, Origin: Indexer indexer } } getter => ExternalAccess(getter, indexer),
+            Call { Target.Declaration: { Modifiers.IsIntrinsic: true, Name: "Of" }, Arguments: [var input] } intrinsic
+                when TypeClasses.Is(intrinsic.Target.Owner, WellKnownTypes.Type) =>
+                new CsCall(new CsMember(Value(input.Value), "GetType"), []),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
@@ -187,33 +191,28 @@ internal sealed partial class TreeBuilder(Representation representation)
             UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => new CsUnary(CsUnaryKind.Complement, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
             Test { Kind: TestKind.Holds or TestKind.IsType, Tested: { } held } test =>
-                new CsIs(new CsCast(ObjectType, Value(test.Value)), representation.Types[held]),
+                new CsIs(Boxed(test.Value), representation.Types[held]),
+            Test { Kind: TestKind.Entry, Tested: { } entry } test =>
+                new CsBinary(CsBinaryKind.Equal, Tag(test.Value), TagOf(entry)),
             Conversion { Kind: ConvertKind.EnumValue } payload => EnumPayload(payload),
             Conversion { Kind: ConvertKind.EnumBits } bits => EnumBits(bits),
-            Conversion { Kind: ConvertKind.Enter or ConvertKind.Spread } cast =>
-                new CsCast(representation.Types[cast.Type], Value(cast.Value)),
-            Conversion { Kind: ConvertKind.Success or ConvertKind.Failure } wrap =>
-                new CsNew(representation.Types[wrap.Type], [new CsLiteral(wrap.Kind == ConvertKind.Success, new CsNamed("System", "Boolean")), Value(wrap.Value)]),
-            Conversion { Kind: ConvertKind.ResultValue } result =>
-                new CsCast(Representation.Stored(representation.Types[result.Type]), new CsMember(Value(result.Value), "Item2")),
+            Conversion { Kind: ConvertKind.Enter or ConvertKind.Spread or ConvertKind.Success or ConvertKind.Failure } wrap => Wrap(wrap),
+            Conversion { Kind: ConvertKind.ResultValue or ConvertKind.Take or ConvertKind.Narrow } take => Extract(take),
             Conversion { Kind: ConvertKind.UnitType } => new CsTypeOf(new CsVoid()),
-            Conversion { Kind: ConvertKind.ResultTag } result => new CsMember(Value(result.Value), "Item1"),
-            Conversion { Kind: ConvertKind.Take or ConvertKind.Narrow } take =>
-                new CsCast(representation.Types[take.Type], new CsCast(ObjectType, Value(take.Value))),
-            Test { Kind: TestKind.IsPresent } test => Optional(test.Value).HasValue(Value(test.Value)),
-            Test { Kind: TestKind.IsAbsent } test => new CsUnary(CsUnaryKind.Not, Optional(test.Value).HasValue(Value(test.Value))),
+            Conversion { Kind: ConvertKind.ResultTag } result => new CsMember(Value(result.Value), "Success"),
+            Test { Kind: TestKind.IsPresent } test => Presence(test.Value),
+            Test { Kind: TestKind.IsAbsent } test => new CsUnary(CsUnaryKind.Not, Presence(test.Value)),
             Conversion { Kind: ConvertKind.Present } present => representation.Optionals[TypeClasses.Unaliased(present.Type)].Present(Value(present.Value)),
             Conversion { Kind: ConvertKind.Unwrap } unwrap => Optional(unwrap.Value).Unwrap(Value(unwrap.Value)),
             Conversion { Kind: ConvertKind.Text } text when representation.Types[text.Value.Type] is CsVoid =>
                 new CsLiteral("Void", representation.Types[text.Type]),
-            Conversion { Kind: ConvertKind.Text } text when TypeClasses.Unaliased(text.Value.Type) is UnionType union =>
-                new CsLiteral("Union_" + string.Join("_", union.Constituents.Select(part => TypeClasses.Unaliased(part).Name).Order(StringComparer.Ordinal)), representation.Types[text.Type]),
             Conversion { Kind: ConvertKind.Text } text when TypeClasses.Unaliased(text.Value.Type) is EnumType =>
                 InvariantText(new CsCast(ObjectType, Value(text.Value))),
             Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),
             Conversion { Kind: ConvertKind.AsSpan } view =>
                 new CsCall(new CsMember(new CsTypeName(new CsNamed("System", "MemoryExtensions")), "AsSpan"), [Value(view.Value)]),
             Conversion { Kind: ConvertKind.Retype } alias => Value(alias.Value),
+            Conversion { Kind: ConvertKind.Upcast } cast when TypeClasses.Unaliased(cast.Type) is UnknownType => Boxed(cast.Value),
             Conversion { Kind: ConvertKind.Widen or ConvertKind.Number or ConvertKind.Upcast } cast =>
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
@@ -314,11 +313,12 @@ internal sealed partial class TreeBuilder(Representation representation)
         {
             Constant { Kind: ConstantKind.TypeObject, Value: IMistType type } => new CsTypeOf(representation.Types[type]),
             Constant { Kind: ConstantKind.Unit } unit => new CsDefault(Representation.Stored(representation.Types[unit.Type])),
-            Constant { Kind: ConstantKind.Absent } absent => Optional(absent).Absent,
+            Constant { Kind: ConstantKind.Absent } absent => new CsDefault(representation.Types[absent.Type]),
             Constant { Value: { } value, Kind: ConstantKind.Value or ConstantKind.SourceText } literal =>
                 new CsLiteral(value, representation.Types[literal.Type]),
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
+            PayloadPlace payload => Optional(payload.Optional).Unwrap(Value(payload.Optional)),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
             StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), property.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),

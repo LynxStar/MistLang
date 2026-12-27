@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -23,6 +24,18 @@ public sealed class AlternativeValueTests
 
         Assert.Equal(ValueConversion.Upcast, ValueConversions.Direct(source, UnknownType.Instance));
         Assert.Null(ValueConversions.Direct(UnknownType.Instance, source));
+    }
+
+    [Fact]
+    public void WideningAnOptionalOpensOnlyThePresentPathAndRequiresAnAbsentDestination()
+    {
+        var number = model.Type("Int32");
+        var wide = model.Type("Int64");
+        var unit = model.Type("Void");
+        var source = new UnionType([number, unit]);
+
+        Assert.Same(number, ValueConversions.PresentSource(source, new UnionType([wide, unit])));
+        Assert.Null(ValueConversions.PresentSource(source, new UnionType([wide, model.Type("String")])));
     }
 
     [Fact]
@@ -49,6 +62,30 @@ public sealed class AlternativeValueTests
     }
 
     [Fact]
+    public void EqualDelegateShapesWithDifferentPurityRequireTheEntryTag()
+    {
+        var pure = new FunctionType([], model.Type("Int32"), true);
+        var impure = new FunctionType([], model.Type("Int32"));
+        var text = model.Type("String");
+        var union = new UnionType([pure, impure, text]);
+
+        Assert.True(Assert.Single(ValueConversions.Probes(union, pure)).Entry);
+        Assert.False(Assert.Single(ValueConversions.Probes(union, text)).Entry);
+    }
+
+    [Fact]
+    public void AnArrayProbeKeepsTheRequiredLengthAfterErasure()
+    {
+        var number = model.Type("Int32");
+        var sized = new ConstructedType(model.Type("Array<,>"), [number, new LiftedType(number, 3L)]);
+        var target = new UnionType([sized, model.Type("Void")]);
+
+        Assert.Collection(ValueConversions.Probes(UnknownType.Instance, target),
+            probe => Assert.Equal(3, probe.Length),
+            probe => Assert.True(probe.Absent));
+    }
+
+    [Fact]
     public void OnlyAlternativesThatOweAReleaseAreOpenedOnExit()
     {
         var f = new LifetimeFragments();
@@ -65,6 +102,18 @@ public sealed class AlternativeContentTests
 {
     private readonly HandBuiltModel model = new();
     private readonly FlowContent content = new(TypeSubstitution.Empty);
+
+    [Fact]
+    public void AReleaseCanRecurThroughOneOfSeveralResultAlternatives()
+    {
+        var f = new LifetimeFragments();
+        var alternatives = new UnionType([f.Int32, f.Token, f.Void]);
+        var result = new ConstructedType(model.Type("Result<,>"), [alternatives, model.Type("String")]);
+        f.Token.MethodsList.Clear();
+        f.Token.MethodsList.Add(new Method("Drop", result, [], default) { DeclaringType = f.Token });
+
+        Assert.True(Assert.IsType<ValueEnding.Call>(ValueEndings.Action(f.Token, null)).Recursive);
+    }
 
     [Fact]
     public void AUnitEnteringAnOptionalResultCaseSelectsAbsence()

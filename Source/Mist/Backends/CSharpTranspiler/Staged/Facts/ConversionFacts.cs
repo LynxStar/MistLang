@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -36,6 +37,12 @@ internal static class ConversionFacts
         return TypeClasses.Of(type, clones, owned: true).Class == TypeClass.Unsupported;
     }
 
+    public static IMistType? PresentSource(CloneDerivation clones, IMistType from, IMistType to)
+    {
+        return ValueConversions.PresentSource(from, to) is { } payload && !Unsupported(from, clones) && !Unsupported(to, clones)
+            ? payload : null;
+    }
+
     public static bool SameClosing(IMistType left, IMistType right)
     {
         return Defaultability.ClosingComparer.Equals(left, right);
@@ -57,6 +64,16 @@ internal static class ConversionFacts
     public static bool Preserves(IMistType from, IMistType to)
     {
         return ValueConversions.Preserves(from, to);
+    }
+
+    public static IEnumerable<ValueProbe> Probes(IMistType source, IMistType target)
+    {
+        return ValueConversions.Probes(source, target);
+    }
+
+    public static int? RequiredLength(IMistType type)
+    {
+        return ValueConversions.RequiredLength(type);
     }
 
     public static bool? KnownTest(IMistType source, IMistType target, bool varies)

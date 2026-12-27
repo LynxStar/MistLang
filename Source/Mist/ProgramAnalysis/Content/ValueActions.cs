@@ -5,6 +5,8 @@ using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Content;
 
+internal sealed record ValueProbe(IMistType Type, bool Absent, bool Entry, int? Length);
+
 internal abstract record ValueAction
 {
     public sealed record Wrap(Expression Source, IMistType Payload, bool Success, bool Absent) : ValueAction;

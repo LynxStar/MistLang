@@ -1,0 +1,40 @@
+public class Program
+{
+    public static Result<int?, string> Read(int mode)
+    {
+        if (mode == 0)
+        {
+            return void;
+        }
+        if (mode == 1)
+        {
+            return 8;
+        }
+        return "bad";
+    }
+
+    public static void Show(Result<int?, string> value)
+    {
+        if (value is int? held)
+        {
+            Console.WriteLine(held ?? -1);
+        }
+        if (value is string error)
+        {
+            Console.WriteLine(error);
+        }
+    }
+
+    public static void Main()
+    {
+        Show(Read(0));
+        Show(Read(1));
+        Show(Read(2));
+        Result<string, string> one = "same".AsSuccess();
+        Result<string, string> two = "same".AsFailure();
+        Console.WriteLine($"{one.IsSuccess} {two.IsSuccess}");
+        int | string x = 3;
+        unknown y = x;
+        Console.WriteLine($"{x} {y} {y is int}");
+    }
+}

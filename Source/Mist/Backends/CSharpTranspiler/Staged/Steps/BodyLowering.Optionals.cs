@@ -84,7 +84,7 @@ internal sealed partial class BodyLowering
 
         var extraction = match.Test == SubjectTest.Present ? ConvertKind.Unwrap : ConvertKind.Take;
         List<(ConvertKind Kind, IMistType To)> narrows = [(extraction, payload)];
-        if(ConversionFacts.Preserves(payload, target))
+        if(ConversionFacts.Preserves(payload, target) && (Same(payload, target) || ConversionFacts.RequiredLength(target) is null))
         {
             if(match.Local is { IsDiscard: false } binding)
             {

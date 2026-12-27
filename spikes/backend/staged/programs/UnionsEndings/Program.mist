@@ -13,6 +13,16 @@ public linear class Ticket
     }
 }
 
+public relevant class Receipt
+{
+    public Receipt() {}
+
+    public void Drop()
+    {
+        Console.WriteLine("receipt");
+    }
+}
+
 public class Program
 {
     public static void Hold(owned Ticket? value)
@@ -25,6 +35,7 @@ public class Program
 
     public static void Main()
     {
+        Receipt? saved = new Receipt();
         Hold(void);
         Hold(new Ticket(1));
         owned Ticket | string | int next = new Ticket(2);

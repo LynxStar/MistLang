@@ -25,8 +25,16 @@ public class Program
         Console.WriteLine((value as string) ?? "no text");
     }
 
+    public static void Widen(int? source)
+    {
+        long? larger = source;
+        Console.WriteLine(larger ?? -1);
+    }
+
     public static void Main()
     {
+        Widen(3);
+        Widen(void);
         int? zero = 0;
         unknown stored = zero;
         if (stored is int number)

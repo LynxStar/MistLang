@@ -315,6 +315,17 @@ internal sealed partial class BodyLowering
 
         var varies = varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
         var known = ConversionFacts.KnownTest(subject.Type, target, varies);
+        if(known == true && ConversionFacts.RequiredLength(target) is { } length)
+        {
+            var exact = LengthIs(typed, subject, length);
+            if(match.Local is { IsDiscard: false } sized)
+            {
+                Emit(new Branch(typed, exact, Scope(typed, () => Bind(sized, subject, typed)), null));
+            }
+
+            return (exact, null);
+        }
+
         if(known == true)
         {
             if(match.Local is { } same)

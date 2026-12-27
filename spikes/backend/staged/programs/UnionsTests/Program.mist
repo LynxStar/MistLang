@@ -1,0 +1,23 @@
+public class Animal {}
+public class Dog : Animal {}
+
+public class Program
+{
+    public static void Check(Animal | string value)
+    {
+        if (value is Dog dog)
+        {
+            Console.WriteLine("dog");
+        }
+    }
+
+    public static void Main()
+    {
+        Check(new Dog());
+        Check(new Animal());
+        unknown items = new int[3];
+        Console.WriteLine($"{items is int[3]} {items is int[2]}");
+        var shortOne = items as int[2];
+        Console.WriteLine(shortOne is void);
+    }
+}

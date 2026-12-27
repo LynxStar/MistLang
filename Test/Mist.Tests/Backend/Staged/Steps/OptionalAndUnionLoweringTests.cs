@@ -379,12 +379,20 @@ public sealed class OptionalAndUnionLoweringTests
 
         var lowered = Lower(type, [parameter], new ReturnStatement(success, type));
 
-        Assert.True(lowered.Block.Statements is [Declare saved, Declare { Initial: Conversion { Kind: ConvertKind.ResultTag } },
-            Branch { Otherwise.Statements: [Declare { Initial: Conversion { Kind: ConvertKind.ResultValue, Value: LocalValue failed } } payload,
-                Declare { Initial: Conversion { Kind: ConvertKind.Failure, Value: LocalValue forwarded } }, Return returned] },
+        Assert.True(lowered.Block.Statements is
+        [
+            Declare saved,
+            Declare { Initial: Conversion { Kind: ConvertKind.ResultTag } },
+            Branch { Otherwise: { } failurePath },
             Declare { Initial: Conversion { Kind: ConvertKind.ResultValue, Value: LocalValue passed } },
-            Declare { Initial: Conversion { Kind: ConvertKind.Success } }, Return]
-            && saved.Local == failed.Local && saved.Local == passed.Local && payload.Local == forwarded.Local && returned.Origin == failure);
+            Declare { Initial: Conversion { Kind: ConvertKind.Success } },
+            Return,
+        ] && saved.Local == passed.Local && failurePath.Statements is
+        [
+            Declare { Initial: Conversion { Kind: ConvertKind.ResultValue, Value: LocalValue failed } } payload,
+            Declare { Initial: Conversion { Kind: ConvertKind.Failure, Value: LocalValue forwarded } },
+            Return returned,
+        ] && saved.Local == failed.Local && payload.Local == forwarded.Local && returned.Origin == failure);
     }
 
     private TypeTestPattern Held(IMistType constituent, LocalVariable? binding)

@@ -95,7 +95,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
 
     private static Scope Enter(Scope outer, LoweredStatement parent, LoweredBlock block)
     {
-        IReadOnlyList<Operand> later = parent switch
+        var later = parent switch
         {
             Loop loop => [.. Uses(loop), .. outer.After],
             OnExit held when block == held.During => [.. Uses(held.Cleanup), .. outer.After],

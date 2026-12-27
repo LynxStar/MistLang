@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -132,6 +133,12 @@ internal sealed class RefLocalScopes
     public bool OutlivesSource(RefRebindStatement rebind)
     {
         return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && SourceDepth(rebind.Source) > depth;
+    }
+
+    public bool OutlivesInput(RefRebindStatement rebind, BoundInput input)
+    {
+        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth)
+            && input is { Source: { } source, Formal: { } formal } && LentDepth(source, formal.Modifier) > depth;
     }
 
     private void Settle(List<RefRebindStatement> rebinds)

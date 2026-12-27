@@ -35,6 +35,27 @@ internal sealed partial class FlowContent
         return type is TypeParameter ? InputMode.Open : LendingConvention.Located(type) ? InputMode.Lent : InputMode.Value;
     }
 
+    internal InputPack? Pack(MemberRun run)
+    {
+        if(run.Member is not Method method || ValuePack.FlattenedSlot(method.ParametersList) is not { } ordinal)
+        {
+            return null;
+        }
+
+        var formal = method.ParametersList[ordinal];
+        var bound = run.Site switch
+        {
+            InvocationExpression call => call.ParameterTypes,
+            NewExpression creation => creation.ParameterTypes,
+            Constructor chain => chain.ChainParameterTypes,
+            ObjectInitializerAssignment entry => entry.AddParameterTypes,
+            _ => null,
+        };
+        var type = Close(bound?.ElementAtOrDefault(ordinal) ?? run.Closing.Apply(formal.Type, interner));
+        var whole = run.For(formal).ToArray() is [{ Target: { } target }] && TypeIdentity.Same(target, type);
+        return new InputPack(formal, ordinal, type, whole);
+    }
+
     private readonly TypeInterner interner = new();
 
     private ImmutableArray<BoundInput> Bind(

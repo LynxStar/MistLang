@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -112,7 +113,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         {
             variable = new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
                 local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value)
-            { Passing = local.Passing, Storage = Representation.Holds(local.Type) };
+            { Passing = local.Passing, Scoped = local.Scoped, Storage = Representation.Holds(local.Type) };
             locals.Add(local, variable);
         }
 
@@ -132,6 +133,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Declare { Initial: null, Local.Origin: LocalVariable { IsPatternBound: true } } binding =>
                 new CsDeclarationStatement(Local(binding.Local), new CsDefault(Local(binding.Local).Type)),
             Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
+            Store { Rebind: true } store => new CsAssign(Value(store.Target), new CsReference(Value(store.Value), ArgumentPassing.Reference)),
             Store store => new CsAssign(Value(store.Target), Value(store.Value)),
             Evaluate { Operation: Call { Target.Declaration: MemberBody { External: true, SetterFor: { } member } } setter } =>
                 new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
@@ -173,8 +175,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
-            UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => new CsUnary(CsUnaryKind.Complement, Value(unary.Operand)),
-            UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
+            UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Complement, Value(unary.Operand))),
+            UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Negate, Value(unary.Operand))),
             Test { Kind: TestKind.Holds, Tested: { } held } test => new CsIs(Value(test.Value), representation.Types[held]),
             Conversion { Kind: ConvertKind.EnumValue } payload => EnumPayload(payload),
             Conversion { Kind: ConvertKind.EnumBits } bits => EnumBits(bits),
@@ -227,7 +229,12 @@ internal sealed partial class TreeBuilder(Representation representation)
         var wrap = TypeClasses.IsInteger(operation.Type)
             && operation.Kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply;
         var expression = new CsBinary(Operator(operation.Kind), Value(operation.Left), Value(operation.Right), wrap);
-        var result = representation.Types[operation.Type];
+        return Narrow(operation.Type, expression);
+    }
+
+    private CsExpression Narrow(IMistType type, CsExpression expression)
+    {
+        var result = representation.Types[type];
         return result is CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" }
             ? new CsCast(result, expression) : expression;
     }
@@ -318,6 +325,8 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         return kind switch
         {
+            BinaryOperatorKind.LeftShift => CsBinaryKind.LeftShift,
+            BinaryOperatorKind.RightShift => CsBinaryKind.RightShift,
             BinaryOperatorKind.BitwiseAnd => CsBinaryKind.BitwiseAnd,
             BinaryOperatorKind.BitwiseOr => CsBinaryKind.BitwiseOr,
             BinaryOperatorKind.ExclusiveOr => CsBinaryKind.ExclusiveOr,

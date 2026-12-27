@@ -30,7 +30,7 @@ internal sealed partial class BodyLowering
             case MemberAccessExpression or PropertyReferenceExpression or IndexExpression when plan.Access == Acquisition.Returned:
                 var alias = new LoweredLocal($"ref{++temporaries}", TypeOf(source), LoweredLocalKind.Temporary, source)
                 {
-                    Passing = ArgumentPassing.Reference,
+                    Passing = plan.IsReadonlyReference ? ArgumentPassing.ReadonlyReference : ArgumentPassing.Reference,
                 };
                 Emit(new Declare(source, alias, AccessorRead(plan, alias.Type, opened)));
                 return new LocalPlace(source, alias);
@@ -38,7 +38,7 @@ internal sealed partial class BodyLowering
             case InvocationExpression call when plan.Access == Acquisition.Returned:
                 var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(call), LoweredLocalKind.Temporary, call)
                 {
-                    Passing = ArgumentPassing.Reference,
+                    Passing = plan.IsReadonlyReference ? ArgumentPassing.ReadonlyReference : ArgumentPassing.Reference,
                 };
                 Emit(new Declare(call, reference, LowerInvocation(call)));
                 return new LocalPlace(call, reference);
@@ -77,7 +77,7 @@ internal sealed partial class BodyLowering
                         : new StaticPlace(source, member, TypeOf(source), StaticHolder(DeclaringOf(member), receiver, "access")) { Storage = plan.Access == Acquisition.Backing };
                 }
 
-                if(plan.Tuple && (receiver is null || TypeOf(receiver) is not TupleType shape || !shape.PositionalFields.Contains((Field)member)))
+                if(plan.Tuple && (receiver is null || TypeClasses.Unaliased(TypeOf(receiver)) is not ITupleType))
                 {
                     return null;
                 }

@@ -50,7 +50,7 @@ internal sealed partial class BodyLowering
 
         var typeArguments = plan.TypeArguments.Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.EmptySpreads.Count > 0 || invocation.CatchAdapter is not null)
+        if(invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
         }
@@ -173,11 +173,6 @@ internal sealed partial class BodyLowering
             Refuse("call: context clause");
         }
 
-        if(callee.Modifiers.ReturnsReadonlyRef || (callee.ReturnedLoanParameter is not null && !callee.Modifiers.IsRef))
-        {
-            Refuse("call: returns a reference or a loan");
-        }
-
         return holder;
     }
 
@@ -221,18 +216,12 @@ internal sealed partial class BodyLowering
     {
         void validate()
         {
-            if(plan.Inputs.Length != parameters.Count || plan.Inputs.Any(input => input.Source is null or SpreadExpression)
-                || parameters.Any(parameter => parameter.IsFlattened))
+            if(plan.Inputs.Any(input => input.Mode == InputMode.Open))
             {
-                throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
+                throw new UnsupportedConstructException("call: open argument slot");
             }
 
-            if(plan.Inputs.Any(input => input.Mode == InputMode.Output))
-            {
-                Refuse("call: output argument");
-            }
-
-            if(parameterized && plan.Inputs.Length > 0 && bound?.Count != plan.Inputs.Length)
+            if(parameterized && plan.Inputs.Length > 0 && bound?.Count != parameters.Count)
             {
                 throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
             }
@@ -245,6 +234,7 @@ internal sealed partial class BodyLowering
     {
         var inputs = new CallInput[plan.Inputs.Length];
         var passed = new List<LoweredArgument>();
+        var pack = facts.Content.Pack(plan);
         Action<SlotCapture, Operand?>? capture = null;
         void prepare()
         {
@@ -252,11 +242,21 @@ internal sealed partial class BodyLowering
             validate?.Invoke();
         }
 
-        plan.Follow(() => receive?.Invoke(), (i, input) => inputs[i] = ReadInput(input), (i, input) =>
+        plan.Follow(() => receive?.Invoke(), (i, input) => ReadArguments(plan, inputs, i, input), (i, input) =>
         {
+            if(input.Role == InputRole.Default)
+            {
+                return;
+            }
+
             var value = Transfer(inputs[i]);
             passed.Add(new LoweredArgument(value, ProgramFacts.Transport(input.Mode), input.Formal, inputs[i].Slot));
         }, (slot, i) => capture?.Invoke(slot, i < 0 ? null : inputs[i].Value), prepare);
+        if(pack is { Whole: false } && plan.Member is Method { IsSupplied: false, DeclaringType.Assembly.Kind: not MistAssemblyKind.Ambient })
+        {
+            CollectPack(plan, pack, passed);
+        }
+
         return passed;
     }
 
@@ -317,12 +317,6 @@ internal sealed partial class BodyLowering
     private Operation LowerNew(NewExpression creation)
     {
         var content = facts.Content.Of(creation);
-        if(content.HasEntries && content.Construction.Any(action => action.Phase == ConstructionPhase.Entry
-            && action.Site is not ObjectInitializerAssignment { Add: null, IsTargetFailed: false, Member: PropertyResult or FieldResult }))
-        {
-            Refuse("construction: initializer block");
-        }
-
         var type = TypeOf(creation);
         if(TypeClasses.ArrayElement(type) is { } element)
         {
@@ -339,7 +333,7 @@ internal sealed partial class BodyLowering
             return InitializeMembers(content, InitializeSlots(creation, new Construct(creation, type, null, [])));
         }
 
-        if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
+        if(creation.Captures.Count > 0 || creation.ContextTypes.Count > 0)
         {
             Refuse("construction: closing, spread or context machinery");
         }

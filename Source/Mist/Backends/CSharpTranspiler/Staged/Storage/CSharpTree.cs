@@ -35,7 +35,7 @@ internal sealed record CsField(Accessibility Access, bool Static, bool Readonly,
     public int? Offset { get; init; }
 }
 
-internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false);
+internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false, bool ReadonlyResult = false);
 
 internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
@@ -51,6 +51,8 @@ internal sealed record CsMethod(
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {
     public Held Storage { get; init; }
+
+    public bool Scoped { get; init; }
 
     public ArgumentPassing Passing { get; init; }
 

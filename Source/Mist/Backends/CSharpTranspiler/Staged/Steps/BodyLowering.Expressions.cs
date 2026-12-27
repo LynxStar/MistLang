@@ -117,6 +117,8 @@ internal sealed partial class BodyLowering
         return expression switch
         {
             LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),
+            SpreadSourceExpression source => SaveSpread(source),
+            SpreadSourceReadExpression read when locals.TryGetValue(read.Source, out var saved) => new Copy(read, new LocalValue(read, saved)),
             ElementReadExpression element when locals.TryGetValue(element, out var projected) => new Copy(element, new LocalValue(element, projected)),
             LocalReferenceExpression { IsNarrowed: true } narrowed => LowerNarrowed(narrowed),
             LocalReferenceExpression local => new Copy(local, new LocalValue(local, LocalOf(local.Local))),
@@ -236,7 +238,7 @@ internal sealed partial class BodyLowering
             return Complement(unary, flags);
         }
 
-        if(unary.OperatorKind is not (UnaryOperatorKind.Negate or UnaryOperatorKind.LogicalNot) || !TypeClasses.IsPrimitive(TypeOf(unary.Operand)))
+        if(unary.OperatorKind is not (UnaryOperatorKind.Negate or UnaryOperatorKind.LogicalNot or UnaryOperatorKind.BitwiseNot) || !TypeClasses.IsPrimitive(TypeOf(unary.Operand)))
         {
             throw new UnsupportedConstructException($"operator: unary {unary.OperatorKind}");
         }
@@ -273,13 +275,6 @@ internal sealed partial class BodyLowering
         if(facts.Content.Of(binary).Choice is { } choice)
         {
             return LowerShortCircuit(binary, choice);
-        }
-
-        switch(binary.OperatorKind)
-        {
-            case BinaryOperatorKind.BitwiseAnd or BinaryOperatorKind.BitwiseOr or BinaryOperatorKind.ExclusiveOr
-                or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.SetFlags:
-                throw new UnsupportedConstructException("operator: bitwise");
         }
 
         var evaluated = new List<Operand>(2);

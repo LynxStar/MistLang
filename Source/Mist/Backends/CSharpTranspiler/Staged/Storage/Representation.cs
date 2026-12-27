@@ -147,7 +147,7 @@ internal sealed record Representation(
             var owner = typeOf(key.Owner);
             return new CsSignature(owner is CsConstructed generic ? generic.Definition : (CsNamed)owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
-                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
+                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef);
         });
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
@@ -174,9 +174,14 @@ internal sealed record Representation(
             return new CsNamed("System", "Object");
         }
 
-        if(type is ITupleType { ElementTypes.Count: >= 2 and <= 7 } tuple)
+        if(type is ITupleType { ElementTypes.Count: 0 })
         {
-            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent)]);
+            return new CsNamed("System", "ValueTuple");
+        }
+
+        if(type is ITupleType { ElementTypes.Count: >= 1 and <= 7 } tuple)
+        {
+            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent).Select(Stored)]);
         }
 
         if(TypeClasses.SpanElement(type) is { } item)

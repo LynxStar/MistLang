@@ -1,0 +1,15 @@
+public class Program
+{
+    static int Add(int a, int b) { return a + b; }
+
+    public static void Main()
+    {
+        byte n = 15;
+        n &= ~0x04;
+        n |= 0x80;
+        n ^= 1;
+        n <<= 1;
+        n >>= 2;
+        Console.WriteLine($"{n} {Add(1, 2)} {2147483647 + 1} {~4} {1 << 4}");
+    }
+}

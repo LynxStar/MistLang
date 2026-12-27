@@ -184,11 +184,6 @@ internal sealed partial class BodyLowering
         {
             _ = Supported(Close(method.ReturnType), "result");
         }
-
-        if(method.Modifiers.ReturnsReadonlyRef)
-        {
-            Refuse("member: returns a readonly reference");
-        }
     }
 
     private void CheckParameter(Parameter parameter)
@@ -196,11 +191,6 @@ internal sealed partial class BodyLowering
         if(parameter.Modifier.Direction == ByRefDirection.Out)
         {
             Refuse("parameter: output reference");
-        }
-
-        if(parameter.IsFlattened)
-        {
-            Refuse("parameter: variadic");
         }
 
         _ = Supported(Close(parameter.Type), "parameter");
@@ -346,7 +336,13 @@ internal sealed partial class BodyLowering
             _ = Supported(type, "local");
             found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local)
             {
-                Passing = local.IsRef ? ArgumentPassing.Reference : ArgumentPassing.Value,
+                Passing = local switch
+                {
+                    { IsRef: false } => ArgumentPassing.Value,
+                    { IsReadonly: true } => ArgumentPassing.ReadonlyReference,
+                    _ => ArgumentPassing.Reference,
+                },
+                Scoped = local.IsRef && facts.Content.Scoped(facts.Body, local),
             };
             locals[local] = found;
         }

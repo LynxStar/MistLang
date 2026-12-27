@@ -53,6 +53,20 @@ internal sealed partial class BodyLowering
                 Emit(Scope(block, () => LowerStatements(block.Statements)));
                 break;
 
+            case RefRebindStatement rebind:
+                if(facts.Content.Of(rebind).Writes is not [{ Kind: WriteKind.RefRebind, Destination.Root.Binding: { } binding, Referent: { } source }]
+                    || facts.Content.Escapes(facts.Body, rebind) || Acquire(source) is not { } place)
+                {
+                    throw new UnsupportedConstructException("reference rebind without a surviving place");
+                }
+
+                Emit(new Store(rebind, new LocalPlace(rebind, LocalOf(binding)), place) { Rebind = true });
+                break;
+
+            case TupleDeconstructionStatement tuple:
+                Deconstruct(tuple);
+                break;
+
             case LocalDeclarationStatement declaration:
                 LowerDeclaration(declaration);
                 break;
@@ -110,7 +124,13 @@ internal sealed partial class BodyLowering
         var local = LocalOf(declaration.Local);
         if(declaration.Local.IsRef)
         {
-            if(declaration.Local.IsReadonly || referent is null || Acquire(referent) is not { } location)
+            if(referent is null)
+            {
+                Emit(new Declare(declaration, local, null));
+                return;
+            }
+
+            if(Acquire(referent) is not { } location)
             {
                 throw new UnsupportedConstructException("readonly or unbound reference local");
             }

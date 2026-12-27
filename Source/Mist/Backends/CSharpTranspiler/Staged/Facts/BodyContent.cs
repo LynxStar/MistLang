@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -15,6 +17,31 @@ internal sealed partial class BodyContent(FlowContent content)
     public StepContent Of(object site)
     {
         return content.Of(site);
+    }
+
+    private RefLocalScopes? scopes;
+
+    public bool Scoped(Block body, LocalVariable local)
+    {
+        scopes ??= RefLocalScopes.Of(body);
+        return scopes.RequiresScoped(local);
+    }
+
+    public bool Escapes(Block body, RefRebindStatement rebind)
+    {
+        scopes ??= RefLocalScopes.Of(body);
+        return scopes.OutlivesSource(rebind) || (rebind.Source is InvocationExpression call
+            && Call(call).Inputs.Any(input => scopes.OutlivesInput(rebind, input)));
+    }
+
+    public InputPack? Pack(MemberRun run)
+    {
+        return content.Pack(run);
+    }
+
+    public FlowWrite Introduction(TupleDeconstructionStatement tuple, LocalVariable target)
+    {
+        return content.At(new FlowStep(FlowStepKind.Introduce, tuple, target)).Writes.Single();
     }
 
     public MemberRun Call(object site)

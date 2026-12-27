@@ -79,7 +79,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
             case Store store:
                 Written(store.Target, site);
                 Operand(store.Target, Use.Location, site);
-                Operand(store.Value, Use.Value, site);
+                Operand(store.Value, store.Rebind ? Use.Location : Use.Value, site);
                 break;
 
             case Evaluate evaluate:

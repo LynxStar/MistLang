@@ -49,6 +49,18 @@ internal sealed partial class BodyLowering
         foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Entry))
         {
             var entry = facts.Content.Of(action.Site);
+            if(entry.Runs is [{ Kind: RunKind.Call, Member: Method add } run])
+            {
+                if(add.Modifiers.IsStatic || add.TypeParametersList.Count > 0 || add.ContextBindingsList.Count > 0)
+                {
+                    throw new UnsupportedConstructException("construction: initializer Add with a closing or context");
+                }
+
+                var key = ProgramFacts.Resolve(new MethodKey(add, TypeClasses.Unaliased(receiver.Type), []), null);
+                Emit(new Evaluate(action.Site, new Call(action.Site, key, receiver, Inputs(run, null), key.Close(values: facts.Values).Result)));
+                continue;
+            }
+
             if(entry.Writes is not [{ Kind: WriteKind.Initialize, Incoming: { } input, Destination: var target }])
             {
                 throw new UnsupportedConstructException("construction: initializer block");

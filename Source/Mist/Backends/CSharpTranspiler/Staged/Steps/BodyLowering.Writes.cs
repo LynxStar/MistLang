@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
@@ -13,7 +14,7 @@ internal sealed partial class BodyLowering
     {
         if(site is CompoundAssignmentExpression compound)
         {
-            if(!BuiltIn(compound.Operator) || compound.AmbiguousOperators.Count > 0)
+            if(compound.AmbiguousOperators.Count > 0 || (!BuiltIn(compound.Operator) && facts.Content.Operator(compound) is null))
             {
                 throw new UnsupportedConstructException("operator: declared operator");
             }
@@ -136,6 +137,13 @@ internal sealed partial class BodyLowering
             return;
         }
 
+        if(facts.Content.Operator(compound) is { Member: Operator { IsSupplied: false } } run
+            && run.Inputs.Length is 1 or 2 && run.Inputs.All(input => input.Mode == InputMode.Value && input.Copy is null)
+            && Same(Close(compound.ResultType), target))
+        {
+            return;
+        }
+
         if(!TypeClasses.IsPrimitive(target) || !TypeClasses.IsPrimitive(TypeOf(compound.Value)) || !Same(Close(compound.ResultType), target)
             || compound.OperatorKind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo))
         {
@@ -145,6 +153,17 @@ internal sealed partial class BodyLowering
 
     private Operand Compute(CompoundAssignmentExpression compound, IMistType target, Operand before, Operand value)
     {
+        if(facts.Content.Operator(compound) is { Member: Operator { IsSupplied: false } } run)
+        {
+            var arguments = run.Inputs.Select((input, index) =>
+            {
+                var operand = index == 0 ? before : value;
+                var slot = input.Target ?? operand.Type;
+                return new LoweredArgument(Converted(operand, operand.Type, slot, compound), ArgumentPassing.Value, input.Formal, slot);
+            });
+            return Hold(new Call(compound, OperatorKey(run), null, [.. arguments], target));
+        }
+
         var joins = TypeClasses.Is(target, ProgramModel.WellKnownTypes.String);
         if(joins)
         {

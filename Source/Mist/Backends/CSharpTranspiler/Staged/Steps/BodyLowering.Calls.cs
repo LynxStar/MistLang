@@ -43,9 +43,14 @@ internal sealed partial class BodyLowering
             return new Convert(invocation, ConvertKind.AsSpan, Value(source), TypeOf(invocation));
         }
 
+        if(invocation.CatchAdapter is null && !callee.IsSupplied && callee.DeclaringBlock is { Receiver: not null } extension)
+        {
+            return ExtensionCall(invocation, plan, callee.SourceDeclaration ?? callee, extension, opened, yields);
+        }
+
         var typeArguments = plan.TypeArguments.Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.EmptySpreads.Count > 0 || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
+        if(invocation.EmptySpreads.Count > 0 || invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
         }
@@ -93,6 +98,12 @@ internal sealed partial class BodyLowering
             () => ValueArguments(invocation, plan.TypeArguments, callee, typeArguments, extra));
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
         var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        if(selected.Declaration.DeclaringType is AbstractType contract)
+        {
+            var closing = ProgramFacts.SelectedClosing(contract, invocation, callee, plan, facts.Closing);
+            selected = selected with { Contract = closing is null ? null : Close(closing) as ConstructedType };
+        }
+
         var target = ProgramFacts.Resolve(selected, OnSelf(receiver) ? facts.Writer : null);
         if(receiver is not null && gated.Remove(invocation, out var updates))
         {
@@ -191,6 +202,12 @@ internal sealed partial class BodyLowering
         }
 
         var parent = facts.Writer?.Base ?? throw new UnsupportedConstructException("base constructor without a layout");
+        if(TypeClasses.Declaration(parent.Owner) is ClassType)
+        {
+            Emit(new DelegateConstruction(new MethodKey(target, parent.Owner, []), arguments));
+            return;
+        }
+
         var source = Hold(new Construct(chain, parent.Owner, target, arguments));
         foreach(var field in parent.Fields.Where(InheritedMembers.Inherited))
         {

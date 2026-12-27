@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.Generated;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -43,7 +44,9 @@ internal sealed class AnalysisHandoff(Model model)
 
     public BodyRequest Request(Method method, TypeSubstitution closing)
     {
-        var body = method.Body ?? throw new UnsupportedConstructException($"bodyless member {method.Name}");
+        var body = method.Body ?? (method is CastOperator { CopiesClone: true }
+            ? new Block(new BlockNode())
+            : throw new UnsupportedConstructException($"bodyless member {method.Name}"));
         var owner = ProgramFacts.Receiver(method);
         var (content, duties) = Facts.Read(method, body, closing, owner);
         return new BodyRequest(method, body, closing, content, duties, model.Clones,

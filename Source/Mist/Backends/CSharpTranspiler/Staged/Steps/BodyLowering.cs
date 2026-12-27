@@ -41,7 +41,7 @@ internal sealed partial class BodyLowering
             delivered = TypeClasses.Awaited(delivered) ?? delivered;
         }
 
-        if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner })
+        if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner, DeclaringBlock: null })
         {
             var receiver = facts.Receiver ?? Holder(owner);
             self = new LoweredLocal("this", receiver, LoweredLocalKind.Self, owner)
@@ -63,6 +63,19 @@ internal sealed partial class BodyLowering
         var body = request.Body;
         lowering.Check(lowering.CheckMember);
         var parameters = new List<LoweredLocal>();
+        if(ProgramFacts.ExtensionReceiver(method) is { } receiver)
+        {
+            var type = lowering.Close(receiver.Type);
+            if(lowering.Owned(type))
+            {
+                lowering.Refuse("extension on an owned receiver");
+            }
+
+            var local = new LoweredLocal(receiver.Name, type, LoweredLocalKind.Parameter, receiver);
+            lowering.locals.Add(receiver, local);
+            parameters.Add(local);
+        }
+
         foreach(var parameter in method.ParametersList)
         {
             lowering.Check(() => lowering.CheckParameter(parameter));
@@ -96,7 +109,11 @@ internal sealed partial class BodyLowering
                 lowering.LowerStatements(body.Statements);
             }
 
-            if(method is Constructor constructor)
+            if(method is CastOperator { CopiesClone: true } conversion)
+            {
+                lowering.CopyStorage(conversion, parameters[0]);
+            }
+            else if(method is Constructor constructor)
             {
                 request.Content.Of(constructor).Enter(
                     (chain, sibling) => lowering.Check(() => lowering.LowerChain(chain, sibling)), statements);
@@ -139,12 +156,14 @@ internal sealed partial class BodyLowering
             Refuse("member: context clause");
         }
 
-        if(method.DeclaringBlock is not null || method.ClosedBlock is not null)
+        if(method.DeclaringBlock is { } block)
         {
-            Refuse("member: extension block member");
+            if(block.TypeParametersList.Exists(Open))
+            {
+                Refuse("member: extension block member");
+            }
         }
-
-        if(method is { DeclaringType: null } and not MemberBody { Origin: EnumMember })
+        else if(method is { DeclaringType: null } and not MemberBody { Origin: EnumMember })
         {
             Refuse("member: local function");
         }

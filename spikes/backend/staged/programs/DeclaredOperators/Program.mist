@@ -1,0 +1,22 @@
+public struct Number
+{
+    public int N;
+    public Number(int n) { N = n; }
+    public static Number operator -(Number x) { return new Number(-x.N); }
+    public static Number operator +(Number x, Number y) { return new Number(x.N + y.N); }
+    public static implicit operator Number(int n) { return new Number(n); }
+    public static explicit operator int(Number x) { return x.N; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Number first = 11;
+        Number second = 3;
+        var sum = first + -second;
+        Console.WriteLine((int)sum);
+        first += second;
+        Console.WriteLine((int)first);
+    }
+}

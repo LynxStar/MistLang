@@ -36,6 +36,26 @@ internal sealed class ProgramFacts(Model model)
         return (new BodyContent(content), duties);
     }
 
+    public static Field? Backing(IMistType type)
+    {
+        return CloneConversions.Backing(type);
+    }
+
+    public static MethodKey? ToSource(IMistType from, IMistType to)
+    {
+        return CloneConversions.ToSource(from, to) is { } copy ? new MethodKey(copy, from, []) : null;
+    }
+
+    public static IReadOnlyList<(Field From, Field To, IMistType Type)> CopyFields(IMistType from, IMistType to)
+    {
+        return CloneConversions.Fields(from, to) ?? throw new UnsupportedConstructException("newtype conversion with non-field storage");
+    }
+
+    public static LocalVariable? ExtensionReceiver(Method method)
+    {
+        return ExtensionReceivers.Input(method);
+    }
+
     public static object? Receiver(Method method)
     {
         return OwnedReceivers.Of(method)?.Owner;
@@ -99,17 +119,41 @@ internal sealed class ProgramFacts(Model model)
         return table is null ? null : InheritedMembers.Writer(table, method);
     }
 
+    public static IMistType? DeclaringReceiver(IMistType receiver, MemberType? declaring)
+    {
+        return MemberInheritance.DeclaringReceiver(TypeClasses.Unaliased(receiver), declaring);
+    }
+
+    public static IMistType? SelectedClosing(AbstractType contract, InvocationExpression invocation, Method callee, MemberRun plan, TypeSubstitution caller)
+    {
+        return MemberInheritance.SelectedClosing(contract, invocation.DefaultClosing, callee, plan.Closing, caller);
+    }
+
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
     {
+        var contract = selected.Declaration.DeclaringType as AbstractType;
+        var closing = contract is null ? null : MemberInheritance.ContractOf(selected.Owner, contract, selected.Contract);
         Method? binding()
         {
-            var slot = selected with { Owner = selected.Declaration.DeclaringType! };
+            var slot = new MethodKey(selected.Declaration, closing ?? contract!, []);
             return writer!.Bindings.FirstOrDefault(item => item.Slot == slot)?.Target.Declaration;
         }
 
         var (method, owner) = FlowContent.Select(selected.Declaration, selected.Owner, writer is null ? null : binding)
             ?? throw new UnsupportedConstructException($"unresolved slot {selected.Declaration.Name}");
-        return new MethodKey(method, owner, selected.Arguments);
+        if(method.DeclaringType is ClassType)
+        {
+            owner = DeclaringReceiver(owner, method.DeclaringType) ?? owner;
+        }
+        else if(method.DeclaringType is AbstractType && TypeClasses.Declaration(owner) is AbstractType)
+        {
+            owner = closing ?? owner;
+        }
+
+        return new MethodKey(method, owner, selected.Arguments)
+        {
+            Contract = method.DeclaringType is AbstractType && TypeClasses.Declaration(owner) is ConcreteType ? closing as ConstructedType : null,
+        };
     }
 
     public static ArgumentPassing Transport(InputMode mode)

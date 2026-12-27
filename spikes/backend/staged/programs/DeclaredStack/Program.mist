@@ -1,0 +1,16 @@
+public ref struct Cursor
+{
+    public int Value;
+    public void Advance() { Value = Value + 1; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var cursor = new Cursor();
+        cursor.Value = 8;
+        cursor.Advance();
+        Console.WriteLine(cursor.Value);
+    }
+}

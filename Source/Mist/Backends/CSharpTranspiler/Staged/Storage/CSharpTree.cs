@@ -93,6 +93,8 @@ internal sealed record CsLiteral(object Value, CsType Type) : CsExpression;
 
 internal sealed record CsDefault(CsType Type) : CsExpression;
 
+internal sealed record CsTypeOf(CsType Type) : CsExpression;
+
 internal sealed record CsIs(CsExpression Value, CsType Type) : CsExpression;
 
 internal sealed record CsNotNull(CsExpression Value) : CsExpression;

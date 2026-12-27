@@ -1,0 +1,33 @@
+public class Box<T>
+{
+    private T held;
+    public Box(T value) { held = value; Console.WriteLine("construct"); }
+    public T Read() { return held; }
+    public void Set(T value) { held = value; }
+}
+
+public type Other = new Box<int>;
+
+public struct Point
+{
+    public int X;
+    public Point(int x) { X = x; }
+}
+
+public type Position = new Point;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var box = new Box<int>(42);
+        var copy = (Other)box;
+        box.Set(10);
+        Console.WriteLine(copy.Read());
+        Console.WriteLine(box.Read());
+        var point = new Point(8);
+        Position pos = (Position)point;
+        Point original = pos;
+        Console.WriteLine(original.X);
+    }
+}

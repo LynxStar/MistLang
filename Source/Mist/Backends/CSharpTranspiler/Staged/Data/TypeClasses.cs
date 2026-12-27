@@ -158,7 +158,7 @@ internal static partial class TypeClasses
             return "type: constructed generic closed with unknown";
         }
 
-        return constructed.Definition is ConcreteType { IsSupplied: false } ? null : $"type: generic construction {constructed.FullyQualifiedName}";
+        return constructed.Definition is ConcreteType { IsSupplied: false } or AbstractType { IsSupplied: false, Assembly.HasMistSource: true } ? null : $"type: generic construction {constructed.FullyQualifiedName}";
     }
 
     internal static string? Kind(IMistType type)

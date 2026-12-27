@@ -83,6 +83,8 @@ internal sealed class GetProperty(object? origin, MethodKey target, Operand? rec
 internal sealed class Construct(
     object? origin, IMistType type, Constructor? constructor, IReadOnlyList<LoweredArgument> arguments) : Operation(origin, type)
 {
+    public bool Uninitialized { get; init; }
+
     public MethodKey? Target { get; } = constructor is null ? null : new MethodKey(constructor, TypeClasses.Unaliased(type), []);
 
     public IReadOnlyList<LoweredArgument> Arguments { get; } = arguments;

@@ -34,6 +34,11 @@ internal sealed partial class BodyLowering
             return new Convert(expression, ConvertKind.Number, Hold(operation), slot);
         }
 
+        if(ProgramFacts.ToSource(type, slot) is { } copy)
+        {
+            return CopyCall(copy, Hold(operation), slot, expression);
+        }
+
         if(ConversionFacts.Route(facts.Clones, type, slot) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(type)} to {Describe(slot)}");
@@ -49,12 +54,23 @@ internal sealed partial class BodyLowering
             return value;
         }
 
+        if(ProgramFacts.ToSource(from, to) is { } copy)
+        {
+            return Hold(CopyCall(copy, value, to, origin));
+        }
+
         if(ConversionFacts.Route(facts.Clones, from, to) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
         }
 
         return Along(route, value, origin);
+    }
+
+    private static Call CopyCall(MethodKey key, Operand value, IMistType result, object? origin)
+    {
+        var argument = new LoweredArgument(value, ArgumentPassing.Value, key.Declaration.ParametersList[0], value.Type);
+        return new Call(origin, key, null, [argument], result);
     }
 
     private string Describe(IMistType type)
@@ -133,6 +149,7 @@ internal sealed partial class BodyLowering
                 LowerGetter(expression, property, receiver),
             RangeExpression range => LowerRange(range, type),
             UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operator: null } end => IndexValue(end, Value(end.Operand), true, type),
+            ExtensionPropertyAccessExpression extension => ExtensionGetter(extension, type),
             UnaryExpression unary => LowerUnary(unary),
             BinaryExpression binary => LowerBinary(binary),
             ReplaceExpression or AssignmentExpression or CompoundAssignmentExpression => LowerWrite(expression),
@@ -176,6 +193,8 @@ internal sealed partial class BodyLowering
                 Same(TypeOf(cast.Operand), type)
                     ? Lower(cast.Operand)
                     : new Convert(cast, ConvertKind.Number, Value(cast.Operand), type),
+            CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
+                when ProgramFacts.ToSource(TypeOf(cast.Operand), type) is { } copy => CopyCall(copy, Value(cast.Operand), type, cast),
             IsPatternExpression test => LowerIsPattern(test),
             SwitchExpression selection => LowerSwitch(selection),
             MemberAccessExpression access => throw new UnsupportedConstructException(DescribeAccess(access)),
@@ -202,6 +221,11 @@ internal sealed partial class BodyLowering
 
     private Operation LowerUnary(UnaryExpression unary)
     {
+        if(unary.AmbiguousOperators.Count == 0 && facts.Content.Operator(unary) is { Member: Operator { IsSupplied: false } } plan)
+        {
+            return DeclaredCall(unary, plan, unary.ParameterTypes);
+        }
+
         if(!BuiltIn(unary.Operator) || unary.AmbiguousOperators.Count > 0)
         {
             throw new UnsupportedConstructException("operator: declared operator");
@@ -224,12 +248,9 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(binary);
         if(binary.AmbiguousOperators.Count == 0 && facts.Content.Operator(binary) is
-            { Member: Operator { IsSupplied: false, Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } op } plan)
+            { Member: Operator { IsSupplied: false } } plan)
         {
-            var holder = plan.Closing.EnclosingInstantiation(owner, interner: null);
-            var key = new MethodKey(op, holder is null ? owner : Close(holder), []);
-            var arguments = LowerArguments(plan, op.ParametersList, binary.ParameterTypes, Parameterized(op));
-            return new Call(binary, key, null, arguments, type);
+            return DeclaredCall(binary, plan, binary.ParameterTypes);
         }
 
         if(!BuiltIn(binary.Operator) || binary.AmbiguousOperators.Count > 0)

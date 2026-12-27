@@ -60,7 +60,7 @@ internal sealed record Representation(
         foreach(var item in program.Declarations)
         {
             var declaration = item.Declaration;
-            var name = item.Type is ConstructedType ? unique(declaration.Name) : declaration.Name;
+            var name = item.Type is ConstructedType || declaration.DeclaringType is not null ? unique(declaration.Name) : declaration.Name;
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
             if(declaration is EnumType enumeration)
             {
@@ -137,8 +137,9 @@ internal sealed record Representation(
             var key = signature.Key;
             var method = key.Declaration;
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
+            var qualified = method.ImplementedClosing is not null || method is MemberBody { Origin: Property { ImplementedClosing: not null } };
             var name = method is MemberBody { External: true } ? method.Name
-                : copy || !key.Arguments.IsEmpty || method is Operator or CastOperator
+                : copy || qualified || !key.Arguments.IsEmpty || method is Operator or CastOperator
                 or MemberBody { Origin: Field or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
@@ -146,7 +147,7 @@ internal sealed record Representation(
             var owner = typeOf(key.Owner);
             return new CsSignature(owner is CsConstructed generic ? generic.Definition : (CsNamed)owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
-                method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
+                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
         });
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>

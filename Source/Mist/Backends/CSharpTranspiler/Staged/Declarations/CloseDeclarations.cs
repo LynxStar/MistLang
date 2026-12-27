@@ -32,7 +32,7 @@ internal sealed class CloseDeclarations(
             Reach(start);
         }
 
-        foreach(var root in roots)
+        foreach(var root in roots.SelectMany(WithNested))
         {
             if(root is TypeAlias { AliasedType: not null })
             {
@@ -100,6 +100,18 @@ internal sealed class CloseDeclarations(
         return new ClosedProgram(start, [.. closed], [.. types], [.. supplied]);
     }
 
+    private static IEnumerable<DeclaredType> WithNested(DeclaredType root)
+    {
+        yield return root;
+        if(root is MemberType { TypeParametersList.Count: 0 })
+        {
+            foreach(var nested in root.NestedTypes.OfType<DeclaredType>().SelectMany(WithNested))
+            {
+                yield return nested;
+            }
+        }
+    }
+
     private void Reach(MethodKey key)
     {
         if(!methods.Add(key))
@@ -154,6 +166,14 @@ internal sealed class CloseDeclarations(
             }
 
             signatures.Add(new SignatureOnly(signature, null));
+            if(!key.Arguments.IsEmpty)
+            {
+                foreach(var concrete in declarations.Values.ToArray())
+                {
+                    ReachImplementations(concrete.Table, key);
+                }
+            }
+
             return;
         }
 
@@ -256,8 +276,18 @@ internal sealed class CloseDeclarations(
         }
 
         if(ProgramModel.OptionalUnion.IsVoid(type) || TypeClasses.Declaration(type) is not MemberType declaration
-            || declaration.IsSupplied || !declaration.Assembly.HasMistSource)
+            || (declaration.IsSupplied && ProgramFacts.Backing(type) is null) || !declaration.Assembly.HasMistSource)
         {
+            return;
+        }
+
+        if(ProgramFacts.Backing(type) is { } backing)
+        {
+            var conversions = declaration.CastOperatorsList.Where(op => op.CopiesClone).Select(op => new MethodKey(op, type, []));
+            var wrapper = new MemberTable(type, null, [new ClosedField(backing, backing.Type, null)], [.. conversions], [], []);
+            declarations.Add(type, new ClosedType(type, declaration, wrapper, [], []));
+            census?.Reach(type, backing);
+            Reach(backing.Type);
             return;
         }
 
@@ -285,6 +315,14 @@ internal sealed class CloseDeclarations(
         }
 
         declarations.Add(type, closed);
+        if(table.Bindings.Any(binding => binding.Slot.Declaration.TypeParametersList.Count > 0))
+        {
+            foreach(var slot in signatures.Select(item => item.Signature.Key).Where(key => !key.Arguments.IsEmpty).ToArray())
+            {
+                ReachImplementations(table, slot);
+            }
+        }
+
         foreach(var contract in table.Contracts)
         {
             Reach(contract);
@@ -326,6 +364,14 @@ internal sealed class CloseDeclarations(
         }
     }
 
+    private void ReachImplementations(MemberTable table, MethodKey slot)
+    {
+        foreach(var binding in table.Bindings.Where(binding => binding.Slot == (slot with { Arguments = [] })))
+        {
+            Reach(binding.Target with { Arguments = slot.Arguments });
+        }
+    }
+
     private void ReachMembers(MemberTable table)
     {
         foreach(var key in table.Methods)
@@ -338,21 +384,8 @@ internal sealed class CloseDeclarations(
     {
         if(declaration is AbstractType contract)
         {
-            if(contract.TypeParametersList.Count > 0)
-            {
-                throw new UnsupportedConstructException($"generic abstract {type.Name}");
-            }
-
-            if(census is null && (contract.MethodsList.Exists(CensusRoots.UnsupportedSlot)
-                || contract.PropertiesList.Exists(property => property.Modifiers.IsStatic)))
-            {
-                throw new UnsupportedConstructException($"static or generic slot on {type.Name}");
-            }
-
-            var slots = census is null
-                ? contract.MethodsList.Select(MethodKey.Plain).Concat(MemberTable.Accessors(type, contract, null, unit))
-                : CensusRoots.Slots(type, contract, census, unit);
-            return new MemberTable(type, null, [], [.. slots], [.. InheritedMembers.ContractsOf(contract, census)], []);
+            var slots = CensusRoots.Slots(type, contract, census, unit);
+            return new MemberTable(type, null, [], [.. slots], [.. InheritedMembers.ContractsOf(type, census)], []);
         }
 
         if(declaration is not ConcreteType concrete)
@@ -361,12 +394,12 @@ internal sealed class CloseDeclarations(
         }
 
         MemberTable? parent = null;
-        if(concrete is StructType { BaseType: { } baseType })
+        if(concrete.BaseType is { } baseType && TypeClasses.Declaration(baseType).Assembly.Kind != MistAssemblyKind.Ambient)
         {
-            var ancestor = TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null);
+            var ancestor = values.Canonical(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null));
             Reach(ancestor);
             parent = declarations.GetValueOrDefault(ancestor)?.Table ?? throw new UnsupportedConstructException($"base {ancestor.Name}");
-            if(parent.Fields.Any(field => InheritedMembers.Inherited(field) && field.Initializer is not null))
+            if(concrete is StructType && parent.Fields.Any(field => InheritedMembers.Inherited(field) && field.Initializer is not null))
             {
                 throw new UnsupportedConstructException($"inherited field initializer on {ancestor.Name}");
             }

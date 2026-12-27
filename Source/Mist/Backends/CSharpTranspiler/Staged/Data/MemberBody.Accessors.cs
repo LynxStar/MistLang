@@ -83,6 +83,7 @@ internal sealed partial class MemberBody
             unit ?? type, modifiers, parameters)
         {
             DeclaringType = declaring,
+            DeclaringBlock = (member as Property)?.DeclaringBlock,
             SetterFor = setter ? member : null,
             Automatic = automatic,
             External = external,

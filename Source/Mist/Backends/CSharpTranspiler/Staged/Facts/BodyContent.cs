@@ -24,7 +24,7 @@ internal sealed partial class BodyContent(FlowContent content)
 
     public MemberRun? Operator(Expression site)
     {
-        return Of(site).Runs is [{ Kind: RunKind.Operator or RunKind.Conversion } run, ..] ? run : null;
+        return content.At(new FlowStep(FlowStepKind.Evaluate, site)).Runs is [{ Kind: RunKind.Operator or RunKind.Conversion } run, ..] ? run : null;
     }
 
     public Property? Getter(object site)

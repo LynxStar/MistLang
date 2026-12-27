@@ -1,0 +1,4 @@
+name = "DeclaredCopies"
+
+[global_usings]
+namespaces = ["Standard"]

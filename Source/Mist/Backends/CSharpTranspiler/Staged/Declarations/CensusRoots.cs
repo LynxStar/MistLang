@@ -14,41 +14,18 @@ internal static class CensusRoots
         return null;
     }
 
-    public static List<CompilationUnit> Units(MistAssembly project, IEnumerable<MistAssembly> assemblies, StagedCensus census)
+    public static List<CompilationUnit> Units(MistAssembly project, IEnumerable<MistAssembly> assemblies)
     {
         var units = new List<CompilationUnit>(project.CompilationUnits);
         units.AddRange(assemblies.Where(assembly => assembly.Kind == MistAssemblyKind.Reference).SelectMany(assembly => assembly.CompilationUnits));
-        foreach(var extension in units.SelectMany(unit => unit.Extensions))
-        {
-            census.Refuse(extension.CarrierName, "", "User", "extension blocks");
-        }
-
         return units;
     }
 
-    public static bool UnsupportedSlot(Method method)
+    public static IEnumerable<MethodKey> Slots(IMistType type, AbstractType contract, StagedCensus? census, IMistType? unit)
     {
-        return method.Modifiers.IsStatic || method.TypeParametersList.Count > 0;
-    }
-
-    public static IEnumerable<MethodKey> Slots(IMistType type, AbstractType contract, StagedCensus census, IMistType? unit)
-    {
-        foreach(var method in contract.MethodsList)
+        foreach(var method in contract.MethodsList.Where(method => !method.Modifiers.IsStatic && method.TypeParametersList.Count == 0))
         {
-            var key = MethodKey.Plain(method);
-            if(UnsupportedSlot(method))
-            {
-                census.Refuse(type.FullyQualifiedName, StagedCensus.MemberName(key), StagedCensus.Origin(type), "static or generic slot");
-            }
-            else
-            {
-                yield return key;
-            }
-        }
-
-        foreach(var property in contract.PropertiesList.Where(property => property.Modifiers.IsStatic))
-        {
-            census.Refuse(type.FullyQualifiedName, property.Name, StagedCensus.Origin(type), "static or generic slot");
+            yield return new MethodKey(method, type, []);
         }
 
         foreach(var key in MemberTable.Accessors(type, contract, census, unit))
@@ -64,11 +41,6 @@ internal static class CensusRoots
             yield return "open generic type";
         }
 
-        if(declaration is ClassType { BaseType.Assembly.Kind: not MistAssemblyKind.Ambient })
-        {
-            yield return "class inheritance";
-        }
-
         if(declaration is AbstractType { OperatorsList.Count: > 0 })
         {
             yield return "abstract operator";
@@ -79,14 +51,9 @@ internal static class CensusRoots
             yield return "indexer";
         }
 
-        if(declaration.CastOperatorsList.Exists(op => op.Body is null || !op.Modifiers.IsStatic))
+        if(declaration.CastOperatorsList.Exists(op => (op.Body is null && !op.CopiesClone) || !op.Modifiers.IsStatic))
         {
             yield return "declared operator";
-        }
-
-        if(declaration.NestedTypes.Count > 0)
-        {
-            yield return "nested type";
         }
     }
 }

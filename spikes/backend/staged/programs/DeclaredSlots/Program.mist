@@ -1,0 +1,48 @@
+public abstract Reader<T>
+{
+    T Read();
+    T Again() { return Read(); }
+}
+
+public class Value : Reader<int>
+{
+    public int Read() { return 42; }
+}
+
+public abstract Label<T>
+{
+    string Name();
+}
+
+public class Both : Label<int>, Label<string>
+{
+    string Label<int>.Name() { return "number"; }
+    string Label<string>.Name() { return "text"; }
+}
+
+public abstract Identity
+{
+    T Echo<T>(T item);
+}
+
+public class Echoer : Identity
+{
+    public U Echo<U>(U item) { return item; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Reader<int> reader = new Value();
+        Console.WriteLine(reader.Again());
+        var both = new Both();
+        Label<int> first = both;
+        Label<string> second = both;
+        Console.WriteLine(first.Name());
+        Console.WriteLine(second.Name());
+        Identity identity = new Echoer();
+        Console.WriteLine(identity.Echo(12));
+        Console.WriteLine(identity.Echo("echo"));
+    }
+}

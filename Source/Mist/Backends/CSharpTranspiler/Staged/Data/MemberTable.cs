@@ -33,14 +33,15 @@ internal sealed record MemberTable(
             var type = closing.Apply(field.Type, interner: null);
             return new ClosedField(field, values?.Canonical(type) ?? type, MemberBody.Initializer(field, owner));
         });
-        var inherited = InheritedMembers.InheritedMethods(parent, owner);
+        var flattened = declaration is StructType ? parent : null;
+        var inherited = InheritedMembers.InheritedMethods(flattened, owner);
         var own = declaration.EnumerateDelegates().Where(method => method.TypeParametersList.Count == 0)
             .Select(method => new MethodKey(method, owner, []));
         var accessors = Accessors(owner, declaration, census, unit);
         var bindings = InheritedMembers.Bindings(parent, owner, answers);
-        var methods = inherited.Concat(own).Concat(accessors).Concat(bindings.Select(binding => binding.Target)).Distinct();
-        return new MemberTable(owner, parent, [.. parent?.Fields.Where(InheritedMembers.Inherited) ?? [], .. fields, .. ValueClosings.Fields(owner)],
-            [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
+        var methods = inherited.Concat(own).Concat(accessors).Concat(bindings.Where(binding => binding.Slot.Declaration.TypeParametersList.Count == 0).Select(binding => binding.Target)).Distinct();
+        return new MemberTable(owner, parent, [.. flattened?.Fields.Where(InheritedMembers.Inherited) ?? [], .. fields, .. ValueClosings.Fields(owner)],
+            [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(owner, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
 
     public static IEnumerable<MethodKey> Accessors(IMistType owner, MemberType type, StagedCensus? census, IMistType? unit)

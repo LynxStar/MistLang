@@ -147,7 +147,7 @@ internal sealed class SourcePrinter
             return;
         }
 
-        var chain = method.Initializer is { } initializer ? $" : this({Arguments(initializer.Arguments)})" : "";
+        var chain = method.Initializer is { } initializer ? $" : {(initializer.Target.Owner == signature.Owner ? "this" : "base")}({Arguments(initializer.Arguments)})" : "";
         Line($"{declaration}({parameters}){chain}");
         Block(method.Body);
     }
@@ -240,6 +240,7 @@ internal sealed class SourcePrinter
             CsLambda lambda => Lambda(lambda),
             CsConditional conditional => $"({Expression(conditional.Condition)} ? {Expression(conditional.Then)} : {Expression(conditional.Else)})",
             CsChoose choice => $"({Expression(choice.Condition)} ? ref {Expression(choice.Then)} : ref {Expression(choice.Else)})",
+            CsTypeOf token => $"typeof({Type(token.Type)})",
             CsDefault missing => $"default({Type(missing.Type)})",
             CsIs test => $"({Expression(test.Value)} is {Type(test.Type)})",
             CsNotNull test => $"({Expression(test.Value)} is not null)",

@@ -112,13 +112,8 @@ internal sealed partial class BodyLowering
 
     private static bool Declares(IMistType holder, MemberType? declaring)
     {
-        var owner = TypeClasses.Declaration(holder);
-        while(owner is StructType { BaseType: { } parent } && owner != declaring)
-        {
-            owner = TypeClasses.Declaration(parent);
-        }
-
-        return declaring is not null && (Enclosing(declaring).Count == 0 || owner == declaring);
+        return declaring is not null && (Enclosing(declaring).Count == 0 || TypeClasses.Declaration(holder) == declaring
+            || ProgramFacts.DeclaringReceiver(holder, declaring) is not null);
     }
 
     private IMistType StaticHolder(MemberType declaring, Expression? named, string what)

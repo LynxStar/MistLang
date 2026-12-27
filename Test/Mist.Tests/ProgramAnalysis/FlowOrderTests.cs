@@ -1,5 +1,11 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -72,5 +78,51 @@ public sealed class FlowOrderTests
         var call = new InvocationExpression(Node(), member, [right], type, null, [type]);
         Assert.Equal(new GuardedValue(left, GuardResult.Payload, GuardResult.Read, right), View(fallback).Of(fallback).Choice);
         Assert.Equal(new GuardedValue(left, GuardResult.Access, GuardResult.Absent), View(call).Of(call).Choice);
+    }
+
+    [Fact]
+    public void CapturesRunOnceInSourceOrderBeforeInstallationInSlotOrder()
+    {
+        var first = new SlotCapture("first", type, type, Literal(type), 0);
+        var last = new SlotCapture("last", type, type, Literal(type), 1);
+        var a = new TypeParameter("A", 0, new Scope(null), type) { IsDependent = true };
+        var b = new TypeParameter("B", 1, new Scope(null), type) { IsDependent = true };
+        type.TypeParametersList.AddRange([a, b]);
+        var target = new ConstructedType(type, [last.Value, first.Value]);
+        var creation = new NewExpression(Node(), target, [], null, [], []) { Captures = [first, last] };
+        var actions = View(creation).Of(creation).Construction;
+        Assert.Equal([ConstructionPhase.Capture, ConstructionPhase.Capture, ConstructionPhase.Construct,
+            ConstructionPhase.Install, ConstructionPhase.Install], actions.Select(action => action.Phase));
+        Assert.Equal([first, last, creation, a, b], actions.Select(action => action.Site));
+        Assert.Same(last.Value, actions[3].Argument);
+        Assert.Same(first.Value, actions[4].Argument);
+    }
+
+    [Fact]
+    public void AForwardedSlotCanBecomeConstantInOneReading()
+    {
+        var slot = new TypeParameter("N", 0, new Scope(null), type) { IsDependent = true };
+        var value = new LiftedType(type, 5L);
+        var graph = FlowGraphBuilder.Build(Block());
+        var open = new FlowContent(graph);
+        var closed = new FlowContent(graph, TypeSubstitution.Empty.With(slot, value));
+        Assert.True(open.ValueOf(slot).OnReceiver);
+        Assert.Same(value, closed.ValueOf(slot).Constant);
+        Assert.Null(open.ValueOf(slot).Constant);
+    }
+
+    [Fact]
+    public void ConstructionNamesEntryOccurrencesAndDelegationPrecedesTheBody()
+    {
+        var first = new ObjectInitializerAssignment(Node(), "A", Literal(type), type);
+        var second = new ObjectInitializerAssignment(Node(), "B", Literal(type), type);
+        var creation = new NewExpression(Node(), type, [], null, [first, second], []);
+        var view = View(creation);
+        Assert.Equal([creation, first, second], view.Of(creation).Construction.Select(action => action.Site));
+        Assert.Empty(new FlowStep(FlowStepKind.Evaluate, creation).Content(view).Construction);
+        var chain = new Constructor("Item", type, [], default) { ChainKind = ConstructorChainKind.This };
+        Assert.Equal([ConstructionPhase.Sibling, ConstructionPhase.Body], view.Of(chain).Construction.Select(action => action.Phase));
+        var zero = new DefaultExpression(Node(), Struct("Cell"));
+        Assert.Equal(ConstructionPhase.Zero, Assert.Single(view.Of(zero).Construction).Phase);
     }
 }

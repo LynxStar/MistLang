@@ -72,6 +72,8 @@ internal sealed record StepContent(ImmutableArray<MemberRun> Runs)
 {
     public ImmutableArray<OperandAction> Operands { get; init; } = [];
 
+    public ImmutableArray<ConstructionAction> Construction { get; init; } = [];
+
     public GuardedValue? Choice { get; init; }
 
     public object? ProjectionPath { get; init; }
@@ -214,6 +216,11 @@ internal sealed partial class FlowContent
             Inputs = [.. run.Inputs.Select(Located)],
             Order = [.. Schedule(run)],
         })]));
+        if(node is DefaultExpression or Constructor || node is NewExpression && result.Runs is [{ Kind: RunKind.Construct }])
+        {
+            result = result with { Construction = [.. Constructing(node)] };
+        }
+
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression })
         {
             result = result with { Operands = [.. Operands(expression, result)], Choice = Choice(expression) };

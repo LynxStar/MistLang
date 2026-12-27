@@ -216,7 +216,7 @@ internal sealed partial class FlowContent
 
     private static int Carrier(ImmutableArray<BoundInput> inputs, SlotCapture capture)
     {
-        var receiver = capture.Initializer is MemberAccessExpression { Member: TypeResult { Type: TypeParameter } } read
+        var receiver = CarrierSlot(capture) is not null && capture.Initializer is MemberAccessExpression read
             ? read.Receiver : capture.Initializer;
         foreach(var (position, input) in inputs.Index())
         {

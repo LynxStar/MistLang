@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -164,7 +163,7 @@ internal sealed partial class BodyLowering
 
     private void LowerChain()
     {
-        if(method is not Constructor { ChainKind: not ConstructorChainKind.None } chain)
+        if(method is not Constructor chain || facts.Content.Construction(chain) is not { Delegates: true } construction)
         {
             return;
         }
@@ -181,7 +180,7 @@ internal sealed partial class BodyLowering
         }
 
         var arguments = LowerArguments(plan, target.ParametersList, chain.ChainParameterTypes, false);
-        if(chain.ChainKind == ConstructorChainKind.This)
+        if(construction.Sibling)
         {
             Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), arguments));
             return;
@@ -296,7 +295,7 @@ internal sealed partial class BodyLowering
 
     private Operation LowerNew(NewExpression creation)
     {
-        if(creation.Initializer.Count > 0)
+        if(facts.Content.Construction(creation).HasEntries)
         {
             Refuse("construction: initializer block");
         }

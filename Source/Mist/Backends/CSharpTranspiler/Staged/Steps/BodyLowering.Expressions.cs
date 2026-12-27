@@ -142,9 +142,9 @@ internal sealed partial class BodyLowering
                 || (array.Captures is [var length] && ReferenceEquals(length.Initializer, array.Size))) =>
                 LowerAllocation(array, type, element),
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
-            DefaultExpression initial when ClassOf(type) == TypeClass.Optional =>
+            DefaultExpression initial when facts.Content.Construction(initial).Absent && ClassOf(type) == TypeClass.Optional =>
                 new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent)),
-            DefaultExpression initial when type is ConstructedType { Definition: StructType } && ValueClosings.Fields(type).Any() =>
+            DefaultExpression initial when facts.Content.Construction(initial).Zero && type is ConstructedType && ValueClosings.Fields(type).Any() =>
                 InitializeSlots(initial, new StorageDefault(initial, type)),
             IndexExpression { Indexer: null, Slice: null, FromEnd: null, Captures.Count: 0 } index
                 when facts.Content.Location(index) is { Slice: true } slice && (TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is not null =>
@@ -152,7 +152,7 @@ internal sealed partial class BodyLowering
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Indexer: not null, FromEnd: null, Slice: null, Captures.Count: 0 } index =>
                 Indexed(index, type),
-            DefaultExpression { Captures.Count: 0 } initial when ClassOf(type) == TypeClass.Reference
+            DefaultExpression { Captures.Count: 0 } initial when !facts.Content.Construction(initial).Zero && ClassOf(type) == TypeClass.Reference
                 && TypeClasses.Declaration(type) is ClassType { IsSupplied: false } declared
                 && !declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) => new Construct(initial, type, null, []),
             NewExpression creation => LowerNew(creation),

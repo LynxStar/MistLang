@@ -13,13 +13,14 @@ internal sealed partial class BodyLowering
 {
     private Operation ReadParameter(object origin, TypeParameter slot)
     {
-        if(Close(slot) is LiftedType { Value: long or ulong or bool or char } closed && TypeClasses.IsPrimitive(closed.Type))
+        var source = facts.Content.ValueOf(slot, method);
+        if(source.Constant is LiftedType { Value: long or ulong or bool or char } closed && TypeClasses.IsPrimitive(closed.Type))
         {
             return new Copy(origin, new Constant(origin, closed.Value, closed.Type));
         }
 
-        slot = slot.EnclosingParameter ?? slot;
-        if(locals.TryGetValue(slot, out var local))
+        slot = source.Parameter;
+        if(!source.OnReceiver && locals.TryGetValue(slot, out var local))
         {
             return new Copy(origin, new LocalValue(origin, local));
         }
@@ -98,7 +99,7 @@ internal sealed partial class BodyLowering
         {
             if(reads.TryGetValue(capture, out var local))
             {
-                var operation = operand is not null && capture.Initializer is MemberAccessExpression { Member: TypeResult { Type: TypeParameter source } }
+                var operation = operand is not null && BodyContent.CarrierSlot(capture) is { } source
                     ? ReadSlot(call, operand, source) : Entering(capture.Initializer, local.Type);
                 Emit(new Declare(call, local, operation));
             }
@@ -152,32 +153,28 @@ internal sealed partial class BodyLowering
 
     private Operation InitializeSlots(Expression initial, Operation storage)
     {
-        if(initial.Type is not ConstructedType { Definition: ConcreteType declaration } written || declaration.DefaultBlock is not null
+        if(initial.Type is not ConstructedType { Definition: ConcreteType declaration } || declaration.DefaultBlock is not null
             || declaration.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null))
         {
             throw new UnsupportedConstructException($"dependent initializer on {initial.Type.Name}");
         }
 
-        var values = new List<(ClosedField Field, Operand Value)>();
-        foreach(var field in ValueClosings.Fields(storage.Type))
-        {
-            var argument = written.TypeArguments[field.Slot!.Ordinal];
-            var value = argument switch
+        var values = new Dictionary<object, Operand>();
+        LocalValue? result = null;
+        facts.Content.Construction(initial).Follow([.. ValueClosings.Fields(storage.Type)],
+            (capture, field) => values[capture] = Capture(Entering(capture.Initializer, field.Type)),
+            (parameter, field) => values[field] = Hold(ReadParameter(initial, parameter)),
+            () => result = Capture(storage),
+            (field, capture) =>
             {
-                CapturedValue captured when SlotCapture.Of(initial).Contains(captured.Capture) => Capture(Entering(captured.Capture.Initializer, field.Type)),
-                TypeParameter parameter => Hold(ReadParameter(initial, parameter)),
-                _ => throw new UnsupportedConstructException($"missing value for {field.Slot.Name}"),
-            };
-            values.Add((field, value));
-        }
+                if(!values.TryGetValue((object?)capture ?? field, out var value))
+                {
+                    throw new UnsupportedConstructException($"missing value for {field.Slot!.Name}");
+                }
 
-        var result = Capture(storage);
-        Operand holder = declaration is StructType ? new LocalPlace(initial, result.Local) : result;
-        foreach(var (field, value) in values)
-        {
-            Emit(new Store(initial, new MemberPlace(initial, holder, field.Declaration, field.Type), value));
-        }
-
-        return new Copy(initial, result);
+                Operand holder = declaration is StructType ? new LocalPlace(initial, result!.Local) : result!;
+                Emit(new Store(initial, new MemberPlace(initial, holder, field.Declaration, field.Type), value));
+            });
+        return new Copy(initial, result!);
     }
 }

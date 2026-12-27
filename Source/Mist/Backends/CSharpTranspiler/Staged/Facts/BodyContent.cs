@@ -14,6 +14,11 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal sealed partial class BodyContent(FlowContent content, SlotRefinements? refinements = null)
 {
+    public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, PatternSuccess match)
+    {
+        return content.SlotTests(subject, match, refinements);
+    }
+
     public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, IMistType target)
     {
         return RuntimeValues.Tests(subject, target, refinements);

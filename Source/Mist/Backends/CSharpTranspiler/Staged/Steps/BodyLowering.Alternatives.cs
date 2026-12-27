@@ -129,15 +129,19 @@ internal sealed partial class BodyLowering
             var value = Hold(new Convert(site, ConvertKind.Take, subject, target));
             return All(nested, site, [.. probe.Lengths.Select<LengthTest, Func<StepScope, Operand>>(check => _ =>
             {
-                var part = value;
-                foreach(var index in check.Path)
-                {
-                    part = Hold(Projection(site, part, index));
-                }
-
-                return LengthIs(site, part, check.Length);
+                return LengthIs(site, ProjectPart(site, value, check.Path), check.Length);
             })], null);
         }], null);
+    }
+
+    private Operand ProjectPart(object site, Operand value, IReadOnlyList<int> path)
+    {
+        foreach(var index in path)
+        {
+            value = Hold(Projection(site, value, index));
+        }
+
+        return value;
     }
 
     private Operand LengthIs(object site, Operand value, int length)

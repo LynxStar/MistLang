@@ -255,7 +255,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 }, Arguments: [var receiver]
             } universal =>
                 new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
-            Call call when TypeClasses.Is(call.Target.Owner, WellKnownTypes.Regex) => RegexCall(call),
+            Call call when call.Target.Declaration.Name is "IsMatch" or "IsFullMatch" && TypeClasses.Is(call.Target.Owner, WellKnownTypes.Regex) => RegexCall(call),
             GetProperty { Receiver: { } regex } get when TypeClasses.Is(get.Target.Owner, WellKnownTypes.Regex) => RegexText(Value(regex)),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),

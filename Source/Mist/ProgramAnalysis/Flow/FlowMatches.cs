@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
@@ -18,6 +19,11 @@ internal sealed partial class FlowContent
             return new(false, pattern.OpenPack is not null, tuple.ElementTypes.Count == pattern.Elements.Count ? [subject] : []);
         }
 
+        if(pattern.Constituent is { } selected)
+        {
+            return new(false, false, [Close(selected)]);
+        }
+
         if(pattern.CorrelatedInput is { } union)
         {
             return new(false, false, [.. union.Constituents.OfType<ITupleType>()
@@ -25,6 +31,12 @@ internal sealed partial class FlowContent
         }
 
         return new(pattern.MatchesByElement, false, pattern.TestedType is { } tested ? [Close(tested)] : []);
+    }
+
+    public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, PatternSuccess match, SlotRefinements? refinements)
+    {
+        var written = match.Path is Expression source ? Close(source.Type) : null;
+        return RuntimeValues.Tests(subject, match.Target, refinements, written);
     }
 
     public PatternSuccess Success(Pattern pattern, IMistType subject)
@@ -61,7 +73,10 @@ internal sealed partial class FlowContent
         {
             var written = Close(typed.Constituent ?? typed.NarrowedType);
             var member = union.Constituents.FirstOrDefault(part => TypeIdentity.Same(part, written));
-            return new(SubjectTest.Constituent, target, member ?? target, write, path);
+            return new(SubjectTest.Constituent, target, member ?? target, write, path)
+            {
+                Candidates = typed.TupleSlotConstituents.Count > 1 ? [.. typed.TupleSlotConstituents.Select(Close)] : [],
+            };
         }
 
         return new(typed is null ? SubjectTest.Whole : SubjectTest.Type, target, null, write, path);

@@ -15,7 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private sealed record Subject(Operand? Whole, IReadOnlyList<Operand> Parts, bool Varies, Observations? Reads = null);
+    private sealed record Subject(Operand? Whole, IReadOnlyList<Operand> Parts, bool Varies, Observations? Reads = null, TupleLiteralExpression? Literal = null);
 
     private IMistType Truth => facts.Truth;
 
@@ -108,7 +108,7 @@ internal sealed partial class BodyLowering
             && shape.ElementTypes.Count == tuple.Elements.Count)
         {
             var parts = TupleInputs(frame, tuple);
-            return new Subject(null, parts, TypeParameterOccurrences.In(tuple.Type).Count > 0);
+            return new Subject(null, parts, TypeParameterOccurrences.In(tuple.Type).Count > 0, Literal: tuple);
         }
 
         return new Subject(Snapshot(Value(frame, scrutinee)), [], TypeParameterOccurrences.In(scrutinee.Type).Count > 0);
@@ -130,7 +130,9 @@ internal sealed partial class BodyLowering
                 return MatchParts(frame, tuple, i => subject.Parts[i], subject.Reads, null);
 
             default:
-                throw new UnsupportedConstructException("pattern: one that needs a tuple written in place as a value");
+                var literal = subject.Literal!;
+                var value = Hold(TupleValue(literal, TypeOf(literal), subject.Parts));
+                return Matches(frame, pattern, value, subject.Reads);
         }
     }
 
@@ -297,12 +299,19 @@ internal sealed partial class BodyLowering
         TypeTestPattern typed, Operand subject, PatternSuccess match)
     {
         var target = facts.Values.Canonical(match.Target);
+        if(!match.Candidates.IsEmpty)
+        {
+            var choices = match.Candidates.Select<IMistType, Func<Operand>>(candidate => () =>
+                TestedComposite(frame, typed, subject, target, match with { Opens = candidate, Candidates = [] }).Test);
+            return (Any(typed, [.. choices]), [(ConvertKind.Take, target)]);
+        }
+
         if(match.Test != SubjectTest.Type)
         {
             return TestedComposite(frame, typed, subject, target, match);
         }
 
-        if(facts.Content.SlotTests(subject.Type, match.Target) is { } tests)
+        if(facts.Content.SlotTests(subject.Type, match) is { } tests)
         {
             return (TestSlots(frame, typed, subject, tests, match.Local), null);
         }
@@ -344,10 +353,12 @@ internal sealed partial class BodyLowering
         var test = RuntimeTest(frame, typed, subject, target);
         if(after is not null)
         {
-            test = All(frame, typed, [_ => test, nested =>
+            var guarded = All(frame, typed, [_ => test, nested =>
                 TestSlots(nested, typed, Hold(new Convert(typed, ConvertKind.Take, subject, target)), after, match.Local)], null);
+            return (guarded, [(ConvertKind.Take, target)]);
         }
-        else if(match.Local is { IsDiscard: false } binding)
+
+        if(match.Local is { IsDiscard: false } binding)
         {
             Emit(new Branch(typed, test, Scope(typed, () => Bind(frame, binding, Hold(new Convert(typed, ConvertKind.Take, subject, target)), typed)), null));
         }

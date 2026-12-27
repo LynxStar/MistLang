@@ -1,0 +1,4 @@
+name = "PatternsCaptures"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -5,4 +5,7 @@ namespace Mist.ProgramAnalysis.Content;
 
 internal readonly record struct SlotInterval(BigInteger? Low, BigInteger? High);
 
-internal sealed record SlotTest(TypeParameter Slot, IReadOnlyList<SlotInterval> Intervals);
+internal sealed record SlotTest(TypeParameter Slot, IReadOnlyList<SlotInterval> Intervals)
+{
+    public IReadOnlyList<int> Path { get; init; } = [];
+}

@@ -37,6 +37,11 @@ internal sealed partial class BodyLowering
     private Operation ReadSlot(object? origin, Operand carrier, TypeParameter slot)
     {
         var owner = TypeClasses.Unaliased(carrier.Type);
+        if(TypeClasses.Declaration(owner) is ConcreteType declaration && ProgramFacts.Argument(declaration, slot) is TypeParameter stored)
+        {
+            slot = stored;
+        }
+
         var source = ProgramFacts.Carrier(owner, slot);
         if(source.Length)
         {
@@ -110,7 +115,12 @@ internal sealed partial class BodyLowering
 
     private Operation LowerTuple(StepScope frame, TupleLiteralExpression tuple, ITupleType shape)
     {
-        return new Construct(tuple, shape, null, [.. TupleInputs(frame, tuple).Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
+        return TupleValue(tuple, shape, TupleInputs(frame, tuple));
+    }
+
+    private static Construct TupleValue(TupleLiteralExpression tuple, IMistType shape, IReadOnlyList<Operand> parts)
+    {
+        return new Construct(tuple, shape, null, [.. parts.Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
     }
 
     private Operation LowerArray(StepScope frame, ArrayLiteralExpression array, IMistType type, IMistType element)

@@ -25,16 +25,50 @@ internal static class RuntimeValues
         return source is RefinementArgument ? null : source;
     }
 
-    public static IReadOnlyList<SlotTest>? Tests(IMistType subject, IMistType target, SlotRefinements? refinements)
+    public static IReadOnlyList<SlotTest>? Tests(IMistType subject, IMistType target, SlotRefinements? refinements, IMistType? written = null)
     {
-        if(Requirement.Unrefined(subject) is not ConstructedType input || target is not ConstructedType { Definition: ConcreteType declared } tested
-            || input.Definition != declared || input.TypeArguments.Count != declared.TypeParametersList.Count
-            || tested.TypeArguments.Count != declared.TypeParametersList.Count || !tested.TypeArguments.Any(argument => argument is CapturedValue or RefinementArgument or LiftedType))
+        var held = Requirement.Unrefined(subject);
+        var asked = Requirement.Unrefined(target);
+        if(held is ITupleType parts && asked is ITupleType tuple && parts.ElementTypes.Count == tuple.ElementTypes.Count)
+        {
+            var checks = new List<SlotTest>();
+            foreach(var (index, element) in tuple.ElementTypes.Index())
+            {
+                var part = parts.ElementTypes[index];
+                if(Tests(part, element, refinements) is { } nested)
+                {
+                    checks.AddRange(nested.Select(test => test with { Path = [index, .. test.Path] }));
+                }
+                else if(!TypeIdentity.Same(part, element))
+                {
+                    return null;
+                }
+            }
+
+            return checks.Count > 0 ? checks : null;
+        }
+
+        if(asked is not ConstructedType { Definition: MemberType declared } tested
+            || tested.TypeArguments.Count != declared.TypeParametersList.Count
+            || !tested.TypeArguments.Any(argument => argument is CapturedValue or RefinementArgument or LiftedType))
         {
             return null;
         }
 
+        var input = held as ConstructedType;
+        if(input?.Definition != declared && declared is ConcreteType && held is ConstructedType { Definition: ConcreteType })
+        {
+            input = MemberInheritance.DeclaringReceiver(held, declared) as ConstructedType;
+        }
+
+        if(input?.Definition != declared || input.TypeArguments.Count != declared.TypeParametersList.Count)
+        {
+            return null;
+        }
+
+        var source = written is ConstructedType original && original.Definition == declared ? original : input;
         var tests = new List<SlotTest>();
+        var proved = false;
         foreach(var slot in declared.TypeParametersList)
         {
             var argument = tested.TypeArguments[slot.Ordinal];
@@ -46,9 +80,15 @@ internal static class RuntimeValues
                     return null;
                 }
 
+                if(refinements.Of(source.TypeArguments[slot.Ordinal], slot) is { } known && known.And(values).Equals(known))
+                {
+                    proved = true;
+                    continue;
+                }
+
                 tests.Add(new(slot, [.. values.Intervals.Select(range => new SlotInterval(range.Low, range.High))]));
             }
-            else if(slot.IsDependent && argument is LiftedType literal && !TypeIdentity.Same(supplied, argument))
+            else if(declared is ConcreteType && slot.IsDependent && argument is LiftedType literal && !TypeIdentity.Same(supplied, argument))
             {
                 var bound = literal.Value switch
                 {
@@ -70,7 +110,7 @@ internal static class RuntimeValues
             }
         }
 
-        return tests.Count > 0 ? tests : null;
+        return proved || tests.Count > 0 ? tests : null;
     }
 
     public static IMistType? RuntimeDomain(IMistType argument, TypeParameter? slot = null)

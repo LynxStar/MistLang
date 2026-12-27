@@ -26,7 +26,7 @@ internal sealed partial class BodyLowering
     {
         Operand test(SlotTest test)
         {
-            var value = Hold(ReadSlot(site, subject, test.Slot));
+            var value = Hold(ReadSlot(site, ProjectPart(site, subject, test.Path), test.Slot));
             Operand compare(BinaryOperatorKind kind, BigInteger bound)
             {
                 object literal = TypeClasses.Is(value.Type, WellKnownTypes.Boolean) ? !bound.IsZero : bound;

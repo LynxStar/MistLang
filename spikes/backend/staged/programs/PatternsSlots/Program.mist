@@ -5,6 +5,8 @@ public struct Cell<N:ZeroOrPositiveInt>
     public int Read() { return N; }
 }
 
+public struct Derived<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt> : Cell<M> { }
+
 public class Program
 {
     public static void Inspect(Small n, ZeroOrPositiveInt length)
@@ -15,6 +17,8 @@ public class Program
         Span<int> span = stackalloc int[length];
         var size = span switch { Span<int, n> found => found.Length, _ => -1 };
         var cell = new Cell<length>();
+        var derived = new Derived<7, length>();
+        Console.WriteLine(derived switch { Cell<3> => "three", _ => "other" });
         Console.WriteLine($"{captured} {range} {size} {cell is Cell<3>} {cell is Cell<n>}");
     }
 

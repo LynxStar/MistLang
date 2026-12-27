@@ -3042,3 +3042,96 @@ still refuses them.
   exited 0. The full `dotnet test Mist.slnx` run against that build passed
   all 39,615 tests in `TestResults/ledger/20261227-042559-3-0jWgIm/`.
   Its results include all 47 flow content cases and 265 staged cases.
+
+## MIST-4598 — Remaining evaluation order on flow steps
+
+Compared `e72c628b4` with `a9161ae7a`. Git counts 494 lines added and
+two removed in `ProgramAnalysis`, 227 removed and 228 added in `Steps/`,
+and 283 added in seven new files under `Facts/`. These counts exclude
+tests and documentation. Only the eight assigned rows moved in
+[FACTS.md](FACTS.md). Its historical introduction still gives the earlier
+counts. All 91 IDs occur once.
+
+### Where the order comes from
+
+| Row | What the graph and content supply | What stays and why |
+| --- | --- | --- |
+| T01 | `Operands` pairs each read with its conversion or formatting. Both tuple paths share it. An explicit size precedes allocation. An array literal allocates before its first element and each store completes before the next read. If an action fails, no later action runs. | Lowering settles each operand, chooses heap or stack storage and joins the formatted parts. Declared operators and conversions use the existing call order. |
+| T02 | `Choice` and `Formatting` give the guard and the result on each edge. Presence can open a payload and run a call. Absence can read a fallback, supply absence or text, or skip a unit call. The existing write actions gate coalescing stores. | Lowering chooses payload storage, result locals and structured branches. |
+| T06 | `Schedule` places stated captures before inputs and inferred reads at the carrier. A capture of the input itself reuses the settled operand. `ValueOf` identifies constants, parameters and receiver slots. `Constructing` records capture order separately from installation order. | Runtime domains and carrier knowledge remain provisional. Signature slots, fields and saved values describe representation. |
+| T09 | The graph supplies exits, loop headers, introductions, latches and scope ends. `BranchEdges` and `Round` give the statement and iteration occurrences. The collection is obtained once, movement repeats, current belongs to success, and the selected end belongs to exit. | Arrays use a counter. The existing refusal for other collection shapes remains. Repeated loan duties stay behind the interface. |
+| T11 | `Success` connects a matched binding write with its subject path, optional payload or union constituent. It preserves the distinction between a whole subject and an opened one. | The emitter stores observed values. Proofs of redundant tests and permitted conversions remain provisional. |
+| T12 | `Constructing` and the selected default run identify absence, zero, construction, dependent fills and ordered entries. Each initializer entry refers to its own effects on the same receiver. | Unsupported initializer blocks still stop staged emission. Declaration initializers retain their separate emitted bodies. |
+| T13 | The constructor sequence names base or sibling delegation, initializer sites and body entry. Delegation uses the existing argument schedule. | Copying a base layout and handing over flags are lowering. Failure and replacement duties remain provisional, including the restriction on handing on a parameter beside computed chain arguments. |
+| T16 | `Activation` separates formation from invocation and links nested bodies. A receiver is captured on creation. Forwarded inputs belong to the invocation. A lift starts work and an existing task passes through. | Generated captures, function signatures and result storage belong to lowering. Transitive waiting remains provisional. |
+
+### Orders still decided in step-building or checking
+
+* T08 and T13 retain the provisional lifetime policy for replacement,
+  failed construction and handover. The local write and delegation order
+  comes from content.
+* T14 schedules holds, ownership marks and cleanup on exits.
+* T15 orders the actions of a release, including nested and awaited results.
+* T17 concerns exceptional successors and ownership in the check.
+
+The emitter still walks structured statements. It chooses where to put
+temporaries, flags, counter updates and cleanup blocks. None of those
+choices selects a source operand or decides which source arm runs.
+
+### Four stopping results
+
+1. **No change to existing flow steps.** The diff leaves `FlowStep`,
+   `FlowGraphBuilder`, graph edges, existing rule readers and the standard
+   emitter untouched. The view indexes the existing nested graphs and
+   refers to their steps.
+2. **No second lowering.** Content names occurrences, input positions,
+   guard results, paths, member selections and phases. It creates no
+   temporary or control-flow block. Only the facts folder imports analysis
+   in the staged tree. The changed analysis files have no backend imports.
+3. **One reading sufficed.** The same graph supplies an open receiver
+   parameter and a substituted constant in separate views. No queue of
+   generic copies enters the answer.
+4. **No remaining local order in the eight rows required a decision by
+   step-building.** The consumers follow operand, guard, capture, loop,
+   match, construction and activation data. The lifetime and proof
+   questions above stay at the boundary specified by [CONTENT.md](facts/CONTENT.md).
+
+### Observations during comparison
+
+* A method parameter can name its enclosing type. Checking the owning method's parameter list preserves its source.
+* Canonicalizing tuple elements separately let `TupleSwitches` lower and reached `ReadTuple`. Keeping the tuple's element targets restored the original reach.
+* An unsupported optional and an unrepresentable union constituent still need their original representation checks to preserve census refusal messages.
+
+### Verification
+
+* The 16 new Tier 2 cases in `FlowOrderTests` build model inputs by hand.
+  They exercise the flow module, including separate readings of one
+  graph, nested exits, the two ends of an iteration with a break,
+  conversion at repeated occurrences, capture reuse and deferred work.
+  No new test compiles a program.
+* Standard `AllFeaturesV2` exited 0 with empty stderr. Its 112,314 bytes
+  matched `samples/__baselines__/AllFeaturesV2.out`.
+* Both [census](CENSUS.md) runs reached 2,148 bodies and 10,436 statements.
+  Both lowered 1,486 bodies and 3,473 statements and refused 662 bodies
+  and 6,963 statements. No rejection or crash occurred. The same 35 members
+  waited. The complete TSV and measurement report matched byte for byte.
+* Compared stdout, stderr and exit status for all 51 projects under
+  `programs/`, the three probes `CallDiscardedProperty`, `CallDiscardedIndex`
+  and `CallSwitchObservation`, and the five samples `HelloMist`,
+  `GenericOptionals`, `AsyncDropChaining`, `StructInheritance` and
+  `AbstractTypes`. All 59 matched. Fifty exited 0. `ConstructorThatThrows`
+  printed the same cleanup trace and exited 134 with the same
+  `ArgumentOutOfRangeException`.
+* The eight refusals exited 1 with identical MIST0736 messages.
+  They were `CopyOfNestedOwned`, `ReadLentOptional`, `ReadLentSlot`,
+  `ReadReferenceSlot`, `ReadSelfCaptured`, `StructMemberThatWaits`,
+  `WaitInGetter` and `WaitingFunctionToSuppliedCode`.
+* **No program changed its emitted C#.** The relative paths and contents
+  of all 152 generated C# files matched.
+* On macOS at background priority with .NET SDK 10.0.113,
+  `dotnet build Mist.slnx` reported zero warnings and errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0.
+  The full `dotnet test Mist.slnx` ledger run against that build passed
+  39,631 tests in `TestResults/ledger/20261227-044606-9-Ur4n53/`,
+  including the 16 new cases, all 47 previous flow content cases,
+  265 staged cases and the Tier 6 baseline. The failures file is empty.

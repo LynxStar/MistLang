@@ -30,8 +30,7 @@ public sealed class ResultPostfixParsingTests
     public void PrefixNegationAndPostfixPropagationHaveDistinctNodes()
     {
         var (tokens, diagnostics) = Tokens((TokenKind.EXCLAMATION, "!"), (TokenKind.IDENTIFIER, "flag"), (TokenKind.EXCLAMATION, "!"));
-        var parser = new MistParser();
-        var unary = Assert.IsType<LogicalNotUnaryNode>(parser.ParseUnary(tokens, diagnostics));
+        var unary = Assert.IsType<LogicalNotUnaryNode>(MistParser.ParseUnary(tokens, diagnostics));
         var direct = Assert.IsType<PostfixExpressionUnaryNode>(unary.Operand);
         _ = Assert.IsType<PropagationSuffixPostfixSuffixNode>(Assert.Single(direct.Primary.Suffix));
         Assert.Empty(diagnostics.Entries);
@@ -40,10 +39,9 @@ public sealed class ResultPostfixParsingTests
     private static PostfixNode Parse(params (TokenKind Kind, string Text)[] parts)
     {
         var (tokens, diagnostics) = Tokens(parts);
-        var parser = new MistParser();
-        var postfix = Assert.IsType<PostfixNode>(parser.ParsePostfix(tokens, diagnostics));
+        var postfix = Assert.IsType<PostfixNode>(MistParser.ParsePostfix(tokens, diagnostics));
         Assert.Empty(diagnostics.Entries);
-        Assert.Equal(parts.Length, parser.LastPosition);
+        Assert.Equal(parts.Length, MistParser.LastPosition);
         return postfix;
     }
 

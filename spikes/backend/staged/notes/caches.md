@@ -1,5 +1,7 @@
 # Compilation-owned analysis state
 
+> **Taken out afterwards.** The change to the Storm-generated parser described below is not on this branch any more. The owner ruled on 2026-12-27 that Storm is exempt and this work covers Mist only. `Source/Storm.SourceGenerator`, `Source/Mist/Mist.csproj`, `Source/Mist/Parsing` and the parsing tests are as they were at `2bfe473bc`, and Mist uses the static parser Storm generates by default.
+
 MIST-4624 starts from `2bfe473bc`. The standard pipeline and staged
 emitter receive the same `FlowGraphs` for a bound program. The old
 emitter passes the graph value from `EmissionFlow` at the call sites

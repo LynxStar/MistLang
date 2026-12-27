@@ -16,15 +16,14 @@ public sealed class CompoundAssignmentParsingTests
     {
         var (tokens, diagnostics) = Tokens((TokenKind.IDENTIFIER, "x"), (kind, spelling), (TokenKind.INTEGER_LITERAL, "1"));
 
-        var parser = new MistParser();
-        var assignment = Assert.IsType<AssignmentNode>(parser.ParseAssignment(tokens, diagnostics));
+        var assignment = Assert.IsType<AssignmentNode>(MistParser.ParseAssignment(tokens, diagnostics));
 
         var group = Assert.NotNull(assignment.Group0);
         Assert.Equal((int)kind, group.Operator.Kind);
         Assert.Equal(spelling, group.Operator.Lexeme);
         _ = Assert.IsType<AssignmentFormExpressionNode>(group.Value);
         Assert.Empty(diagnostics.Entries);
-        Assert.Equal(3, parser.LastPosition);
+        Assert.Equal(3, MistParser.LastPosition);
     }
 
     [Theory]
@@ -34,8 +33,7 @@ public sealed class CompoundAssignmentParsingTests
     {
         var (tokens, diagnostics) = Tokens((kind, spelling), (TokenKind.IDENTIFIER, "x"));
 
-        var parser = new MistParser();
-        var prefix = Assert.IsType<PrefixIncrementUnaryNode>(parser.ParseUnary(tokens, diagnostics));
+        var prefix = Assert.IsType<PrefixIncrementUnaryNode>(MistParser.ParseUnary(tokens, diagnostics));
 
         Assert.Equal((int)kind, prefix.Operator.Kind);
         var operand = Assert.IsType<PostfixExpressionUnaryNode>(prefix.Operand);
@@ -51,8 +49,7 @@ public sealed class CompoundAssignmentParsingTests
     {
         var (tokens, diagnostics) = Tokens((TokenKind.IDENTIFIER, "c"), (TokenKind.DOT, "."), (TokenKind.IDENTIFIER, "Count"), (kind, spelling));
 
-        var parser = new MistParser();
-        var postfix = Assert.IsType<PostfixNode>(parser.ParsePostfix(tokens, diagnostics));
+        var postfix = Assert.IsType<PostfixNode>(MistParser.ParsePostfix(tokens, diagnostics));
 
         Assert.Collection(postfix.Suffix,
             suffix => Assert.IsType<MemberAccessSuffixPostfixSuffixNode>(suffix),
@@ -66,8 +63,7 @@ public sealed class CompoundAssignmentParsingTests
         var (tokens, diagnostics) = Tokens((TokenKind.IDENTIFIER, "items"), (TokenKind.LEFT_BRACKET, "["), (TokenKind.IDENTIFIER, "i"),
             (TokenKind.PLUS_PLUS, "++"), (TokenKind.RIGHT_BRACKET, "]"));
 
-        var parser = new MistParser();
-        var postfix = Assert.IsType<PostfixNode>(parser.ParsePostfix(tokens, diagnostics));
+        var postfix = Assert.IsType<PostfixNode>(MistParser.ParsePostfix(tokens, diagnostics));
 
         var index = Assert.IsType<IndexSuffixPostfixSuffixNode>(Assert.Single(postfix.Suffix));
         var incremented = Assert.Single(Descendants(index.Index).OfType<PostfixNode>());

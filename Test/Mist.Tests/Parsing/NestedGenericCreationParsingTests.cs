@@ -144,11 +144,10 @@ internal static class CreationParsing
 
         tokens.Add(new Token((int)TokenKind.EndOfFile, new SourceSpan(text.Length, 0), default, default, TokenChannel.Default, ""));
         var diagnostics = new DiagnosticBag();
-        var parser = new MistParser();
-        var node = parser.ParsePrimary(new TokenStream(new SourceText("creation.mist", text), [.. tokens]), diagnostics);
+        var node = MistParser.ParsePrimary(new TokenStream(new SourceText("creation.mist", text), [.. tokens]), diagnostics);
 
         Assert.Empty(diagnostics.Entries);
-        Assert.Equal(parts.Length, parser.LastPosition);
+        Assert.Equal(parts.Length, MistParser.LastPosition);
         return Assert.IsAssignableFrom<PrimaryNode>(node);
     }
 

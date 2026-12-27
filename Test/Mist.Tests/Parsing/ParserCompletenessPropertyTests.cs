@@ -11,6 +11,7 @@ namespace Mist.Tests.Parsing;
 public class ParserCompletenessPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();
+    private static readonly Mist.Parsing.MistParser Parser = new();
 
 #pragma warning disable CA1034
 
@@ -82,8 +83,7 @@ public class ParserCompletenessPropertyTests
         var sourceText = new Mist.Common.Source.SourceText("test.mist", scenario.CombinedSource);
         var bag = new DiagnosticBag();
         var tokens = Lexer.Lex(sourceText, bag);
-        var parser = new Generated.MistParser();
-        var result = Mist.Parsing.MistParser.Parse(tokens, bag, parser);
+        var result = Parser.Parse(tokens, bag);
 
         var diagnostics = bag.ToImmutableArray();
 
@@ -107,7 +107,7 @@ public class ParserCompletenessPropertyTests
         var hasCorrectStage = incompleteDiag?.Stage == PipelineStage.Parsing;
 
         // Determine the expected line by finding the first unconsumed token in the stream.
-        var lastPos = parser.LastPosition;
+        var lastPos = Generated.MistParser.LastPosition;
         var defaultTokens = tokens.DefaultChannelTokens;
         var expectedLine = lastPos < defaultTokens.Length
             ? defaultTokens[lastPos].Start.Line

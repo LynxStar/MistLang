@@ -14,7 +14,6 @@ namespace Mist.Parsing;
 
 internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source, DiagnosticBag diagnostics)
 {
-    private readonly Generated.MistParser parser = new();
     private readonly ImmutableArray<Token> tokens = stream.DefaultChannelTokens;
 
     public bool ReportIncomplete(int farthest)
@@ -224,8 +223,8 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         var boundary = new Token((int)TokenKind.RIGHT_BRACE, angle.Span, angle.Start, angle.End, TokenChannel.Default, angle.Lexeme);
         var trial = new TokenStream(stream.Source, [.. input.AsSpan()[start..close], boundary]);
         var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
-        var list = parser.ParseRecoveringTypeArgumentList(trial, trialDiagnostics);
-        if(list is null || trialDiagnostics.Entries.Count > 0 || parser.LastPosition != close - start + 1)
+        var list = Generated.MistParser.ParseRecoveringTypeArgumentList(trial, trialDiagnostics);
+        if(list is null || trialDiagnostics.Entries.Count > 0 || Generated.MistParser.LastPosition != close - start + 1)
         {
             return [];
         }
@@ -243,8 +242,8 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         var trial = new TokenStream(stream.Source, repairedTokens);
         var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
         SyntaxNode? root = construction
-            ? parser.ParsePrimary(trial, trialDiagnostics)
-            : parser.ParseCompilationUnit(trial, trialDiagnostics);
+            ? Generated.MistParser.ParsePrimary(trial, trialDiagnostics)
+            : Generated.MistParser.ParseCompilationUnit(trial, trialDiagnostics);
         var boundary = new TypeArgumentListBoundary(tokens[start].Span.Start, tokens[close].Span.End);
         if(root is not null && ContainsList(root, boundary))
         {
@@ -257,7 +256,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         }
 
         var fieldTrial = new TokenStream(stream.Source, [.. repairedTokens.AsSpan()[typeStart..]]);
-        var field = parser.ParseFieldDeclaration(fieldTrial, new Storm.Runtime.DiagnosticBag());
+        var field = Generated.MistParser.ParseFieldDeclaration(fieldTrial, new Storm.Runtime.DiagnosticBag());
         return (field?.Type is { } type && ContainsList(type, boundary))
             || CanReadAsParameterType(repairedTokens, start, boundary);
     }
@@ -349,17 +348,17 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             var tailDiagnostics = new Storm.Runtime.DiagnosticBag();
             SyntaxNode? part = kind switch
             {
-                TokenKind.WITH => parser.ParseWithClause(tail, tailDiagnostics),
-                TokenKind.WHERE => parser.ParseWhereClause(tail, tailDiagnostics),
-                TokenKind.COLON => parser.ParseConstructorChain(tail, tailDiagnostics),
-                _ => parser.ParseIndexerBody(tail, tailDiagnostics),
+                TokenKind.WITH => Generated.MistParser.ParseWithClause(tail, tailDiagnostics),
+                TokenKind.WHERE => Generated.MistParser.ParseWhereClause(tail, tailDiagnostics),
+                TokenKind.COLON => Generated.MistParser.ParseConstructorChain(tail, tailDiagnostics),
+                _ => Generated.MistParser.ParseIndexerBody(tail, tailDiagnostics),
             };
             if(part is null)
             {
                 return -1;
             }
 
-            index += parser.LastPosition;
+            index += Generated.MistParser.LastPosition;
             if(part is IndexerBodyNode)
             {
                 return index;
@@ -372,7 +371,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     private bool ContainsParameterTypeInCompilationUnit(ImmutableArray<Token> input, TypeArgumentListBoundary boundary)
     {
         var trial = new TokenStream(stream.Source, input);
-        var root = parser.ParseCompilationUnit(trial, new Storm.Runtime.DiagnosticBag());
+        var root = Generated.MistParser.ParseCompilationUnit(trial, new Storm.Runtime.DiagnosticBag());
         return root is not null && ContainsParameterType(root, boundary);
     }
 
@@ -399,9 +398,9 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     private ParameterListNode? ReadParameterList(ImmutableArray<Token> input, out int failure)
     {
         var trial = new TokenStream(stream.Source, input);
-        var parameters = parser.ParseParameterList(trial, new Storm.Runtime.DiagnosticBag());
-        failure = Math.Min(parser.FarthestPosition, input.Length - 1);
-        return parser.LastPosition == input.Length - 1 ? parameters : null;
+        var parameters = Generated.MistParser.ParseParameterList(trial, new Storm.Runtime.DiagnosticBag());
+        failure = Math.Min(Generated.MistParser.FarthestPosition, input.Length - 1);
+        return Generated.MistParser.LastPosition == input.Length - 1 ? parameters : null;
     }
 
     private bool TryRepairParameterSlot(ImmutableArray<Token> input, int failure, bool allowPrefixes, out ImmutableArray<Token> repaired,

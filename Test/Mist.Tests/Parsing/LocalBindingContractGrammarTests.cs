@@ -79,11 +79,10 @@ public sealed class LocalBindingContractGrammarTests
 
         var source = new SourceText("local.mist", string.Join(" ", parts.Select(part => part.Text)));
         var diagnostics = new DiagnosticBag();
-        var parser = new MistParser();
-        var parsed = parser.ParseVariableDeclarationStatement(new TokenStream(source, tokens.ToImmutable()), diagnostics);
+        var parsed = MistParser.ParseVariableDeclarationStatement(new TokenStream(source, tokens.ToImmutable()), diagnostics);
 
         Assert.Empty(diagnostics.Entries);
-        Assert.Equal(parts.Count, parser.LastPosition);
+        Assert.Equal(parts.Count, MistParser.LastPosition);
         return parsed;
     }
 }

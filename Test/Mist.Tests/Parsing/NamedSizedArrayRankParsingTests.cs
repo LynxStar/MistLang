@@ -16,8 +16,7 @@ public sealed class NamedSizedArrayRankParsingTests
     {
         var (tokens, diagnostics) = Tokens(Open, (TokenKind.INTEGER_LITERAL, "3"), Close);
 
-        var parser = new MistParser();
-        var rank = Assert.IsType<SizedArrayRankArrayRankSuffixNode>(parser.ParseArrayRankSuffix(tokens, diagnostics));
+        var rank = Assert.IsType<SizedArrayRankArrayRankSuffixNode>(MistParser.ParseArrayRankSuffix(tokens, diagnostics));
 
         Assert.Equal("3", rank.Size.Lexeme);
         Assert.Empty(diagnostics.Entries);
@@ -28,8 +27,7 @@ public sealed class NamedSizedArrayRankParsingTests
     {
         var (tokens, diagnostics) = Tokens(Open, Name("n"), Close);
 
-        var parser = new MistParser();
-        var rank = Assert.IsType<NamedSizedArrayRankArrayRankSuffixNode>(parser.ParseArrayRankSuffix(tokens, diagnostics));
+        var rank = Assert.IsType<NamedSizedArrayRankArrayRankSuffixNode>(MistParser.ParseArrayRankSuffix(tokens, diagnostics));
 
         Assert.Equal("n", rank.Length.IDENTIFIER.Lexeme);
         Assert.Empty(rank.Length.IDENTIFIERs);
@@ -41,8 +39,7 @@ public sealed class NamedSizedArrayRankParsingTests
     {
         var (tokens, diagnostics) = Tokens(Open, Name("source"), (TokenKind.DOT, "."), Name("Length"), Close);
 
-        var parser = new MistParser();
-        var rank = Assert.IsType<NamedSizedArrayRankArrayRankSuffixNode>(parser.ParseArrayRankSuffix(tokens, diagnostics));
+        var rank = Assert.IsType<NamedSizedArrayRankArrayRankSuffixNode>(MistParser.ParseArrayRankSuffix(tokens, diagnostics));
 
         Assert.Equal("source", rank.Length.IDENTIFIER.Lexeme);
         Assert.Equal("Length", Assert.Single(rank.Length.IDENTIFIERs).Lexeme);
@@ -54,8 +51,7 @@ public sealed class NamedSizedArrayRankParsingTests
     {
         var (tokens, diagnostics) = Tokens((TokenKind.INT, "int"), Open, Name("n"), Close);
 
-        var parser = new MistParser();
-        var type = Assert.IsType<PrimitiveSingleTypeRefSingleTypeRefNode>(parser.ParseSingleTypeRef(tokens, diagnostics));
+        var type = Assert.IsType<PrimitiveSingleTypeRefSingleTypeRefNode>(MistParser.ParseSingleTypeRef(tokens, diagnostics));
 
         Assert.Equal("n", Assert.IsType<NamedSizedArrayRankArrayRankSuffixNode>(type.ArrayRank).Length.IDENTIFIER.Lexeme);
         Assert.Empty(diagnostics.Entries);
@@ -66,8 +62,7 @@ public sealed class NamedSizedArrayRankParsingTests
     {
         var (tokens, diagnostics) = Tokens(OpenParen, (TokenKind.INT, "int"), Open, Name("n"), Close, CloseParen, Name("a"));
 
-        var parser = new MistParser();
-        var cast = Assert.IsType<CastExpressionUnaryNode>(parser.ParseUnary(tokens, diagnostics));
+        var cast = Assert.IsType<CastExpressionUnaryNode>(MistParser.ParseUnary(tokens, diagnostics));
 
         _ = Assert.IsType<NamedSizedArrayRankArrayRankSuffixNode>(Assert.IsType<PrimitiveSingleTypeRefSingleTypeRefNode>(cast.TargetType.First).ArrayRank);
         Assert.Empty(diagnostics.Entries);
@@ -84,8 +79,7 @@ public sealed class NamedSizedArrayRankParsingTests
             .Concat([(TokenKind.MINUS, "-"), (TokenKind.INTEGER_LITERAL, "1")]);
         var (tokens, diagnostics) = Tokens([.. parts]);
 
-        var parser = new MistParser();
-        var read = Assert.IsType<PostfixExpressionUnaryNode>(parser.ParseUnary(tokens, diagnostics));
+        var read = Assert.IsType<PostfixExpressionUnaryNode>(MistParser.ParseUnary(tokens, diagnostics));
 
         _ = Assert.IsType<ParenthesizedExpressionPrimaryNode>(read.Primary.Target);
         _ = Assert.Single(Descendants(read).OfType<IndexSuffixPostfixSuffixNode>());
@@ -99,8 +93,7 @@ public sealed class NamedSizedArrayRankParsingTests
             Name("Use"), OpenParen, Name("x"), (TokenKind.LESS_THAN, "<"), Name("a"), Open, Name("i"), Close, (TokenKind.COMMA, ","),
             Name("y"), (TokenKind.GREATER_THAN, ">"), OpenParen, Name("z"), CloseParen, CloseParen);
 
-        var parser = new MistParser();
-        var call = Assert.IsType<PostfixNode>(parser.ParsePostfix(tokens, diagnostics));
+        var call = Assert.IsType<PostfixNode>(MistParser.ParsePostfix(tokens, diagnostics));
 
         _ = Assert.IsType<IdentifierExpressionPrimaryNode>(call.Target);
         var invocation = Assert.IsType<InvocationSuffixPostfixSuffixNode>(Assert.Single(call.Suffix));
@@ -113,8 +106,7 @@ public sealed class NamedSizedArrayRankParsingTests
     {
         var (tokens, diagnostics) = Tokens(Name("Type"), Open, Name("n"), Close, (TokenKind.COLON, ":"), Name("Ts"));
 
-        var parser = new MistParser();
-        Assert.IsNotType<ExplicitPackTypeParameterTypeParameterNode>(parser.ParseTypeParameter(tokens, diagnostics));
+        Assert.IsNotType<ExplicitPackTypeParameterTypeParameterNode>(MistParser.ParseTypeParameter(tokens, diagnostics));
     }
 
     private static (TokenKind, string) Name(string text)

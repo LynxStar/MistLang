@@ -6,7 +6,6 @@
     <Nullable>enable</Nullable>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <AssemblyName>Mist.Core</AssemblyName>
-    <StormInstanceParser>true</StormInstanceParser>
     <StormNodeOriginType>Mist.Common.Source.NodeOrigin</StormNodeOriginType>
     <!-- Suppress NuGet vulnerability warnings from third-party packages we don't control -->
     <NoWarn>$(NoWarn);NU1901;NU1902;NU1903;NU1904</NoWarn>
@@ -39,7 +38,6 @@
 
   <ItemGroup>
     <CompilerVisibleProperty Include="StormNodeOriginType" />
-    <CompilerVisibleProperty Include="StormInstanceParser" />
   </ItemGroup>
 
   <ItemGroup>

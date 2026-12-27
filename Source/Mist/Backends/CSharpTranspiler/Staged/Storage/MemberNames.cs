@@ -72,7 +72,7 @@ internal static class MemberNames
             var signature = names[key];
             var stem = signature.Name;
             var property = key.Declaration is MemberBody { Origin: Property };
-            var collision = reserved.Contains(stem) || signature.Owner is CsNamed owner && owner.Name == stem
+            var collision = reserved.Contains(stem) || (signature.Owner is CsNamed owner && owner.Name == stem)
                 || operators.Keys.Any(other => other.Declaration is Operator op && op.Name == stem
                     && !(op.IsUnary && op.Symbol is "+" or "-") && Representation.SameParameters(names[other].Parameters, signature.Parameters))
                 || assigned.Any(other => names[other].Name == stem && (property || other.Declaration is MemberBody { Origin: Property }

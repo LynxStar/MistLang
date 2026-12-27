@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -21,12 +20,18 @@ public sealed class HeldStorageTests
         Assert.Equal(Held.ByReference, Representation.Holds(box));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void HowANewtypeOrAnEnumIsHeldIsRefusedInsteadOfAnsweredAsAReference(bool newtype)
+    [Fact]
+    public void AnIntegralEnumIsHeldByValue()
     {
-        IMistType type = newtype ? HandBuiltModel.Newtype("Score", tally) : HandBuiltModel.Enum("Colour", HandBuiltModel.Class("Int32"));
+        var type = HandBuiltModel.Enum("Colour", new StructType("Int32", "Standard", null, null, null));
+
+        Assert.Equal(Held.ByValue, Representation.Holds(type));
+    }
+
+    [Fact]
+    public void HowANewtypeIsHeldIsRefusedInsteadOfAnsweredAsAReference()
+    {
+        var type = HandBuiltModel.Newtype("Score", tally);
 
         var refusal = Assert.Throws<UnsupportedConstructException>(() => Representation.Holds(type));
 

@@ -1,0 +1,20 @@
+using Standard;
+
+namespace FunctionsDelegation;
+
+public class Base
+{
+    public Base(int value) { Console.WriteLine(value); }
+}
+
+public class Derived : Base
+{
+    public Derived(int n) : base(Program.Pair(Program.Mark(), n)) { Console.WriteLine("body"); }
+}
+
+public class Program
+{
+    public static void Mark() { Console.WriteLine("first"); }
+    public static int Pair(void unit, int value) { return value; }
+    public static void Main() { var d = new Derived(7); }
+}

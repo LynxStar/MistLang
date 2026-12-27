@@ -110,7 +110,7 @@ internal sealed partial class MemberWaits
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement local }:
                 if(plan.ReleaseOf(local) != LifetimeRelease.None ||
                     (!local.Local.IsRef && TaskResult.IsTask(member.Closing.Apply(local.Local.Type, null))
-                        && plan.TaskOf(local.Local) is not (HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn)
+                        && !BodyLifetimes.UsedTask(plan, local.Local)
                         && plan.Narrowed(local.Local, LifetimeRelease.AtExit) != LifetimeRelease.None))
                 {
                     end(local.Local.Type);

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel;
@@ -181,11 +182,6 @@ internal sealed partial class TreeBuilder(Representation representation)
     private CsMethod MethodOf(ClosedMember member, ImmutableHashSet<object> overrides)
     {
         var method = member.Signature.Key.Declaration;
-        if(CapturesOwnStorage(member.Body))
-        {
-            throw new UnsupportedConstructException($"a struct's own storage captured by a function value ({method.Name})");
-        }
-
         var signature = representation.Signatures[member.Signature.Key];
         var access = method.Modifiers.Accessibility;
         if(member.Signature.Key.Qualified || (sharedCalls.Contains(member.Signature.Key) && access is Accessibility.Private or Accessibility.Protected))
@@ -193,9 +189,29 @@ internal sealed partial class TreeBuilder(Representation representation)
             access = Accessibility.Internal;
         }
 
+        var bodyTree = MemberBlock(member.Body, signature.Blocks);
         return new CsMethod(access, signature, [.. member.Body.Parameters.Select(Local)], null,
-            Block(member.Body.Block), signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null },
+            bodyTree, signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null },
             Override: overrides.Contains(method is MemberBody body ? body.Origin : method));
+    }
+
+    private CsBlock MemberBlock(LoweredBody body, bool blocks)
+    {
+        if(!CapturesOwnStorage(body))
+        {
+            return Block(body.Block, blocks);
+        }
+
+        var self = body.Self!;
+        if(Representation.Holds(self.Type) == Held.OnStackOnly)
+        {
+            throw new UnsupportedConstructException("capture of a stack-only receiver");
+        }
+
+        var shared = new CsLocal("receiver", representation.Types[self.Type], false);
+        locals.Add(self, shared);
+        var restore = new CsBlock([new CsAssign(new CsThis(), new CsVariable(shared))]);
+        return new CsBlock([new CsDeclarationStatement(shared, new CsThis()), new CsTry(Block(body.Block, blocks), restore)]);
     }
 
     internal static bool CapturesOwnStorage(LoweredBody body)
@@ -212,26 +228,29 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         if(!locals.TryGetValue(local, out var variable))
         {
-            variable = new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
-                local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value)
-            { Passing = local.Passing, Scoped = local.Scoped || (local.PatternBinding && Representation.Holds(local.Type) == Held.OnStackOnly), Storage = Representation.Holds(local.Type) };
+            variable = local.Kind == LoweredLocalKind.Parameter
+                ? ParameterLocal(local.Name, Representation.Stored(representation.Types[local.Type]), local.Passing,
+                    [.. ProgramFacts.LentParts(local.Origin as Parameter, local.Type).Select(part => representation.Types[part])], Representation.Holds(local.Type))
+                : new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
+                    local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value)
+                { Passing = local.Passing, Scoped = local.Scoped || (local.PatternBinding && Representation.Holds(local.Type) == Held.OnStackOnly), Storage = Representation.Holds(local.Type) };
             locals.Add(local, variable);
         }
 
         return variable;
     }
 
-    internal CsBlock Block(LoweredBlock block)
+    internal CsBlock Block(LoweredBlock block, bool blocks = false)
     {
-        return new CsBlock([.. block.Statements.Select(Statement)]);
+        return new CsBlock([.. block.Statements.Select(step => Statement(step, blocks))]);
     }
 
-    private CsStatement Statement(LoweredStatement step)
+    private CsStatement Statement(LoweredStatement step, bool blocks)
     {
         return step switch
         {
-            LoweredBlock block => Block(block),
-            Declare { Initial: null, Local.Origin: LocalVariable { IsPatternBound: true } } binding =>
+            LoweredBlock block => Block(block, blocks),
+            Declare { Initial: null, Local.Passing: ArgumentPassing.Value, Local.Origin: LocalVariable { IsPatternBound: true } } binding =>
                 new CsDeclarationStatement(Local(binding.Local), new CsDefault(Local(binding.Local).Type)),
             Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
             Store { Rebind: true } store => new CsAssign(Value(store.Target), new CsReference(Value(store.Value), ArgumentPassing.Reference)),
@@ -239,23 +258,34 @@ internal sealed partial class TreeBuilder(Representation representation)
             Evaluate { Operation: Call { Target.Declaration: MemberBody { External: true, SetterFor: { } member } } setter } =>
                 new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
-            Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
-            Loop { FinishOnFailure: true } loop => CompleteLoop(Block(loop.Body)),
-            Loop loop => new CsWhile(new CsLiteral(true, BooleanType), Block(loop.Body)),
+            Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then, blocks), branch.Otherwise is null ? null : Block(branch.Otherwise, blocks)),
+            Loop { FinishOnFailure: true } loop => CompleteLoop(Block(loop.Body, blocks)),
+            Loop loop => new CsWhile(new CsLiteral(true, BooleanType), Block(loop.Body, blocks)),
             Break => new CsBreak(),
             Unreachable => new CsThrow(new CsNamed("System.Diagnostics", "UnreachableException")),
             Return { ByReference: true, Value: { } value } => new CsReturn(new CsReference(Value(value), ArgumentPassing.Reference)),
             Return result => new CsReturn(result.Value is null ? null : Value(result.Value)),
             DelegateConstruction chain => new CsDelegation(representation.Signatures[chain.Target], Arguments(chain.Arguments)),
-            OnExit held => new CsTry(Block(held.During), Block(held.Cleanup)),
-            Release release => Block(release.Action),
-            Suspend { Result: null } wait => new CsEvaluate(TaskStorage.Wait(Expression(wait.Work))),
-            Suspend { Result: { } result } wait => new CsDeclarationStatement(Local(result), TaskStorage.Wait(Expression(wait.Work))),
+            OnExit held => new CsTry(Block(held.During, blocks), Block(held.Cleanup, blocks)),
+            Release release => Block(release.Action, blocks),
+            Suspend { Result: null } wait => new CsEvaluate(Wait(wait.Work, blocks)),
+            Suspend { Result: { } result } wait => new CsDeclarationStatement(Local(result), Wait(wait.Work, blocks)),
             _ => throw new UnsupportedConstructException($"step {step.GetType().Name}"),
         };
     }
 
     private static CsNamed TupleInterface => new("System.Runtime.CompilerServices", "ITuple");
+
+    private CsExpression Wait(Operation work, bool blocks)
+    {
+        var value = Expression(work);
+        if(work is Call call && representation.Signatures[call.Target].Blocks)
+        {
+            return value;
+        }
+
+        return blocks ? TaskStorage.Complete(value) : TaskStorage.Wait(value);
+    }
 
     private CsExpression Expression(Operation operation)
     {
@@ -295,7 +325,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
             Call call when call.Target.Declaration.Name is "IsMatch" or "IsFullMatch" && TypeClasses.Is(call.Target.Owner, WellKnownTypes.Regex) => RegexCall(call),
             GetProperty { Receiver: { } regex } get when TypeClasses.Is(get.Target.Owner, WellKnownTypes.Regex) => RegexText(Value(regex)),
-            Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
+            Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments, representation.Signatures[call.Target].External)),
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
@@ -390,7 +420,9 @@ internal sealed partial class TreeBuilder(Representation representation)
             }
         }
 
-        return new CsLambda([.. function.Parameters.Select(Local)], Block(function.Block), function.Waits, result);
+        var declaration = function.Origin as Method;
+        return new CsLambda([.. function.Parameters.Select(Local)], Block(function.Block), function.Waits, result,
+            declaration?.Modifiers.IsRef == true, declaration?.Modifiers.ReturnsReadonlyRef == true);
     }
 
     private CsCall PropertyInfo(Operand holder, string name)
@@ -449,10 +481,14 @@ internal sealed partial class TreeBuilder(Representation representation)
         return new CsMember(target, method.Name) { TypeArguments = method.TypeArguments };
     }
 
-    private ImmutableArray<CsExpression> Arguments(IReadOnlyList<LoweredArgument> arguments)
+    private ImmutableArray<CsExpression> Arguments(IReadOnlyList<LoweredArgument> arguments, bool supplied = false)
     {
-        return [.. arguments.Select(argument => argument.Passing == ArgumentPassing.Value
-            ? Value(argument.Value) : new CsReference(Value(argument.Value), argument.Passing))];
+        return [.. arguments.SelectMany(argument => Expand(argument, supplied))];
+    }
+
+    private static CsExpression Argument(CsExpression value, ArgumentPassing passing)
+    {
+        return passing == ArgumentPassing.Value ? value : new CsReference(value, passing);
     }
 
     private CsExpression Value(Operand operand)
@@ -468,6 +504,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
             PayloadPlace payload => Optional(payload.Optional).Address(Value(payload.Optional)),
+            MemberPlace { Member: LentPart part, Holder: LocalPlace source } => new CsVariable(Local(source.Local).Loans[part.Index]),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
             StaticPlace { Keys.Count: > 0, Holder: { } holder } keyed =>
                 Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),
@@ -487,7 +524,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private CsExpression Reference(LoweredLocal local)
     {
-        return local.Kind == LoweredLocalKind.Self ? new CsThis() : new CsVariable(Local(local));
+        return local.Kind == LoweredLocalKind.Self && !locals.ContainsKey(local) ? new CsThis() : new CsVariable(Local(local));
     }
 
     private static CsBinaryKind Operator(BinaryOperatorKind kind)

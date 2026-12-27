@@ -16,6 +16,12 @@ internal sealed record TaskStorage(CsType Type)
         return new CsAwait(work);
     }
 
+    public static CsExpression Complete(CsExpression work)
+    {
+        var awaiter = new CsCall(new CsMember(work, "GetAwaiter"), []);
+        return new CsCall(new CsMember(awaiter, "GetResult"), []);
+    }
+
     public static CsExpression Start(CsLambda work)
     {
         return new CsCall(new CsMember(new CsTypeName(Task), "Run"), [work]);
@@ -34,6 +40,11 @@ internal sealed record FunctionStorage(CsType Type, bool Waits)
         var definition = new CsNamed("System", yielded is CsVoid ? "Action" : "Func");
         var arguments = yielded is CsVoid ? parameters : [.. parameters, yielded];
         return new FunctionStorage(arguments.IsEmpty ? definition : new CsConstructed(definition, arguments), waits);
+    }
+
+    public static CsCall Run(CsLambda work, CsType result, bool waits)
+    {
+        return new CsCall(new CsNew(Choose([], result, waits).Type, [work]), []);
     }
 
     public static CsExpression Call(CsExpression function, ImmutableArray<CsExpression> arguments)

@@ -35,6 +35,12 @@ internal sealed partial class FlowContent
         return type is TypeParameter ? InputMode.Open : LendingConvention.Located(type) ? InputMode.Lent : InputMode.Value;
     }
 
+    public static ImmutableArray<IMistType> LentParts(Parameter? parameter, IMistType type)
+    {
+        return parameter is not null && Passing(parameter, type) == InputMode.Lent && type is UnionType union
+            ? [.. union.Constituents.Where(LendingConvention.LocatedMember)] : [];
+    }
+
     internal int? PackLength(MemberAccessExpression access)
     {
         return access.MemberName == "Length" && Close(access.Receiver.Type) is LiftedType { Value: TypePackValue pack }
@@ -136,6 +142,23 @@ internal sealed partial class FlowContent
         }
 
         return result.ToImmutable();
+    }
+
+    private ImmutableArray<BoundInput> Forwarding(FunctionReferenceExpression reference)
+    {
+        var parameters = reference.Method.ParametersList;
+        if(ValuePack.FlattenedSlot(parameters) is not { } pack || DelegateShape.Of(Close(reference.Type)) is not { } shape)
+        {
+            return Generated(reference, parameters, InputRole.Forwarded, reference.ClosedParameterTypes);
+        }
+
+        return [.. shape.ParameterTypes.Select((type, index) =>
+        {
+            var ordinal = ValuePack.SlotOf(parameters, shape.ParameterTypes.Count, index);
+            var formal = parameters[ordinal];
+            return new BoundInput(InputRole.Forwarded, index, null, formal, ordinal, ordinal == pack ? index - pack : null,
+                type, null, Passing(formal, type)) { GeneratedBy = reference };
+        })];
     }
 
     private ImmutableArray<BoundInput> Generated(object source, IReadOnlyList<Parameter> parameters, InputRole role = InputRole.Generated,

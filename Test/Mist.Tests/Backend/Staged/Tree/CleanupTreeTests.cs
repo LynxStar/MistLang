@@ -46,6 +46,30 @@ public sealed class CleanupTreeTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
+    public void SynchronousWaitsKeepTheirConventionInsideACleanup()
+    {
+        var held = Local("held", task);
+        var wait = new Suspend("held", new Copy("held", new LocalValue("held", held)), null);
+        var region = new OnExit("held", Block(), Block(wait));
+
+        var tree = Builder().Block(Block(region), blocks: true);
+
+        var guarded = Assert.IsType<CsTry>(Assert.Single(tree.Statements));
+        Assert.True(guarded.Finally.Statements is [CsEvaluate
+        {
+            Value: CsCall
+            {
+                Target: CsMember
+                {
+                    Name: "GetResult",
+                    Receiver: CsCall { Target: CsMember { Name: "GetAwaiter", Receiver: CsVariable { Local.Hint: "held" } } },
+                }
+            }
+        }]);
+    }
+
+    [Fact]
     [Trait("Tier", "1")]
     public void EveryWayOutOfAHeldRegionPassesThroughItsCleanupAndTheCleanupCanWait()
     {

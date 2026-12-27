@@ -184,6 +184,7 @@ internal sealed partial class BodyLowering
             AnonymousObjectExpression anonymous => LowerAggregate(frame, anonymous, type),
             TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerAggregate(frame, tuple, shape),
             LambdaExpression lambda => LowerLambda(frame, lambda),
+            AsyncBlockExpression block => LowerAsync(frame, block),
             AsyncExpression started => LowerAsync(frame, started),
             ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element =>
                 LowerAllocation(frame, array, type, element),

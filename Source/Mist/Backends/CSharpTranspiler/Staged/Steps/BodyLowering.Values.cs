@@ -93,7 +93,7 @@ internal sealed partial class BodyLowering
             var argument = written[slot.Ordinal];
             var domain = ProgramFacts.Domain(slot);
             Operand value;
-            if(argument is CapturedValue captured && SlotCapture.Of(call).Contains(captured.Capture))
+            if(argument is CapturedValue captured && reads.ContainsKey(captured.Capture))
             {
                 var initial = captured.Capture.Initializer;
                 value = new LocalValue(initial, reads[captured.Capture]);

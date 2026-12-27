@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -64,7 +65,8 @@ internal sealed record Representation(
         foreach(var item in program.Declarations)
         {
             var declaration = item.Declaration;
-            var name = item.Type is ConstructedType || declaration.DeclaringType is not null ? unique(declaration.Name) : declaration.Name;
+            var entry = program.Entry is { Declaration.IsTopLevelProgram: true } main && main.Owner == item.Type;
+            var name = entry || item.Type is ConstructedType || declaration.DeclaringType is not null ? unique(declaration.Name) : declaration.Name;
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
             if(declaration is EnumType enumeration)
             {
@@ -144,7 +146,7 @@ internal sealed record Representation(
                 throw new UnsupportedConstructException("optional value storage by reference to a supplied generic method");
             }
 
-            if(supplied.Parameters.Append(supplied.Result).Any(yields))
+            if(yields(supplied.Result) || supplied.Parameters.Any(type => yields(type) && TypeClasses.Unaliased(type) is not FunctionType))
             {
                 throw new UnsupportedConstructException($"a function value that waits handed to supplied code ({supplied.Key.Declaration.Name})");
             }
@@ -168,12 +170,21 @@ internal sealed record Representation(
                 or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
+            var blocks = waits && !method.Modifiers.IsAsync && (method is MemberBody { Origin: Property }
+                || (!method.Modifiers.IsStatic && method.DeclaringBlock is null && Holds(key.Owner) == Held.ByValue));
+            waits &= !blocks;
             var result = typeOf(signature.Result);
             var owner = typeOf(key.Owner);
             return new CsSignature(owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
             {
+                External = external,
+                Blocks = blocks,
+                LentParts = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
+                    ProgramFacts.LentParts(parameter, signature.Parameters[index]).Select(typeOf).ToImmutableArray())] : [],
+                Passing = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
+                    ProgramFacts.Passing(parameter, signature.Parameters[index]))] : [],
                 Attributes = external ? [] : [.. method.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, typeOf))],
                 TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };

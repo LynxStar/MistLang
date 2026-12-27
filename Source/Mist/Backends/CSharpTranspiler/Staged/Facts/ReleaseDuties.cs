@@ -55,7 +55,8 @@ internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
 
     public LocalHold Local(LocalDeclarationStatement declaration)
     {
-        return lifetimes.Local(declaration);
+        var hold = lifetimes.Local(declaration);
+        return hold.UsedTask ? hold with { Release = LifetimeRelease.None, BeforeInitializer = false } : hold;
     }
 
     public bool EndsYield(IMistType type)

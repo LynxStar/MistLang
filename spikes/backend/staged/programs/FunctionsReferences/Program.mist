@@ -1,0 +1,15 @@
+using Standard;
+
+namespace FunctionsReferences;
+
+public class Program
+{
+    public static int Describe<params TArgs>(params TArgs args) { return TArgs.Length; }
+
+    public static void Main()
+    {
+        System.Func<int, string, int> inferred = Program.Describe;
+        System.Func<int, string, int> stated = Program.Describe<[int, string]>;
+        Console.WriteLine($"{inferred(4, "hello")} {stated(6, "world")}");
+    }
+}

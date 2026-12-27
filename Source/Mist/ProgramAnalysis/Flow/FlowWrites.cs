@@ -93,6 +93,16 @@ internal sealed partial class FlowContent
 
         var source = input.Formal is { } formal && SlotBorrowArguments.IsSlotBorrow(formal) ? SlotBorrowArguments.Location(actual) : actual;
         var location = PlaceOf(source);
+        if(input.Mode == InputMode.Lent && input.Target is { } target)
+        {
+            var parts = LentParts(input.Formal, target);
+            var lender = source is ImplicitConversionExpression { Operator: null } conversion ? PlaceOf(conversion.Operand) : location;
+            if(lender.HasStorage && parts.Any(part => Assignability.Identical(lender.Type, part)))
+            {
+                return input with { Location = lender };
+            }
+        }
+
         if(input.Mode == InputMode.Lent && (input.Target is null || !Assignability.Identical(location.Type, input.Target) || !location.HasStorage))
         {
             location = location with { Access = Acquisition.Copy };

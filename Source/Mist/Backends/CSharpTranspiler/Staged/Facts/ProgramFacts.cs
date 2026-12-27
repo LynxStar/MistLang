@@ -117,6 +117,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return EntryPointSelection.Of(project) switch
         {
             EntryPointSelection.Main main => (true, project.EntryPoints.Single(method => method.DeclaringType?.FullyQualifiedName == main.Class)),
+            EntryPointSelection.TopLevelStatements top => (true, project.CompilationUnits.Single(unit => unit.SourcePath == top.File).TopLevelMethod),
             EntryPointSelection.None => (true, null),
             _ => (false, null),
         };
@@ -265,6 +266,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
     public static ArgumentPassing Written(Parameter parameter)
     {
         return Transport(FlowContent.Declared(parameter));
+    }
+
+    public static IReadOnlyList<IMistType> LentParts(Parameter? parameter, IMistType type)
+    {
+        return FlowContent.LentParts(parameter, TypeClasses.Unaliased(type));
     }
 
     public static ArgumentPassing Passing(Parameter parameter, IMistType closed)

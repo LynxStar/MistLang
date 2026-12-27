@@ -98,6 +98,7 @@ internal sealed partial class CloseDeclarations(
         var byType = signatures.ToLookup(item => item.Signature.Key.Owner, Defaultability.ClosingComparer);
         var closed = declarations.Values.Select(type => type with
         {
+            Table = values.WithAssociations(type.Table),
             Members = [.. byOwner[type.Type]],
             Views = [.. Views(type)],
             Signatures = [.. byType[type.Type]],
@@ -171,11 +172,6 @@ internal sealed partial class CloseDeclarations(
 
         if(TypeClasses.Declaration(key.Owner) is AbstractType)
         {
-            if(method.ParametersList.Where((parameter, index) => ProgramFacts.Passing(parameter, signature.Parameters[index]) != ArgumentPassing.Value).Any())
-            {
-                throw new UnsupportedConstructException($"a parameter passed by reference on a slot of an abstract ({method.Name})");
-            }
-
             signatures.Add(new SignatureOnly(signature, null));
             if(!key.Arguments.IsEmpty)
             {

@@ -1,0 +1,42 @@
+using Standard;
+
+namespace FunctionsWait;
+
+public abstract Reader { int Read(); }
+
+public class Quick : Reader
+{
+    public int Read() { return 2; }
+}
+
+public class Delayed : Reader
+{
+    public int Read() { return Program.Slow(3); }
+}
+
+public struct Meter
+{
+    public int Count;
+    public int Current => Program.Slow(Count);
+
+    public int Tick()
+    {
+        func<int> read = () => this.Count;
+        Count = Program.Slow(Count + 1);
+        return read();
+    }
+}
+
+public class Program
+{
+    public static async int Slow(int x) { return x; }
+    static int Read(Reader r) { return r.Read(); }
+
+    public static void Main()
+    {
+        var m = new Meter();
+        Console.WriteLine($"{Read(new Quick())} {Read(new Delayed())} {m.Tick()} {m.Current}");
+        var show = (int i) => { Console.WriteLine(Program.Slow(i + 4)); };
+        System.Threading.Tasks.Parallel.For(0, 1, show);
+    }
+}

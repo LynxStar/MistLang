@@ -88,12 +88,17 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
         return Closed(Close(target.Type), plan.ReleaseOf(target), target.Type);
     }
 
+    public static bool UsedTask(LifetimePlan plan, LocalVariable local)
+    {
+        return plan.TaskOf(local) is HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn;
+    }
+
     public LocalHold Local(LocalDeclarationStatement declaration)
     {
         var written = declaration.Local.Type;
         var type = Close(written);
         var task = TaskResult.IsTask(OwnedTypes.Unwrapped(type));
-        var used = task && plan.TaskOf(declaration.Local) is HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn;
+        var used = task && UsedTask(plan, declaration.Local);
         var release = Planned(written, type) ? Closed(type, task
             ? plan.Narrowed(declaration.Local, LifetimeRelease.AtExit) : plan.ReleaseOf(declaration), written) : LifetimeRelease.None;
         var late = release != LifetimeRelease.None && declaration.Initializer is { } initial && Loans.At(initial).Evaluation.Count > 0;

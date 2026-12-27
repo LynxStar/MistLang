@@ -1,0 +1,47 @@
+using Standard;
+
+namespace FunctionsLoans;
+
+public owned struct Counter
+{
+    public int Value;
+    public int Step() { Value = Value + 1; return Value; }
+}
+
+public abstract Reader { int Read(borrowed Counter? counter, ref int total); }
+
+public class Next : Reader
+{
+    public int Read(borrowed Counter? counter, ref int total)
+    {
+        if (counter is Counter c) { total = total + c.Step(); }
+        return total;
+    }
+}
+
+public class Program
+{
+    static int Forward(Reader reader, borrowed Counter? c, ref int total)
+    {
+        return reader.Read(c, ref total);
+    }
+
+    static int Visit(borrowed Counter | string c)
+    {
+        if (c is Counter x) { return x.Step(); }
+        return 0;
+    }
+
+    public static void Main()
+    {
+        var n = 3;
+        Counter? held = new Counter();
+        var reader = new Next();
+        Console.WriteLine(Forward(reader, held, ref n));
+        Console.WriteLine(Forward(reader, held, ref n));
+        Counter | string stored = new Counter();
+        Console.WriteLine($"{Visit(stored)} {Visit(stored)}");
+        var x = new Counter();
+        Console.WriteLine($"{Visit(x)} {Visit(x)} {x.Value} {n}");
+    }
+}

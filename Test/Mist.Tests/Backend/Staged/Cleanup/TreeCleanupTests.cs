@@ -59,8 +59,9 @@ public sealed class TreeCleanupTests
 
         var computed = new CsDeclarationStatement(second, new CsCall(new CsMember(new CsTypeName(new CsNamed("Example", "Point")), "Make"), []));
         var late = Method(computed, new CsDelegation(signature, [new CsVariable(second), zero])) with { Parameters = [only] };
-        var refusal = Assert.Throws<UnsupportedConstructException>(() => TreeCleanup.Clean(late));
-        Assert.Equal("constructor delegation after other steps or inside a guarded region", refusal.Message);
+        var prepared = TreeCleanup.Clean(late);
+        Assert.True(prepared.Initializer!.Arguments is [CsCall { Target: CsNew { Arguments: [CsLambda { Body.Statements: [CsDeclarationStatement, CsReturn] }] } }, CsLiteral]);
+        Assert.Empty(prepared.Body.Statements);
     }
 
     [Fact]

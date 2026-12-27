@@ -114,9 +114,14 @@ internal sealed class SourcePrinter
         }
     }
 
+    private static string ResultPrefix(bool reference, bool readOnly)
+    {
+        return readOnly ? "ref readonly " : reference ? "ref " : "";
+    }
+
     private string Parameters(IEnumerable<CsLocal> parameters)
     {
-        return string.Join(", ", parameters.Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
+        return string.Join(", ", parameters.SelectMany(local => local.Expanded).Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
     }
 
     private static string Prefix(ArgumentPassing passing)
@@ -155,7 +160,7 @@ internal sealed class SourcePrinter
         var parameters = Parameters(method.Parameters);
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
-        var resultPrefix = signature.ReadonlyResult ? "ref readonly " : signature.RefResult ? "ref " : "";
+        var resultPrefix = ResultPrefix(signature.RefResult, signature.ReadonlyResult);
         var head = signature.Result is null ? Identifier(((CsNamed)signature.Owner).Name) : $"{resultPrefix}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
         if(method.BinaryOperator is { } binary)
         {
@@ -210,7 +215,7 @@ internal sealed class SourcePrinter
                     break;
                 case CsDeclarationStatement { Initial: CsLambda { LocalResult: { } resultType } function } named:
                     var parameters = Parameters(function.Parameters);
-                    Line($"{(function.Async ? "async " : "")}{Type(resultType)} {Name(named.Local)}({parameters})");
+                    Line($"{(function.Async ? "async " : "")}{ResultPrefix(function.RefResult, function.ReadonlyResult)}{Type(resultType)} {Name(named.Local)}({parameters})");
                     Block(function.Body);
                     break;
                 case CsDeclarationStatement declaration:
@@ -219,7 +224,7 @@ internal sealed class SourcePrinter
                     var initial = declaration.Initial is null ? "" : $" = {(prefix.Length == 0 ? "" : "ref ")}{Top(declaration.Initial)}";
                     if(prefix.Length != 0 && declaration.Initial is null)
                     {
-                        initial = $" = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<{Type(local.Type)}>()";
+                        initial = $" = ref {Expression(CsReference.Missing(local.Type))}";
                     }
 
                     Line($"{(local.Scoped ? "scoped " : "")}{prefix}{Type(local.Type)} {Name(local)}{initial};");

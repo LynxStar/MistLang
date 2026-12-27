@@ -23,28 +23,7 @@ internal sealed class TreeCleanup(CsMethod method)
     {
         var lambdas = TreeWalk.Expressions(method.Body).OfType<CsLambda>().Select(lambda => lambda.Body);
         var body = new TreeCleanup(method).Fold(Started(method.Body, [.. lambdas.Prepend(method.Body).SelectMany(ReadInCleanup)]));
-        if(body.Statements is [CsDelegation initializer, .. var rest])
-        {
-            return method with { Initializer = initializer, Body = new CsBlock(rest) };
-        }
-
-        if(Delegates(body))
-        {
-            throw new UnsupportedConstructException("constructor delegation after other steps or inside a guarded region");
-        }
-
-        return method with { Body = body };
-    }
-
-    private static bool Delegates(CsStatement? statement)
-    {
-        return statement switch
-        {
-            CsDelegation => true,
-            CsTry guarded => Delegates(guarded.Body),
-            CsBlock block => block.Statements.Any(Delegates),
-            _ => false,
-        };
+        return ConstructorDelegation.Place(method with { Body = body });
     }
 
     private static IEnumerable<CsLocal> ReadInCleanup(CsStatement? statement)

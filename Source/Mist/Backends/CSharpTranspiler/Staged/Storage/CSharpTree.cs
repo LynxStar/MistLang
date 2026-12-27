@@ -47,6 +47,14 @@ internal sealed record CsField(Accessibility Access, bool Static, bool Readonly,
 
 internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false, bool ReadonlyResult = false)
 {
+    public ImmutableArray<ImmutableArray<CsType>> LentParts { get; init; } = [];
+
+    public bool External { get; init; }
+
+    public bool Blocks { get; init; }
+
+    public ImmutableArray<ArgumentPassing> Passing { get; init; } = [];
+
     public ImmutableArray<CsType> TypeArguments { get; init; } = [];
 
     public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
@@ -65,6 +73,10 @@ internal sealed record CsMethod(
 
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {
+    public ImmutableArray<CsLocal> Loans { get; init; } = [];
+
+    public IEnumerable<CsLocal> Expanded => Loans.Prepend(this);
+
     public Held Storage { get; init; }
 
     public bool Scoped { get; init; }
@@ -120,7 +132,7 @@ internal sealed record CsThis : CsExpression;
 
 internal sealed record CsAwait(CsExpression Work) : CsExpression;
 
-internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async, CsType? LocalResult = null) : CsExpression;
+internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async, CsType? LocalResult = null, bool RefResult = false, bool ReadonlyResult = false) : CsExpression;
 
 internal sealed record CsConditional(CsExpression Condition, CsExpression Then, CsExpression Else) : CsExpression;
 
@@ -153,7 +165,24 @@ internal sealed record CsCast(CsType Type, CsExpression Value, bool Checked = fa
     }
 }
 
-internal sealed record CsReference(CsExpression Value, ArgumentPassing Passing) : CsExpression;
+internal sealed record CsReference(CsExpression Value, ArgumentPassing Passing) : CsExpression
+{
+    public static CsExpression Unbox(CsType type, CsExpression value)
+    {
+        return UnsafeCall("Unbox", type, [value]);
+    }
+
+    public static CsExpression Missing(CsType type)
+    {
+        return UnsafeCall("NullRef", type, []);
+    }
+
+    private static CsCall UnsafeCall(string name, CsType type, ImmutableArray<CsExpression> arguments)
+    {
+        var runtime = new CsTypeName(new CsNamed("System.Runtime.CompilerServices", "Unsafe"));
+        return new CsCall(new CsMember(runtime, name) { TypeArguments = [type] }, arguments);
+    }
+}
 
 internal sealed record CsUnary(CsUnaryKind Kind, CsExpression Value) : CsExpression;
 

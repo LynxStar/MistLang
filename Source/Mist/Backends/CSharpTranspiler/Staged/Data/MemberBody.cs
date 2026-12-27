@@ -14,6 +14,23 @@ internal sealed partial class MemberBody(object origin, string name, IMistType r
 {
     public object Origin { get; } = origin;
 
+    public static Method Entry(Method method, MistAssembly project, IMistType integer)
+    {
+        var owner = new ClassType("__MistEntry", "", null, null, null)
+        {
+            Assembly = project,
+            Modifiers = method.Modifiers,
+        };
+        var main = new Method(method.Name, integer, method.ParametersList, method.Modifiers)
+        {
+            DeclaringType = owner,
+            Body = method.Body,
+            IsTopLevelProgram = true,
+        };
+        owner.MethodsList.Add(main);
+        return main;
+    }
+
     public static MethodKey Initializer(EnumMember member, EnumType owner)
     {
         return Initializer(member, member.Name, owner.UnderlyingType!, member.Value, null, owner)

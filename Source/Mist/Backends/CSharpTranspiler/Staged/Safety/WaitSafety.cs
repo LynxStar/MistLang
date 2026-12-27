@@ -79,7 +79,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
             }
         }
 
-        Visit(body, [.. entering], []);
+        _ = StepWalk.Walk(body, new Scope([.. entering], []), Visit, Enter);
         foreach(var function in StepWalk.Functions(body))
         {
             _ = Survey(function.Block, function.Parameters.Concat(function.Captures));
@@ -88,9 +88,19 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         return waits;
     }
 
-    private void Visit(LoweredBlock block, HashSet<LoweredLocal> outer, IReadOnlyList<Operand> later)
+    private sealed record Scope(HashSet<LoweredLocal> Locals, IReadOnlyList<Operand>[] Following)
     {
-        var scope = new HashSet<LoweredLocal>(outer);
+        public IReadOnlyList<Operand> After { get; set; } = [];
+    }
+
+    private static Scope Enter(Scope outer, LoweredStatement parent, LoweredBlock block)
+    {
+        IReadOnlyList<Operand> later = parent switch
+        {
+            Loop loop => [.. Uses(loop), .. outer.After],
+            OnExit held when block == held.During => [.. Uses(held.Cleanup), .. outer.After],
+            _ => outer.After,
+        };
         var steps = block.Statements;
         var following = new IReadOnlyList<Operand>[steps.Count + 1];
         following[steps.Count] = later;
@@ -99,37 +109,25 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
             following[i] = [.. Uses(steps[i]), .. following[i + 1]];
         }
 
-        for(var i = 0; i < steps.Count; i++)
+        return new Scope([.. outer.Locals], following);
+    }
+
+    private void Visit(LoweredStatement step, Scope scope, int? index)
+    {
+        if(index is not { } i)
         {
-            var after = following[i + 1];
-            switch(steps[i])
-            {
-                case Suspend wait:
-                    waits[wait] = Judge(scope, after);
-                    break;
+            return;
+        }
 
-                case Loop loop:
-                    Visit(loop.Body, scope, [.. Uses(loop), .. after]);
-                    break;
+        scope.After = scope.Following[i + 1];
+        if(step is Suspend wait)
+        {
+            waits[wait] = Judge(scope.Locals, scope.After);
+        }
 
-                case OnExit held:
-                    Visit(held.During, scope, [.. Uses(held.Cleanup), .. after]);
-                    Visit(held.Cleanup, scope, after);
-                    break;
-
-                default:
-                    foreach(var nested in StepWalk.Blocks(steps[i]))
-                    {
-                        Visit(nested, scope, after);
-                    }
-
-                    break;
-            }
-
-            if(StepWalk.Declared(steps[i]) is { } declared)
-            {
-                _ = scope.Add(declared);
-            }
+        if(StepWalk.Declared(step) is { } declared)
+        {
+            _ = scope.Locals.Add(declared);
         }
     }
 

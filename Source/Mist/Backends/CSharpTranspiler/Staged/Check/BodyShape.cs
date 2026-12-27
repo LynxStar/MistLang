@@ -28,7 +28,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
         }
 
         Closed(body.Self?.Type, "the receiver");
-        Block(body.Block, 0, false);
+        Block(body.Block);
     }
 
     private void Function(LoweredFunction function, string site)
@@ -39,32 +39,33 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
         }
 
         Closed(function.Result, $"the result of the function in {site}");
-        Block(function.Block, 0, false);
+        Block(function.Block);
     }
 
-    private void Block(LoweredBlock block, int loops, bool cleanup)
+    private sealed record Scope(LoweredBlock Block, int Loops, bool Cleanup);
+
+    private void Block(LoweredBlock block)
     {
-        var steps = block.Statements;
-        for(var i = 0; i < steps.Count; i++)
+        _ = StepWalk.Walk(block, new Scope(block, 0, false), Step, static (outer, parent, inner) => parent switch
         {
-            if(i < steps.Count - 1 && steps[i] is Return or Break or Continue or Unreachable)
-            {
-                report(BodyRule.StructuredExits, $"{steps[i + 1].GetType().Name} follows {steps[i].GetType().Name} in its block");
-            }
-
-            Step(steps[i], loops, cleanup);
-        }
+            Loop => new Scope(inner, outer.Loops + 1, outer.Cleanup),
+            Release => new Scope(inner, 0, true),
+            OnExit held when inner == held.Cleanup => new Scope(inner, 0, true),
+            _ => outer with { Block = inner },
+        });
     }
 
-    private void Step(LoweredStatement step, int loops, bool cleanup)
+    private void Step(LoweredStatement step, Scope scope, int? index)
     {
+        var (block, loops, cleanup) = scope;
+        if(index is { } i && i < block.Statements.Count - 1 && step is Return or Break or Continue or Unreachable)
+        {
+            report(BodyRule.StructuredExits, $"{block.Statements[i + 1].GetType().Name} follows {step.GetType().Name} in its block");
+        }
+
         var site = step is Declare { Local: var declared } ? $"Declare of {declared.Name}" : step.GetType().Name;
         switch(step)
         {
-            case LoweredBlock block:
-                Block(block, loops, cleanup);
-                break;
-
             case Declare declare:
                 Closed(declare.Local.Type, site);
                 if(declare.Initial is { } initial)
@@ -91,16 +92,6 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
             case Branch branch:
                 Operand(branch.Condition, Use.Value, site);
-                Block(branch.Then, loops, cleanup);
-                if(branch.Otherwise is { } otherwise)
-                {
-                    Block(otherwise, loops, cleanup);
-                }
-
-                break;
-
-            case Loop loop:
-                Block(loop.Body, loops + 1, cleanup);
                 break;
 
             case Break or Continue:
@@ -126,12 +117,6 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
             case Release released:
                 Operand(released.Target, Use.Location, site);
-                Block(released.Action, 0, true);
-                break;
-
-            case OnExit held:
-                Block(held.During, loops, cleanup);
-                Block(held.Cleanup, 0, true);
                 break;
 
             case Suspend wait:
@@ -139,7 +124,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
                 Closed(wait.Result?.Type, site);
                 break;
 
-            case Unreachable:
+            case LoweredBlock or Loop or OnExit or Unreachable:
                 break;
 
             default:

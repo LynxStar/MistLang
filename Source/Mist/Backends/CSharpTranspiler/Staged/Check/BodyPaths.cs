@@ -72,7 +72,7 @@ internal sealed partial class BodyPaths(BodyRequest request, LoweredBody body, A
     {
         var entered = body.Self is { } self ? body.Parameters.Append(self).ToList() : [.. body.Parameters, .. nested?.Captures ?? []];
         entered.ForEach(local => _ = SlotOf(local));
-        Index(body.Block, null, nested is null && request.Method is MemberBody { Origin: MemberType }, null);
+        Index(body.Block, nested is null && request.Method is MemberBody { Origin: MemberType });
         Plan();
 
         var cells = new char[slots.Count + held.Count];

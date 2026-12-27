@@ -49,93 +49,94 @@ internal sealed partial class BodyPaths
 
     private readonly List<LoweredFunction> functions = [];
 
-    private void Index(LoweredBlock block, LoweredLocal? guard, bool ending, HashSet<LoweredLocal>? loopReads)
+    private sealed record IndexScope(LoweredLocal? Guard, bool Ending, HashSet<LoweredLocal>? LoopReads, List<LoweredLocal> Locals);
+
+    private void Index(LoweredBlock block, bool ending)
     {
-        var locals = new List<LoweredLocal>();
-        declared[block] = locals;
-        foreach(var step in block.Statements)
+        _ = StepWalk.Walk(block, new IndexScope(null, ending, null, []), IndexStep, Enter, Leave);
+    }
+
+    private IndexScope Enter(IndexScope outer, LoweredStatement parent, LoweredBlock block)
+    {
+        outer = outer with { Locals = declared[block] = [] };
+        return parent switch
         {
-            order[step] = order.Count;
-            if(ending)
-            {
-                _ = cleanup.Add(step);
-            }
+            Branch { Condition: LocalValue { Local: { Kind: LoweredLocalKind.OwnershipFlag } flag } } branch when block == branch.Then =>
+                outer with { Guard = flag },
+            Release => outer with { Guard = null, Ending = true },
+            Loop => outer with { LoopReads = [] },
+            _ => outer,
+        };
+    }
 
-            switch(step)
-            {
-                case LoweredBlock inner:
-                    Index(inner, guard, ending, loopReads);
-                    break;
+    private void IndexStep(LoweredStatement step, IndexScope scope, int? index)
+    {
+        if(index is null)
+        {
+            return;
+        }
 
-                case Declare declare:
-                    Introduce(declare, locals, ending, loopReads);
-                    break;
+        var (guard, ending, loopReads, locals) = scope;
+        order[step] = order.Count;
+        if(ending)
+        {
+            _ = cleanup.Add(step);
+        }
 
-                case Store store:
-                    Mention(store.Target, step, loopReads);
-                    Mention(store.Value, step, loopReads);
-                    if(store.Target is LocalPlace { Local.Kind: LoweredLocalKind.OwnershipFlag })
-                    {
-                        flagStores.Add(store);
-                    }
+        switch(step)
+        {
+            case Declare declare:
+                Introduce(declare, locals, ending, loopReads);
+                break;
 
-                    break;
+            case Store store:
+                Mention(store.Target, step, loopReads);
+                Mention(store.Value, step, loopReads);
+                if(store.Target is LocalPlace { Local.Kind: LoweredLocalKind.OwnershipFlag })
+                {
+                    flagStores.Add(store);
+                }
 
-                case Evaluate evaluate:
-                    Mention(evaluate.Operation, step, loopReads);
-                    break;
+                break;
 
-                case DelegateConstruction chain:
-                    Mention(chain.Arguments, step, loopReads);
-                    break;
+            case Evaluate evaluate:
+                Mention(evaluate.Operation, step, loopReads);
+                break;
 
-                case Branch branch:
-                    Mention(branch.Condition, step, loopReads);
-                    Index(branch.Then, branch.Condition is LocalValue { Local: { Kind: LoweredLocalKind.OwnershipFlag } flag } ? flag : guard, ending, loopReads);
-                    if(branch.Otherwise is { } otherwise)
-                    {
-                        Index(otherwise, guard, ending, loopReads);
-                    }
+            case DelegateConstruction chain:
+                Mention(chain.Arguments, step, loopReads);
+                break;
 
-                    break;
+            case Branch branch:
+                Mention(branch.Condition, step, loopReads);
+                break;
 
-                case Loop loop:
-                    Repeat(loop, guard, ending, loopReads);
-                    break;
+            case Return returned:
+                Mention(returned.Value, step, loopReads);
+                break;
 
-                case Return returned:
-                    Mention(returned.Value, step, loopReads);
-                    break;
+            case Release released:
+                Mention(released.Target, step, loopReads);
+                releases.Add((released, guard));
+                break;
 
-                case Release released:
-                    Mention(released.Target, step, loopReads);
-                    releases.Add((released, guard));
-                    Index(released.Action, null, true, loopReads);
-                    break;
+            case Suspend wait:
+                Mention(wait.Work, step, loopReads);
+                if(wait.Result is { } result)
+                {
+                    declaredAt[result] = order[step];
+                    locals.Add(result);
+                    _ = SlotOf(result);
+                    Yield(result, ending);
+                }
 
-                case OnExit exit:
-                    Index(exit.During, guard, ending, loopReads);
-                    Index(exit.Cleanup, guard, ending, loopReads);
-                    break;
+                break;
 
-                case Suspend wait:
-                    Mention(wait.Work, step, loopReads);
-                    if(wait.Result is { } result)
-                    {
-                        declaredAt[result] = order[step];
-                        locals.Add(result);
-                        _ = SlotOf(result);
-                        Yield(result, ending);
-                    }
+            case LoweredBlock or Loop or OnExit or Break or Continue or Unreachable:
+                break;
 
-                    break;
-
-                case Break or Continue or Unreachable:
-                    break;
-
-                default:
-                    throw new InvalidOperationException($"BodyPaths has no row for the step {step.GetType().Name}.");
-            }
+            default:
+                throw new InvalidOperationException($"BodyPaths has no row for the step {step.GetType().Name}.");
         }
     }
 
@@ -181,11 +182,14 @@ internal sealed partial class BodyPaths
         }
     }
 
-    private void Repeat(Loop loop, LoweredLocal? guard, bool ending, HashSet<LoweredLocal>? loopReads)
+    private void Leave(IndexScope outer, LoweredStatement parent, IndexScope inner)
     {
+        if(parent is not Loop loop || inner.LoopReads is not { } read)
+        {
+            return;
+        }
+
         var start = order[loop];
-        var read = new HashSet<LoweredLocal>();
-        Index(loop.Body, guard, ending, read);
         foreach(var local in read)
         {
             if(declaredAt.GetValueOrDefault(local, -1) < start)
@@ -194,7 +198,7 @@ internal sealed partial class BodyPaths
             }
         }
 
-        loopReads?.UnionWith(read);
+        outer.LoopReads?.UnionWith(read);
     }
 
     private int SlotOf(LoweredLocal local)

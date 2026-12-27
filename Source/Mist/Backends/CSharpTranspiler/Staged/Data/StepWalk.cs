@@ -8,35 +8,82 @@ internal static class StepWalk
 {
     public static IEnumerable<LoweredStatement> Statements(LoweredStatement? statement)
     {
-        if(statement is null)
+        var steps = new List<LoweredStatement>();
+        if(statement is not null)
         {
-            return [];
+            _ = Walk(statement, steps, static (step, list, _) => list.Add(step));
         }
 
-        var nested = statement switch
-        {
-            LoweredBlock block => block.Statements.SelectMany(Statements),
-            Branch branch => Statements(branch.Then).Concat(Statements(branch.Otherwise)),
-            Loop loop => Statements(loop.Body),
-            OnExit held => Statements(held.During).Concat(Statements(held.Cleanup)),
-            Release release => Statements(release.Action),
-            _ => [],
-        };
-        return nested.Prepend(statement);
+        return steps;
     }
 
-    public static IReadOnlyList<LoweredBlock> Blocks(LoweredStatement statement)
+    public static LoweredBlock Rewrite(LoweredBlock block, Func<LoweredStatement, LoweredStatement> rewrite)
     {
-        return statement switch
+        return (LoweredBlock)Walk(block, rewrite, rewrite: rewrite);
+    }
+
+    public static LoweredStatement Walk<T>(LoweredStatement root, T scope,
+        Action<LoweredStatement, T, int?>? visit = null,
+        Func<T, LoweredStatement, LoweredBlock, T>? enter = null,
+        Action<T, LoweredStatement, T>? leave = null,
+        Func<LoweredStatement, LoweredStatement>? rewrite = null)
+    {
+        LoweredBlock nested(T outer, LoweredStatement parent, LoweredBlock block)
         {
-            LoweredBlock block => [block],
-            Branch { Otherwise: { } otherwise } branch => [branch.Then, otherwise],
-            Branch branch => [branch.Then],
-            Loop loop => [loop.Body],
-            OnExit held => [held.During, held.Cleanup],
-            Release release => [release.Action],
-            _ => [],
-        };
+            var inner = enter is null ? outer : enter(outer, parent, block);
+            if(parent != block)
+            {
+                visit?.Invoke(block, inner, null);
+            }
+
+            var copy = rewrite is null ? null : new LoweredBlock(block.Origin);
+            for(var i = 0; i < block.Statements.Count; i++)
+            {
+                var child = walk(block.Statements[i], inner, i);
+                copy?.Statements.Add(child);
+            }
+
+            leave?.Invoke(outer, parent, inner);
+            return copy ?? block;
+        }
+
+        LoweredStatement walk(LoweredStatement step, T current, int? index)
+        {
+            visit?.Invoke(step, current, index);
+            LoweredBlock child(LoweredBlock block)
+            {
+                return nested(current, step, block);
+            }
+
+            switch(step)
+            {
+                case LoweredBlock block:
+                    return child(block);
+
+                case Branch branch:
+                    var positive = child(branch.Then);
+                    var negative = branch.Otherwise is null ? null : child(branch.Otherwise);
+                    return rewrite is null ? branch : new Branch(branch.Origin, branch.Condition, positive, negative);
+
+                case Loop loop:
+                    var body = child(loop.Body);
+                    return rewrite is null ? loop : new Loop(loop.Origin, body);
+
+                case OnExit held:
+                    var during = child(held.During);
+                    var cleanup = child(held.Cleanup);
+                    return rewrite is null ? held : new OnExit(held.Origin!, during, cleanup);
+
+                case Release release:
+                    var action = child(release.Action);
+                    return rewrite is null ? release : new Release(release.Origin!, release.Target, action);
+
+                default:
+                    return rewrite is null ? step : rewrite(step);
+            }
+        }
+
+        return walk(root, scope, null);
     }
 
     public static Operation? OperationOf(LoweredStatement statement)

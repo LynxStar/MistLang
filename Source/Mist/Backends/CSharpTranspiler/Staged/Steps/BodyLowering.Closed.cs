@@ -32,14 +32,15 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private void CheckClosed(LoweredStatement? statement)
+    private void CheckClosed(LoweredBlock block)
+    {
+        _ = StepWalk.Walk(block, this, static (step, lowering, _) => lowering.CheckStep(step));
+    }
+
+    private void CheckStep(LoweredStatement statement)
     {
         switch(statement)
         {
-            case LoweredBlock block:
-                block.Statements.ForEach(CheckClosed);
-                break;
-
             case DelegateConstruction chain:
                 _ = calls.Add(chain.Target);
                 foreach(var argument in chain.Arguments)
@@ -65,12 +66,6 @@ internal sealed partial class BodyLowering
 
             case Branch branch:
                 CheckClosed(branch.Condition);
-                CheckClosed(branch.Then);
-                CheckClosed(branch.Otherwise);
-                break;
-
-            case Loop loop:
-                CheckClosed(loop.Body);
                 break;
 
             case Return returned:
@@ -79,17 +74,11 @@ internal sealed partial class BodyLowering
 
             case Release released:
                 CheckClosed(released.Target);
-                CheckClosed(released.Action);
                 break;
 
             case Suspend wait:
                 CheckClosed(wait.Work);
                 CheckClosed(wait.Result?.Type);
-                break;
-
-            case OnExit held:
-                CheckClosed(held.During);
-                CheckClosed(held.Cleanup);
                 break;
         }
     }

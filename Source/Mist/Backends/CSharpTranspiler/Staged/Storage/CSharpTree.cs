@@ -46,6 +46,8 @@ internal sealed record CsDeclaration(
 
     public int Arity { get; init; }
 
+    public int? Pack { get; init; }
+
     public int? ExplicitSize { get; init; }
 
     public bool Flags { get; init; }
@@ -79,6 +81,8 @@ internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bo
     public bool External { get; init; }
 
     public bool ExchangeBridge { get; init; }
+
+    public bool ObjectOverride { get; init; }
 
     public bool Blocks { get; init; }
 

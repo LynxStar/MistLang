@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -40,6 +41,24 @@ public sealed class ConstructionTests
         }
 
         return plan;
+    }
+
+    [Fact]
+    public void ANestedConstructorReferencesOnlyItsFullyClosedType()
+    {
+        var outer = Class("Host<>");
+        var inner = new ClassType("Item<>", "Probe", null, outer, null);
+        outer.TypeParametersList.Add(new TypeParameter("T", 0, outer.Scope, outer));
+        inner.TypeParametersList.Add(new TypeParameter("U", 0, inner.Scope, inner));
+        var closing = new ConstructedType(inner, [f.Int32], new ConstructedType(outer, [f.Boolean]));
+        var method = new Constructor("Item", inner, [], default) { DeclaringType = inner, Body = Block(), DeclarationNode = Node() };
+        var request = TestRequests.Create(method, method.Body, TypeSubstitution.ForReceiver(closing), LifetimePlan.Empty,
+            new([]), f.Boolean, f.Int32, receiver: closing);
+
+        var body = BodyLowering.Lower(request);
+
+        Assert.DoesNotContain(body.References.Types, type => type is ConstructedType { TypeArguments.Count: 0 });
+        Assert.Contains(closing, body.References.Types);
     }
 
     private Constructor Building(Block body)

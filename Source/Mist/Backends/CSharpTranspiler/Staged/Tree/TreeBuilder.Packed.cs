@@ -22,7 +22,6 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        int? size = null;
         foreach(var (i, region) in layout.Regions.Index())
         {
             var prefix = $"__packed{i}_";
@@ -56,11 +55,10 @@ internal sealed partial class TreeBuilder
 
             if(region.Whole)
             {
-                size = region.Size;
-                methods.AddRange(PackedEquality(declaration.Type, region));
+                methods.AddRange(PackedEquality(declaration.Type, region, layout.Packed!));
                 if(region.Numeric)
                 {
-                    methods.AddRange(PackedNumbers(declaration.Type, region, name));
+                    methods.AddRange(PackedNumbers(declaration.Type, region, name, layout.Readonly));
                 }
             }
             else
@@ -68,13 +66,13 @@ internal sealed partial class TreeBuilder
                 bytes.UnionWith(Enumerable.Range(0, region.Size));
             }
 
-            fields.AddRange(bytes.Select(offset => new CsField(Accessibility.Private, false, false, ByteType, name(offset), null)
+            fields.AddRange(bytes.Select(offset => new CsField(Accessibility.Private, false, layout.Readonly, ByteType, name(offset), null)
             {
                 Offset = region.Whole ? offset : null,
             }));
         }
 
-        return declaration with { ExplicitSize = size, Fields = [.. fields], Methods = [.. methods] };
+        return declaration with { ExplicitSize = layout.Packed?.Size, Pack = layout.Packed?.Pack, Fields = [.. fields], Methods = [.. methods] };
     }
 
     private CsMethod Component(CsNamed owner, CsField field, PackedComponent component, Func<int, CsMember> cell)
@@ -128,6 +126,7 @@ internal sealed partial class TreeBuilder
         reads.Add(new CsReturn(new CsVariable(result)));
         return new CsMethod(field.Access, new CsSignature(owner, field.Name, component.Type, false, []) { Attributes = field.Attributes }, [], null, new CsBlock([.. reads]), Getter: true)
         {
+            Accessors = field.Readonly ? new AccessorLayout(field.Name, field.Access, null, null, true) { HasSetter = true } : null,
             Setter = new CsBlock([.. writes]),
         };
     }
@@ -165,31 +164,5 @@ internal sealed partial class TreeBuilder
             && (member.Property is not null ? target.Readonly : member is { Transfer: true, Field: { } field }
                 && !representation.Transfers.ContainsKey(field) && (target.Readonly || field.Modifiers.IsReadonly));
         return new CsAssign(Initialize(Value(store.Target), initializes), Value(store.Value));
-    }
-
-    private static IEnumerable<CsMethod> PackedEquality(CsNamed owner, PackedRegionLayout region)
-    {
-        var other = new CsLocal("other", ObjectType, false);
-        var right = new CsCast(owner, new CsVariable(other));
-        CsExpression test = new CsIs(new CsVariable(other), owner);
-        var hash = new CsLocal("hash", new CsNamed("System", "HashCode"), false);
-        var hashing = new List<CsStatement> { new CsDeclarationStatement(hash, new CsDefault(hash.Type)) };
-        foreach(var component in region.Components)
-        {
-            foreach(var leaf in component.Leaves)
-            {
-                var a = PathOf(new CsMember(new CsThis(), component.Name), leaf);
-                var b = PathOf(new CsMember(right, component.Name), leaf);
-                var equal = leaf.Kind is "float" or "double" ? (CsExpression)new CsBinary(CsBinaryKind.Equal, a, b) : Equal(a, b);
-                test = new CsBinary(CsBinaryKind.AndAlso, test, equal);
-                hashing.Add(new CsEvaluate(new CsCall(new CsMember(new CsVariable(hash), "Add"), [a])));
-            }
-        }
-
-        hashing.Add(new CsReturn(new CsCall(new CsMember(new CsVariable(hash), "ToHashCode"), [])));
-        yield return new CsMethod(Accessibility.Public, new CsSignature(owner, "Equals", BooleanType, false, [ObjectType]),
-            [other], null, new CsBlock([new CsReturn(test)]), Override: true);
-        yield return new CsMethod(Accessibility.Public, new CsSignature(owner, "GetHashCode", IntegerType, false, []),
-            [], null, new CsBlock([.. hashing]), Override: true);
     }
 }

@@ -73,7 +73,8 @@ internal sealed class SourcePrinter
         Attributes(declaration.Attributes);
         if(declaration.ExplicitSize is { } size)
         {
-            Line($"[{Type(new CsNamed("System.Runtime.InteropServices", "StructLayout"))}({Type(new CsNamed("System.Runtime.InteropServices", "LayoutKind"), true)}.Explicit, Size = {size})]");
+            var pack = declaration.Pack is { } alignment ? $", Pack = {alignment}" : "";
+            Line($"[{Type(new CsNamed("System.Runtime.InteropServices", "StructLayout"))}({Type(new CsNamed("System.Runtime.InteropServices", "LayoutKind"), true)}.Explicit, Size = {size}{pack})]");
         }
 
         if(declaration.Flags)

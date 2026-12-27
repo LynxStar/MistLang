@@ -59,6 +59,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
     public DefaultConstructor? Default { get; init; }
 
+    public PackedValueLayout? Packed { get; init; }
+
     public ImmutableArray<PackedRegionLayout> Regions { get; init; } = [];
 
     public EnumMember? EnumDefault { get; init; }
@@ -204,10 +206,23 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             bases = bases.Prepend(represent(type.Table.Base?.Owner ?? parent));
         }
 
+        var regions = PackedFacts.Regions(type.Type, represent).ToImmutableArray();
+        PackedValueLayout? packed = null;
+        if(regions.FirstOrDefault(region => region.Whole) is { } whole)
+        {
+            packed = PackedValueLayout.Choose(whole.Size, represent(type.Type), bases,
+                type.Members.Select(member => signatures[member.Signature.Key]));
+            if(packed.Typed is not null)
+            {
+                bases = bases.Append(packed.Contract);
+            }
+        }
+
         var member = (MemberType)type.Declaration;
         return new TypeLayout(kind, [.. bases], [.. CombineAccessors(forwards)], conversions.ToImmutable())
         {
-            Regions = [.. PackedFacts.Regions(type.Type, represent)],
+            Regions = regions,
+            Packed = packed,
             Backing = ProgramFacts.Backing(type.Type)?.Name,
             Attributes = CsAttribute.Project(member.DeclaredAttributesList, represent),
         };

@@ -469,6 +469,13 @@ internal sealed partial class CloseDeclarations(
         {
             ReachMembers(table);
         }
+        else if(PackedStorage.IsPacked(type))
+        {
+            foreach(var key in table.Methods.Where(key => key.Declaration.Name is "Equals" or "GetHashCode"))
+            {
+                Reach(key);
+            }
+        }
     }
 
     private void ReachAttributes(List<DeclaredAttribute> attributes)

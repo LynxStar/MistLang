@@ -52,7 +52,14 @@ internal static partial class TypeClasses
 
     public static bool IsOpen(IMistType type)
     {
-        return TypeParameterOccurrences.In(type).Count > 0 || Unaliased(type) is MemberType { TypeParametersList.Count: > 0 };
+        return TypeParameterOccurrences.In(type).Count > 0 || Unconstructed(type) is not null;
+    }
+
+    public static MemberType? Unconstructed(IMistType type)
+    {
+        var value = Unaliased(type);
+        return value is MemberType or ConstructedType { TypeArguments.Count: 0 }
+            && Declaration(value) is MemberType { TypeParametersList.Count: > 0 } definition ? definition : null;
     }
 
     public static bool IsPrimitive(IMistType type)

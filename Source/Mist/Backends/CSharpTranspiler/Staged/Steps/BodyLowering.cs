@@ -246,7 +246,7 @@ internal sealed partial class BodyLowering
     private IMistType Close(IMistType type)
     {
         var closed = facts.Values.Canonical(facts.Closing.Apply(type, interner: null));
-        return TypeClasses.Unaliased(closed) is MemberType { TypeParametersList.Count: > 0 } definition ? Holder(definition) : closed;
+        return TypeClasses.Unconstructed(closed) is { } definition ? Holder(definition) : closed;
     }
 
     private IMistType Holder(MemberType declaring)

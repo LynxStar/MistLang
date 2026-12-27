@@ -23,7 +23,7 @@ internal sealed partial class TreeBuilder
         return new CsCall(new CsMember(new CsTypeName(type), "__FromNumber"), [bits]);
     }
 
-    private IEnumerable<CsMethod> PackedNumbers(CsNamed owner, PackedRegionLayout region, Func<int, string> name)
+    private IEnumerable<CsMethod> PackedNumbers(CsNamed owner, PackedRegionLayout region, Func<int, string> name, bool readOnly)
     {
         var leaves = region.Components.SelectMany(component => component.Leaves);
         var mask = leaves.Aggregate(BigInteger.Zero, (bits, leaf) => bits | (leaf.Mask << leaf.Offset));
@@ -46,7 +46,7 @@ internal sealed partial class TreeBuilder
             var field = new CsMember(new CsThis(), name(i));
             packed = new CsBinary(CsBinaryKind.ExclusiveOr, packed, Shift(new CsCast(WordType, field), i * 8));
             var part = new CsBinary(CsBinaryKind.BitwiseAnd, Shift(number, -8 * i), Word(used));
-            body.Add(new CsAssign(new CsMember(decoded, name(i)),
+            body.Add(new CsAssign(Initialize(new CsMember(decoded, name(i)), readOnly),
                 new CsCast(ByteType, new CsBinary(CsBinaryKind.ExclusiveOr, part, Word(FlagLayout.Byte(bias, i))))));
         }
 

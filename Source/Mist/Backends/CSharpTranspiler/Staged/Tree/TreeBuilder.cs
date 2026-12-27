@@ -184,7 +184,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var method = member.Signature.Key.Declaration;
         var signature = representation.Signatures[member.Signature.Key];
         var layout = representation.Layouts[member.Signature.Key.Owner];
-        var isOverride = method.IsDerivedClone ? layout.CloneOverride : overrides.ContainsKey(method is MemberBody body ? body.Origin : method);
+        var isOverride = method.IsDerivedClone ? layout.CloneOverride : signature.ObjectOverride || overrides.ContainsKey(method is MemberBody body ? body.Origin : method);
         var parameters = new List<CsLocal>();
         if(signature.Static && member.Body.Self is { } self)
         {

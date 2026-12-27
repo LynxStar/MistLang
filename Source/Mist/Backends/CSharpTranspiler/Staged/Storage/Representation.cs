@@ -273,7 +273,7 @@ internal sealed record Representation(
             }
 
             var instance = companion is not null && !method.Modifiers.IsStatic;
-            return new CsSignature(owner, extension ? method.Name : name,
+            var emitted = new CsSignature(owner, extension ? method.Name : name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 companion is not null || method.Modifiers.IsStatic || method.DeclaringBlock is not null,
                 [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(parameter)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
@@ -292,6 +292,7 @@ internal sealed record Representation(
                 Attributes = external ? [] : CsAttribute.Project(method.DeclaredAttributesList, typeOf),
                 TypeArguments = external && !exchange ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
+            return external ? emitted : PackedValueLayout.ReserveOverrides(key, emitted, unique);
         });
 
         var names = signatures.ToBuilder();

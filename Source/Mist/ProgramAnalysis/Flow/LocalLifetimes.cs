@@ -181,15 +181,15 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     public static LifetimePlan Plan(
         object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
-        bool handsOn = false)
+        bool handsOn = false, LifetimeExits? exits = null)
     {
         var entering = method is Constructor constructor && ReferenceEquals(constructor.Body, root) ? ChainLifetimes.Of(constructor)?.AtBody : null;
-        return Solved(root, method, holder, graph, tiers, member, handsOn, entering: entering).Plan;
+        return Solved(root, method, holder, graph, tiers, member, handsOn, entering: entering, exits: exits).Plan;
     }
 
     internal static (LifetimePlan Plan, Holdings Exit) Solved(
         object root, Method? method, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
-        bool handsOn = false, bool lends = false, Holdings? entering = null)
+        bool handsOn = false, bool lends = false, Holdings? entering = null, LifetimeExits? exits = null)
     {
         var held = tiers ?? LocalTiers.Current;
         var owners = LifetimeOwners.Of(root, method, holder, held, arm => (graph ??= FlowGraphs.Shared.GraphOf(root)).GuardCanFail(arm), member as Indexer);
@@ -199,7 +199,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             owners.HandOn(handed, lends);
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Tiers = held, RefScopes = RefLocalScopes.Of(root), StoredSlots = new(() => RefLocalScopes.StoredSlots(root)) };
+        var plan = new LifetimePlan(owners.Declarations) { Exits = exits, Tiers = held, RefScopes = RefLocalScopes.Of(root), StoredSlots = new(() => RefLocalScopes.StoredSlots(root)) };
         var ownership = FlowGraphs.Shared.Check();
         var exit = Nothing;
 
@@ -441,6 +441,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
         var ending = EndsAt(step);
         var atExit = state;
+        Holdings? gated = null;
         foreach(var (owner, owned, at, atArgument, deferred) in Changes(state, step))
         {
             var call = ReferenceEquals(at, step.Node) && selected.TryGetValue(at, out var selection) ? selection.Call : CallOf(step);
@@ -468,10 +469,20 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 plan.Owe(owner);
             }
 
-            if(ending is not null)
+            if(plan.Exits is not null && gate is not null && state.TryGetValue(owner, out var prior))
+            {
+                gated = (gated ?? Nothing).SetItem(owner, prior);
+            }
+
+            if(ending is not null || (plan.Exits is not null && step.Node is ReturnStatement))
             {
                 atExit = atExit.SetItem(owner, owned ? Holding.Owned : Holding.Unowned);
             }
+        }
+
+        if(ending is not null || step.Node is ReturnStatement or BreakStatement)
+        {
+            plan.Exits?.Leave(step.Node, atExit);
         }
 
         if(ending is not null)
@@ -493,6 +504,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         if(MayThrow(step))
         {
             var after = Transfer(state, step);
+            plan.Exits?.Fail(step.Node, after, gated);
             var leaves = step.Node is not Expression evaluated || !StatementExits.OnlyCombines(evaluated);
 
             foreach(var (owner, holding) in after)

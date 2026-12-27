@@ -28,7 +28,7 @@ internal readonly record struct Replacement(object? Owner, bool Conditional, boo
 
 internal partial interface IReleaseDuties
 {
-    IEnumerable<Parameter> Parameters { get; }
+    IEnumerable<(object Owner, ReleaseWhen Release, OwnershipState State)> Entry();
 
     LocalRelease Local(LocalDeclarationStatement declaration);
 

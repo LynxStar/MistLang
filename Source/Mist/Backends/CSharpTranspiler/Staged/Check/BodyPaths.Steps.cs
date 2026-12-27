@@ -21,11 +21,7 @@ internal sealed partial class BodyPaths
 
             case Evaluate evaluate:
                 Read(evaluate.Operation, cells);
-                if(ProgramFacts.MayThrow(evaluate.Operation))
-                {
-                    _ = flow[Exit.Throw].Add(new string(cells));
-                }
-
+                Failure(evaluate, evaluate.Operation, cells, flow);
                 Filled(evaluate.Operation, cells);
                 _ = flow[Exit.Next].Add(new string(cells));
                 break;
@@ -43,10 +39,12 @@ internal sealed partial class BodyPaths
 
             case Return returned:
                 Read(returned.Value, cells);
+                CheckExit(duties.ExitAt(returned.Origin), cells);
                 _ = flow[Exit.Return].Add(new string(cells));
                 break;
 
-            case Break:
+            case Break broken:
+                CheckExit(duties.ExitAt(broken.Origin), cells);
                 _ = flow[Exit.Break].Add(new string(cells));
                 break;
 
@@ -60,6 +58,11 @@ internal sealed partial class BodyPaths
 
             case Suspend wait:
                 Read(wait.Work, cells);
+                if(!cleanup.Contains(wait))
+                {
+                    CheckExit(duties.ExitAt(wait.Origin), cells);
+                }
+
                 _ = flow[Exit.Throw].Add(new string(cells));
                 Filled(wait.Work, cells);
                 if(wait.Result is { } result)
@@ -98,11 +101,7 @@ internal sealed partial class BodyPaths
         }
 
         Read(initial, cells);
-        if(ProgramFacts.MayThrow(initial))
-        {
-            _ = flow[Exit.Throw].Add(new string(cells));
-        }
-
+        Failure(declare, initial, cells, flow);
         Filled(initial, cells);
         cells[slots[local]] = !Tracks(local) ? Set : initial switch
         {

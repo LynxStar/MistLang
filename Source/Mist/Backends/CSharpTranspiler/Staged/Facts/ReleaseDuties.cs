@@ -10,7 +10,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
-internal sealed class ReleaseDuties(
+internal sealed partial class ReleaseDuties(
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
     object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes = null, BodyContent? view = null) : IReleaseDuties
 {
@@ -20,7 +20,10 @@ internal sealed class ReleaseDuties(
 
     public IEnumerable<Field> ReplacedFields => lifetimes.ReplacedFields;
 
-    public IEnumerable<Parameter> Parameters => lifetimes.Parameters;
+    public IEnumerable<(object Owner, ReleaseWhen Release, OwnershipState State)> Entry()
+    {
+        return lifetimes.Entry().Select(hold => (hold.Owner, When(hold.Release), State(hold.State)));
+    }
 
     public ReleaseWhen OfReceiver()
     {
@@ -107,7 +110,7 @@ internal sealed class ReleaseDuties(
 
     public bool Rearms(object? at, object owner)
     {
-        return at is AssignmentExpression assignment && plan.Replaces(assignment, out var replaced) && ReferenceEquals(replaced, owner);
+        return at is AssignmentExpression assignment && lifetimes.Replacement(assignment) is { } duty && ReferenceEquals(duty.Owner, owner);
     }
 
     public bool Fills(object? at, object owner)
@@ -143,12 +146,12 @@ internal sealed class ReleaseDuties(
 
     public bool ChainHandsOn()
     {
-        return method is Constructor constructor && ChainLifetimes.Of(constructor) is { } chain && chain.AtBody.Values.Any(held => held != Holding.Owned);
+        return lifetimes.ChainHandsOn();
     }
 
     public bool StoresInto(object? at, object owner)
     {
-        return method is Constructor && at is AssignmentExpression assignment && ReferenceEquals(lifetimes.FilledSlot(assignment), owner);
+        return lifetimes.StoresInto(at, owner);
     }
 
     public bool Delivers(object? at, object owner)

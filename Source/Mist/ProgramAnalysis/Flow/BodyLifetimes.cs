@@ -10,6 +10,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
+internal readonly record struct EntryHold(object Owner, LifetimeRelease Release, Holding State);
+
 internal readonly record struct LocalHold(LifetimeRelease Release, bool BeforeInitializer, bool Acquired, bool UsedTask);
 
 internal readonly record struct StorageHold(InstanceStorage Slot, IMistType Type, LifetimeRelease Release);
@@ -21,15 +23,29 @@ internal sealed class BodyLifetimes(
     object? receiver, LoanSources? sources, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes,
     FlowContent content, ConcreteType? storageOwner = null)
 {
-    private IReadOnlyList<StorageHold>? storage;
-
     public BodyLoans Loans { get; } = new(body, closing, clones, sources);
 
     public LifetimeRelease Receiver => receiver is null ? LifetimeRelease.None : plan.ReleaseOf(receiver);
 
     public IEnumerable<Field> ReplacedFields => method is Constructor ? plan.ReplacementFields : [];
 
-    public IEnumerable<Parameter> Parameters => method.ParametersList.Where(Holds);
+    public IEnumerable<EntryHold> Entry()
+    {
+        if(receiver is not null)
+        {
+            yield return new(receiver, Receiver, Holding.Owned);
+        }
+
+        foreach(var parameter in method.ParametersList.Where(Holds))
+        {
+            yield return new(parameter, Of(parameter), plan.EntryOf(parameter));
+        }
+    }
+
+    public bool ChainHandsOn()
+    {
+        return method is Constructor constructor && ChainLifetimes.Of(constructor) is { } chain && chain.AtBody.Values.Any(held => held != Holding.Owned);
+    }
 
     private bool Holds(Parameter parameter)
     {
@@ -97,7 +113,7 @@ internal sealed class BodyLifetimes(
         return ValueEndings.Releases(type) || droppable?.Invoke(type) == true;
     }
 
-    public IReadOnlyList<StorageHold> Storage => storage ??= [.. Releases()];
+    public IReadOnlyList<StorageHold> Storage => field ??= [.. Releases()];
 
     private IEnumerable<StorageHold> Releases()
     {
@@ -165,9 +181,9 @@ internal sealed class BodyLifetimes(
         }
     }
 
-    public object? FilledSlot(AssignmentExpression assignment)
+    public bool StoresInto(object? at, object owner)
     {
-        return content.FilledSlot(assignment);
+        return method is Constructor && at is AssignmentExpression assignment && ReferenceEquals(content.FilledSlot(assignment), owner);
     }
 
     public bool Builds(object? owner)

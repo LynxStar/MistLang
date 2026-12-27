@@ -16,21 +16,20 @@ internal sealed partial class BodyLowering
 
     private void HoldParameters()
     {
-        if(facts.OwnedReceiver is { } owner && self is not null)
+        foreach(var (owner, release, state) in duties.Entry())
         {
-            HoldUntilExit(owner, owner, new LocalPlace(owner, self), duties.OfReceiver(), true);
-        }
+            var local = ReferenceEquals(owner, facts.OwnedReceiver) ? self : locals[owner];
+            if(local is null)
+            {
+                continue;
+            }
 
-        foreach(var parameter in duties.Parameters)
-        {
-            var place = new LocalPlace(parameter, locals[parameter]);
-            var entry = duties.EntryOf(parameter);
-            if(entry == OwnershipState.Conditional)
+            if(state == OwnershipState.Conditional)
             {
                 throw new UnsupportedConstructException("release: parameter ownership carried from a constructor chain");
             }
 
-            HoldUntilExit(parameter, parameter, place, duties.Of(parameter), entry == OwnershipState.Owned);
+            HoldUntilExit(owner, owner, new LocalPlace(owner, local), release, state == OwnershipState.Owned);
         }
     }
 
@@ -53,7 +52,7 @@ internal sealed partial class BodyLowering
             _ = Supported(closed, "released storage");
             var place = new MemberPlace(slot.Member, SelfHolder(slot.Member), slot.Member, closed) { Storage = true };
             HoldUntilExit(slot.Member, slot.Member, place, release, duties.FieldHeldOnEntry(slot.Member) ?? true);
-            if(method is Constructor && flags.TryGetValue(slot.Member, out var built))
+            if(duties.Builds(slot.Member) && flags.TryGetValue(slot.Member, out var built))
             {
                 filled.Add(built);
             }
@@ -227,6 +226,7 @@ internal sealed partial class BodyLowering
                 Emit(new Store(assignment, new LocalPlace(assignment, flag), Answer(assignment, true)));
             }
         });
+
         if(replacement.InstallOnFailure)
         {
             Emit(new OnExit(assignment, during, install));

@@ -59,6 +59,11 @@ internal sealed partial class BodyPaths
         foreach(var step in block.Statements)
         {
             order[step] = order.Count;
+            if(ending)
+            {
+                _ = cleanup.Add(step);
+            }
+
             switch(step)
             {
                 case LoweredBlock inner:

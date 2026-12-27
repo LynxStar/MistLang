@@ -152,6 +152,37 @@ public sealed class BodyCheckTests
         Assert.Empty(Findings(body, Owing(handedOn)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AThrowInTheCalleeSeesTheTransferEvenWhenCleanupWouldBalanceTheCaller(bool late)
+    {
+        var input = LifetimeFragments.Ref(held.Local);
+        var call = f.Call(f.Take, input);
+        var exits = new LifetimeExits();
+        exits.Fail(call, System.Collections.Immutable.ImmutableDictionary<object, Holding>.Empty.Add(held.Local, Holding.Unowned), null);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [held.Local] = held }) { Exits = exits };
+        plan.Owe(held.Local);
+        plan.Mark(input, held.Local, false);
+        var owns = new LoweredLocal("owns", f.Boolean, LoweredLocalKind.OwnershipFlag, held.Local);
+        var flag = new Declare(held.Local, owns, new Copy(held.Local, new Constant(held.Local, true, f.Boolean)));
+        var clears = new Store(input, new LocalPlace(input, owns), new Constant(input, false, f.Boolean));
+        var arg = new LoweredArgument(new LocalValue(input, a), ArgumentPassing.Value, f.Take.ParametersList[0]);
+        var invoke = new Evaluate(call, new Call(call, MethodKey.Plain(f.Take), null, [arg], f.Void));
+        var during = late ? Steps(invoke, clears) : Steps(clears, invoke);
+        var cleanup = Steps(new Branch(held, new LocalValue(held, owns), Steps(Ends()), null));
+        var findings = Findings(Steps(Made(), flag, new OnExit(held, during, cleanup)), plan);
+
+        if(late)
+        {
+            Breaks(BodyRule.ReleasedExactlyOnce, "ownership of a disagrees", findings);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
     [Fact]
     public void AValueHandedOnOnSomePathsMustBeReleasedUnderItsFlag()
     {

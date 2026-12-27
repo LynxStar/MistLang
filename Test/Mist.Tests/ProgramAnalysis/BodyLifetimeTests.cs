@@ -16,6 +16,11 @@ public sealed class BodyLifetimeTests
 {
     private readonly LifetimeFragments f = new();
 
+    private static LifetimePlan Plan(params LocalDeclarationStatement[] locals)
+    {
+        return new LifetimePlan(locals.ToDictionary(item => item.Local));
+    }
+
     private BodyLifetimes Read(Method method, LifetimePlan plan, TypeSubstitution? closing = null,
         LoanSources? sources = null, ConcreteType? storage = null)
     {
@@ -36,7 +41,7 @@ public sealed class BodyLifetimeTests
         var write = Assign(local.Local, value);
         var discarded = Ref(local.Local);
         var method = f.Function("Use", Block(local, Run(write), Run(discarded)), input);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [local.Local] = local });
+        var plan = Plan(local);
         plan.Cover(input);
         plan.Owe(input);
         plan.Cover(value);
@@ -60,6 +65,27 @@ public sealed class BodyLifetimeTests
     }
 
     [Fact]
+    public void EntryHoldsTheReceiverBeforeTheParametersAndKeepsTheirOwnershipState()
+    {
+        var first = Owned("first", f.Token);
+        var last = Owned("last", f.Token);
+        var receiver = new object();
+        var method = new Method("End", f.Void, [first, last], default) { Body = Block(), DeclaringType = f.Token };
+        var plan = Plan();
+        plan.Enter(last, Holding.Unowned);
+        plan.Cover(first);
+        plan.Owe(first);
+        plan.Cover(receiver);
+        plan.Owe(receiver);
+        var reading = new BodyLifetimes(method, method.Body, TypeSubstitution.Empty, plan, new([]), receiver, null,
+            null, null, new FlowContent(TypeSubstitution.Empty));
+
+        Assert.Equal([new EntryHold(receiver, LifetimeRelease.AtExit, Holding.Owned),
+            new EntryHold(first, LifetimeRelease.AtExit, Holding.Owned),
+            new EntryHold(last, LifetimeRelease.None, Holding.Unowned)], reading.Entry());
+    }
+
+    [Fact]
     public void FollowedRelevantParametersEndOnlyOnPathsThatRetainThem()
     {
         var alias = Owned("alias", f.Shared, OwnershipKind.Borrowed);
@@ -67,14 +93,14 @@ public sealed class BodyLifetimeTests
         var input = new Parameter("input", f.Shared);
         var moved = new Parameter("moved", f.Shared);
         var method = f.Function("Observe", Block(), alias, frozen, input, moved);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = Plan();
         plan.Follow(moved);
         plan.Follow(input);
         plan.Mark(Ref(input), input, false);
         plan.Owe(input);
 
         var reading = Read(method, plan);
-        Assert.Equal([input, moved], reading.Parameters);
+        Assert.Equal([input, moved], reading.Entry().Select(hold => hold.Owner));
         Assert.Equal(LifetimeRelease.None, reading.Of(alias));
         Assert.Equal(LifetimeRelease.None, reading.Of(moved));
         Assert.Equal(LifetimeRelease.Guarded, reading.Of(input));
@@ -86,7 +112,7 @@ public sealed class BodyLifetimeTests
     public void AnUnreadTaskEndsAtExitAndAUsedOneIsDistinguished(bool used)
     {
         var pending = Declare(f.Local("pending", f.Task), null);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [pending.Local] = pending });
+        var plan = Plan(pending);
         plan.HoldTask(pending.Local, used ? HeldTask.Read : HeldTask.Unread);
 
         var hold = Read(f.Function("Wait", Block(pending)), plan).Local(pending);
@@ -102,7 +128,7 @@ public sealed class BodyLifetimeTests
         var argument = f.New(2);
         var initial = f.Call(f.Make);
         var local = Declare(f.Local("result"), initial);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [local.Local] = local });
+        var plan = Plan(local);
         plan.Owe(local.Local);
         var sources = new LoanSources(_ => [], _ => [receiver, argument], _ => [argument, receiver], _ => [receiver]);
         var reading = Read(f.Function("Make", Block(local)), plan, sources: sources);
@@ -136,11 +162,11 @@ public sealed class BodyLifetimeTests
     public void TheDeclaredDropUsesThePlanForCoveredSlotsAndStorageForTheRest()
     {
         var method = f.HolderDrop(Block());
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = Plan();
         plan.Cover(f.First);
         var reading = Read(method, plan);
 
-        Assert.IsType<ValueEnding.Call>(reading.Ending(f.Holder));
+        _ = Assert.IsType<ValueEnding.Call>(reading.Ending(f.Holder));
         Assert.Same(f.Second, Assert.Single(reading.Storage).Slot.Member);
     }
 
@@ -150,7 +176,7 @@ public sealed class BodyLifetimeTests
         f.Holder.FieldsList.Add(new Field("other", f.Int32, OwnershipKind.Unrestricted, default));
         var reading = Read(f.Function("End", Block()), LifetimePlan.Empty, storage: f.Holder);
 
-        Assert.IsType<ValueEnding.Storage>(reading.Ending(f.Holder));
+        _ = Assert.IsType<ValueEnding.Storage>(reading.Ending(f.Holder));
         Assert.Equal([f.First, f.Second], reading.Storage.Select(hold => hold.Slot.Member));
         Assert.All(reading.Storage, hold => Assert.Equal(LifetimeRelease.AtExit, hold.Release));
     }
@@ -184,7 +210,7 @@ public sealed class BodyLifetimeTests
     [Fact]
     public void FailureDuringReleaseStillInstallsTheIncomingValueAndAnEmptySlotEndsNothing()
     {
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = Plan();
         var full = Store(f.First, f.New(1));
         var empty = Store(f.Second, f.New(2));
         plan.Replace(full, f.First, Holding.Owned);

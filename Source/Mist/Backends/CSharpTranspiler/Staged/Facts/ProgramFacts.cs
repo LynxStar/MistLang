@@ -27,7 +27,7 @@ internal sealed class ProgramFacts(Model model)
     public IReleaseDuties Duties(Method method, Block body, TypeSubstitution closing, object? owner, TemporaryOwners temporaries, BodyContent content)
     {
         using var scope = FlowGraphs.Enter(model);
-        var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType);
+        var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
         return new ReleaseDuties(method, body, closing, plan, model.Clones, owner, temporaries,
             Scoped<IMistType>(DropSynthesis.Droppable), Scoped<ConcreteType>(Synthesizes), content);
     }

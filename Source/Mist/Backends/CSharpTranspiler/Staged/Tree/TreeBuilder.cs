@@ -115,7 +115,8 @@ internal sealed partial class TreeBuilder(Representation representation)
         methods = methods.Concat(type.Views.SelectMany(view => ViewFields(view, owner)));
         var access = TypeAccess(declared, modifiers.Accessibility);
         var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, !type.IsView && modifiers.IsSealed,
-            layout.Contracts, [.. fields], [.. methods]) { Attributes = layout.Attributes };
+            layout.Contracts, [.. fields], [.. methods])
+        { Attributes = layout.Attributes };
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
     }
 
@@ -235,8 +236,14 @@ internal sealed partial class TreeBuilder(Representation representation)
             Call { Target.Declaration: { Modifiers.IsIntrinsic: true, Name: "Of" }, Arguments: [var input] } intrinsic
                 when TypeClasses.Is(intrinsic.Target.Owner, WellKnownTypes.Type) =>
                 new CsCall(new CsMember(Value(input.Value), "GetType"), []),
-            Call { Target.Declaration: { DeclaringBlock: { Assembly.Kind: MistAssemblyKind.Standard, ResolvedReceiverType: UnknownType },
-                Name: "ToString" or "GetHashCode" }, Arguments: [var receiver] } universal =>
+            Call
+            {
+                Target.Declaration:
+                {
+                    DeclaringBlock: { Assembly.Kind: MistAssemblyKind.Standard, ResolvedReceiverType: UnknownType },
+                    Name: "ToString" or "GetHashCode"
+                }, Arguments: [var receiver]
+            } universal =>
                 new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),

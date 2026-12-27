@@ -1,6 +1,6 @@
 # Staged emitter census
 
-The first wave joins arrays, enums, properties and declarations.
+The second wave joins generics, unions, contexts and calls.
 The sample is one analyzed program, including its source project references.
 The census starts with the root entry point and the non-generic declarations
 of the composed user projects. Closed generic copies and Standard members
@@ -21,7 +21,7 @@ MIST_STAGED_CENSUS="$PWD/TestResults/staged-census/all.tsv" \
   build samples/AllFeaturesV2 --pipeline staged --quiet \
   --output "$PWD/TestResults/staged-census/out" \
   --bin "$PWD/TestResults/staged-census/bin"
-python3 spikes/backend/staged/measure.py TestResults/staged-census/all.tsv
+python3 spikes/backend/staged/measure.py TestResults/staged-census/all.tsv --top 9999
 ```
 
 The environment variable holds the report path. A successful `build` writes
@@ -46,12 +46,12 @@ every lowered body. “Before” means the shared parent of the four branches.
 
 | Revision | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused | Waiting members | Body blockers | Declaration refusals |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Before `8663bd457` | 2,148 | 1,486 | 662 | 0 | 0 | 10,436 | 3,473 | 6,963 | 71 | 291 | 344 |
-| Joined `63b555ea4` | 2,680 | 2,186 | 494 | 0 | 0 | 11,601 | 6,196 | 5,405 | 91 | 221 | 30 |
+| Before `ea9092f26` | 2,680 | 2,186 | 494 | 0 | 0 | 11,601 | 6,196 | 5,405 | 91 | 221 | 30 |
+| Wave 2 | 3,189 | 3,047 | 142 | 0 | 0 | 12,653 | 10,456 | 2,197 | 129 | 92 | 8 |
 
-Body coverage rose from 69% to 82% and statement coverage from 33% to
-53%. Of the same 110 bodies with at least 20 statements, 44 now lower
-against 22 before. Their lowered statement count rose from 979 to 2,019.
+Body coverage rose from 82% to 96% and statement coverage from 53% to
+83%. Of the 110 bodies with at least 20 statements, 81 now lower against
+44 before. Their lowered statement count rose from 2,019 to 3,803.
 
 The body tables count all statements in a refused body as refused.
 Standard member keys include supplied signatures and abstract slots.
@@ -64,105 +64,149 @@ copies of the same Standard definition, including array shapes.
 
 | Scope | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused | Rejected | Crashed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| All | 2680 | 2186 | 494 | 0 | 0 | 11601 | 6196 | 5405 | 0 | 0 |
-| User | 2656 | 2174 | 482 | 0 | 0 | 11529 | 6176 | 5353 | 0 | 0 |
-| Standard | 24 | 12 | 12 | 0 | 0 | 72 | 20 | 52 | 0 | 0 |
+| All | 3189 | 3047 | 142 | 0 | 0 | 12653 | 10456 | 2197 | 0 | 0 |
+| User | 3146 | 3007 | 139 | 0 | 0 | 12534 | 10345 | 2189 | 0 | 0 |
+| Standard | 43 | 40 | 3 | 0 | 0 | 119 | 111 | 8 | 0 | 0 |
 
 **20 or more statements**
 
 | Scope | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused | Rejected | Crashed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| All | 110 | 44 | 66 | 0 | 0 | 5347 | 2019 | 3328 | 0 | 0 |
-| User | 110 | 44 | 66 | 0 | 0 | 5347 | 2019 | 3328 | 0 | 0 |
+| All | 110 | 81 | 29 | 0 | 0 | 5347 | 3803 | 1544 | 0 | 0 |
+| User | 110 | 81 | 29 | 0 | 0 | 5347 | 3803 | 1544 | 0 | 0 |
 | Standard | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ### Standard reach
 
 | Reached | Count |
 | --- | ---: |
-| Type instances | 286 |
-| Distinct type definitions | 40 |
-| Method and accessor keys | 98 |
+| Type instances | 397 |
+| Distinct type definitions | 45 |
+| Method and accessor keys | 247 |
 | Field slots | 4 |
-| Bound bodies | 24 |
-| Bound statements | 72 |
+| Bound bodies | 43 |
+| Bound statements | 119 |
 
-Stage 4 marked **91** lowered members as waiting.
+Stage 4 marked **129** lowered members as waiting.
 
 ### Body blockers
 
-Observed **221** distinct body blockers, down from **291**. The table
-shows the 40 most frequent by body count. Before counts bodies at the
-base revision. Statements and sole blockers refer to the joined emitter.
-The [wave report](notes/wave-1.md) ranks the ten largest by statements.
+Observed **92** distinct body blockers, down from **221**. Every row
+counts whole bodies once per construct. The Before column counts bodies on the
+shared parent. The other columns describe the join. See the [ten largest
+by statement count](notes/wave-2.md#largest-remaining-obstacles).
 
-| Construct | Bodies blocked | Before | Statements in those bodies | Only blocker |
+| Construct | Before | Bodies blocked | Statements in those bodies | Only blocker |
 | --- | ---: | ---: | ---: | ---: |
-| type: generic construction | 61 | 89 | 1042 | 39 |
-| expression: ResultConstructionExpression | 60 | 57 | 371 | 29 |
-| type: unknown | 36 | 36 | 893 | 0 |
-| local: receiver or context binding | 32 | 31 | 268 | 0 |
-| expression: ElementReadExpression | 28 | 25 | 142 | 0 |
-| expression: ResultPropagationExpression | 28 | 25 | 142 | 0 |
-| member: context clause | 28 | 27 | 31 | 2 |
-| statement: WithBlockStatement | 23 | 23 | 532 | 4 |
-| construction: of a type parameter, whose constructor was chosen for the constraint and not for the closed type | 22 | 20 | 23 | 22 |
-| pattern: type test through a union, a refinement or dependent captures | 22 | 22 | 596 | 5 |
-| call: returns a reference or a loan | 19 | 4 | 125 | 3 |
-| type: optional of ownership-qualified | 18 | 18 | 86 | 2 |
-| call: spread, variadic or defaulted arguments | 17 | 15 | 438 | 6 |
-| pattern: unsupported optional | 17 | 24 | 113 | 0 |
-| absence: in a union wider than an optional | 16 | 24 | 140 | 1 |
-| conversion: closed struct to closed struct | 16 | 21 | 379 | 2 |
-| call: additional captures on FromSource | 15 | 0 | 90 | 0 |
-| call: context clause | 14 | 14 | 291 | 0 |
-| pattern: type test from unknown to closed class | 14 | 13 | 445 | 0 |
-| call: local function | 13 | 25 | 184 | 4 |
-| conversion: closed class to closed class | 13 | 13 | 306 | 4 |
-| expression: CastExpression | 13 | 18 | 289 | 3 |
-| access: dependent captures | 12 | 12 | 175 | 1 |
-| expression: ThisExpression | 10 | 8 | 46 | 4 |
-| newtype conversion with non-field storage | 10 | 0 | 0 | 10 |
-| expression: FieldReferenceExpression | 9 | 7 | 39 | 3 |
-| type: optional of owned value | 9 | 8 | 45 | 1 |
-| call: instance member without a receiver | 8 | 8 | 38 | 2 |
-| expression: IndexExpression | 8 | 7 | 140 | 5 |
-| call: through a value that is not a function | 7 | 2 | 81 | 5 |
-| expression: AsExpression | 7 | 7 | 156 | 1 |
-| pattern: type test for a non-constituent | 7 | 7 | 121 | 2 |
-| statement: TupleDeconstructionStatement | 7 | 7 | 228 | 1 |
-| type: union of linear or relevant value | 7 | 7 | 87 | 1 |
-| access: field outside the supported places | 6 | 6 | 180 | 0 |
-| bodyless member Clone | 6 | 6 | 0 | 6 |
-| call: member of a constraint through a type parameter | 6 | 3 | 6 | 6 |
-| construction: closing, spread or context machinery | 6 | 8 | 250 | 1 |
-| declaration: dependent captures | 6 | 6 | 104 | 1 |
-| expression: CloneExpression | 6 | 6 | 20 | 4 |
+| pattern: tuple over a tuple value | 3 | 18 | 113 | 10 |
+| conversion: closed class to closed class | 13 | 15 | 328 | 5 |
+| conversion: closed struct to closed struct | 16 | 11 | 213 | 5 |
+| type: stays open after the type arguments are applied | 3 | 9 | 55 | 4 |
+| call: local function | 13 | 8 | 59 | 6 |
+| newtype conversion with readonly, owned or dependent storage | 6 | 8 | 0 | 8 |
+| pattern: type test through a union, a refinement or dependent captures | 22 | 8 | 143 | 5 |
+| expression: TypeReferenceExpression | 2 | 6 | 26 | 0 |
+| parameter: an optional or a union of an owned struct lent as its lender's storage | 6 | 6 | 41 | 6 |
+| pattern: moving an owned scrutinee | 0 | 6 | 164 | 6 |
+| type: LiftedType | 2 | 6 | 26 | 0 |
+| conversion: closed class to class | 4 | 5 | 108 | 3 |
+| conversion: primitive to class | 5 | 5 | 73 | 3 |
+| conversion: type parameter to unknown | 0 | 5 | 33 | 0 |
+| type: type parameter | 0 | 5 | 33 | 0 |
+| bodyless member Clone | 6 | 4 | 0 | 4 |
+| conversion: closed abstract to closed abstract | 4 | 4 | 111 | 0 |
+| conversion: closed struct to optional | 3 | 4 | 130 | 0 |
+| expression: CastExpression | 13 | 4 | 163 | 2 |
+| pattern: type test from LiftedType to closed class | 0 | 4 | 24 | 0 |
+| `read of N on GridSized<unknown>` | 4 | 4 | 103 | 1 |
+| a narrowed optional used by reference | 0 | 3 | 61 | 1 |
+| call: static member of a generic type no closing is known for | 2 | 3 | 32 | 1 |
+| conversion: class to closed abstract | 3 | 3 | 36 | 0 |
+| conversion: closed abstract to optional | 1 | 3 | 97 | 0 |
+| conversion: closed class to optional | 3 | 3 | 94 | 1 |
+| conversion: closed class to union | 2 | 3 | 100 | 1 |
+| conversion: tuple to tuple | 3 | 3 | 135 | 1 |
+| pattern: RegexPattern | 3 | 3 | 134 | 2 |
+| pattern: member outside the supported places | 3 | 3 | 149 | 1 |
+| pattern: type test from closed abstract to closed abstract | 3 | 3 | 64 | 0 |
+| pattern: type test from closed struct to closed struct | 4 | 3 | 46 | 1 |
+| value parameter N without storage | 3 | 3 | 9 | 3 |
+| access: conditional through class | 2 | 2 | 51 | 0 |
+| access: field outside the supported places | 6 | 2 | 36 | 1 |
+| access: member of a generic type reached through a base | 3 | 2 | 4 | 1 |
+| call: generic method with an open type argument | 0 | 2 | 12 | 0 |
+| call: open argument slot | 0 | 2 | 168 | 1 |
+| conversion: closed abstract to union | 1 | 2 | 83 | 0 |
+| conversion: closed class to closed abstract | 2 | 2 | 25 | 0 |
+| conversion: closed struct to union | 1 | 2 | 83 | 0 |
+| conversion: union to union | 2 | 2 | 16 | 2 |
+| expression: AsyncBlockExpression | 2 | 2 | 37 | 2 |
+| expression: RegexLiteralExpression | 2 | 2 | 165 | 1 |
+| function reference without a matching static signature | 5 | 2 | 40 | 0 |
+| local: narrowed read of optional as closed struct | 2 | 2 | 47 | 0 |
+| newtype conversion with incompatible storage | 0 | 2 | 24 | 0 |
+| operator: built-in operator over a non-primitive | 6 | 2 | 189 | 0 |
+| `read of N on ISized<unknown>` | 2 | 2 | 23 | 0 |
+| tuple deconstruction with dependent captures | 0 | 2 | 39 | 0 |
+| access: conditional through closed class | 1 | 1 | 27 | 0 |
+| access: property with accessor bodies or on an abstract | 2 | 1 | 108 | 1 |
+| access: static member of a generic type no closing is known for | 1 | 1 | 2 | 1 |
+| bodyless member Count | 1 | 1 | 0 | 1 |
+| bodyless member Label | 1 | 1 | 0 | 1 |
+| bodyless member Set_Label | 1 | 1 | 0 | 1 |
+| bodyless member Tick | 1 | 1 | 0 | 1 |
+| catch without a fixed function signature | 1 | 1 | 27 | 1 |
+| coalescing: over closed class | 1 | 1 | 5 | 1 |
+| computed default entry on Person | 0 | 1 | 141 | 0 |
+| conversion without a declared body | 1 | 1 | 87 | 0 |
+| conversion: AnonymousType to unknown | 1 | 1 | 34 | 0 |
+| conversion: LiftedType to primitive | 1 | 1 | 1 | 0 |
+| conversion: LiftedType to unknown | 1 | 1 | 1 | 0 |
+| conversion: class to class | 1 | 1 | 28 | 0 |
+| conversion: function to class | 1 | 1 | 27 | 0 |
+| conversion: function to union | 1 | 1 | 8 | 0 |
+| conversion: optional to closed class | 1 | 1 | 18 | 0 |
+| conversion: optional to closed struct | 1 | 1 | 38 | 0 |
+| conversion: optional to optional | 1 | 1 | 141 | 0 |
+| conversion: struct to closed abstract | 1 | 1 | 12 | 0 |
+| conversion: struct to optional | 0 | 1 | 2 | 1 |
+| conversion: tuple to class | 1 | 1 | 28 | 0 |
+| default storage of (Boolean, Byte) | 0 | 1 | 155 | 0 |
+| default storage of DateTime | 0 | 1 | 155 | 0 |
+| expression: AnonymousObjectExpression | 1 | 1 | 34 | 0 |
+| expression: DefaultExpression | 6 | 1 | 27 | 0 |
+| expression: IndexExpression | 8 | 1 | 44 | 0 |
+| expression: PropertyReferenceExpression | 0 | 1 | 1 | 1 |
+| function reference requiring argument adaptation | 0 | 1 | 13 | 0 |
+| list pattern with a slice or optional input | 1 | 1 | 44 | 0 |
+| local: narrowed read of optional as closed class | 1 | 1 | 18 | 0 |
+| operator on a run-time closing | 0 | 1 | 6 | 0 |
+| pattern: type test from function to function | 0 | 1 | 8 | 0 |
+| `read of N on GridGet<unknown>` | 0 | 1 | 10 | 1 |
+| `read of N on IResultSlot<unknown>` | 1 | 1 | 13 | 0 |
+| `read of N on ITupleSlot<unknown>` | 1 | 1 | 13 | 0 |
+| `read of N on IUpdatingMeter<unknown>` | 1 | 1 | 12 | 0 |
+| `read of N on SlotMiddle<unknown>` | 1 | 1 | 15 | 0 |
+| release: a task that was read, watched or handed on | 1 | 1 | 13 | 0 |
+| type: AnonymousType | 1 | 1 | 34 | 0 |
+| unresolved slot Value | 1 | 1 | 2 | 0 |
 
 ### Declaration refusals
 
-Recorded **30** distinct declaration refusals, down from **344**.
-All remaining reasons are shown. Before counts declarations at the base
-revision. A newly reached declaration can add a refusal.
+Recorded **8** distinct declaration refusals, down from **30**. The Before column
+counts matching declarations on the shared parent. Seven closings require
+a release chain for elements in supplied storage.
 
-| Construct | Declarations | Before |
+| Construct | Before | Declarations |
 | --- | ---: | ---: |
-| supplied generic method Empty | 5 | 0 |
-| supplied generic method FirstOrDefault | 5 | 0 |
-| supplied generic method Sort | 5 | 0 |
-| supplied generic method GetValues | 2 | 0 |
-| supplied generic method SizeOf | 2 | 0 |
-| abstract conformance IComparable<ClearingItem> | 1 | 1 |
-| abstract conformance IComparable<UnreadableItem> | 1 | 1 |
-| abstract conformance IDisposable | 1 | 1 |
-| base Branch | 1 | 0 |
-| base List<Faulty> | 1 | 0 |
-| base ListʹOwnedʹUnrestricted<Int32> | 1 | 0 |
-| base ListʹUnrestricted<Branch> | 1 | 0 |
-| base ListʹUnrestricted<Rel> | 1 | 0 |
-| inherited field initializer on BaseTag<unknown> | 1 | 1 |
-| inherited field initializer on ConstantTag<15> | 1 | 1 |
-| supplied generic method Exchange | 1 | 0 |
+| `release of elements in supplied storage List<Faulty>` | 0 | 1 |
+| `release of elements in supplied storage List<Lin>` | 0 | 1 |
+| `release of elements in supplied storage List<LinS>` | 0 | 1 |
+| `release of elements in supplied storage List<List<Lin>>` | 0 | 1 |
+| `release of elements in supplied storage List<Void \| Lin>` | 0 | 1 |
+| `release of elements in supplied storage ListʹUnrestricted<Rel>` | 0 | 1 |
+| `release of elements in supplied storage ListʹUnrestricted<SharedResource>` | 0 | 1 |
+| unfilled slot Apply | 0 | 1 |
 
 ### Bodies the check rejected
 
@@ -174,17 +218,13 @@ The four stages completed with no recorded crashes.
 
 ## Changes in reach
 
-Comparing occurrences by closed owner, signature, origin and statement
-count, 711 additional bodies lower (2,734 statements). Eleven previously
-lowered one-statement bodies no longer appear on their derived owners.
-Ten use the declaring base class directly. `StandardList.Leaf.Drop`
-sits behind a missing base layout. No previously lowered body appears
-as refused. The net gain is **700 bodies and 2,723 statements**.
-
-Of those now lowered, 153 bodies with 661 statements appear in none of
-the four separate sets of lowered bodies. The [wave report](notes/wave-1.md)
-gives the branch measurements and the [sample comparison](SAMPLES.md)
-covers all other manifests through execution.
+Compared by closed owner, member signature, origin and statement count,
+with duplicates retained, the join adds **861 lowered bodies containing
+4,260 statements**. All bodies that lowered on the base or any of the four
+branches still lower. **229 bodies containing 973 statements** lower only
+after the join. The [wave report](notes/wave-2.md) gives the individual
+measurements. The [sample comparison](SAMPLES.md) covers the other
+manifests through execution.
 
 ## Limits
 
@@ -207,4 +247,4 @@ These counts cover closed keys discovered by the four stages. The frontend
 analyzes all of Standard. Its full inventory and the runtime work done by
 the sample suite are outside this measurement. Stages 5–9 did not run, so a
 lowered body can still encounter a representation, wait-safety or emission
-restriction. The 91 waiting members describe the lowered subgraph.
+restriction. The 129 waiting members describe the lowered subgraph.

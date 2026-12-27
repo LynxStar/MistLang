@@ -89,7 +89,7 @@ vocabulary.
 | ID | Question | Stage and reader | Producer | Use |
 | --- | --- | --- | --- | --- |
 | A01 | Which entry method starts the program, or is there none? | 2 · `StagedProgram.cs` | EntryPointSelection.Of (`EntryPointSelection.cs`) | Single selection. Unsupported entry shapes have a separate emitter refusal. |
-| A02 | Which supplied virtual slots does this class override? | 2 · `StagedProgram.cs`, `CloseDeclarations.cs` | NativeSlotFills.Of (`NativeSlotFills.cs`) | NativeSlotFills supplies the filler identities. |
+| A02 | Which supplied virtual slots does this class override? | 2 · `StagedProgram.cs`, `CloseDeclarations.cs` | NativeSlotFills.Of (`NativeSlotFills.cs`) | NativeSlotFills supplies method and property identities, including through a constructed CLR base. The getter retains its property as its origin. |
 | A03 | Which nodes belong to this bound body, including children below a refusal? | 2, 3 census · `StagedCensus.cs`, `BodyLowering.Census.cs` | BodyWalker.DescendantsAndSelf and ChildrenOf (`BodyWalker.cs`) | Shared traversal. The census chooses to count statements excluding blocks. |
 | A04 | What lifetime plan belongs to this original block and method? | 1 · `AnalysisHandoff.cs` | Flow/LocalLifetimes.Plan under FlowGraphs.Enter (`Flow/LocalLifetimes.cs`) | PurityJudge.ExitDrops also examines exits for effects. |
 | A05 | Does the method own its receiver and under what identity? | 1 · `AnalysisHandoff.cs` | Flow/OwnedReceivers.Of (`Flow/OwnedReceivers.cs`) | LentValues.TakesThis supplies the underlying test. |
@@ -141,7 +141,7 @@ steps, including operations and locals introduced by the emitter.
 | ID | Question | Stage and reader | Provisional implementation | Related analysis | Lines |
 | --- | --- | --- | --- | --- | --- |
 | P26 | Which outer locals must a nested function capture? | 3 · `BodyLowering.Deferred.cs` | `StepEffects.cs:8–23` | Yes on bound locals. Captures.Outer and OwnNames cannot see introduced temporaries. | 16 |
-| P27 | Which operations or stores can throw while a release is owed? | check · `BodyPaths.Steps.cs`, `BodyPaths.Steps.cs` | `StepEffects.cs:25–35, 37–40` | Yes on source expressions. LocalLifetimes.MayThrow and StatementExits.CanLeave use different inputs. | 15 |
+| P27 | Which operations or stores can throw while a release is owed? | check · `BodyPaths.Steps.cs` | `StepEffects.cs:25–35, 37–40` | Yes on source expressions. LocalLifetimes.MayThrow and StatementExits.CanLeave use different inputs. | 15 |
 
 ## Decision still in the emitter
 

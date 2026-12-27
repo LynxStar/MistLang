@@ -148,8 +148,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
         var member = (MemberType)type.Declaration;
         var automatic = member.PropertiesList.Where(property => member is ClassType && property is
-        { Getter.IsAuto: true, Setter: null or { IsAuto: true }, Modifiers.IsStatic: false, Modifiers.Accessibility: Accessibility.Public }
-            && (member.Assembly.Kind == MistAssemblyKind.Reference || property.DeclaredAttributesList.Count > 0));
+        { Getter.IsAuto: true, Setter: null or { IsAuto: true }, Modifiers.IsStatic: false, Modifiers.Accessibility: Accessibility.Public });
         return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable())
         {
             Backing = ProgramFacts.Backing(type.Type)?.Name,

@@ -48,6 +48,7 @@ internal sealed record Representation(
         var carriers = new Dictionary<IMistType, CarrierLayout>(Defaultability.ClosingComparer);
         var functions = new Dictionary<IMistType, FunctionStorage>(Defaultability.ClosingComparer);
         var reserved = program.Declarations.Select(item => item.Declaration.Name).ToHashSet(StringComparer.Ordinal);
+        var hosts = new Dictionary<IMistType, CsNamed>(Defaultability.ClosingComparer);
         var serial = 0;
         string unique(string name)
         {
@@ -65,6 +66,12 @@ internal sealed record Representation(
         foreach(var item in program.Declarations)
         {
             var declaration = item.Declaration;
+            if(item.Companion)
+            {
+                hosts.Add(item.Type, new CsNamed("", unique(declaration.Name + "Members")));
+                continue;
+            }
+
             var entry = program.Entry is { Declaration.IsTopLevelProgram: true } main && main.Owner == item.Type;
             var name = entry || item.Type is ConstructedType || declaration.DeclaringType is not null ? unique(declaration.Name) : declaration.Name;
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
@@ -143,18 +150,6 @@ internal sealed record Representation(
 
         foreach(var supplied in program.Supplied)
         {
-            if(supplied.Key.Declaration.DeclaringType is ConcreteType { IsTargetStored: true }
-                && supplied.Key.Declaration.ParametersList.Exists(parameter => ProgramFacts.Written(parameter) == ArgumentPassing.ReadonlyReference))
-            {
-                throw new UnsupportedConstructException("readonly reference parameter on a target-stored collection");
-            }
-
-            if(!supplied.Key.Arguments.IsEmpty && supplied.Key.Declaration.ParametersList.Zip(supplied.Parameters)
-                .Any(pair => pair.First.Modifier.IsRef && TypeClasses.Payload(pair.Second) is not null && Holds(pair.Second) == Held.ByValue))
-            {
-                throw new UnsupportedConstructException("optional value storage by reference to a supplied generic method");
-            }
-
             if(yields(supplied.Result) || supplied.Parameters.Any(type => yields(type) && TypeClasses.Unaliased(type) is not FunctionType))
             {
                 throw new UnsupportedConstructException($"a function value that waits handed to supplied code ({supplied.Key.Declaration.Name})");
@@ -166,6 +161,7 @@ internal sealed record Representation(
             _ = typeOf(type);
         }
 
+        CsNamed? exchanges = null;
         var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)
             .Concat(type.Signatures.Select(item => item.Signature))).Concat(program.Supplied);
         var signatures = methods.ToImmutableDictionary(signature => signature.Key, signature =>
@@ -183,19 +179,30 @@ internal sealed record Representation(
                 || (!method.Modifiers.IsStatic && method.DeclaringBlock is null && Holds(key.Owner) == Held.ByValue));
             waits &= !blocks;
             var result = typeOf(signature.Result);
-            var owner = typeOf(key.Owner);
+            var companion = external ? null : hosts.GetValueOrDefault(key.Owner);
+            var owner = companion ?? typeOf(key.Owner);
+            var exchange = external && SuppliedTypes.NeedsExchangeBridge(key);
+            if(exchange)
+            {
+                owner = exchanges ??= new CsNamed("", unique("Exchanges"));
+                name = unique(name);
+            }
+
+            var instance = companion is not null && !method.Modifiers.IsStatic;
             return new CsSignature(owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
-                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
+                companion is not null || method.Modifiers.IsStatic || method.DeclaringBlock is not null,
+                [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
             {
                 External = external,
+                ExchangeBridge = exchange,
                 Blocks = blocks,
                 LentParts = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
                     ProgramFacts.LentParts(parameter, signature.Parameters[index]).Select(typeOf).ToImmutableArray())] : [],
                 Passing = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
                     ProgramFacts.Passing(parameter, signature.Parameters[index]))] : [],
                 Attributes = external ? [] : [.. method.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, typeOf))],
-                TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
+                TypeArguments = external && !exchange ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
         });
         foreach(var type in program.Declarations.Where(type => type.Type is ConstructedType))

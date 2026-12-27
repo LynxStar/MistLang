@@ -46,7 +46,7 @@ internal static class WaitAnalysis
         {
             return operation switch
             {
-                MakeFunction made => new MakeFunction(made.Origin!, Function(made.Function, made.Type), made.Type),
+                MakeFunction made => new MakeFunction(made.Origin!, Function(made.Function, made.Type), made.Type) { Quoted = made.Quoted },
                 Start started => new Start(started.Origin!, Function(started.Work, null), started.Type),
                 _ => operation,
             };

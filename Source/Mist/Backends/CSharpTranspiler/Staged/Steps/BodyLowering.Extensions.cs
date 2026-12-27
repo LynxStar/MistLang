@@ -18,12 +18,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: supplied extension without a single receiver");
         }
 
-        if(ProgramFacts.RequiresExpressionTree(invocation))
-        {
-            throw new UnsupportedConstructException("query operator requiring a lambda expression tree");
-        }
-
-        var key = facts.Values.Carriers.Supplied(method, block, plan.Closing);
+        var key = facts.Values.Carriers.Supplied(method, block, plan.Closing, plan.Query);
         LoweredArgument? receiver = null;
         void receive()
         {

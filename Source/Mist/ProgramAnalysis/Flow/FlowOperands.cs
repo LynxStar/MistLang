@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -17,10 +18,16 @@ internal sealed partial class FlowContent
         return [.. captures.Select(capture => new OperandAction(OperandUse.Capture, capture, Close(capture.Type)))];
     }
 
+    public MemberType? Arithmetic { get; init; }
+
     private ValueAction? ValueOf(Expression expression)
     {
         return expression switch
         {
+            BinaryExpression binary when ResultTypes.Of(Close(binary.Type)) is { } checkedResult
+                && CloneConversions.Backing(checkedResult.Success) is { } backing
+                && Arithmetic?.MethodsList.Find(method => method.Name == OperatorBinder.CheckedName(binary.OperatorKind, backing.Type)) is { } helper =>
+                new ValueAction.CheckedClone(helper, checkedResult.Success, checkedResult.Error),
             ResultConstructionExpression formed when ResultTypes.Of(Close(formed.Type)) is { } result =>
                 new ValueAction.Wrap(formed.Payload, result.PayloadType(formed.Case), formed.Case == ResultCase.Success,
                     OptionalUnion.IsVoid(Close(formed.Payload.Type)) && OptionalUnion.ContainsVoid(result.PayloadType(formed.Case))),

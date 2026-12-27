@@ -284,7 +284,20 @@ internal sealed class SourcePrinter
 
     private string Lambda(CsLambda lambda)
     {
+        var scope = new HashSet<string>(used);
+        var text = LambdaBody(lambda);
+        used.IntersectWith(scope);
+        return text;
+    }
+
+    private string LambdaBody(CsLambda lambda)
+    {
         var parameters = string.Join(", ", lambda.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
+        if(lambda.Quoted && lambda.Body.Statements is [CsReturn { Value: { } result }])
+        {
+            return $"({parameters}) => {Expression(result)}";
+        }
+
         var buffer = new StringBuilder();
         new SourcePrinter(buffer, depth, imports, this).Block(lambda.Body);
         var body = buffer.ToString().TrimEnd();
@@ -325,6 +338,7 @@ internal sealed class SourcePrinter
             CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",
             CsReference reference => Prefix(reference.Passing) + Expression(reference.Value),
             CsUnary { Kind: CsUnaryKind.Complement } unary => $"(~{Expression(unary.Value)})",
+            CsUnary { Kind: CsUnaryKind.Negate, Value: CsLiteral literal } => $"unchecked(-({Expression(literal)}))",
             CsUnary unary => $"({(unary.Kind == CsUnaryKind.Not ? "!" : "-")}{Expression(unary.Value)})",
             CsBinary binary => $"{(NeedsUnchecked(binary) ? "unchecked" : "")}({Expression(binary.Left)} {Operator(binary.Kind)} {Expression(binary.Right)})",
             _ => throw new UnsupportedConstructException(expression.GetType().Name),

@@ -85,7 +85,7 @@ internal sealed class TemporaryFolding(List<CsStatement> output, Dictionary<CsLo
     {
         return expression switch
         {
-            CsLiteral or CsDefault or CsTypeName => Access.Fixed,
+            CsLiteral or CsDefault or CsTypeName or CsLambda { Quoted: true } => Access.Fixed,
             CsVariable { Local: { Temporary: true, Passing: ArgumentPassing.Value } local } when uses.GetValueOrDefault(local) == 1 => Access.Fixed,
             CsVariable or CsThis => Access.Read,
             _ => Access.Ordered,
@@ -216,7 +216,7 @@ internal sealed class TemporaryFolding(List<CsStatement> output, Dictionary<CsLo
         return value switch
         {
             CsVariable read => read.Local.Type == type,
-            CsThis or CsMember or CsElement or CsCall or CsNew or CsNotNull or CsIs => true,
+            CsLambda { Quoted: true } or CsThis or CsMember or CsElement or CsCall or CsNew or CsNotNull or CsIs => true,
             CsBinary or CsUnary or CsCast or CsConditional => !Constant(value),
             _ => false,
         };
@@ -237,7 +237,7 @@ internal sealed class TemporaryFolding(List<CsStatement> output, Dictionary<CsLo
 
     private bool Commutes(CsExpression value, Access prefix)
     {
-        return prefix == Access.Fixed || (prefix == Access.Read && Effect(value) != Access.Ordered);
+        return value is CsLambda { Quoted: true } || prefix == Access.Fixed || (prefix == Access.Read && Effect(value) != Access.Ordered);
     }
 
     private bool CanCross(CsExpression value, CsStatement step)

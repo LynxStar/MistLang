@@ -108,7 +108,7 @@ internal sealed partial class BodyLowering
                 Yield(nested, lambda, value);
             }
         });
-        return new MakeFunction(lambda, function, TypeOf(lambda));
+        return new MakeFunction(lambda, function, TypeOf(lambda)) { Quoted = frame.Quoted };
     }
 
     private void Yield(StepScope frame, object origin, Expression value)

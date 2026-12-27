@@ -28,7 +28,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
     public static WaitSafeProgram Check(Representation representation)
     {
         var safety = new WaitSafety(Representation.Holds, key => representation.Signatures.TryGetValue(key, out var signature)
-            ? signature.Async : throw new UnsupportedConstructException($"missing signature for {key.Owner.Name}.{key.Declaration.Name}"));
+            ? signature.Async : throw new UnsupportedConstructException("call without a closed signature"));
         foreach(var member in representation.Analysis.Program.Declarations.SelectMany(type => type.Members))
         {
             safety.Admit(member.Signature.Key, member.Body);

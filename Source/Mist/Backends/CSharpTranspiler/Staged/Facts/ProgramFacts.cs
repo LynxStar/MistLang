@@ -38,16 +38,14 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
             expression => LentValues.Within(flowGraphs, expression).ToArray(),
             expression => LentValues.Initializing(flowGraphs, expression).ToArray(),
             expression => LentValues.InitializerReceivers(flowGraphs, expression).ToArray());
-        var content = new FlowContent(flowGraphs.Clones, flowGraphs.GraphOf(body), closing, slotClones: CloneDerivation.Empty);
+        var content = new FlowContent(flowGraphs.Clones, flowGraphs.GraphOf(body), closing, slotClones: CloneDerivation.Empty)
+        {
+            Arithmetic = model.FindType("Standard", "ResultArithmetic") as MemberType,
+        };
         var plan = LocalLifetimes.Plan(flowGraphs, body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
         var duties = new ReleaseDuties(declarations, method, body, closing, plan, model.Clones, owner, sources,
             type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content);
         return (new BodyContent(content, flowGraphs.Compounds, refinements), duties);
-    }
-
-    public static bool RequiresExpressionTree(InvocationExpression call)
-    {
-        return QueriedLambdas.Of(call).Any();
     }
 
     public static bool SameContext(IMistType left, IMistType right)

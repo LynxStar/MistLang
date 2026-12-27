@@ -34,6 +34,34 @@ internal sealed partial class BodyLowering
         return CopyCall(key, Hold(operation(backing.Type)), type, origin);
     }
 
+    private Operation CheckedClone(BinaryExpression site, IMistType type, ValueAction.CheckedClone action, List<Operand> inputs)
+    {
+        var key = MethodKey.Plain(action.Helper);
+        var arguments = inputs.Select((value, i) => new LoweredArgument(value, ArgumentPassing.Value, action.Helper.ParametersList[i]));
+        var checkedValue = Hold(new Call(site, key, null, [.. arguments], action.Helper.ReturnType));
+        var success = Hold(new Data.Convert(site, ConvertKind.ResultTag, checkedValue, Truth));
+        var result = Temporary(type, site);
+        Emit(new Declare(site, result, null));
+        LoweredBlock arm(bool ok)
+        {
+            return Scope(site, () =>
+            {
+                var payload = ok ? ProgramFacts.Backing(action.Success)!.Type : action.Error;
+                var value = Hold(new Data.Convert(site, ConvertKind.ResultValue, checkedValue, payload));
+                if(ok)
+                {
+                    value = Hold(CopyCall(ProgramFacts.Wrap(action.Success)!, value, action.Success, site));
+                }
+
+                var wrapped = Hold(new Data.Convert(site, ok ? ConvertKind.Success : ConvertKind.Failure, value, type));
+                Emit(new Store(site, new LocalPlace(site, result), wrapped));
+            });
+        }
+
+        Emit(new Branch(site, success, arm(true), arm(false)));
+        return new Copy(site, new LocalValue(site, result));
+    }
+
     private Operation ConversionCall(StepScope frame, Expression origin, IMistType slot)
     {
         if(facts.Content.Of(origin).Value is ValueAction.RegexConversion conversion)

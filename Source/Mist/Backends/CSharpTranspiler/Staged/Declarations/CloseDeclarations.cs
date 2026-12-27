@@ -190,6 +190,12 @@ internal sealed partial class CloseDeclarations(
             return;
         }
 
+        if(table is null && TypeClasses.IsPrimitive(key.Owner) && key.Owner is MemberType primitive)
+        {
+            var host = new MemberTable(primitive, null, [], [], [], []);
+            declarations.Add(primitive, new ClosedType(primitive, primitive, host, [], []) { Companion = true });
+        }
+
         pending.Enqueue(signature);
     }
 

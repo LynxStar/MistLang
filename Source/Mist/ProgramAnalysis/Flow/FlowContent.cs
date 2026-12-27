@@ -272,6 +272,7 @@ internal sealed partial class FlowContent
         yield return new MemberRun(call, method is null ? RunKind.Indirect : RunKind.Call, method, receiver,
             Bind(parameters, call.Arguments, targets, call.WrittenRef, call.EmptySpreads))
         {
+            Query = QueriedLambdas.Of(call).Any(),
             Association = ClrCatch.IsKeyTable(method),
             Context = [.. call.ContextTypes.Select(Close)],
             RelocationLength = BorrowedElements.IsRelocation(method) && owner is ConstructedType array ? array.TypeArguments[1] : null,

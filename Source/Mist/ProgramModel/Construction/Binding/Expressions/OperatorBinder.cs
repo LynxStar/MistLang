@@ -376,6 +376,11 @@ internal static partial class OperatorBinder
         Storm.Runtime.SyntaxNode node, IMistType numeric, Expression left, BinaryOperatorKind op, Expression right,
         BindingContext ctx, BuilderContext context)
     {
+        return StandardCall(node, "ResultArithmetic", CheckedName(op, numeric), [left, right], ctx, context);
+    }
+
+    internal static string CheckedName(BinaryOperatorKind op, IMistType numeric)
+    {
         var verb = op switch
         {
             BinaryOperatorKind.Add => "AddChecked",
@@ -385,7 +390,7 @@ internal static partial class OperatorBinder
             _ => "RemainderChecked",
         };
 
-        return StandardCall(node, "ResultArithmetic", verb + HelperSuffix(numeric), [left, right], ctx, context);
+        return verb + HelperSuffix(numeric);
     }
 
     private static string HelperSuffix(IMistType numeric)

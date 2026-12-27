@@ -55,6 +55,8 @@ internal sealed record MemberRun(object Site, RunKind Kind, object? Member, RunR
 
     public IMistType? RelocationLength { get; init; }
 
+    public bool Query { get; init; }
+
     public bool Association { get; init; }
 
     public bool Conditional { get; init; }

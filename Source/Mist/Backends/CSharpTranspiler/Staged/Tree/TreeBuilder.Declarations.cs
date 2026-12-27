@@ -37,7 +37,7 @@ internal sealed partial class TreeBuilder
                 ? Stored((CsNamed)signature.Owner, property.Name, keys.Select(key => new CsVariable(key)))
                 : new CsMember(receiver, property.Name);
             CsStatement action = body.SetterFor is null ? new CsReturn(storage) : new CsAssign(storage, new CsVariable(parameters[0]));
-            var access = representation.Layouts[key.Owner].Automatic.ContainsKey(property.Name) ? Accessibility.Internal : body.Modifiers.Accessibility;
+            var access = representation.Layouts[key.Owner].Automatic.ContainsKey(property.Name) || sharedCalls.Contains(key) ? Accessibility.Internal : body.Modifiers.Accessibility;
             return new CsMethod(access, signature, parameters, null, new CsBlock([action]), Getter: body.SetterFor is null && parameters.IsEmpty);
         }
 
@@ -116,7 +116,7 @@ internal sealed partial class TreeBuilder
         var signature = new CsSignature(owner, owner.Name, null, false, [type]);
         var value = new CsLocal("value", type, false);
         var body = new CsBlock([new CsAssign(new CsMember(new CsThis(), field), new CsVariable(value))]);
-        return new CsMethod(Accessibility.Private, signature, [value], null, body);
+        return new CsMethod(Accessibility.Internal, signature, [value], null, body);
     }
 
     private static CsMethod CopyMethod(CsSignature signature)

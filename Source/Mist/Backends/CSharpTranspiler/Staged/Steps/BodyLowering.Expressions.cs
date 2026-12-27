@@ -325,6 +325,16 @@ internal sealed partial class BodyLowering
             evaluated.Add(Snapshot(Unwrapped(value, operand)));
         }
 
+        if(facts.Content.Of(binary).Value is ValueAction.CheckedClone action)
+        {
+            return CheckedClone(binary, type, action, evaluated);
+        }
+
+        if(ResultTypes.Of(type) is not null)
+        {
+            throw new UnsupportedConstructException("fallible primitive operator without a checked implementation");
+        }
+
         return Wrapped(binary, type, result => new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind,
             evaluated[0], evaluated[1], result));
     }

@@ -12,7 +12,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    internal sealed record StepScope(IMistType Result, List<LoweredLocal> Bindings, bool Varying = false, Action? OnClosedTest = null, bool Entry = false, LoanSubject? Loan = null)
+    internal sealed record StepScope(IMistType Result, List<LoweredLocal> Bindings, bool Varying = false, Action? OnClosedTest = null, bool Entry = false, LoanSubject? Loan = null, bool Quoted = false)
     {
         public (Operand Value, bool Closed) Evaluate(Func<StepScope, Operand> test)
         {

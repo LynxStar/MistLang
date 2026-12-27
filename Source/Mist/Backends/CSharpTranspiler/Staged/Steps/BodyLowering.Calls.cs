@@ -47,9 +47,10 @@ internal sealed partial class BodyLowering
             return new Invoke(invocation, localTarget, Inputs(frame, plan, null), TypeOf(invocation));
         }
 
-        if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && TypeClasses.MemberwiseCopy(TypeOf(original)))
+        if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && TypeClasses.MemberwiseCopy(TypeOf(original))
+            && !ProgramFacts.CloneParts(TypeOf(original), facts.Clones).Any())
         {
-            return CopyValue(invocation, Snapshot(Value(frame, original)), callee, []);
+            return new Clone(invocation, Snapshot(Value(frame, original)));
         }
 
         if(callee is { ClrReceiver: not null, SequenceLengthOperation: SequenceLengthOperation.Preserved, Name: "AsSpan" }

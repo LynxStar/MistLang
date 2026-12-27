@@ -64,7 +64,8 @@ internal sealed record Representation(
         foreach(var item in program.Declarations)
         {
             var declaration = item.Declaration;
-            var name = item.Type is ConstructedType || declaration.DeclaringType is not null ? unique(declaration.Name) : declaration.Name;
+            var entry = program.Entry is { Declaration.IsTopLevelProgram: true } main && main.Owner == item.Type;
+            var name = entry || item.Type is ConstructedType || declaration.DeclaringType is not null ? unique(declaration.Name) : declaration.Name;
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
             if(declaration is EnumType enumeration)
             {

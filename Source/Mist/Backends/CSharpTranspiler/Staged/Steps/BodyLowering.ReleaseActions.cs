@@ -8,6 +8,11 @@ internal sealed partial class BodyLowering
 {
     private Release Ending(StepScope frame, object origin, Place place)
     {
+        if(Facts.ProgramFacts.EndsElements(TypeClasses.Unaliased(place.Type), facts.Clones))
+        {
+            return new Release(origin, place) { EndsElements = true };
+        }
+
         return new Release(origin, place, Scope(origin, () =>
         {
             if(place is LocalPlace || ClassOf(place.Type) == TypeClass.Value)
@@ -28,11 +33,6 @@ internal sealed partial class BodyLowering
     private void EndSteps(StepScope frame, object origin, Operand held, bool routine)
     {
         var type = TypeClasses.Unaliased(held.Type);
-        if(Facts.ProgramFacts.EndsElements(type, facts.Clones))
-        {
-            throw new UnsupportedConstructException($"release of owned elements in {type.Name}");
-        }
-
         var ending = duties.Ending(type);
         switch(ending)
         {

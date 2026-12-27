@@ -228,6 +228,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Return result => new CsReturn(result.Value is null ? null : Value(result.Value)),
             DelegateConstruction chain => new CsDelegation(representation.Signatures[chain.Target], Arguments(chain.Arguments)),
             OnExit held => new CsTry(Block(held.During, blocks), Block(held.Cleanup, blocks)),
+            Release { EndsElements: true } release => new CsReleaseElements(Value(release.Target)),
             Release release => Block(release.Action, blocks),
             Suspend { Result: null } wait => new CsEvaluate(Wait(wait.Work, blocks)),
             Suspend { Result: { } result } wait => new CsDeclarationStatement(Local(result), Wait(wait.Work, blocks)),

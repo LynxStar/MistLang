@@ -39,7 +39,7 @@ internal sealed partial class TreeBuilder
         foreach(var (index, part) in parts.Index())
         {
             var location = whole ? Address(source, value, optional, part, index)
-                : Defaultability.ClosingComparer.Equals(part, source.Type) ? value : Missing(representation.Types[part]);
+                : Defaultability.ClosingComparer.Equals(part, source.Type) ? value : CsReference.Missing(representation.Types[part]);
             yield return new CsReference(location, ArgumentPassing.Reference);
         }
     }
@@ -58,17 +58,6 @@ internal sealed partial class TreeBuilder
 
         var type = representation.Types[part];
         var payload = new CsMember(value, "Payload");
-        return new CsChoose(new CsIs(payload, type), UnsafeCall("Unbox", type, [payload]), Missing(type));
-    }
-
-    private static CsExpression Missing(CsType type)
-    {
-        return UnsafeCall("NullRef", type, []);
-    }
-
-    private static CsCall UnsafeCall(string name, CsType type, ImmutableArray<CsExpression> arguments)
-    {
-        var runtime = new CsTypeName(new CsNamed("System.Runtime.CompilerServices", "Unsafe"));
-        return new CsCall(new CsMember(runtime, name) { TypeArguments = [type] }, arguments);
+        return new CsChoose(new CsIs(payload, type), CsReference.Unbox(type, payload), CsReference.Missing(type));
     }
 }

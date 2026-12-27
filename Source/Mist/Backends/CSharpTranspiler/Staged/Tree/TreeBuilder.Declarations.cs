@@ -2,8 +2,8 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Types;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
@@ -57,7 +57,7 @@ internal sealed partial class TreeBuilder
     {
         var parameters = Parameters(forward.Slot);
         var target = new CsMember(new CsThis(), forward.Target.Name);
-        CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.SelectMany(parameter => parameter.Loans.Prepend(parameter)).Select(parameter => Argument(new CsVariable(parameter), parameter.Passing))]);
+        CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.SelectMany(parameter => parameter.Expanded).Select(parameter => Argument(new CsVariable(parameter), parameter.Passing))]);
         if(forward.Target.Async && !forward.Slot.Async)
         {
             value = TaskStorage.Complete(value);

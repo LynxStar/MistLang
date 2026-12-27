@@ -12,6 +12,7 @@ internal static class TreeWalk
             CsBlock block => block.Statements.SelectMany(Expressions),
             CsDeclarationStatement declare => Visit(declare.Initial),
             CsAssign assign => Visit(assign.Target).Concat(Visit(assign.Value)),
+            CsReleaseElements release => Visit(release.Array),
             CsEvaluate evaluate => Visit(evaluate.Value),
             CsIf branch => Visit(branch.Condition).Concat(Expressions(branch.Then)).Concat(Expressions(branch.Else)),
             CsWhile loop => Visit(loop.Condition).Concat(Expressions(loop.Body)),

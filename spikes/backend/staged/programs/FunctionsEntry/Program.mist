@@ -4,4 +4,3 @@ namespace FunctionsEntry;
 
 var n = 7;
 Console.WriteLine($"top {n} {args.Length}");
-return 0;

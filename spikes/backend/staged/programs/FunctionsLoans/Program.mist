@@ -39,6 +39,8 @@ public class Program
         var reader = new Next();
         Console.WriteLine(Forward(reader, held, ref n));
         Console.WriteLine(Forward(reader, held, ref n));
+        Counter | string stored = new Counter();
+        Console.WriteLine($"{Visit(stored)} {Visit(stored)}");
         var x = new Counter();
         Console.WriteLine($"{Visit(x)} {Visit(x)} {x.Value} {n}");
     }

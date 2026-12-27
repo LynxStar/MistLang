@@ -121,7 +121,7 @@ internal sealed class SourcePrinter
 
     private string Parameters(IEnumerable<CsLocal> parameters)
     {
-        return string.Join(", ", parameters.SelectMany(local => local.Loans.Prepend(local)).Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
+        return string.Join(", ", parameters.SelectMany(local => local.Expanded).Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
     }
 
     private static string Prefix(ArgumentPassing passing)
@@ -224,7 +224,7 @@ internal sealed class SourcePrinter
                     var initial = declaration.Initial is null ? "" : $" = {(prefix.Length == 0 ? "" : "ref ")}{Top(declaration.Initial)}";
                     if(prefix.Length != 0 && declaration.Initial is null)
                     {
-                        initial = $" = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<{Type(local.Type)}>()";
+                        initial = $" = ref {Expression(CsReference.Missing(local.Type))}";
                     }
 
                     Line($"{(local.Scoped ? "scoped " : "")}{prefix}{Type(local.Type)} {Name(local)}{initial};");
@@ -232,6 +232,8 @@ internal sealed class SourcePrinter
                 case CsAssign write:
                     Line($"{Expression(write.Target)} = {Expression(write.Value)};");
                     break;
+                case CsReleaseElements:
+                    throw new UnsupportedConstructException("release of owned array elements");
                 case CsEvaluate evaluate:
                     Line($"{Top(evaluate.Value)};");
                     break;

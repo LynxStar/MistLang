@@ -62,6 +62,8 @@ internal sealed class Release(object origin, Place target, LoweredBlock? action 
 {
     public Place Target { get; } = target;
 
+    public bool EndsElements { get; init; }
+
     public LoweredBlock Action { get; } = action ?? new LoweredBlock(origin);
 }
 

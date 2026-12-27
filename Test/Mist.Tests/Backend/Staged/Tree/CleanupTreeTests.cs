@@ -56,11 +56,17 @@ public sealed class CleanupTreeTests
         var tree = Builder().Block(Block(region), blocks: true);
 
         var guarded = Assert.IsType<CsTry>(Assert.Single(tree.Statements));
-        Assert.True(guarded.Finally.Statements is [CsEvaluate { Value: CsCall { Target: CsMember
+        Assert.True(guarded.Finally.Statements is [CsEvaluate
         {
-            Name: "GetResult",
-            Receiver: CsCall { Target: CsMember { Name: "GetAwaiter", Receiver: CsVariable { Local.Hint: "held" } } },
-        } } }]);
+            Value: CsCall
+            {
+                Target: CsMember
+                {
+                    Name: "GetResult",
+                    Receiver: CsCall { Target: CsMember { Name: "GetAwaiter", Receiver: CsVariable { Local.Hint: "held" } } },
+                }
+            }
+        }]);
     }
 
     [Fact]

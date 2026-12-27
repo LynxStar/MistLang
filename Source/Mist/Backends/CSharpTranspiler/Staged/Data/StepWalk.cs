@@ -88,7 +88,7 @@ internal static class StepWalk
 
                 case Release release:
                     var action = child(release.Action);
-                    return rewrite is null ? release : new Release(release.Origin!, release.Target, action);
+                    return rewrite is null ? release : new Release(release.Origin!, release.Target, action) { EndsElements = release.EndsElements };
 
                 default:
                     return rewrite is null ? step : rewrite(step);

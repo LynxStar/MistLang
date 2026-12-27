@@ -73,6 +73,8 @@ internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {
     public ImmutableArray<CsLocal> Loans { get; init; } = [];
 
+    public IEnumerable<CsLocal> Expanded => Loans.Prepend(this);
+
     public Held Storage { get; init; }
 
     public bool Scoped { get; init; }
@@ -93,6 +95,8 @@ internal sealed record CsBlock(ImmutableArray<CsStatement> Statements) : CsState
 internal sealed record CsDeclarationStatement(CsLocal Local, CsExpression? Initial) : CsStatement;
 
 internal sealed record CsAssign(CsExpression Target, CsExpression Value) : CsStatement;
+
+internal sealed record CsReleaseElements(CsExpression Array) : CsStatement;
 
 internal sealed record CsEvaluate(CsExpression Value) : CsStatement;
 
@@ -161,7 +165,24 @@ internal sealed record CsCast(CsType Type, CsExpression Value, bool Checked = fa
     }
 }
 
-internal sealed record CsReference(CsExpression Value, ArgumentPassing Passing) : CsExpression;
+internal sealed record CsReference(CsExpression Value, ArgumentPassing Passing) : CsExpression
+{
+    public static CsExpression Unbox(CsType type, CsExpression value)
+    {
+        return UnsafeCall("Unbox", type, [value]);
+    }
+
+    public static CsExpression Missing(CsType type)
+    {
+        return UnsafeCall("NullRef", type, []);
+    }
+
+    private static CsCall UnsafeCall(string name, CsType type, ImmutableArray<CsExpression> arguments)
+    {
+        var runtime = new CsTypeName(new CsNamed("System.Runtime.CompilerServices", "Unsafe"));
+        return new CsCall(new CsMember(runtime, name) { TypeArguments = [type] }, arguments);
+    }
+}
 
 internal sealed record CsUnary(CsUnaryKind Kind, CsExpression Value) : CsExpression;
 

@@ -83,6 +83,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         {
             StepWalk.Visit(body, new Scope([.. entering], []), Visit, Enter);
         }
+
         foreach(var function in StepWalk.Functions(body))
         {
             _ = Survey(function.Block, function.Parameters.Concat(function.Captures));

@@ -11,7 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 internal sealed class DeclarationAccess(ClosedProgram program)
 {
     private readonly ImmutableHashSet<MethodKey> sharedCalls = [.. SeparateBodies(program).SelectMany(member => member.Body.References.Calls)];
-    private readonly ImmutableDictionary<(MemberType?, string), bool> copied = CopiedStorage(program);
+    private readonly ImmutableHashSet<(MemberType?, string)> shared = SharedStorage(program);
+    public ImmutableDictionary<Field, string> Transfers { get; } = TransfersOf(program);
 
     public static Accessibility Type(ClosedType type)
     {
@@ -40,13 +41,12 @@ internal sealed class DeclarationAccess(ClosedProgram program)
     public FieldLayout Storage(ClosedType type, ClosedField field)
     {
         var member = field.Declaration;
-        var access = Member(type.Type, member.Modifiers.Accessibility, copied.ContainsKey((member.DeclaringType, member.Name)));
-        var readOnly = (TypeLayout.ReadonlyType(type.Declaration) && !member.Modifiers.IsStatic)
-            || (member.Modifiers.IsReadonly && !copied.GetValueOrDefault((member.DeclaringType, member.Name)));
+        var access = Member(type.Type, member.Modifiers.Accessibility, shared.Contains((member.DeclaringType, member.Name)));
+        var readOnly = (TypeLayout.ReadonlyType(type.Declaration) && !member.Modifiers.IsStatic) || member.Modifiers.IsReadonly;
         return new FieldLayout(Limit(access, type.Type, [field.Type]), readOnly);
     }
 
-    private static Accessibility Limit(Accessibility access, IMistType owner, IEnumerable<IMistType> types, bool extension = false)
+    public static Accessibility Limit(Accessibility access, IMistType owner, IEnumerable<IMistType> types, bool extension = false)
     {
         if(access is Accessibility.Public or Accessibility.Protected && (extension || ProgramFacts.TypeAccess(owner) == Accessibility.Public)
             && types.Any(type => ProgramFacts.TypeAccess(type) != Accessibility.Public))
@@ -57,41 +57,61 @@ internal sealed class DeclarationAccess(ClosedProgram program)
         return access;
     }
 
-    private static ImmutableDictionary<(MemberType?, string), bool> CopiedStorage(ClosedProgram program)
+    private static IEnumerable<Place> Places(LoweredBlock body)
     {
-        var seen = ImmutableDictionary.CreateBuilder<(MemberType?, string), bool>();
-        void visit(LoweredBlock body, bool custom)
+        foreach(var step in StepWalk.Statements(body))
         {
-            foreach(var step in StepWalk.Statements(body))
+            if(StepWalk.FunctionOf(StepWalk.OperationOf(step)) is { } function)
             {
-                if(StepWalk.FunctionOf(StepWalk.OperationOf(step)) is { } function)
+                foreach(var captured in Places(function.Block))
                 {
-                    visit(function.Block, custom);
+                    yield return captured;
                 }
+            }
 
-                foreach(var field in StepWalk.Operands(step).OfType<StaticPlace>().Select(place => place.Field).OfType<Field>())
-                {
-                    if(custom)
-                    {
-                        _ = seen.TryAdd((field.DeclaringType, field.Name), false);
-                    }
-                }
+            foreach(var place in StepWalk.Operands(step).OfType<Place>())
+            {
+                yield return place;
+            }
+        }
+    }
 
-                foreach(var place in StepWalk.Operands(step).OfType<MemberPlace>().Where(place => custom || place.Transfer))
+    private static ImmutableHashSet<(MemberType?, string)> SharedStorage(ClosedProgram program)
+    {
+        var seen = ImmutableHashSet.CreateBuilder<(MemberType?, string)>();
+        foreach(var place in SeparateBodies(program).SelectMany(member => Places(member.Body.Block)))
+        {
+            var field = place switch
+            {
+                StaticPlace item => item.Field,
+                MemberPlace { Transfer: false } item => item.Field,
+                _ => null,
+            };
+            if(field is not null)
+            {
+                _ = seen.Add((field.DeclaringType, field.Name));
+            }
+        }
+
+        return seen.ToImmutable();
+    }
+
+    private static ImmutableDictionary<Field, string> TransfersOf(ClosedProgram program)
+    {
+        var result = ImmutableDictionary.CreateBuilder<Field, string>();
+        foreach(var member in program.Declarations.SelectMany(type => type.Members))
+        {
+            foreach(var place in Places(member.Body.Block).OfType<MemberPlace>())
+            {
+                if(place is { Transfer: true, Field: { DeclaringType: ConcreteType owner } field }
+                    && Member(owner, field.Modifiers.Accessibility) is Accessibility.Private or Accessibility.Protected)
                 {
-                    var key = place.Field is { } field ? (field.DeclaringType, field.Name) : (place.Property!.DeclaringType, place.Property.Name);
-                    var writes = step is Store store && store.Target == place && place.Transfer;
-                    seen[key] = writes || (seen.TryGetValue(key, out var initialized) && initialized);
+                    result[field] = AccessorLayout.StorageName(owner, "__copy_" + field.Name);
                 }
             }
         }
 
-        foreach(var member in program.Declarations.SelectMany(type => type.Members))
-        {
-            visit(member.Body.Block, SeparateBody(member));
-        }
-
-        return seen.ToImmutable();
+        return result.ToImmutable();
     }
 
     private static IEnumerable<ClosedMember> SeparateBodies(ClosedProgram program)
@@ -105,5 +125,4 @@ internal sealed class DeclarationAccess(ClosedProgram program)
         return member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null }
             or { IsDerivedClone: true };
     }
-
 }

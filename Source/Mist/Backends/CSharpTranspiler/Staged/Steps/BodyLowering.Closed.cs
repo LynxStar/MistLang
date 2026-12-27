@@ -167,6 +167,11 @@ internal sealed partial class BodyLowering
                 break;
 
             case Clone clone:
+                if(clone.Target is { } target)
+                {
+                    _ = calls.Add(target);
+                }
+
                 CheckClosed(clone.Value);
                 break;
 

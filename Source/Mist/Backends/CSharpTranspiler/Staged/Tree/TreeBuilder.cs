@@ -125,13 +125,17 @@ internal sealed partial class TreeBuilder(Representation representation)
             Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
             !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type))
         {
-            Property = layout.Automatic.GetValueOrDefault(field.Declaration.Name),
+            Property = layout.Stored(field.Declaration),
         });
         var owner = (CsNamed)InstanceType(type.Type);
         var methods = type.Members.Where(member => member.Signature.Key.Declaration is not Constructor { Modifiers.IsStatic: true })
             .Select(member => (member.Signature.Key, Method: MethodOf(member, type.Overrides)))
             .Concat(type.Bodyless.Select(item => (item.Signature.Key, Method: SignatureOf(item))))
             .OrderBy(item => item.Key.DeclarationOrder).SelectMany(item => Surface(layout, item.Key, item.Method))
+            .Concat(fields.Where(field => field.Property is { Automatic: true, Storage: { } name } && name != field.Name)
+                .Select(field => StoredProperty(owner, field, field.Property!, field.Property!.Storage!)))
+            .Concat(type.Fields.Where(field => representation.Transfers.ContainsKey(field.Declaration))
+                .Select(field => TransferProperty(owner, layout, field)))
             .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
         if(layout.Default is { } initial)
         {
@@ -263,8 +267,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
             Store { Rebind: true } store => new CsAssign(Value(store.Target), new CsReference(Value(store.Value), ArgumentPassing.Reference)),
             Store store => Write(store),
-            Evaluate { Operation: Call { Target.Declaration: MemberBody { External: true, SetterFor: { } member } } setter } =>
-                new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
+            Evaluate { Operation: Call { Target.Declaration: MemberBody { SetterFor: { } member } } setter } when DirectAccess(setter) =>
+                new CsAssign(AccessorTarget(setter, member), Value(setter.Arguments[^1].Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then, blocks), branch.Otherwise is null ? null : Block(branch.Otherwise, blocks)),
             Loop { FinishOnFailure: true } loop => CompleteLoop(Block(loop.Body, blocks)),
@@ -313,6 +317,7 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         return operation switch
         {
+            Clone { Target: { } target } clone => new CsCall(Target(target, clone.Value), []),
             Clone clone when representation.Layouts[TypeClasses.Unaliased(clone.Type)].Copy is { } method =>
                 new CsCall(new CsMember(Value(clone.Value), method.Name), []),
             Copy copy => Value(copy.Value),
@@ -333,7 +338,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             RangeOffset offset => new CsCall(new CsMember(new CsMember(Value(offset.Range), offset.Start ? "Start" : "End"), "GetOffset"),
                 [Value(offset.Length)]),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
-            Call { Target.Declaration: MemberBody { External: true, Origin: Indexer indexer } } getter => ExternalAccess(getter, indexer),
+            Call { Target.Declaration: MemberBody { Origin: Indexer indexer } } getter when DirectAccess(getter) => AccessorTarget(getter, indexer),
             Call { Target.Declaration: { Modifiers.IsIntrinsic: true, Name: "Of" }, Arguments: [var input] } intrinsic
                 when TypeClasses.Is(intrinsic.Target.Owner, WellKnownTypes.Type) =>
                 new CsCall(new CsMember(Value(input.Value), "GetType"), []),
@@ -480,7 +485,12 @@ internal sealed partial class TreeBuilder(Representation representation)
             : throw new UnsupportedConstructException($"presence check on {operand.Type.Name}");
     }
 
-    private CsExpression ExternalAccess(Call call, object member)
+    private bool DirectAccess(Call call)
+    {
+        return representation.Signatures[call.Target] is { External: true } or { Contract: not null };
+    }
+
+    private CsExpression AccessorTarget(Call call, object member)
     {
         if(member is Indexer)
         {
@@ -530,14 +540,16 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalPlace place => Reference(place.Local),
             PayloadPlace payload => Optional(payload.Optional).Address(Value(payload.Optional)),
             MemberPlace { Member: LentPart part, Holder: LocalPlace source } => new CsVariable(Local(source.Local).Loans[part.Index]),
-            MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
+            MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), AccessorLayout.BackingName(property)),
             StaticPlace { Initializing: true } initial => new CsMember(new CsThis(), $"value_{initial.Property?.Name ?? initial.Field!.Name}"),
             StaticPlace { Keys.Count: > 0, Holder: { } holder } keyed =>
                 Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),
             StaticPlace { Member: ContextCell cell } place => ContextValue(cell, place),
-            StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName(representation.Types[owner]), property.Name),
+            StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName(representation.Types[owner]), AccessorLayout.BackingName(property)),
             MemberPlace { Member: PropertySubpattern sub } member => PropertyValue(member, sub.MemberName),
             MemberPlace { Holder.Type: AnonymousType, Field: { } field } member => PropertyValue(member, field.Name),
+            MemberPlace { Field: { } field, Transfer: true } member when representation.Transfers.TryGetValue(field, out var bridge) =>
+                new CsMember(Value(member.Holder), bridge),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Member: EnumMember member, Holder: { } owner } =>
                 new CsMember(new CsTypeName(representation.Types[owner]), member.Name),

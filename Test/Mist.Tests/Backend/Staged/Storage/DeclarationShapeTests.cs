@@ -1,0 +1,201 @@
+using System.Collections.Immutable;
+using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.Backends.CSharpTranspiler.Staged.Waits;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend.Staged.Storage;
+
+[Trait("Tier", "2")]
+public sealed class DeclarationShapeTests
+{
+    [Fact]
+    public void APrivateNestedDeclarationBelongsToItsClosedOwner()
+    {
+        var outer = HandBuiltModel.Class("Outer");
+        var nested = new ClassType("Secret", "Probe", null, outer, null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+
+        var result = Choose(Type(nested), Type(outer));
+
+        var name = Assert.IsType<CsNamed>(result.Types[nested]);
+        Assert.Equal(result.Types[outer], name.Parent);
+        Assert.Equal("Secret", name.Name);
+        Assert.Equal(Accessibility.Private, result.Layouts[nested].Access);
+    }
+
+    [Fact]
+    public void ProtectedStructMembersAndRestrictedSignaturesStayAssemblyLocal()
+    {
+        var type = HandBuiltModel.Struct("Token");
+        var hidden = HandBuiltModel.Class("Hidden");
+        hidden.Modifiers = new MemberModifiers { Accessibility = Accessibility.Internal };
+        var guard = new MemberModifiers { Accessibility = Accessibility.Protected };
+        var field = new Field("Next", type, default, guard) { DeclaringType = type };
+        var read = Member(type, new Method("Read", type, [], guard) { DeclaringType = type });
+        var leak = Member(type, new Method("Other", hidden, [], default) { DeclaringType = type });
+
+        var result = Choose(Type(type, [new ClosedField(field, type, null)], [read, leak]), Type(hidden));
+
+        Assert.Equal(Accessibility.Internal, result.Layouts[type].Fields[field].Access);
+        Assert.Equal(Accessibility.Internal, result.Signatures[read.Signature.Key].Access);
+        Assert.Equal(Accessibility.Internal, result.Signatures[leak.Signature.Key].Access);
+    }
+
+    [Fact]
+    public void ACopiedPropertyKeepsItsPrivateInitializationContractSeparateFromStorage()
+    {
+        var type = HandBuiltModel.Class("Receipt");
+        type.CloneSource = HandBuiltModel.Class("Bill");
+        var property = new Property("Cost", type, default)
+        {
+            DeclaringType = type,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true, IsInit = true, Accessibility = Accessibility.Private },
+        };
+        type.PropertiesList.Add(property);
+        var field = new Field("Cost", type, default, default) { DeclaringType = type };
+        var getter = new MemberBody(property, "Cost", type, default) { DeclaringType = type };
+        var closed = Type(type, [new ClosedField(field, type, null)]);
+        closed = closed with { Table = closed.Table with { Methods = [new MethodKey(getter, type, [])] } };
+
+        var layout = Choose(closed).Layouts[type];
+
+        var shape = Assert.IsType<AccessorLayout>(layout.Stored(field));
+        Assert.True(shape.Automatic);
+        Assert.True(shape.Init);
+        Assert.Equal(Accessibility.Private, shape.Set);
+        Assert.NotEqual(shape.Name, shape.Storage);
+    }
+
+    [Fact]
+    public void AnIndexerKeepsBracketAccessWhenItsMetadataNameIsTaken()
+    {
+        var type = HandBuiltModel.Class("Map");
+        var field = new Field("Item", type, default, default) { DeclaringType = type };
+        var index = new Indexer(type, [new Parameter("key", type)], default) { DeclaringType = type, Getter = new PropertyAccessor() };
+        var getter = new MemberBody(index, "GetItem", type, default, index.ParametersList) { DeclaringType = type };
+
+        var result = Choose(Type(type, [new ClosedField(field, type, null)], [Member(type, getter)]));
+
+        var shape = result.Layouts[type].Accessors[index];
+        Assert.True(shape.Indexed);
+        Assert.NotNull(shape.IndexerName);
+        Assert.NotEqual("Item", shape.IndexerName);
+    }
+
+    [Fact]
+    public void AnAbstractPropertyHasOneImplementationForBothAccessors()
+    {
+        var contract = new AbstractType("Reading", "Probe", null, null, null);
+        var owner = HandBuiltModel.Class("Meter");
+        var property = new Property("Value", owner, default)
+        {
+            DeclaringType = contract,
+            Getter = new PropertyAccessor(),
+            Setter = new PropertyAccessor(),
+        };
+        var read = Member(contract, MemberBody.Getter(property, contract).Declaration).Signature;
+        var write = Member(contract, MemberBody.Setter(property, contract, owner).Declaration).Signature;
+        var slots = Type(contract) with { Signatures = [new SignatureOnly(read, null), new SignatureOnly(write, null)] };
+        var get = Member(owner, new Method("Read", owner, [], default) { DeclaringType = owner });
+        var set = Member(owner, new Method("Write", owner, [new Parameter("value", owner)], default) { DeclaringType = owner });
+        var type = Type(owner, members: [get, set]);
+        type = type with
+        {
+            Table = type.Table with { Bindings = [new SlotBinding(read.Key, get.Signature.Key), new SlotBinding(write.Key, set.Signature.Key)] },
+        };
+
+        var result = Choose(slots, type);
+
+        var bridge = Assert.Single(result.Layouts[owner].Forwarders);
+        Assert.Equal(result.Signatures[get.Signature.Key], bridge.Target);
+        Assert.Equal(result.Signatures[set.Signature.Key], bridge.Setter);
+    }
+
+    [Fact]
+    public void OperatorSignaturesRequireTheClosedOwnerAsAnOperandOrConversionEndpoint()
+    {
+        var owner = HandBuiltModel.Struct("Distance");
+        var other = HandBuiltModel.Struct("Length");
+        var add = new Operator(OperatorKind.Plus, owner, [new Parameter("x", owner), new Parameter("y", other)],
+            new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var sum = Member(owner, add);
+        var cast = Member(owner, HandBuiltModel.Conversion(owner, owner, other, isImplicit: false));
+
+        var result = Choose(Type(owner, members: [sum, cast]), Type(other));
+
+        var operators = result.Layouts[owner].Operators;
+        Assert.Equal("+", operators[sum.Signature.Key].Symbol);
+        Assert.False(operators[cast.Signature.Key].Implicit);
+    }
+
+    [Fact]
+    public void APublicExtensionExposesBothItsCarrierAndItsDeclaredName()
+    {
+        var target = HandBuiltModel.Class("Item");
+        var carrier = HandBuiltModel.Class("Extensions");
+        carrier.Modifiers = new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Internal };
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { Receiver = new LocalVariable("self", target) };
+        var method = new Method("Echo", target, [], default) { DeclaringBlock = block };
+        var member = Member(carrier, method, [target]);
+
+        var result = Choose(Type(carrier, members: [member]), Type(target));
+
+        Assert.Equal(Accessibility.Public, result.Layouts[carrier].Access);
+        var signature = result.Signatures[member.Signature.Key];
+        Assert.True(signature.Extension);
+        Assert.Equal("Echo", signature.Name);
+    }
+
+    [Fact]
+    public void AReachedCloneOverridesTheNearestDemandedBaseSlot()
+    {
+        var parent = HandBuiltModel.OwnedClass("Base");
+        var child = HandBuiltModel.OwnedClass("Derived", parent);
+        var root = Type(parent, members: [Clone(parent)]);
+        var derived = Type(child, members: [Clone(child)]);
+        derived = derived with { Table = derived.Table with { Base = root.Table } };
+
+        var result = Choose(derived, root);
+
+        Assert.True(result.Layouts[parent].CloneVirtual);
+        Assert.True(result.Layouts[child].CloneOverride);
+        Assert.Equal(result.Types[child], result.Signatures[derived.Members[0].Signature.Key].Result);
+    }
+
+    private static ClosedMember Clone(ClassType owner)
+    {
+        owner.DerivedClone = new Method("Clone", owner, [], default) { DeclaringType = owner, IsDerivedClone = true };
+        return Member(owner, owner.DerivedClone);
+    }
+
+    private static ClosedMember Member(MemberType owner, Method method, ImmutableArray<IMistType>? parameters = null)
+    {
+        var key = new MethodKey(method, owner, []);
+        var signature = new ClosedSignature(key, TypeSubstitution.Empty, method.ReturnType,
+            parameters ?? [.. method.ParametersList.Select(item => item.Type)], null);
+        return new ClosedMember(signature, new LoweredBody(method, [], null, new LoweredBlock(null), new BodyReferences([], [], [])));
+    }
+
+    private static ClosedType Type(MemberType owner, ImmutableArray<ClosedField> fields = default, ImmutableArray<ClosedMember> members = default)
+    {
+        var table = new MemberTable(owner, null, fields.IsDefault ? [] : fields, [], [], []);
+        return new ClosedType(owner, owner, table, members.IsDefault ? [] : members, []);
+    }
+
+    private static Representation Choose(params ClosedType[] declarations)
+    {
+        var program = new ClosedProgram(null, [.. declarations], [.. declarations.Select(item => item.Type)], []);
+        return Representation.Choose(new AnalyzedProgram(program, [], []));
+    }
+}

@@ -214,6 +214,11 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
             case Clone clone:
                 Operand(clone.Value, Use.Value, site);
+                if(clone.Target is { } copyTarget)
+                {
+                    Target(copyTarget, clone.Value, $"{name} in {site}");
+                }
+
                 break;
 
             case Test test:

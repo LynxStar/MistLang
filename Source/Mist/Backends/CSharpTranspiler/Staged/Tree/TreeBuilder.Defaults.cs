@@ -20,7 +20,7 @@ internal sealed partial class TreeBuilder
         var signature = new CsSignature(owner, owner.Name, null, false,
             [.. Enumerable.Repeat(DefaultTag, shape.Tags), .. shape.Fields.Select(name => storage[name].Type)]);
         var parameters = Parameters(signature);
-        var writes = shape.Fields.Select((name, index) => new CsAssign(new CsMember(new CsThis(), name), new CsVariable(parameters[index + shape.Tags])));
+        var writes = shape.Fields.Select((name, index) => new CsAssign(new CsMember(new CsThis(), storage[name].Property?.Storage ?? name), new CsVariable(parameters[index + shape.Tags])));
         return new CsMethod(Accessibility.Internal, signature, parameters, null, new CsBlock([.. writes]));
     }
 }

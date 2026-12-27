@@ -8,11 +8,11 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
 internal static class SignatureModifiers
 {
-    public static bool ReadonlyReceiver(MethodKey key, bool inferred)
+    public static bool ReadonlyReceiver(MethodKey key, Func<Method, bool>? inferred)
     {
         return TypeClasses.Declaration(key.Owner) is StructType owner && !TypeLayout.ReadonlyType(owner)
             && key.Declaration is not Constructor && !key.Declaration.Modifiers.IsStatic
-            && key.Declaration.DeclaringBlock is null && inferred;
+            && key.Declaration.DeclaringBlock is null && (inferred?.Invoke(key.Declaration) ?? key.Declaration.Modifiers.IsReadonly);
     }
 
     public static bool Collection(ClosedSignature signature)

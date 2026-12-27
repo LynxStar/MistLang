@@ -161,6 +161,8 @@ internal sealed class Convert(object? origin, ConvertKind kind, Operand value, I
 
 internal sealed class Clone(object? origin, Operand value) : Operation(origin, value.Type)
 {
+    public MethodKey? Target { get; init; }
+
     public Operand Value { get; } = value;
 }
 

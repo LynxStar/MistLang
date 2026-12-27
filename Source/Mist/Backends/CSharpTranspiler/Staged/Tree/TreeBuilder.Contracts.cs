@@ -9,6 +9,17 @@ internal sealed partial class TreeBuilder
     {
         var method = Forward(forward);
         var slot = forward.Slot;
+        if(slot.Contract is { } contractSlot)
+        {
+            yield return PropertyMethod(method, contractSlot with
+            {
+                Setter = contractSlot.WriteOnly ? forward.Target : forward.Setter,
+                IndexerName = null,
+                Attributes = [],
+            });
+            yield break;
+        }
+
         if(slot.Owner is not CsConstructed { Definition.Namespace: "System.Collections.Generic" } contract)
         {
             yield return method;

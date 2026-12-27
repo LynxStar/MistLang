@@ -45,7 +45,7 @@ internal sealed record CsDeclaration(
 
 internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial)
 {
-    public AutomaticProperty? Property { get; init; }
+    public AccessorLayout? Property { get; init; }
 
     public int? Offset { get; init; }
 }
@@ -57,6 +57,8 @@ internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bo
     public Accessibility Access { get; init; }
 
     public bool Readonly { get; init; }
+
+    public AccessorLayout? Contract { get; init; }
 
     public bool Extension { get; init; }
 
@@ -88,6 +90,8 @@ internal sealed record CsMethod(
     public CsBinaryKind? BinaryOperator { get; init; }
 
     public bool Complement { get; init; }
+
+    public AccessorLayout? Accessors { get; init; }
 
     public CsBlock? Setter { get; init; }
 

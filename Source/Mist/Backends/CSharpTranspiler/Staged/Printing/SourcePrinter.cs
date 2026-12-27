@@ -116,9 +116,16 @@ internal sealed class SourcePrinter
             var head = $"{Access(field.Access)} {storage}{Type(field.Type)} {Identifier(field.Name)}";
             if(field.Property is { } property)
             {
-                Attributes(property.Attributes);
-                var accessors = property.PublicSetter ? "{ get; set; }" : "{ get; internal set; }";
-                Line($"{head} {accessors}{(field.Initial is null ? "" : initial + ";")}");
+                if(property.Storage != field.Name)
+                {
+                    Line($"internal {storage}{Type(field.Type)} {Identifier(property.Storage!)}{initial};");
+                }
+                else
+                {
+                    Attributes(property.Attributes);
+                    var suffix = field.Initial is null ? "" : initial + ";";
+                    Line($"{head} {{ {Modifier(property.Get)}get; {Setter(property)}; }}{suffix}");
+                }
             }
             else
             {
@@ -183,6 +190,16 @@ internal sealed class SourcePrinter
         }
     }
 
+    private static string Modifier(Accessibility? access)
+    {
+        return access is { } value ? Access(value) + " " : "";
+    }
+
+    private static string Setter(AccessorLayout? property)
+    {
+        return Modifier(property?.Set) + (property?.Init == true ? "init" : "set");
+    }
+
     private void Method(CsMethod method)
     {
         used.UnionWith(scope.ReceiverRoots(method));
@@ -199,7 +216,16 @@ internal sealed class SourcePrinter
         var access = method.Implements is null ? Access(method.Access) + " " : "";
         var resultPrefix = ResultPrefix(signature.RefResult, signature.ReadonlyResult);
         var head = signature.Result is null ? Identifier(((CsNamed)signature.Owner).Name) : $"{resultPrefix}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
-        if(method.Operator is { } op)
+        if(method.Accessors is { Indexed: true } indexer)
+        {
+            if(indexer.IndexerName is { } name)
+            {
+                Line($"[global::System.Runtime.CompilerServices.IndexerName(\"{name}\")]");
+            }
+
+            head = $"{resultPrefix}{Type(signature.Result!)} {qualifier}this[{parameters}]";
+        }
+        else if(method.Operator is { } op)
         {
             head = op.Symbol is { } symbol ? $"{Type(signature.Result!)} operator {symbol}"
                 : $"{(op.Implicit ? "implicit" : "explicit")} operator {Type(signature.Result!)}";
@@ -217,11 +243,14 @@ internal sealed class SourcePrinter
             head = $"implicit operator {Type(signature.Result!)}";
         }
 
-        var declaration = $"{access}{(method.Virtual ? "virtual " : "")}{(method.Sealed ? "sealed " : "")}{(signature.Readonly ? "readonly " : "")}{(method.Override ? "override " : "")}{(signature.Static ? "static " : "")}{(signature.Async && !method.Bodyless ? "async " : "")}{head}";
+        var readOnlyGetter = signature.Readonly && method.Setter is not null;
+        var declaration = $"{access}{(method.Virtual ? "virtual " : "")}{(method.Sealed ? "sealed " : "")}{(signature.Readonly && !readOnlyGetter ? "readonly " : "")}{(method.Override ? "override " : "")}{(signature.Static ? "static " : "")}{(signature.Async && !method.Bodyless ? "async " : "")}{head}";
         if(method.Bodyless)
         {
             var initial = method.Initial is null ? "" : $" = {Expression(method.Initial)};";
-            Line(method.Getter ? $"{declaration} {{ get; }}{initial}" : $"{declaration}({parameters});");
+            var get = method.Accessors?.WriteOnly == true ? "" : "get; ";
+            var set = method.Accessors?.HasSetter == true ? Setter(method.Accessors) + "; " : "";
+            Line(method.Getter ? $"{declaration} {{ {get}{set}}}{initial}" : $"{declaration}({parameters});");
             return;
         }
 
@@ -230,11 +259,15 @@ internal sealed class SourcePrinter
             Line(declaration);
             Braced(inner =>
             {
-                inner.Line("get");
-                inner.Block(method.Body);
+                if(method.Accessors?.WriteOnly != true)
+                {
+                    inner.Line($"{Modifier(method.Accessors?.Get)}{(readOnlyGetter ? "readonly " : "")}get");
+                    inner.Block(method.Body);
+                }
+
                 if(method.Setter is { } setter)
                 {
-                    inner.Line("set");
+                    inner.Line(Setter(method.Accessors));
                     inner.Block(setter);
                 }
             });

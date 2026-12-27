@@ -36,9 +36,10 @@ internal sealed partial class TreeBuilder
             var keys = parameters.Skip(body.SetterFor is null ? 0 : 1);
             var storage = signature.Static && keys.Any()
                 ? Stored((CsNamed)signature.Owner, property.Name, keys.Select(key => new CsVariable(key)))
-                : new CsMember(receiver, property.Name);
-            CsStatement action = body.SetterFor is null ? new CsReturn(storage) : new CsAssign(storage, new CsVariable(parameters[0]));
-            var access = representation.Layouts[key.Owner].Automatic.ContainsKey(property.Name) ? Accessibility.Internal : signature.Access;
+                : new CsMember(receiver, AccessorLayout.BackingName(property));
+            CsStatement action = body.SetterFor is null ? new CsReturn(storage)
+                : new CsAssign(Initialize(storage, !signature.Static && representation.Layouts[key.Owner].Readonly), new CsVariable(parameters[0]));
+            var access = representation.Layouts[key.Owner].Accessors.ContainsKey(property) ? Accessibility.Internal : signature.Access;
             return new CsMethod(access, signature, parameters, null, new CsBlock([action]), Getter: body.SetterFor is null && parameters.IsEmpty);
         }
 
@@ -140,6 +141,31 @@ internal sealed partial class TreeBuilder
             var call = new CsCall(new CsMember(receiver, signature.Name), [.. method.Parameters.Select(local => new CsVariable(local))]);
             yield return method with { Operator = op, Body = new CsBlock([new CsReturn(call)]) };
             yield return method with { Access = Accessibility.Internal, Signature = signature with { Attributes = [] } };
+            yield break;
+        }
+
+        if(key.Declaration is MemberBody body && layout.Accessors.TryGetValue(body.SetterFor ?? body.Origin, out var shape))
+        {
+            if(method.Bodyless)
+            {
+                if((body.SetterFor is not null) == shape.WriteOnly)
+                {
+                    yield return PropertyMethod(method, shape);
+                }
+
+                yield break;
+            }
+
+            if((body.SetterFor is not null) == shape.WriteOnly && !shape.Automatic && key.Retained.IsEmpty && !key.Qualified)
+            {
+                yield return PropertyMethod(method, shape);
+                if(!shape.WriteOnly && !shape.Indexed && method.Signature.Name == shape.Name)
+                {
+                    yield break;
+                }
+            }
+
+            yield return method with { Access = Accessibility.Internal, Override = false, Sealed = false };
             yield break;
         }
 

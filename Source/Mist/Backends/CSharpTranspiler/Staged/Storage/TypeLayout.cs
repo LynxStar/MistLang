@@ -20,6 +20,8 @@ internal enum CsKind
 
 internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Getter)
 {
+    public CsSignature? Setter { get; init; }
+
     public (int Position, int Width)? Input { get; init; }
 
     public (int Position, int Width)? Output { get; init; }
@@ -28,8 +30,6 @@ internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Gett
 internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
 
 internal sealed record FieldLayout(Accessibility Access, bool Readonly);
-
-internal sealed record AutomaticProperty(bool PublicSetter, ImmutableArray<CsAttribute> Attributes);
 
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
@@ -47,7 +47,13 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
     public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
 
-    public ImmutableDictionary<string, AutomaticProperty> Automatic { get; init; } = ImmutableDictionary<string, AutomaticProperty>.Empty;
+    public ImmutableDictionary<object, AccessorLayout> Accessors { get; init; } = ImmutableDictionary<object, AccessorLayout>.Empty;
+
+    public AccessorLayout? Stored(Field field)
+    {
+        var property = field.DeclaringType?.PropertiesList.Find(item => item.Name == field.Name);
+        return property is null ? null : Accessors.GetValueOrDefault(property);
+    }
 
     public CsNamed? Instance { get; init; }
 
@@ -125,6 +131,23 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         }
     }
 
+    private static IEnumerable<Forwarder> CombineAccessors(IEnumerable<Forwarder> methods)
+    {
+        var all = methods.ToArray();
+        foreach(var method in all)
+        {
+            if(method.Slot.Contract is not { Setter: { } setter, WriteOnly: false } contract)
+            {
+                yield return method;
+            }
+            else if(method.Slot.Name != setter.Name)
+            {
+                var write = all.Single(item => item.Slot.Contract == contract && item.Slot.Name == setter.Name);
+                yield return method with { Setter = write.Target };
+            }
+        }
+    }
+
     public static bool Native(EnumDefinition? definition)
     {
         return definition is { NativeAllowed: true } && definition.Variants.All(variant => variant.Number is not null);
@@ -181,15 +204,11 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         }
 
         var member = (MemberType)type.Declaration;
-        var automatic = member.PropertiesList.Where(property => member is ClassType && property is
-        { Getter.IsAuto: true, Setter: null or { IsAuto: true }, Modifiers.IsStatic: false, Modifiers.Accessibility: Accessibility.Public });
-        return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable())
+        return new TypeLayout(kind, [.. bases], [.. CombineAccessors(forwards)], conversions.ToImmutable())
         {
             Regions = [.. PackedFacts.Regions(type.Type, represent)],
             Backing = ProgramFacts.Backing(type.Type)?.Name,
             Attributes = [.. member.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))],
-            Automatic = automatic.ToImmutableDictionary(property => property.Name, property => new AutomaticProperty(
-                property.Setter is { Accessibility: Accessibility.Public }, [.. property.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, represent))])),
         };
     }
 }

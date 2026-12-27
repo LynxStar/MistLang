@@ -12,7 +12,7 @@ internal sealed partial class TreeBuilder
         var fields = declaration.Fields.Where(field => field.Static || !members.ContainsKey(field.Name)).ToList();
         var methods = declaration.Methods.ToList();
         var initial = declaration.Fields.Where(field => members.ContainsKey(field.Name) && field.Initial is not null)
-            .Select(field => new CsAssign(new CsMember(new CsThis(), field.Name), field.Initial!)).ToArray();
+            .Select(field => new CsAssign(new CsMember(new CsThis(), field.Property?.Storage ?? field.Name), field.Initial!)).ToArray();
         for(var i = 0; i < methods.Count && initial.Length != 0; i++)
         {
             var method = methods[i];
@@ -46,6 +46,11 @@ internal sealed partial class TreeBuilder
             foreach(var component in region.Components)
             {
                 var field = declaration.Fields.First(field => field.Name == component.Name);
+                if(field.Property is { Storage: { } backing })
+                {
+                    field = field with { Name = backing, Access = Accessibility.Internal };
+                }
+
                 methods.Add(Component(declaration.Type, field, component, cell));
             }
 
@@ -156,7 +161,10 @@ internal sealed partial class TreeBuilder
             path.Push(name);
         }
 
-        return new CsAssign(Value(store.Target), Value(store.Value));
+        var initializes = store.Target is MemberPlace member && representation.Layouts.TryGetValue(TypeClasses.Unaliased(member.Holder.Type), out var target)
+            && (member.Property is not null ? target.Readonly : member is { Transfer: true, Field: { } field }
+                && !representation.Transfers.ContainsKey(field) && (target.Readonly || field.Modifiers.IsReadonly));
+        return new CsAssign(Initialize(Value(store.Target), initializes), Value(store.Value));
     }
 
     private static IEnumerable<CsMethod> PackedEquality(CsNamed owner, PackedRegionLayout region)

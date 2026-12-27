@@ -22,6 +22,8 @@ internal sealed record Representation(
 {
     public ImmutableDictionary<IMistType, CarrierLayout> Carriers { get; init; } = ImmutableDictionary<IMistType, CarrierLayout>.Empty;
 
+    public ImmutableDictionary<Field, string> Transfers { get; init; } = ImmutableDictionary<Field, string>.Empty;
+
     public CsNamed Context { get; init; } = new("", ClosingNames.Context);
 
     public CsNamed Text { get; init; } = new("", ClosingNames.Text);
@@ -241,8 +243,7 @@ internal sealed record Representation(
                 [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
             {
                 Access = external ? method.Modifiers.Accessibility : access.Method(signature),
-                Readonly = !external && TypeClasses.Declaration(key.Owner) is StructType && method is not Constructor && !method.Modifiers.IsStatic
-                    && SignatureModifiers.ReadonlyReceiver(key, readOnly?.Invoke(method) ?? method.Modifiers.IsReadonly),
+                Readonly = !external && SignatureModifiers.ReadonlyReceiver(key, readOnly),
                 Extension = extension,
                 Params = !external && SignatureModifiers.Collection(signature),
                 External = external,
@@ -280,6 +281,19 @@ internal sealed record Representation(
         }
 
         signatures = names.ToImmutable();
+        var accessors = program.Declarations.ToDictionary(type => type.Type, type => AccessorLayout.Choose(type, signatures, typeOf), Defaultability.ClosingComparer);
+        foreach(var type in program.Declarations.Where(type => type.Declaration is AbstractType))
+        {
+            foreach(var key in type.Bodyless.Select(item => item.Signature.Key))
+            {
+                if(key.Declaration is MemberBody body && accessors[type.Type].TryGetValue(body.SetterFor ?? body.Origin, out var contract))
+                {
+                    names[key] = signatures[key] with { Contract = contract };
+                }
+            }
+        }
+
+        signatures = names.ToImmutable();
         var slots = program.Declarations.SelectMany(type => type.Signatures).Select(item => item.Signature.Key)
             .OrderBy(key => key.DeclarationOrder).ToLookup(key => key.Owner, Defaultability.ClosingComparer);
         var defaults = DefaultConstructor.Uses(program);
@@ -291,6 +305,7 @@ internal sealed record Representation(
                     Access = type.Members.Any(member => signatures[member.Signature.Key] is { Extension: true, Access: Accessibility.Public })
                         ? Accessibility.Public : DeclarationAccess.Type(type),
                     Readonly = TypeLayout.ReadonlyType(type.Declaration),
+                    Accessors = accessors[type.Type],
                     Operators = OperatorLayout.Choose(type, signatures),
                     Fields = type.Fields.ToImmutableDictionary(field => field.Declaration, field => access.Storage(type, field)),
                     Default = DefaultConstructor.Choose(type, defaults[type.Type]),
@@ -309,6 +324,7 @@ internal sealed record Representation(
         return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures,
             functions.ToImmutableDictionary(functions.Comparer), layouts)
         {
+            Transfers = access.Transfers,
             Carriers = carriers.ToImmutableDictionary(carriers.Comparer),
             Context = closingNames.Claim("", ClosingNames.Context),
             Text = closingNames.Claim("", ClosingNames.Text),

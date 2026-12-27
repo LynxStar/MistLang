@@ -35,6 +35,11 @@ internal sealed partial class FlowContent
         switch(pattern)
         {
             case PropertyPattern property:
+                if(property.TypeTest is { } test)
+                {
+                    Project(test, subject);
+                }
+
                 foreach(var sub in property.Subpatterns)
                 {
                     subjects[sub] = subject;

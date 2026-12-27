@@ -46,17 +46,17 @@ internal sealed partial class BodyLowering
         ], null);
     }
 
-    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedOptional(TypeTestPattern typed, Operand subject, IMistType target)
+    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedComposite(
+        TypeTestPattern typed, Operand subject, IMistType target, MatchPlan match)
     {
-        var payload = TypeClasses.Payload(subject.Type)!;
-        if(typed.TestsAbsence || OptionalUnionIsUnit(target))
+        if(match.Absent)
         {
             return (Asked(typed, TestKind.IsAbsent, subject), null);
         }
 
-        if(Same(subject.Type, target))
+        if(match.Whole)
         {
-            if(typed.Binding is { } whole)
+            if(match.Binding is { } whole)
             {
                 Bind(whole, subject, typed);
             }
@@ -64,49 +64,16 @@ internal sealed partial class BodyLowering
             return (Answer(typed, true), null);
         }
 
-        List<(ConvertKind Kind, IMistType To)> narrows = [(ConvertKind.Unwrap, payload)];
-        if(ProgramFacts.Conversion(facts.Clones, payload, target) is ConvertKind.Retype or ConvertKind.Upcast)
+        if(match.Opens is not { } payload)
         {
-            var present = Asked(typed, TestKind.IsPresent, subject);
-            if(typed.Binding is { IsDiscard: false } binding)
-            {
-                Emit(new Branch(typed, present, Scope(typed, () => Bind(binding, Along(narrows, subject, typed), typed)), null));
-            }
-
-            return (present, narrows);
-        }
-
-        var test = WhenPresent(typed, subject, payload, opened =>
-        {
-            var (inner, further) = Tested(typed, opened, opened: true);
-            narrows.AddRange(further ?? []);
-            return inner;
-        });
-        return (test, narrows);
-    }
-
-    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedUnion(TypeTestPattern typed, Operand subject, IMistType target)
-    {
-        if(Same(subject.Type, target))
-        {
-            if(typed.Binding is { } whole)
-            {
-                Bind(whole, subject, typed);
-            }
-
-            return (Answer(typed, true), null);
-        }
-
-        var written = Close(typed.Constituent ?? typed.NarrowedType);
-        if(TypeClasses.Constituents(subject.Type).FirstOrDefault(part => Same(part, written)) is not { } constituent)
-        {
+            var written = Close(typed.Constituent ?? typed.NarrowedType);
             throw new UnsupportedConstructException($"pattern: type test through a union for {Describe(written)}, which is no constituent of it");
         }
 
-        var holds = Asked(typed, TestKind.Holds, subject, constituent);
-        if(OptionalUnionIsUnit(constituent))
+        var holds = match.Present ? Asked(typed, TestKind.IsPresent, subject) : Asked(typed, TestKind.Holds, subject, payload);
+        if(OptionalUnionIsUnit(payload))
         {
-            if(typed.Binding is { IsDiscard: false })
+            if(match.Binding is { IsDiscard: false })
             {
                 throw new UnsupportedConstructException("pattern: binding of the unit value a union holds");
             }
@@ -114,10 +81,10 @@ internal sealed partial class BodyLowering
             return (holds, null);
         }
 
-        List<(ConvertKind Kind, IMistType To)> narrows = [(ConvertKind.Take, constituent)];
-        if(ProgramFacts.Conversion(facts.Clones, constituent, target) is ConvertKind.Retype or ConvertKind.Upcast)
+        List<(ConvertKind Kind, IMistType To)> narrows = [(match.Extraction, payload)];
+        if(ProgramFacts.Conversion(facts.Clones, payload, target) is ConvertKind.Retype or ConvertKind.Upcast)
         {
-            if(typed.Binding is { IsDiscard: false } binding)
+            if(match.Binding is { IsDiscard: false } binding)
             {
                 Emit(new Branch(typed, holds, Scope(typed, () => Bind(binding, Along(narrows, subject, typed), typed)), null));
             }
@@ -130,7 +97,7 @@ internal sealed partial class BodyLowering
             () => holds,
             () =>
             {
-                var (inner, further) = Tested(typed, Hold(new Convert(typed, ConvertKind.Take, subject, constituent)), opened: true);
+                var (inner, further) = Tested(typed, Hold(new Convert(typed, match.Extraction, subject, payload)), opened: true);
                 narrows.AddRange(further ?? []);
                 return inner;
             },

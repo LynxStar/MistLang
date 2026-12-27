@@ -4,9 +4,11 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -158,5 +160,38 @@ public sealed class FlowOrderTests
         Assert.Equal([RoundPhase.Collect, RoundPhase.Move, RoundPhase.Current, RoundPhase.Body], order.Select(action => action.Phase));
         Assert.Equal([each.GetEnumerator, each.MoveNext, each.Current], order.Take(3).Select(action => action.Member!.Member));
         Assert.Same(item, order[2].Site);
+    }
+
+    [Fact]
+    public void OnlyTheMatchingPathBindsTheProjectedPayload()
+    {
+        var subject = Literal(type);
+        var variable = new LocalVariable("child", type);
+        var child = new TypeTestPattern(Node(), type, variable);
+        var tuple = new TuplePattern(Node(), [child], type, null, null);
+        var graph = FlowGraphBuilder.Build(new IsPatternExpression(Node(), subject, tuple, type));
+        var view = new FlowContent(graph);
+        var optional = new UnionType([type, new HandBuiltModel().Type("Void")]);
+        var success = view.Success(child, optional);
+        Assert.Equal(SubjectTest.Present, success.Test);
+        Assert.Same(type, success.Opens);
+        Assert.Equal(new SubjectPath(subject, 0), success.Path);
+        var edge = Assert.Single(graph.Blocks.SelectMany(block => block.Steps), step => step.Kind == FlowStepKind.Bind);
+        Assert.Same(Assert.Single(edge.Content(view).Writes), success.Binding);
+        Assert.Equal(WriteCondition.Match, success.Binding!.Condition);
+        Assert.Same(variable, success.Binding.Destination.Root.Binding);
+    }
+
+    [Fact]
+    public void UnionTestOpensOnlyTheNamedConstituent()
+    {
+        var other = Class("Other");
+        var union = new UnionType([type, other]);
+        var typed = new TypeTestPattern(Node(), type, null, type);
+        var view = View(new IsPatternExpression(Node(), Literal(union), typed, type));
+        var success = view.Success(typed, union);
+        Assert.Equal(SubjectTest.Constituent, success.Test);
+        Assert.Same(type, success.Opens);
+        Assert.Null(success.Binding);
     }
 }

@@ -160,14 +160,14 @@ internal sealed partial class BodyLowering
         switch(pattern)
         {
             case CatchAllPattern caught:
-                if(caught.Binding is { } binding)
+                if(facts.Content.Match(caught, subject.Type).Binding is { } binding)
                 {
                     Bind(binding, subject, pattern);
                 }
 
                 return Answer(pattern, true);
 
-            case ComparisonPattern comparison when Opens(subject) is { } payload:
+            case ComparisonPattern comparison when facts.Content.Match(comparison, subject.Type).Opens is { } payload:
                 return WhenPresent(pattern, subject, payload, opened => Compared(comparison, opened));
 
             case ComparisonPattern comparison:
@@ -271,14 +271,13 @@ internal sealed partial class BodyLowering
 
     private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject, bool opened = false)
     {
-        var target = Close(typed.NarrowedType);
+        var match = facts.Content.Match(typed, subject.Type);
+        var target = facts.Values.Canonical(match.Target);
         switch(ClassOf(subject.Type))
         {
             case TypeClass.Optional:
-                return TestedOptional(typed, subject, target);
-
             case TypeClass.Union:
-                return TestedUnion(typed, subject, target);
+                return TestedComposite(typed, subject, target, match);
 
             case TypeClass.Unsupported when TypeClasses.Constituents(subject.Type).Count > 0:
                 throw new UnsupportedConstructException($"pattern: unsupported {Describe(subject.Type)}");
@@ -291,7 +290,7 @@ internal sealed partial class BodyLowering
         var known = ProgramFacts.KnownTest(facts.Clones, subject.Type, target, varies);
         if(known == true)
         {
-            if(typed.Binding is { } same)
+            if(match.Binding is { } same)
             {
                 Bind(same, subject, typed);
             }
@@ -317,7 +316,7 @@ internal sealed partial class BodyLowering
         }
 
         var test = Hold(new Test(typed, TestKind.IsType, subject, target, Truth));
-        if(typed.Binding is { IsDiscard: false } binding)
+        if(match.Binding is { IsDiscard: false } binding)
         {
             Emit(new Branch(typed, test, Scope(typed, () => Bind(binding, Hold(new Convert(typed, ConvertKind.Narrow, subject, target)), typed)), null));
         }
@@ -365,6 +364,7 @@ internal sealed partial class BodyLowering
         var held = subject;
         List<(ConvertKind Kind, IMistType To)>? proved = null;
         var steps = new List<Func<Operand>>();
+        var match = facts.Content.Match(property, subject.Type);
         foreach(var action in facts.Content.Tests(property))
         {
             switch(action)
@@ -376,7 +376,7 @@ internal sealed partial class BodyLowering
                         return test;
                     });
                     break;
-                case PropertyPattern when Opens(subject) is { } payload:
+                case PropertyPattern when match.Opens is { } payload:
                     steps.Add(() =>
                     {
                         proved = [(ConvertKind.Unwrap, payload)];
@@ -395,7 +395,7 @@ internal sealed partial class BodyLowering
             }
         }
 
-        return All(property, steps, property.Binding is { } binding
+        return All(property, steps, match.Binding is { } binding
             ? () => Bind(binding, Narrowed(held, ref proved, property), property)
             : null);
     }

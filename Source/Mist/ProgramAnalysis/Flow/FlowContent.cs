@@ -130,6 +130,9 @@ internal sealed partial class FlowContent
 
             switch(step)
             {
+                case { Kind: FlowStepKind.Bind, Node: Pattern pattern }:
+                    bindings[pattern] = step;
+                    break;
                 case { Kind: FlowStepKind.Run, Node: IsPatternExpression test }:
                     Project(test.Pattern, test.Scrutinee);
                     break;

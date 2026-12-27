@@ -64,6 +64,8 @@ internal sealed class StaticPlace(object? origin, object member, IMistType type,
 {
     public object Member { get; } = member;
 
+    public bool Storage { get; init; }
+
     public IMistType? Holder { get; } = holder;
 
     public Field? Field => Member as Field;

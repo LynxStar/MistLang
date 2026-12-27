@@ -1,0 +1,89 @@
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Staged.Data;
+
+internal sealed partial class MemberBody
+{
+    public object? SetterFor { get; private init; }
+
+    public bool Automatic { get; private init; }
+
+    public static bool Supports(Indexer indexer)
+    {
+        return indexer is { ParametersList.Count: 1, Modifiers.IsStatic: false, DeclaringType: ClassType or StructType or AbstractType };
+    }
+
+    public static MethodKey Index(Indexer indexer, IMistType owner)
+    {
+        if(!Supports(indexer) || indexer.Getter is not { } getter)
+        {
+            throw new UnsupportedConstructException("indexer without a standalone getter");
+        }
+
+        return Accessor(indexer, getter, owner, null);
+    }
+
+    public static MethodKey Getter(Property property, IMistType owner)
+    {
+        return Accessor(property, property.Getter!, owner, null);
+    }
+
+    public static MethodKey Setter(object member, IMistType owner, IMistType unit)
+    {
+        var setter = member is Property property ? property.Setter : ((Indexer)member).Setter;
+        return Accessor(member, setter!, owner, unit);
+    }
+
+    public static IEnumerable<MethodKey> Accessors(object member, IMistType owner, IMistType? unit)
+    {
+        var (getter, setter) = member is Property property ? (property.Getter, property.Setter)
+            : (((Indexer)member).Getter, ((Indexer)member).Setter);
+        if(getter is not null)
+        {
+            yield return Accessor(member, getter, owner, null);
+        }
+
+        if(setter is not null)
+        {
+            yield return Setter(member, owner, unit ?? throw new UnsupportedConstructException("setter without the unit type"));
+        }
+    }
+
+    private static MethodKey Accessor(object member, PropertyAccessor accessor, IMistType owner, IMistType? unit)
+    {
+        var indexer = member as Indexer;
+        var (name, type, modifiers, declaring, supplied) = member is Property property
+            ? (property.Name, property.Type, property.Modifiers, property.DeclaringType, property.IsSupplied)
+            : ("Item", indexer!.Type, indexer.Modifiers, indexer.DeclaringType, indexer.IsSupplied);
+        var setter = unit is not null;
+        var parameters = indexer?.ParametersList ?? [];
+        if(setter)
+        {
+            parameters = [.. parameters, new Parameter("value", type)];
+        }
+
+        var automatic = accessor.IsAuto && declaring is ConcreteType && !supplied;
+        var body = accessor.Body;
+        if(body is null && !automatic && !supplied && declaring?.Assembly.Kind != MistAssemblyKind.Ambient
+            && (declaring is not AbstractType || accessor.ExpressionBody is not null))
+        {
+            body = setter && accessor.ExpressionBody is { } value
+                ? new Block(new BlockNode()) { Statements = [new ExpressionStatement(value)] }
+                : Returning(accessor.ExpressionBody, type, name, modifiers.IsRef);
+        }
+
+        var method = new MemberBody(setter ? accessor : member, setter ? $"Set_{name}" : indexer is null ? name : "GetItem",
+            unit ?? type, modifiers, parameters)
+        {
+            DeclaringType = declaring,
+            SetterFor = setter ? member : null,
+            Automatic = automatic,
+            Body = body,
+        };
+        return new MethodKey(method, TypeClasses.Unaliased(owner), []);
+    }
+}

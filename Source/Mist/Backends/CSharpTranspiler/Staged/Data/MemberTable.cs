@@ -19,10 +19,16 @@ internal sealed record MemberTable(
     ImmutableArray<SlotBinding> Bindings)
 {
     public static MemberTable Create(IMistType owner, ConcreteType declaration, MemberTable? parent, IEnumerable<SlotBinding> answers,
-        StagedCensus? census = null, ValueClosings? values = null)
+        StagedCensus? census = null, ValueClosings? values = null, IMistType? unit = null)
     {
         var closing = TypeSubstitution.ForReceiver(owner as ConstructedType);
-        var fields = declaration.FieldsList.Select(field =>
+        var storage = ProgramFacts.BackingSlots(declaration).Select(property =>
+            new Field(property.Name, property.Type, default, property.Modifiers with { IsReadonly = false })
+            {
+                DeclaringType = declaration,
+                Initializer = property.Initializer,
+            });
+        var fields = declaration.FieldsList.Concat(storage).Select(field =>
         {
             var type = closing.Apply(field.Type, interner: null);
             return new ClosedField(field, values?.Canonical(type) ?? type, MemberBody.Initializer(field, owner));
@@ -30,35 +36,35 @@ internal sealed record MemberTable(
         var inherited = InheritedMembers.InheritedMethods(parent, owner);
         var own = declaration.EnumerateDelegates().Where(method => method.TypeParametersList.Count == 0)
             .Select(method => new MethodKey(method, owner, []));
-        var getters = Getters(owner, declaration.PropertiesList, census);
+        var accessors = Accessors(owner, declaration, census, unit);
         var bindings = InheritedMembers.Bindings(parent, owner, answers);
-        var indexers = declaration.IndexersList.Where(MemberBody.Supports).Select(indexer => MemberBody.Index(indexer, owner));
-        var methods = inherited.Concat(own).Concat(getters).Concat(indexers).Concat(bindings.Select(binding => binding.Target)).Distinct();
+        var methods = inherited.Concat(own).Concat(accessors).Concat(bindings.Select(binding => binding.Target)).Distinct();
         return new MemberTable(owner, parent, [.. parent?.Fields.Where(InheritedMembers.Inherited) ?? [], .. fields, .. ValueClosings.Fields(owner)],
             [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
 
-    public static IEnumerable<MethodKey> Getters(IMistType owner, IEnumerable<Property> properties, StagedCensus? census)
+    public static IEnumerable<MethodKey> Accessors(IMistType owner, MemberType type, StagedCensus? census, IMistType? unit)
     {
-        foreach(var property in properties)
+        var properties = type.PropertiesList.Where(property => type is not AbstractType || !property.Modifiers.IsStatic);
+        foreach(var member in properties.Cast<object>().Concat(type.IndexersList.Where(MemberBody.Supports)))
         {
-            if(Getter(owner, property, census) is { } key)
+            if(census is null)
+            {
+                foreach(var key in MemberBody.Accessors(member, owner, unit))
+                {
+                    yield return key;
+                }
+
+                continue;
+            }
+
+            MethodKey[] keys = [];
+            census.Attempt(owner.FullyQualifiedName, (member as Property)?.Name ?? "this[]", StagedCensus.Origin(owner),
+                () => keys = [.. MemberBody.Accessors(member, owner, unit)]);
+            foreach(var key in keys)
             {
                 yield return key;
             }
         }
-    }
-
-    public static MethodKey? Getter(IMistType owner, Property property, StagedCensus? census)
-    {
-        if(census is null)
-        {
-            return MemberBody.Getter(property, owner);
-        }
-
-        MethodKey? getter = null;
-        census.Attempt(owner.FullyQualifiedName, property.Name, StagedCensus.Origin(owner),
-            () => getter = MemberBody.Getter(property, owner));
-        return getter;
     }
 }

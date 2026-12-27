@@ -52,6 +52,11 @@ internal sealed partial class BodyContent(FlowContent content)
         return content.ValueOf(slot, owner);
     }
 
+    public AccessorUse Accessors(FlowPlace place, FlowWrite? write = null)
+    {
+        return content.Accessors(place, write);
+    }
+
     public FlowPlace Location(Expression expression)
     {
         return content.PlaceOf(expression);

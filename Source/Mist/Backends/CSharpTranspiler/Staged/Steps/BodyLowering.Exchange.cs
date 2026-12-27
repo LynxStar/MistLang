@@ -8,7 +8,7 @@ internal sealed partial class BodyLowering
 {
     private void LowerSwap(SwapExpression swap)
     {
-        var places = new Dictionary<Expression, Place>(ReferenceEqualityComparer.Instance);
+        var places = new Dictionary<Expression, WriteTarget>(ReferenceEqualityComparer.Instance);
         var reads = new Dictionary<Expression, Operand>(ReferenceEqualityComparer.Instance);
         foreach(var (phase, side, _) in facts.Content.Stores(swap))
         {
@@ -17,16 +17,16 @@ internal sealed partial class BodyLowering
             {
                 case WritePhase.Acquire:
                     _ = Supported(TypeOf(source), "swap slot");
-                    places[source] = Acquire(side.Destination, retain: true, backing: side.UsesBacking)
+                    places[source] = Destination(side)
                         ?? throw new UnsupportedConstructException($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
                     break;
 
                 case WritePhase.ReadOld:
-                    reads[source] = Capture(new Read(side.OldRead, places[source]));
+                    reads[source] = Capture(places[source].Read(side.OldRead));
                     break;
 
                 case WritePhase.Store:
-                    Emit(new Store(swap, places[source], reads[side.Peer!.Source]));
+                    Emit(places[source].Store(swap, reads[side.Peer!.Source]));
                     break;
 
                 case WritePhase.TransferState:

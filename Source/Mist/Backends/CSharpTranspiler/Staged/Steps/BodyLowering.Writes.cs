@@ -31,7 +31,7 @@ internal sealed partial class BodyLowering
 
         var plan = actions[0].Write;
         var input = plan.Operand!;
-        Place? target = null;
+        WriteTarget? target = null;
         Operand? old = null;
         Operand? incoming = null;
         void lower(WritePhase phase)
@@ -39,7 +39,7 @@ internal sealed partial class BodyLowering
             switch(phase)
             {
                 case WritePhase.Acquire:
-                    target = Acquire(plan.Destination, retain: true, backing: plan.UsesBacking)
+                    target = Destination(plan)
                         ?? throw new UnsupportedConstructException(plan.Exchange ? $"replace: location {plan.Destination.Source.GetType().Name}"
                             : $"assignment: target {plan.Destination.Source.GetType().Name}");
                     if(site is AssignmentExpression)
@@ -58,7 +58,7 @@ internal sealed partial class BodyLowering
                     break;
 
                 case WritePhase.ReadOld:
-                    old = Capture(new Read(plan.Exchange ? site : plan.OldRead, target!));
+                    old = Capture(target!.Read(plan.Exchange ? site : plan.OldRead));
                     break;
 
                 case WritePhase.Incoming:
@@ -85,13 +85,18 @@ internal sealed partial class BodyLowering
                         incoming = Converted(incoming!, incoming!.Type, target!.Type, input);
                     }
 
-                    if(site is AssignmentExpression assignment && plan.Condition != WriteCondition.Absent)
+                    if(site is AssignmentExpression assignment && plan.Condition != WriteCondition.Absent && target!.Storage is { } storage)
                     {
-                        Assign(assignment, target!, incoming!);
+                        Assign(assignment, storage, incoming!);
                     }
                     else
                     {
-                        Emit(new Store(site, target!, incoming!));
+                        if(target!.Access is not null)
+                        {
+                            incoming = Snapshot(incoming!);
+                        }
+
+                        Emit(target.Store(site, incoming!));
                     }
 
                     break;
@@ -125,7 +130,7 @@ internal sealed partial class BodyLowering
     private void CheckUpdate(CompoundAssignmentExpression compound, IMistType target)
     {
         if(!TypeClasses.IsPrimitive(target) || !TypeClasses.IsPrimitive(TypeOf(compound.Value)) || !Same(Close(compound.ResultType), target)
-            || compound.OperatorKind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply))
+            || compound.OperatorKind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo))
         {
             throw new UnsupportedConstructException($"compound assignment: {compound.OperatorKind} over {Describe(target)}");
         }
@@ -146,7 +151,7 @@ internal sealed partial class BodyLowering
         return Hold(new BinaryOperation(compound, joins ? BinaryOperatorKind.Concatenate : compound.OperatorKind, before, value, target));
     }
 
-    private Operation FillAbsent(Expression site, Expression input, Place target, Operand before, Func<Operand> fill)
+    private Operation FillAbsent(Expression site, Expression input, WriteTarget target, Operand before, Func<Operand> fill)
     {
         var type = TypeOf(site);
         var after = Temporary(target.Type, site);

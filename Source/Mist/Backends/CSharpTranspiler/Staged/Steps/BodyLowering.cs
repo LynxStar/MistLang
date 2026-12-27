@@ -75,6 +75,11 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
+        if(method is MemberBody { Origin: PropertyAccessor { ValueParameter: { } value } })
+        {
+            lowering.locals[value] = parameters[^1];
+        }
+
         foreach(var slot in ProgramFacts.Parameters(method, request.Closing))
         {
             var local = new LoweredLocal(slot.Name, ProgramFacts.Domain(slot), LoweredLocalKind.ValueParameter, slot);

@@ -291,7 +291,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
             case StaticPlace held:
                 Read(held, use, site);
-                Storage(held.Member, false, site);
+                Storage(held.Member, held.Storage, site);
                 Closed(held.Holder, $"a static place in {site}");
                 break;
 

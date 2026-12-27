@@ -130,7 +130,8 @@ internal sealed record Representation(
             var key = signature.Key;
             var method = key.Declaration;
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
-            var name = copy || !key.Arguments.IsEmpty || method is Operator or CastOperator or MemberBody { Origin: Field or PropertyAccessor or MemberType or Indexer }
+            var name = copy || !key.Arguments.IsEmpty || method is Operator or CastOperator
+                or MemberBody { Origin: Field or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
             var result = typeOf(signature.Result);

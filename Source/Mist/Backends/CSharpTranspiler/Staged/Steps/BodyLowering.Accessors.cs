@@ -1,0 +1,128 @@
+using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+
+namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
+
+internal sealed partial class BodyLowering
+{
+    private sealed record AccessTarget(Operand? Holder, LoweredArgument? Index, MethodKey? Getter, MethodKey? Setter)
+    {
+        public Operation Read(object? site, IMistType type)
+        {
+            return Index is null ? new GetProperty(site, Getter!, Holder, type) : new Call(site, Getter!, Holder, [Index], type);
+        }
+
+        public Call Store(object site, Operand value)
+        {
+            var method = Setter!.Declaration;
+            var input = new LoweredArgument(value, ArgumentPassing.Value, method.ParametersList[^1], value.Type);
+            return new Call(site, Setter, Holder, Index is null ? [input] : [Index, input], method.ReturnType);
+        }
+    }
+
+    private sealed record WriteTarget(IMistType Type, Place? Storage, AccessTarget? Access)
+    {
+        public Operation Read(object? site)
+        {
+            return Storage is null ? Access!.Read(site, Type) : new Read(site, Storage);
+        }
+
+        public LoweredStatement Store(object site, Operand value)
+        {
+            return Storage is null ? new Evaluate(site, Access!.Store(site, value)) : new Store(site, Storage, value);
+        }
+    }
+
+    private WriteTarget? Destination(FlowWrite write)
+    {
+        var plan = write.Destination;
+        if(plan.Access == Acquisition.Accessor && !plan.Conditional)
+        {
+            var use = facts.Content.Accessors(plan, write);
+            if(use.Set is not null && (write.OldRead is null || use.Get is not null))
+            {
+                return new WriteTarget(TypeOf(plan.Source), null, PrepareAccess(plan, use));
+            }
+
+            return null;
+        }
+
+        return Acquire(plan, retain: true, backing: write.UsesBacking) is { } storage ? new WriteTarget(storage.Type, storage, null) : null;
+    }
+
+    private Operation AccessorRead(FlowPlace plan, IMistType type, Operand? opened = null)
+    {
+        var use = facts.Content.Accessors(plan);
+        if(use.Get is null)
+        {
+            throw new UnsupportedConstructException("access without a getter");
+        }
+
+        return PrepareAccess(plan, use, opened).Read(plan.Source, type);
+    }
+
+    private AccessTarget PrepareAccess(FlowPlace plan, AccessorUse use, Operand? opened = null)
+    {
+        var run = use.Get ?? use.Set!;
+        var member = run.Member!;
+        if(member is Property && !SupportedAccess(plan.Site) || member is Indexer && plan.Site is not IndexExpression { Slice: null, Captures.Count: 0 })
+        {
+            throw new UnsupportedConstructException("access: dependent captures");
+        }
+
+        Operand? holder = null;
+        LoweredArgument? index = null;
+        void receive()
+        {
+            holder = opened ?? (plan.Receiver is { } receiver ? Holder(receiver, retain: true, plan.ReceiverStorage) : SelfHolder(plan.Site));
+        }
+
+        void read(int _, BoundInput input)
+        {
+            if(input.Role == InputRole.SetterValue)
+            {
+                return;
+            }
+
+            if(use.Count is { } count)
+            {
+                var offset = use.FromEnd ?? throw new UnsupportedConstructException("indexer: computed Index");
+                var distance = Snapshot(Value(offset));
+                var length = Hold(GetterCall(plan.Site, count, holder!, facts.Integer));
+                var position = Hold(new BinaryOperation(plan.Site, BinaryOperatorKind.Subtract, length, distance, facts.Integer));
+                index = new LoweredArgument(position, ProgramFacts.Transport(input.Mode), input.Formal, facts.Integer);
+                return;
+            }
+
+            if(input.Source is null || input.Mode is InputMode.Open or InputMode.Output or InputMode.Clone)
+            {
+                throw new UnsupportedConstructException("indexer: unbound, output or cloned index");
+            }
+
+            var argument = ReadInput(input);
+            index = new LoweredArgument(argument.Value, ProgramFacts.Transport(input.Mode), input.Formal, argument.Slot);
+        }
+
+        run.Follow(receive, read, (_, _) => { });
+        var owner = holder?.Type ?? StaticHolder(DeclaringOf(member), plan.Receiver, "access");
+        var writer = OnSelf(holder) ? facts.Writer : null;
+        MethodKey? getter = null;
+        MethodKey? setter = null;
+        if(use.Get is not null)
+        {
+            getter = ProgramFacts.Resolve(member is Property property ? MemberBody.Getter(property, owner)
+                : MemberBody.Index((Indexer)member, owner), writer);
+        }
+
+        if(use.Set is not null)
+        {
+            setter = ProgramFacts.Resolve(MemberBody.Setter(member, owner, facts.Unit!), writer);
+        }
+
+        return new AccessTarget(holder, index, getter, setter);
+    }
+}

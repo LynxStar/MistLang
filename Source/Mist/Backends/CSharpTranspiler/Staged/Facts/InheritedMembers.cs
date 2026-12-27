@@ -46,15 +46,19 @@ internal static class InheritedMembers
         return [.. MemberInheritance.Preferred(answers, inherited, binding => Origin(binding.Slot))];
     }
 
-    public static IEnumerable<SlotBinding> Answers(IMistType owner, MemberTable? parent, StagedCensus? census)
+    public static IEnumerable<SlotBinding> Answers(IMistType owner, MemberTable? parent, StagedCensus? census, IMistType? unit)
     {
         var inherited = (parent?.Contracts ?? []).Cast<AbstractType>();
         foreach(var (slot, target) in MemberInheritance.Answers(owner, inherited, type => ContractsOf(type, census)))
         {
-            if(slot is Property property && target is Property getter)
+            if(slot is Property or Indexer && target is not null)
             {
-                if(MemberTable.Getter(property.DeclaringType!, property, census) is { } source && MemberTable.Getter(owner, getter, census) is { } destination)
+                var declaring = slot is Property property ? property.DeclaringType : ((Indexer)slot).DeclaringType;
+                foreach(var source in MemberBody.Accessors(slot, declaring!, unit))
                 {
+                    var destination = source.Declaration is MemberBody { SetterFor: not null }
+                        ? MemberBody.Setter(target, owner, unit!)
+                        : target is Property getter ? MemberBody.Getter(getter, owner) : MemberBody.Index((Indexer)target, owner);
                     yield return new SlotBinding(source, destination);
                 }
             }

@@ -214,6 +214,11 @@ internal sealed class ProgramFacts(Model model)
         return FlowContent.Stored(member);
     }
 
+    public static IEnumerable<Property> BackingSlots(ConcreteType type)
+    {
+        return FlowContent.BackingSlots(type);
+    }
+
     public static bool Runs(Property property)
     {
         return FlowContent.HasGetter(property);

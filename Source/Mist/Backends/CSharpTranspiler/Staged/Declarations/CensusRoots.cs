@@ -31,7 +31,7 @@ internal static class CensusRoots
         return method.Modifiers.IsStatic || method.TypeParametersList.Count > 0;
     }
 
-    public static IEnumerable<MethodKey> Slots(IMistType type, AbstractType contract, StagedCensus census)
+    public static IEnumerable<MethodKey> Slots(IMistType type, AbstractType contract, StagedCensus census, IMistType? unit)
     {
         foreach(var method in contract.MethodsList)
         {
@@ -51,7 +51,7 @@ internal static class CensusRoots
             census.Refuse(type.FullyQualifiedName, property.Name, StagedCensus.Origin(type), "static or generic slot");
         }
 
-        foreach(var key in MemberTable.Getters(type, contract.PropertiesList.Where(property => !property.Modifiers.IsStatic), census))
+        foreach(var key in MemberTable.Accessors(type, contract, census, unit))
         {
             yield return key;
         }

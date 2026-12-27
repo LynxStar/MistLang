@@ -53,13 +53,14 @@ internal sealed class WaitFacts : IWaitFacts
 
     private static object Declaration(Method method)
     {
-        return method is MemberBody body ? body.Origin : method;
+        return method is MemberBody body ? body.SetterFor ?? body.Origin : method;
     }
 
     private static object Source(Method method)
     {
         return method switch
         {
+            MemberBody { Origin: PropertyAccessor setter } => setter,
             MemberBody { Origin: Property property } => property.Getter!,
             MemberBody { Origin: Indexer indexer } => indexer.Getter!,
             MemberBody { Origin: ConcreteType type } => type,

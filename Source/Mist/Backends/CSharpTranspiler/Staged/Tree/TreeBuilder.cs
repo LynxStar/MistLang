@@ -206,6 +206,8 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsLiteral(value, representation.Types[literal.Type]),
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
+            MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
+            StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), property.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Field: { } field, Holder: { } holder } => new CsMember(new CsTypeName((CsNamed)representation.Types[holder]), field.Name),
             ElementPlace element => new CsElement(Value(element.Holder), Value(element.Index)),

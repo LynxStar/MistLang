@@ -24,7 +24,7 @@ internal static class StagedProgram
 
         var closings = new ValueClosings();
         var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,
-            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)), analysis.Facts.Overrides, closings);
+            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)), analysis.Facts.Overrides, closings, analysis.Unit);
         return closure.From(entry, units.SelectMany(unit => unit.Types));
 
         BodyRequest bodyRequest(ClosedSignature signature)

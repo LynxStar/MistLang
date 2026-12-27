@@ -25,15 +25,6 @@ internal sealed partial class BodyLowering
         return new Call(origin, target, null, arguments, TypeOf(origin));
     }
 
-    private Call Indexed(IndexExpression index, IMistType type)
-    {
-        var plan = facts.Content.Call(index);
-        Operand? receiver = null;
-        Operand? offset = null;
-        plan.Follow(() => receiver = Snapshot(Value(plan.ReceiverExpression!)), (_, input) => offset = Value(input.Source!), (_, _) => { });
-        return Indexed(index, (Indexer)plan.Member!, receiver!, offset!, type);
-    }
-
     private Call Indexed(object origin, Indexer indexer, Operand receiver, Operand index, IMistType type)
     {
         var target = MemberBody.Index(indexer, receiver.Type);

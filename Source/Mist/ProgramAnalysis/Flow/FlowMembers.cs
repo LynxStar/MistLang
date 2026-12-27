@@ -22,7 +22,7 @@ internal sealed partial class FlowContent
             Field { StorageSource: null, DeclaringType: ClassType or StructType } => true,
             Property
             {
-                Getter.IsAuto: true, Setter.IsAuto: true, StorageSource: null, ProjectedParameter: null, IsSupplied: false,
+                Getter.IsAuto: true, Setter: null or { IsAuto: true }, StorageSource: null, ProjectedParameter: null, IsSupplied: false,
                 DeclaringBlock: null, DeclaringType: ClassType or StructType, UsesBackingField: false,
             } => true,
             _ => false,

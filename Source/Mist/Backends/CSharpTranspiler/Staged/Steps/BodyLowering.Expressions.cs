@@ -124,7 +124,7 @@ internal sealed partial class BodyLowering
                 new Convert(access, ConvertKind.ResultValue, Value(access.Receiver), type),
             MemberAccessExpression access when ResultTypes.IsTag(access.Member) =>
                 new Convert(access, ConvertKind.ResultTag, Value(access.Receiver), type),
-            FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place =>
+            BackingFieldReferenceExpression or FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place =>
                 new Read(expression, place),
             PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver) =>
                 LowerGetter(expression, property, receiver),
@@ -151,8 +151,8 @@ internal sealed partial class BodyLowering
                 when facts.Content.Location(index) is { Slice: true } slice && (TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is not null =>
                 new Read(index, IndexedPlace(slice, type)),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
-            IndexExpression { Indexer: not null, FromEnd: null, Slice: null, Captures.Count: 0 } index =>
-                Indexed(index, type),
+            IndexExpression { Slice: null, Captures.Count: 0 } index when facts.Content.Location(index) is { Member: Indexer } plan =>
+                AccessorRead(plan, type),
             DefaultExpression { Captures.Count: 0 } initial when !facts.Content.Of(initial).Zero && ClassOf(type) == TypeClass.Reference
                 && TypeClasses.Declaration(type) is ClassType { IsSupplied: false } declared
                 && !declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) => new Construct(initial, type, null, []),

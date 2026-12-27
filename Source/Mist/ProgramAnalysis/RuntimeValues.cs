@@ -142,7 +142,7 @@ internal static class RuntimeValues
         {
             var held = stored.TypeArguments[slot.Ordinal];
             var wanted = asked.TypeArguments[slot.Ordinal];
-            return slot is { IsDependent: true, IsPack: false } && (held is not LiftedType || wanted is not LiftedType)
+            return (slot is { IsDependent: true, IsPack: false } && (held is not LiftedType || wanted is not LiftedType))
                 || TypeIdentity.Same(held, wanted);
         });
     }

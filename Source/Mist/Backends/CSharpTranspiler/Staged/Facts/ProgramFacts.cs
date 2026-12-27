@@ -36,6 +36,11 @@ internal sealed class ProgramFacts(Model model)
         return (new BodyContent(content), duties);
     }
 
+    public static bool SameContext(IMistType left, IMistType right)
+    {
+        return ContextKeys.Same(left, right);
+    }
+
     public static Field? Backing(IMistType type)
     {
         return CloneConversions.Backing(type);

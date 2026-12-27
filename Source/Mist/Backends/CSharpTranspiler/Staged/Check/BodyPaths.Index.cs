@@ -405,6 +405,10 @@ internal sealed partial class BodyPaths
 
         switch(release.Origin)
         {
+            case WithBlockStatement scope when ReferenceEquals(local.Origin, scope):
+                var installation = duties.Installation(scope);
+                return installation.Release.IsOwed ? ExpectedHold(installation.Release.IsGuarded, installation.Owner) : null;
+
             case LocalDeclarationStatement declaration when ReferenceEquals(local.Origin, declaration.Local):
                 return duties.Local(declaration).Release is { IsOwed: true } heldLocal ? ExpectedHold(heldLocal.IsGuarded, declaration.Local) : null;
 
@@ -456,6 +460,11 @@ internal sealed partial class BodyPaths
 
         foreach(var declare in declarations)
         {
+            if(declare.Local is { Origin: WithBlockStatement scope } installed && duties.Installation(scope).Release.IsOwed && !held.ContainsKey(installed))
+            {
+                report(BodyRule.ReleasedExactlyOnce, $"{installed.Name} is never released");
+            }
+
             if(declare is { Origin: LocalDeclarationStatement statement, Local: { Origin: LocalVariable variable } local }
                 && ReferenceEquals(statement.Local, variable) && duties.Local(statement).Release.IsOwed && !held.ContainsKey(local))
             {

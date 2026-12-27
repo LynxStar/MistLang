@@ -59,17 +59,7 @@ internal sealed partial class BodyLowering
     private Action<SlotCapture, Operand?>? ValueArguments(InvocationExpression call, IReadOnlyList<IMistType> written,
         Method method, IReadOnlyList<IMistType> arguments, List<LoweredArgument> extra)
     {
-        if(call.Captures.Any(capture => !written.Contains(capture.Value)))
-        {
-            throw new UnsupportedConstructException($"call: additional captures on {method.Name}");
-        }
-
-        if(arguments.Count == 0)
-        {
-            return null;
-        }
-
-        var reads = new Dictionary<SlotCapture, LoweredLocal>();
+        var reads = call.Captures.ToDictionary(capture => capture, capture => Temporary(Close(capture.Type), capture));
         var closing = TypeSubstitution.ForMethod(method, arguments);
         foreach(var slot in ProgramFacts.Parameters(method, closing))
         {
@@ -79,13 +69,7 @@ internal sealed partial class BodyLowering
             if(argument is CapturedValue captured && call.Captures.Contains(captured.Capture))
             {
                 var initial = captured.Capture.Initializer;
-                if(!reads.TryGetValue(captured.Capture, out var local))
-                {
-                    local = Temporary(domain, initial);
-                    reads.Add(captured.Capture, local);
-                }
-
-                value = new LocalValue(initial, local);
+                value = new LocalValue(initial, reads[captured.Capture]);
             }
             else
             {
@@ -107,6 +91,7 @@ internal sealed partial class BodyLowering
                     _ when ProgramFacts.CarrierSlot(capture) is { } source => ReadSlot(call, operand, source),
                     _ => new Copy(call, Converted(operand, operand.Type, local.Type, call)),
                 };
+                locals[capture] = local;
                 Emit(new Declare(call, local, operation));
             }
         };

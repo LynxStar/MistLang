@@ -53,6 +53,8 @@ internal sealed record MemberRun(object Site, RunKind Kind, object? Member, RunR
 
     public TypeSubstitution Closing { get; init; } = TypeSubstitution.Empty;
 
+    public IMistType? RelocationLength { get; init; }
+
     public bool Conditional { get; init; }
 
     public IEnumerable<BoundInput> For(Parameter formal)

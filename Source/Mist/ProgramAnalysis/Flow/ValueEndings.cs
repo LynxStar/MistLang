@@ -34,6 +34,13 @@ internal static class ValueEndings
         return OptionalUnion.InnerType(value) is { } payload ? Releases(payload) : TaskResult.IsTask(value) || OwesRelease(value);
     }
 
+    public static bool EndsInstallation(IMistType type, Func<ConcreteType, bool>? synthesizes)
+    {
+        return OptionalUnion.InnerType(OwnedTypes.Unwrapped(type)) is { } payload
+            ? EndsInstallation(payload, synthesizes)
+            : Action(type, synthesizes) is not null;
+    }
+
     public static ValueEnding? Action(IMistType type, Func<ConcreteType, bool>? synthesizes)
     {
         var value = OwnedTypes.Unwrapped(type);

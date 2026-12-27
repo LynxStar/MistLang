@@ -23,7 +23,13 @@ internal sealed partial class TreeBuilder(Representation representation)
         var builder = new TreeBuilder(layout);
         var program = layout.Analysis.Program;
         var main = program.Entry is { } entry ? layout.Signatures[entry].Owner : null;
-        return new CsProgram(main, [.. program.Declarations.Select(builder.FileOf)]);
+        var files = program.Declarations.Select(builder.FileOf).ToList();
+        if(builder.contexts.Count > 0)
+        {
+            files.Add(builder.ContextFile());
+        }
+
+        return new CsProgram(main, [.. files]);
     }
 
     private CsFile FileOf(ClosedType type)
@@ -298,6 +304,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
+            StaticPlace { Member: ContextCell cell } place => ContextValue(cell, place),
             StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), property.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Member: EnumMember member, Holder: { } owner } =>

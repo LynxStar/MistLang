@@ -39,7 +39,8 @@ internal sealed partial class BodyLowering
     {
         foreach(var action in plan.Operands)
         {
-            _ = Capture(Lower(((SlotCapture)action.Source).Initializer));
+            var capture = (SlotCapture)action.Source;
+            locals[capture] = Capture(Lower(capture.Initializer)).Local;
         }
     }
 

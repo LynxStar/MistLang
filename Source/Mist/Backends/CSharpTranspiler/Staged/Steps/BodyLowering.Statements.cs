@@ -53,6 +53,10 @@ internal sealed partial class BodyLowering
                 Emit(Scope(block, () => LowerStatements(block.Statements)));
                 break;
 
+            case WithBlockStatement scope:
+                Emit(Scope(scope, () => Install(scope)));
+                break;
+
             case LocalDeclarationStatement declaration:
                 LowerDeclaration(declaration);
                 break;
@@ -91,11 +95,6 @@ internal sealed partial class BodyLowering
         var plan = facts.Content.Of(declaration);
         if(!plan.Operands.IsEmpty)
         {
-            if(TypeClasses.SequenceElement(Close(declaration.Local.Type)) is null)
-            {
-                throw new UnsupportedConstructException("declaration: dependent captures");
-            }
-
             ReadCaptures(plan);
         }
 

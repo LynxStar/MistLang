@@ -45,7 +45,7 @@ internal sealed partial class BodyLowering
             || group.Captures.Count != 0 || group.CatchAdapter is not null || (group.TypeArguments.Count != 0 && block is null)
             || ClassOf(TypeOf(receiver)) != TypeClass.Reference || method.ParametersList.Count != type.ParameterTypes.Count
             || plan.Inputs.Any(input => ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value)
-            || method.Modifiers.IsRef || method.Modifiers.IsAsync || group.ContextTypes.Count != 0)
+            || method.Modifiers.IsRef || method.Modifiers.IsAsync)
         {
             throw new UnsupportedConstructException($"method group {method.Name}");
         }

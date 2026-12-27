@@ -1,0 +1,23 @@
+public class Reader
+{
+    public string Text;
+    public Reader() with string s with int n { Text = $"{s} {n}"; }
+}
+
+public class Program
+{
+    public static void Read() with string text { Console.WriteLine(text); }
+    public static void Forward() { Read(); }
+    public static void Main()
+    {
+        with var outer = "outer";
+        with int _ = 7;
+        with ("inner")
+        {
+            Forward();
+            Console.WriteLine(new Reader().Text);
+            Console.WriteLine(outer);
+        }
+        Forward();
+    }
+}

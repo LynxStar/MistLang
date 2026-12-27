@@ -16,6 +16,11 @@ internal sealed partial class BodyLowering
     private Operation LowerInvocation(InvocationExpression invocation, Operand? opened = null, IMistType? yields = null)
     {
         var plan = facts.Content.Call(invocation);
+        if(plan.RelocationLength is { } length)
+        {
+            return Relocate(invocation, plan, length);
+        }
+
         if(plan.Kind == RunKind.Wait)
         {
             return LowerWait(invocation, plan.ReceiverExpression!);
@@ -166,11 +171,6 @@ internal sealed partial class BodyLowering
         if(callee.ReceiverBlock is not null || callee.ClosedBlock is not null)
         {
             Refuse("call: extension member");
-        }
-
-        if(callee.ContextBindingsList.Count > 0)
-        {
-            Refuse("call: context clause");
         }
 
         if(callee.Modifiers.ReturnsReadonlyRef || (callee.ReturnedLoanParameter is not null && !callee.Modifiers.IsRef))
@@ -339,7 +339,7 @@ internal sealed partial class BodyLowering
             return InitializeMembers(content, InitializeSlots(creation, new Construct(creation, type, null, [])));
         }
 
-        if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
+        if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0)
         {
             Refuse("construction: closing, spread or context machinery");
         }

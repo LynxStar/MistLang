@@ -14,9 +14,9 @@ internal static class SuppliedTypes
             return false;
         }
 
-        return TypeClasses.Payload(type) is not null && Representation.Holds(type) == Held.ByValue
-            || type is EnumType { Assembly.HasMistSource: true } enumeration && !TypeLayout.Native(Facts.EnumFacts.Definition(enumeration))
-            || key.Declaration.ParametersList.Count == 3 && type.FullyQualifiedName == "System.Object";
+        return (TypeClasses.Payload(type) is not null && Representation.Holds(type) == Held.ByValue)
+            || (type is EnumType { Assembly.HasMistSource: true } enumeration && !TypeLayout.Native(Facts.EnumFacts.Definition(enumeration)))
+            || (key.Declaration.ParametersList.Count == 3 && type.FullyQualifiedName == "System.Object");
     }
 
     public static bool ArrayCursor(IMistType type)

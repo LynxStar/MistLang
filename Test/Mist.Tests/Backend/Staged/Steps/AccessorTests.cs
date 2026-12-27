@@ -90,4 +90,22 @@ public sealed class AccessorTests
             Store store, Return { Value: LocalValue result }]
             && location.Property == property && location == store.Target && result.Local == old);
     }
+
+    [Fact]
+    public void AnIndexerReadingASharedFieldLeavesItsReleaseWithTheContainer()
+    {
+        var box = new Parameter("box", f.Box);
+        var field = new Field("Held", f.Shared, default, default) { DeclaringType = f.Box };
+        var read = new MemberAccessExpression(Node(), LifetimeFragments.Ref(box), field.Name, f.Shared, member: new FieldResult(field, f.Box, []));
+        var indexer = new Indexer(f.Int32, [new Parameter("item", f.Shared)], default)
+        {
+            DeclaringType = f.Box,
+            Getter = new() { ExpressionBody = Literal(f.Int32, 0) },
+        };
+        var access = new IndexExpression(Node(), LifetimeFragments.Ref(box), read, f.Int32) { Indexer = indexer };
+
+        var calls = Steps(access, box).OfType<Declare>().Select(step => step.Initial).OfType<Call>();
+
+        Assert.Equal([0], Assert.Single(calls).Target.Retained.AsEnumerable());
+    }
 }

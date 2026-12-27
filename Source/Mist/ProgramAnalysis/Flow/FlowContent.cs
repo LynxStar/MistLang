@@ -318,6 +318,11 @@ internal sealed partial class FlowContent
                 ?? (creation.Arguments.Count == 0 ? concrete : selected);
         }
 
+        if(creation is { Constructor: null, Arguments.Count: 1 } && CloneConversions.Wrap(type) is { } wrap)
+        {
+            return Operator(creation, wrap, creation.Arguments, null, substitution);
+        }
+
         var constructor = selected as Constructor;
         return new MemberRun(creation, RunKind.Construct, selected, new(ReceiverKind.Fresh, creation),
             Bind(constructor?.ParametersList ?? [], creation.Arguments, creation.ParameterTypes, creation.WrittenRef, creation.EmptySpreads))

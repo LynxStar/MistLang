@@ -13,6 +13,8 @@ internal sealed record CsConstructed(CsNamed Definition, ImmutableArray<CsType> 
 
 internal sealed record CsNested(CsType Owner, string Name, ImmutableArray<CsType> Arguments) : CsType;
 
+internal sealed record CsAnonymous(ImmutableArray<string> Names) : CsType;
+
 internal sealed record CsArray(CsType Element) : CsType;
 
 internal sealed record CsVoid : CsType;

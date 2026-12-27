@@ -5,6 +5,20 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
 internal sealed partial class TreeBuilder
 {
+    private static CsBlock CompleteLoop(CsBlock body)
+    {
+        var error = new CsLocal("error", new CsNamed("System", "Exception"), false);
+        var dispatch = new CsNamed("System.Runtime.ExceptionServices", "ExceptionDispatchInfo");
+        var failure = new CsLocal("failure", dispatch, false);
+        var saved = new CsVariable(failure);
+        var capture = new CsCall(new CsMember(new CsTypeName(dispatch), "Capture"), [new CsVariable(error)]);
+        var attempt = new CsCatch(body, error, new CsBlock([new CsAssign(saved, capture)]));
+        var rethrow = new CsEvaluate(new CsCall(new CsMember(saved, "Throw"), []));
+        return new CsBlock([new CsDeclarationStatement(failure, new CsDefault(dispatch)),
+            new CsWhile(new CsLiteral(true, BooleanType), new CsBlock([attempt])),
+            new CsIf(new CsNotNull(saved), new CsBlock([rethrow]), null)]);
+    }
+
     private CsExpression Catch(Attempt attempt)
     {
         if(representation.Analysis.WaitingFunctions.Contains(attempt.Function.Type))

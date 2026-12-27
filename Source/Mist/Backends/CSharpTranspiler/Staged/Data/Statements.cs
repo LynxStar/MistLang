@@ -43,6 +43,8 @@ internal sealed class Branch(object? origin, Operand condition, LoweredBlock the
 internal sealed class Loop(object? origin, LoweredBlock body) : LoweredStatement(origin)
 {
     public LoweredBlock Body { get; } = body;
+
+    public bool FinishOnFailure { get; init; }
 }
 
 internal sealed class Break(object? origin) : LoweredStatement(origin);

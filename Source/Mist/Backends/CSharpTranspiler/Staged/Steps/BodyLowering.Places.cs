@@ -60,6 +60,11 @@ internal sealed partial class BodyLowering
                     return Projection(source, stored, position).Place;
                 }
 
+                if(plan.Receiver is { } instance && TypeOf(instance) is AnonymousType && plan.Member is Field field)
+                {
+                    return new MemberPlace(source, Snapshot(Value(frame, instance)), field, TypeOf(source));
+                }
+
                 if(!SupportedAccess(plan.Site) || (!plan.Tuple && !ProgramFacts.Stored(plan.Member!) && plan.Hops is not [.., { Kind: HopKind.Backing }])
                     || plan.Conditional != (opened is not null))
                 {
@@ -119,7 +124,7 @@ internal sealed partial class BodyLowering
 
     private static bool Declares(IMistType holder, MemberType? declaring)
     {
-        return declaring is not null && (Enclosing(declaring).Count == 0 || TypeClasses.Declaration(holder) == declaring
+        return declaring is not null && (declaring is AbstractType || Enclosing(declaring).Count == 0 || TypeClasses.Declaration(holder) == declaring
             || ProgramFacts.DeclaringReceiver(holder, declaring) is not null);
     }
 
@@ -135,13 +140,8 @@ internal sealed partial class BodyLowering
 
     private IMistType StaticHolder(MemberType declaring, Expression? named, string what)
     {
-        var holder = Self is { Kind: LoweredLocalKind.Parameter } && TypeClasses.Declaration(Self.Type) == declaring
-            ? Self.Type : Holder(declaring);
-        var written = WrittenOwner(named) is { } source ? Close(source) : null;
-        if(written is not null && ReferenceEquals(TypeClasses.Declaration(written), declaring))
-        {
-            holder = written;
-        }
+        var receiver = WrittenOwner(named) is { } source ? Close(source) : Self?.Type ?? facts.Receiver;
+        var holder = receiver is null ? Holder(declaring) : ProgramFacts.StaticReceiver(receiver, declaring) ?? Holder(declaring);
 
         if(TypeClasses.Unaliased(holder) is ConstructedType)
         {
@@ -192,7 +192,7 @@ internal sealed partial class BodyLowering
 
     private GetProperty GetterCall(object origin, Property property, Operand holder, IMistType type)
     {
-        var target = ProgramFacts.Resolve(MemberBody.Getter(property, holder.Type), OnSelf(holder) ? facts.Writer : null);
+        var target = ResolveAccessor(MemberBody.Getter(property, holder.Type), holder);
         return new GetProperty(origin, target, holder, type);
     }
 

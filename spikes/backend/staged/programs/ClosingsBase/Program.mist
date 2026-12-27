@@ -1,0 +1,25 @@
+public class Base<T>
+{
+    public static T Same(T value) { return value; }
+}
+
+public class Derived<T> : Base<T>
+{
+    public T Read(T value) { return Same(value); }
+}
+
+public class Tag<N:int>
+{
+    public int Read() { return N; }
+}
+
+public type Five = new Tag<5>;
+
+public class Program
+{
+    public static void Main()
+    {
+        var item = new Derived<int>();
+        Console.WriteLine($"{item.Read(9)} {Derived<int>.Same(7)} {Tag<4>.N} {new Five().Read()}");
+    }
+}

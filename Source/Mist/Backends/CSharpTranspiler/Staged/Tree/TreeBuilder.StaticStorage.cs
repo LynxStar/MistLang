@@ -25,12 +25,7 @@ internal sealed partial class TreeBuilder
     {
         var name = StoreType((CsNamed)representation.Types[type.Type]);
         var domains = ValueClosings.Fields(type.Type).Select(field => representation.Types[field.Type]).ToImmutableArray();
-        if(domains.Length > 7)
-        {
-            throw new UnsupportedConstructException("static storage with more than seven value arguments");
-        }
-
-        var key = new CsConstructed(new CsNamed("System", "ValueTuple"), domains);
+        var key = TupleStorage.Of(domains);
         var lazy = new CsConstructed(new CsNamed("System", "Lazy"), [name]);
         var map = new CsConstructed(new CsNamed("System.Collections.Concurrent", "ConcurrentDictionary"), [key, lazy]);
         var cache = new CsField(Accessibility.Private, true, true, map, "closings", new CsNew(map, []));
@@ -57,7 +52,7 @@ internal sealed partial class TreeBuilder
         var create = new CsLambda([], new CsBlock([new CsReturn(new CsNew(name, arguments))]), false);
         var factory = new CsLambda([new CsLocal("key", key, false)], new CsBlock([new CsReturn(new CsNew(lazy, [create]))]), false);
         var dictionary = new CsMember(new CsTypeName(name), cache.Name);
-        var entry = new CsCall(new CsMember(dictionary, "GetOrAdd"), [new CsNew(key, arguments), factory]);
+        var entry = new CsCall(new CsMember(dictionary, "GetOrAdd"), [TupleStorage.Construct(key, arguments), factory]);
         var method = new CsMethod(Accessibility.Internal, lookup, parameters, null, new CsBlock([new CsReturn(new CsMember(entry, "Value"))]));
         return new CsFile(DeclarationOrigin.SupportFile, new CsDeclaration(name, Accessibility.Internal, CsKind.Class, false, true,
             [], [.. fields], [constructor, method]));

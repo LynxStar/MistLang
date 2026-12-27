@@ -41,7 +41,7 @@ internal sealed partial class FlowContent
 
     public static (Method Method, IMistType Owner)? Select(Method selected, IMistType receiver, Func<Method?>? binding)
     {
-        if(selected.DeclaringType is { Assembly.Kind: MistAssemblyKind.Ambient, TypeParametersList.Count: 0 } supplied)
+        if(selected.DeclaringType is { Assembly.Kind: MistAssemblyKind.Ambient, TypeParametersList.Count: 0, DeclaringType: null } supplied)
         {
             return (selected, supplied);
         }
@@ -127,6 +127,13 @@ internal sealed partial class FlowContent
             : [new MemberRun(target, RunKind.Set, property, receiver, [SetterValue(property, value, target.Type, 0)]) { Closing = substitution.CloseArguments(closing, interner) }];
     }
 
+    private static Property? SliceCount(IndexExpression index)
+    {
+        return index.Index is RangeExpression { Start: var start, End: { } end }
+            && (start is null || start.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName)
+            && end.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName ? null : index.Slice?.Count;
+    }
+
     private IEnumerable<MemberRun> Indexed(IndexExpression index, Expression? value, bool saved)
     {
         var receiver = new RunReceiver(ReceiverKind.Explicit, index.Receiver);
@@ -136,7 +143,7 @@ internal sealed partial class FlowContent
             yield break;
         }
 
-        if(!saved && (index.FromEnd?.Count ?? index.Slice?.Count) is { } count)
+        if(!saved && (index.FromEnd?.Count ?? SliceCount(index)) is { } count)
         {
             yield return Getter(index, count, receiver);
         }

@@ -1,0 +1,25 @@
+public abstract Counter<N:int>
+{
+    int Value { get; set; }
+    int Change() { Value += N; return Value; }
+}
+
+public struct Total : Counter<2>
+{
+    private int current;
+    int Counter<2>.Value
+    {
+        get { return current; }
+        set { current = value; }
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var total = new Total();
+        total.Value = 3;
+        Console.WriteLine($"{total.Change()} {total.Value}");
+    }
+}

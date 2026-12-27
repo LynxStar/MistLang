@@ -1,0 +1,10 @@
+public class Program
+{
+    public static void Main()
+    {
+        var x = 11;
+        var point = new { x, y = 5 };
+        var same = new { x = 11, point.y };
+        Console.WriteLine($"{point.x} {same.y} {point == same}");
+    }
+}

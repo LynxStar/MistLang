@@ -97,7 +97,8 @@ internal sealed partial class BodyLowering
             throw new InvalidOperationException("Missing allocation action.");
         }
 
-        if(slots.Count == 0 && EnumFacts.Default(element) is null)
+        var initial = slots.Count == 0 ? ProgramFacts.Default(element, stamp: true) : null;
+        if(initial?.Kind == DefaultKind.Zero)
         {
             return allocation;
         }
@@ -114,7 +115,7 @@ internal sealed partial class BodyLowering
         }
 
         var result = Capture(allocation);
-        var stamp = slots.Count == 0 ? StorageInitial(site, element)
+        var stamp = initial is not null ? Default(frame, site, initial)
             : new Construct(site, element, facts.Values.Implicit((StructType)TypeClasses.Declaration(element)),
                 [.. slots.Select(pair => new LoweredArgument(pair.Value, ArgumentPassing.Value, null, pair.Field.Type))]);
         IndexedLoop(site, Hold(new ArrayLength(site, result, facts.Integer)), position =>
@@ -147,7 +148,7 @@ internal sealed partial class BodyLowering
         return new Copy(creation, result);
     }
 
-    private void IndexedLoop(object site, Operand length, Action<Operand> iteration)
+    private void IndexedLoop(object site, Operand length, Action<Operand> iteration, bool finishOnFailure = false)
     {
         var index = new LoweredLocal("index", facts.Integer, LoweredLocalKind.Counter, site);
         Emit(new Declare(site, index, new Copy(site, new Constant(site, 0, facts.Integer))));
@@ -156,10 +157,19 @@ internal sealed partial class BodyLowering
         {
             var test = Hold(new BinaryOperation(site, BinaryOperatorKind.LessThan, position, length, Truth));
             Emit(new Branch(site, test, new LoweredBlock(site), Leaving(site)));
-            iteration(position);
+            var current = finishOnFailure ? Capture(new Copy(site, position)) : position;
+            if(!finishOnFailure)
+            {
+                iteration(current);
+            }
+
             var next = Hold(new BinaryOperation(site, BinaryOperatorKind.Add, position, new Constant(site, 1, facts.Integer), facts.Integer));
             Emit(new Store(site, new LocalPlace(site, index), next));
+            if(finishOnFailure)
+            {
+                iteration(current);
+            }
         });
-        Emit(new Loop(site, body));
+        Emit(new Loop(site, body) { FinishOnFailure = finishOnFailure });
     }
 }

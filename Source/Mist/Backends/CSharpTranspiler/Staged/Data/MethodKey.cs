@@ -13,6 +13,9 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
 {
     public ConstructedType? Contract { get; init; }
 
+    public bool Qualified => Declaration.ImplementedClosing is not null
+        || Declaration is MemberBody { Origin: Property { ImplementedClosing: not null } } or MemberBody { SetterFor: Property { ImplementedClosing: not null } };
+
     public int DeclarationOrder => (Declaration is MemberBody body ? body.SetterFor ?? body.Origin : Declaration) switch
     {
         Method method => method.DeclarationNode?.Span.Start ?? int.MaxValue,

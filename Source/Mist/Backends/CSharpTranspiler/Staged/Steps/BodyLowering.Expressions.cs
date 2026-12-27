@@ -126,9 +126,6 @@ internal sealed partial class BodyLowering
         {
             ResultConstructionExpression or ResultIdentityExpression or ResultPropagationExpression or TypeLiteralExpression or AsExpression =>
                 LowerAction(frame, expression, type),
-            TypeReferenceExpression when facts.Content.TypePack(expression)?.Value is TypePackValue pack && TypeClasses.ArrayElement(type) is { } element =>
-                new Copy(expression, PackArray(expression, type, element, [.. pack.Elements.Select(item =>
-                    new Constant(expression, Close(item), element, ConstantKind.TypeObject))])),
             RegexLiteralExpression regex => new Construct(regex, type, null,
                 [new(new Constant(regex, regex.Pattern, facts.Text!, ConstantKind.SourceText), ArgumentPassing.Value, null)]),
             LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),
@@ -150,6 +147,12 @@ internal sealed partial class BodyLowering
             MemberAccessExpression { IsConditional: true } conditional => LowerConditionalRead(frame, conditional),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(frame, conditional),
             ThisExpression when Self is not null => new Copy(expression, new LocalValue(expression, Self)),
+            TypeReferenceExpression reference when TypeClasses.ArrayElement(type) is { } item
+                && facts.Content.Of(reference).Operands is [{ Use: OperandUse.Allocate }, ..] => LowerArray(frame, reference, type, item),
+            TypeReferenceExpression { ReferencedType: LiftedType literal } =>
+                new Copy(expression, SlotValue(expression, literal)),
+            MemberAccessExpression or PropertyReferenceExpression when facts.Content.ProjectedValue(expression) is { } projected =>
+                ReadProjection(frame, expression, projected),
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot } =>
                 ReadParameter(expression, slot),
             MemberAccessExpression { IsConditional: false, Member: TypeResult found } access
@@ -178,7 +181,8 @@ internal sealed partial class BodyLowering
             FunctionReferenceExpression group => LowerGroup(frame, group),
             StackallocExpression stack when TypeClasses.SpanElement(type) is { } element =>
                 LowerAllocation(frame, stack, type, element),
-            TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerTuple(frame, tuple, shape),
+            AnonymousObjectExpression anonymous => LowerAggregate(frame, anonymous, type),
+            TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerAggregate(frame, tuple, shape),
             LambdaExpression lambda => LowerLambda(frame, lambda),
             AsyncExpression started => LowerAsync(frame, started),
             ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element =>
@@ -193,6 +197,8 @@ internal sealed partial class BodyLowering
                 new Read(index, IndexedPlace(frame, slice, type)),
             IndexExpression { Indexer: null, Slice: null, FromEnd: null } index when TypeClasses.Is(TypeOf(index.Receiver), WellKnownTypes.String) =>
                 new Read(index, IndexedPlace(frame, facts.Content.Location(index), type)),
+            IndexExpression index when facts.Content.Of(index).Runs.LastOrDefault() is { Kind: RunKind.Call, Member: Method } slice =>
+                LowerSlice(frame, index, slice, type),
             IndexExpression index when PlaceOf(frame, index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Slice: null } index when facts.Content.Location(index) is { Member: Indexer } plan =>
                 AccessorRead(frame, plan, type),
@@ -265,7 +271,7 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(binary);
         if(binary.OperatorKind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
-            && ((OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
+            && (ProgramFacts.AnonymousEquality(binary) || (OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
                 || (TypeClasses.Is(TypeOf(binary.Left), WellKnownTypes.Type) && TypeClasses.Is(TypeOf(binary.Right), WellKnownTypes.Type))))
         {
             return new BinaryOperation(binary, binary.OperatorKind, Snapshot(Value(frame, binary.Left)), Value(frame, binary.Right), type) { ValueEquality = true };

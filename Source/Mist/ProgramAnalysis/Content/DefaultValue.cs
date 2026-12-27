@@ -8,6 +8,7 @@ internal enum DefaultKind
 {
     Zero,
     Text,
+    Tuple,
     Enumeration,
     Instance,
     Unsupported,

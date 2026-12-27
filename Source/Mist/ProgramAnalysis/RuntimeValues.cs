@@ -52,7 +52,9 @@ internal static class RuntimeValues
 
     public static IMistType? ClosingArgument(IMistType? written, TypeParameter slot)
     {
-        var source = written is ConstructedType construction ? construction.TypeArguments[slot.Ordinal] : slot;
+        var source = written is null ? slot : TypeSubstitution.ForReceiver(
+            MemberInheritance.StaticReceiver(Ancestry.Unwrap(written), slot.DeclaringType as MemberType) as ConstructedType
+            ?? written as ConstructedType).Apply(slot, null);
         // Requirement 10.4 admits a refinement-only static call only when the member cannot observe this argument.
         return source is RefinementArgument ? null : source;
     }
@@ -193,14 +195,16 @@ internal static class RuntimeValues
     public static IEnumerable<TypeParameter> OwnerParameters(Method method, TypeSubstitution closing)
     {
         return (method.Modifiers.IsStatic || method is Constructor) && method.DeclaringType is ConcreteType { IsSupplied: false } owner
-            ? Required(owner.TypeParametersList, closing) : [];
+            ? Required(Enclosing(owner), closing) : [];
     }
 
     public static IMistType Argument(ConcreteType owner, TypeParameter slot)
     {
-        if(slot.DeclaringType == owner)
+        if(slot.DeclaringType is AbstractType contract)
         {
-            return slot;
+            var reached = QualifiedAnswers.Reached(owner).Where(link => link.Abstract == contract)
+                .Select(link => link.Substitution.Apply(slot, null)).Distinct().ToArray();
+            return reached is [var only] ? only : slot;
         }
 
         var open = new ConstructedType(owner, owner.TypeParametersList);
@@ -208,9 +212,20 @@ internal static class RuntimeValues
             ? inherited.TypeArguments[slot.Ordinal] : slot;
     }
 
-    public static IEnumerable<TypeParameter> StoredSlots(ConcreteType declaration, ConstructedType construction)
+    private static IEnumerable<TypeParameter> Enclosing(MemberType declaration)
     {
-        return Required(declaration.TypeParametersList, TypeSubstitution.ForReceiver(construction));
+        for(var current = declaration; current is not null; current = current.DeclaringType as MemberType)
+        {
+            foreach(var slot in current.TypeParametersList)
+            {
+                yield return slot;
+            }
+        }
+    }
+
+    public static IEnumerable<TypeParameter> StoredSlots(MemberType declaration, ConstructedType construction)
+    {
+        return Required(Enclosing(declaration), TypeSubstitution.ForReceiver(construction));
     }
 
     private static IEnumerable<TypeParameter> Required(IEnumerable<TypeParameter> parameters, TypeSubstitution closing)

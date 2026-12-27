@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -161,11 +162,10 @@ internal sealed record Representation(
             var key = signature.Key;
             var method = key.Declaration;
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
-            var qualified = method.ImplementedClosing is not null || method is MemberBody { Origin: Property { ImplementedClosing: not null } };
             var external = TypeClasses.NativeContract(key.Owner) || method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method is MemberBody { External: true };
             var name = external ? method.Name
-                : copy || qualified || !key.Arguments.IsEmpty || method is Operator or CastOperator
-                or MemberBody { Origin: Field or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
+                : copy || key.Qualified || !key.Arguments.IsEmpty || method is Operator or CastOperator
+                or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
             var result = typeOf(signature.Result);
@@ -238,14 +238,14 @@ internal sealed record Representation(
             return new CsNamed("System", "Object");
         }
 
-        if(type is ITupleType { ElementTypes.Count: 0 })
+        if(type is AnonymousType anonymous)
         {
-            return new CsNamed("System", "ValueTuple");
+            return new CsAnonymous([.. anonymous.MemberNames]);
         }
 
-        if(type is ITupleType { ElementTypes.Count: >= 1 and <= 7 } tuple)
+        if(type is ITupleType tuple)
         {
-            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent).Select(Stored)]);
+            return TupleStorage.Of([.. tuple.ElementTypes.Select(represent).Select(Stored)]);
         }
 
         if(TypeClasses.SpanElement(type) is { } item)

@@ -17,7 +17,12 @@ internal enum CsKind
     Interface,
 }
 
-internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Getter);
+internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Getter)
+{
+    public (int Position, int Width)? Input { get; init; }
+
+    public (int Position, int Width)? Output { get; init; }
+}
 
 internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
 
@@ -48,9 +53,18 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             yield break;
         }
 
+        Forwarder bridge(MethodKey slot, MethodKey target)
+        {
+            return new Forwarder(signatures[slot], signatures[target], slot.Declaration is MemberBody { Origin: Property })
+            {
+                Input = ProgramFacts.TuplePack(slot),
+                Output = ProgramFacts.TuplePack(target),
+            };
+        }
+
         if(binding.Slot.Declaration.TypeParametersList.Count == 0)
         {
-            yield return new Forwarder(signatures[binding.Slot], signatures[binding.Target], binding.Slot.Declaration is MemberBody { Origin: Property });
+            yield return bridge(binding.Slot, binding.Target);
             yield break;
         }
 
@@ -58,7 +72,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         {
             if((key with { Arguments = [] }) == binding.Slot)
             {
-                yield return new Forwarder(signatures[key], signatures[binding.Target with { Arguments = key.Arguments }], false);
+                yield return bridge(key, binding.Target with { Arguments = key.Arguments });
             }
         }
     }

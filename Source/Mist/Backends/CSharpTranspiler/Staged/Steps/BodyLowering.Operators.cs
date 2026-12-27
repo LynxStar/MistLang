@@ -77,7 +77,7 @@ internal sealed partial class BodyLowering
 
         var holder = plan.Closing.EnclosingInstantiation(owner, interner: null);
         var types = op.TypeParametersList.Select(parameter => Close(plan.Closing.Apply(parameter, interner: null)));
-        return new MethodKey(op, holder is null ? owner : Close(holder), [.. types]);
+        return new MethodKey(op, Close(holder ?? (IMistType)owner), [.. types]);
     }
 
     private Call DeclaredCall(StepScope frame, Expression origin, MemberRun plan, IReadOnlyList<IMistType>? slots)
@@ -126,13 +126,35 @@ internal sealed partial class BodyLowering
         return new Call(origin, target, receiver, arguments, type);
     }
 
-    private Operand Listed(StepScope frame, ListPattern list, Operand subject)
+    private Operation LowerSlice(StepScope frame, IndexExpression index, MemberRun slice, IMistType type)
+    {
+        var receiver = Snapshot(Value(frame, index.Receiver));
+        var range = Snapshot(Value(frame, index.Index));
+        Operand length = facts.Content.Getter(index) is { } count ? Hold(GetterCall(index, count, receiver, facts.Integer))
+            : new Constant(index, 0, facts.Integer);
+        var start = Hold(new RangeOffset(index, range, length, true, facts.Integer));
+        var end = Hold(new RangeOffset(index, range, length, false, facts.Integer));
+        return SliceCall(index, slice, receiver, start, Difference(index, end, start), type);
+    }
+
+    private Operand Difference(object origin, Operand left, Operand right)
+    {
+        return Hold(new BinaryOperation(origin, BinaryOperatorKind.Subtract, left, right, facts.Integer));
+    }
+
+    private Call SliceCall(object site, MemberRun run, Operand receiver, Operand start, Operand length, IMistType type)
+    {
+        var key = ProgramFacts.Resolve(new MethodKey((Method)run.Member!, receiver.Type, []), null);
+        return ProjectedCall(site, key, receiver, [start, length], type);
+    }
+
+    private Operand Listed(StepScope frame, ListPattern list, Operand subject, Observations? shared)
     {
         var reads = facts.Content.Of(list).Pattern!;
         var array = TypeClasses.SequenceElement(subject.Type);
         if(Opens(subject) is { } payload)
         {
-            return WhenPresent(frame, list, subject, payload, (nested, opened) => Listed(nested, list, opened));
+            return WhenPresent(frame, list, subject, payload, (nested, opened) => Listed(nested, list, opened, shared));
         }
 
         Operand? measured = null;
@@ -144,27 +166,24 @@ internal sealed partial class BodyLowering
                 if(read is not ListPosition position)
                 {
                     var size = new Constant(list, reads.RequiredLength, facts.Integer);
-                    Operation length = facts.Content.Getter(list) is { } count ? GetterCall(list, count, subject, facts.Integer)
-                        : array is not null ? new ArrayLength(list, subject, facts.Integer)
+                    measured = facts.Content.Getter(list) is { } count
+                        ? Observed(list, shared?.Members.Find(path => path.Declaration == count), () => Hold(GetterCall(list, count, subject, facts.Integer)))
+                        : array is not null ? Hold(new ArrayLength(list, subject, facts.Integer))
                         : throw new UnsupportedConstructException("list pattern without a count");
                     var comparison = reads.HasSlice ? BinaryOperatorKind.GreaterThanOrEqual : BinaryOperatorKind.Equal;
-                    measured = Hold(length);
                     return Hold(new BinaryOperation(list, comparison, measured, size, Truth));
                 }
 
                 var element = position.Element;
-                var member = facts.Content.Of(element).Runs.FirstOrDefault()?.Member;
+                var run = facts.Content.Of(element).Runs.FirstOrDefault();
                 var type = Close(element.ScrutineeType!);
                 Operand index = new Constant(list, Math.Abs(position.Offset), facts.Integer);
                 if(element.IsSlice)
                 {
-                    if(member is Method method)
+                    if(run is { Member: Method })
                     {
-                        var key = ProgramFacts.Resolve(new MethodKey(method, TypeClasses.Unaliased(subject.Type), []), null);
-                        var required = new Constant(element, reads.RequiredLength, facts.Integer);
-                        var length = Hold(new BinaryOperation(element, BinaryOperatorKind.Subtract, measured!, required, facts.Integer));
-                        var middle = ProjectedCall(element, key, subject, [index, length], type);
-                        return Matches(nested, element.Subpattern!, Hold(middle));
+                        var width = Difference(element, measured!, new Constant(element, reads.RequiredLength, facts.Integer));
+                        return Matches(nested, element.Subpattern!, Hold(SliceCall(element, run, subject, index, width, type)));
                     }
 
                     var first = Hold(IndexValue(element, index, false, facts.Index!));
@@ -172,7 +191,7 @@ internal sealed partial class BodyLowering
                     var last = Hold(IndexValue(element, count, true, facts.Index!));
                     var range = Hold(new Construct(element, facts.Range!, null,
                         [new(first, ArgumentPassing.Value, null), new(last, ArgumentPassing.Value, null)]));
-                    Operation slice = member is Indexer rangeGetter ? Indexed(element, rangeGetter, subject, range, type)
+                    Operation slice = run?.Member is Indexer rangeGetter ? Indexed(element, rangeGetter, subject, range, type)
                         : array is not null ? new Read(element, new ElementPlace(element, subject, range, type))
                         : throw new UnsupportedConstructException("list pattern without a slice accessor");
                     return Matches(nested, element.Subpattern!, Hold(slice));
@@ -181,11 +200,11 @@ internal sealed partial class BodyLowering
                 if(position.Offset < 0)
                 {
                     index = position.RelativeToCount
-                        ? Hold(new BinaryOperation(element, BinaryOperatorKind.Subtract, measured!, index, facts.Integer))
+                        ? Difference(element, measured!, index)
                         : Hold(IndexValue(element, index, true, facts.Index!));
                 }
 
-                Operation item = member is Indexer getter ? Indexed(element, getter, subject, index, type)
+                Operation item = run?.Member is Indexer getter ? Indexed(element, getter, subject, index, type)
                     : array is not null ? new Read(element, new ElementPlace(element, subject, index, array))
                     : throw new UnsupportedConstructException("list pattern without an indexer");
                 return Matches(nested, element.Subpattern!, Hold(item));

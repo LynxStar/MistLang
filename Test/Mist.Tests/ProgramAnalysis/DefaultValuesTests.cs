@@ -37,4 +37,37 @@ public sealed class DefaultValuesTests
         Assert.Same(entry, Assert.Single(nested.Value.Fills).Entry);
         Assert.Equal(DefaultKind.Text, other.Value!.Kind);
     }
+
+    [Fact]
+    public void ArrayStampsIncludeTheEnumDefaultOfAClosedField()
+    {
+        var number = HandBuiltModel.Struct("Number");
+        number.Assembly = MistAssembly.Ambient;
+        var mode = HandBuiltModel.Enum("Mode", number);
+        mode.MembersList.Add(new EnumMember("Active", false, null));
+        mode.MembersList.Add(new EnumMember("Idle", true, null));
+        var box = HandBuiltModel.Struct("Box<>");
+        box.Assembly = new MistAssembly("Test", MistAssemblyKind.Self);
+        var slot = new TypeParameter("T", 0, new(null), box);
+        box.TypeParametersList.Add(slot);
+        box.FieldsList.Add(new Field("Item", slot, default, default));
+
+        var plan = DefaultValues.Of(new ConstructedType(box, [mode]), stamp: true);
+
+        Assert.Equal(DefaultKind.Enumeration, Assert.Single(plan.Fills).Value!.Kind);
+        Assert.Equal(DefaultKind.Zero, DefaultValues.Of(new ConstructedType(box, [number]), stamp: true).Kind);
+    }
+
+    [Fact]
+    public void TupleStoragePreservesNonzeroElementDefaults()
+    {
+        var text = new HandBuiltModel().Type("String");
+        var number = HandBuiltModel.Struct("Number");
+        number.Assembly = MistAssembly.Ambient;
+
+        var plan = DefaultValues.Of(new TupleType([number, text]));
+
+        Assert.Equal(DefaultKind.Tuple, plan.Kind);
+        Assert.Equal([DefaultKind.Zero, DefaultKind.Text], plan.Fills.Select(fill => fill.Value!.Kind));
+    }
 }

@@ -147,11 +147,22 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return table is null ? null : InheritedMembers.Writer(table, method);
     }
 
+    public static (int Position, int Width)? TuplePack(MethodKey key)
+    {
+        return ValuePack.FlattenedSlot(key.Declaration.ParametersList) is { } index && key.Close().Parameters[index] is ITupleType tuple
+            ? (index, tuple.ElementTypes.Count) : null;
+    }
+
     public static IMistType? DeclaringReceiver(IMistType receiver, MemberType? declaring)
     {
         return declaring is AbstractType contract && TypeClasses.Declaration(receiver) is AbstractType
             ? MemberInheritance.ContractOf(receiver, contract, null)
             : MemberInheritance.DeclaringReceiver(TypeClasses.Unaliased(receiver), declaring);
+    }
+
+    public static IMistType? StaticReceiver(IMistType receiver, MemberType declaring)
+    {
+        return MemberInheritance.StaticReceiver(TypeClasses.Unaliased(receiver), declaring);
     }
 
     public static IMistType? SelectedClosing(AbstractType contract, InvocationExpression invocation, Method callee, MemberRun plan, TypeSubstitution caller)
@@ -176,9 +187,9 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return DefaultValues.Implicit(plan, TypeClasses.Unaliased(type));
     }
 
-    public static DefaultValue Default(IMistType type)
+    public static DefaultValue Default(IMistType type, bool stamp = false)
     {
-        return DefaultValues.Of(TypeClasses.Unaliased(type));
+        return DefaultValues.Of(TypeClasses.Unaliased(type), stamp);
     }
 
     public static IMistType ContractResult(Method method)
@@ -200,10 +211,23 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return Resolve(selected, writer);
     }
 
-    public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
+    public static MethodKey Resolve(MethodKey selected, MemberTable? writer, TypeSubstitution? context = null)
     {
         var contract = selected.Declaration.DeclaringType as AbstractType;
-        var closing = contract is null ? null : MemberInheritance.ContractOf(selected.Owner, contract, selected.Contract);
+        var closing = contract is null ? null : MemberInheritance.ContractOf(selected.Owner, contract, selected.Contract ?? context?.EnclosingInstantiation(contract, null));
+        if(writer is null && closing is not null && TypeClasses.Declaration(selected.Owner) is ConcreteType)
+        {
+            var origin = selected.Declaration is MemberBody body ? body.SetterFor ?? body.Origin : selected.Declaration;
+            if(QualifiedAnswers.At(CloneDerivation.Empty, selected.Owner, closing, origin) is { Qualified: true } answer)
+            {
+                var target = answer.Member is Method implementation ? new MethodKey(implementation, selected.Owner, selected.Arguments)
+                    : selected.Declaration is MemberBody { SetterFor: not null }
+                        ? MemberBody.Setter(answer.Member, selected.Owner, selected.Declaration.ReturnType)
+                        : MemberBody.Getter((Property)answer.Member, selected.Owner);
+                return Resolve(target, null);
+            }
+        }
+
         Method? binding()
         {
             var slot = new MethodKey(selected.Declaration, closing ?? contract!, []);
@@ -333,7 +357,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return RuntimeValues.Domain(slot) ?? throw new UnsupportedConstructException($"value domain of {slot.Name}");
     }
 
-    public static IEnumerable<TypeParameter> StoredSlots(ConcreteType declaration, ConstructedType construction)
+    public static IEnumerable<TypeParameter> StoredSlots(MemberType declaration, ConstructedType construction)
     {
         return RuntimeValues.StoredSlots(declaration, construction);
     }
@@ -371,6 +395,16 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
     public static IEnumerable<Property> BackingSlots(ConcreteType type)
     {
         return FlowContent.BackingSlots(type);
+    }
+
+    public static bool AnonymousEquality(BinaryExpression comparison)
+    {
+        return ElementComparisons.IsAnonymous(comparison);
+    }
+
+    public static bool RuntimeMember(IMistType subject, PropertySubpattern sub)
+    {
+        return FlowContent.RuntimeMember(subject, sub);
     }
 
     public static bool Runs(Property property)

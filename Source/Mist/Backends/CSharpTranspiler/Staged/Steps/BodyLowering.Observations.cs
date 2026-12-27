@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 
@@ -26,15 +27,27 @@ internal sealed partial class BodyLowering
     {
         var paths = facts.Content.SharedPaths(patterns);
         var members = new List<Observation>();
-        foreach(var path in paths.Members)
+        void share(object key, object first, IMistType type, Observations children)
         {
-            var first = path.First();
-            var type = Close(first.MemberType);
             var value = Temporary(type, first);
             var ready = Temporary(Truth, first);
             Emit(new Declare(first, value, new StorageDefault(first, type)));
             Emit(new Declare(first, ready, new Copy(first, Answer(first, false))));
-            members.Add(new Observation(path.Key, value, ready, Observe(path.Select(sub => sub.Pattern))));
+            members.Add(new Observation(key, value, ready, children));
+        }
+
+        foreach(var path in paths.Members)
+        {
+            var first = path.First();
+            share(path.Key, first, Close(first.MemberType), Observe(path.Select(sub => sub.Pattern)));
+        }
+
+        foreach(var count in paths.Counts)
+        {
+            if(!members.Exists(path => path.Declaration == count))
+            {
+                share(count, count, facts.Integer, new Observations([], []));
+            }
         }
 
         return new Observations(members, [.. paths.Parts.Select(Observe)]);
@@ -47,6 +60,11 @@ internal sealed partial class BodyLowering
             return MemberOf(sub, held) ?? throw new UnsupportedConstructException("pattern: member outside the supported places");
         }
 
+        return Observed(sub, path, read);
+    }
+
+    private Operand Observed(object sub, Observation? path, Func<Operand> read)
+    {
         if(path is null)
         {
             return read();

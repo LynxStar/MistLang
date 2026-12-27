@@ -13,6 +13,12 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
+    private Copy ReadProjection(StepScope frame, Expression access, IMistType projected)
+    {
+        ReadCaptures(frame, facts.Content.Of(access));
+        return new Copy(access, SlotValue(access, projected));
+    }
+
     private Operation ReadParameter(object origin, TypeParameter slot)
     {
         var source = facts.Content.ValueOf(slot, method);
@@ -27,9 +33,18 @@ internal sealed partial class BodyLowering
             return new Copy(origin, new LocalValue(origin, local));
         }
 
-        if(Self is not null && facts.Writer?.Fields.FirstOrDefault(field => field.Slot == slot) is { } field)
+        if(Self is not null && facts.Writer is { } writer && TypeClasses.Declaration(writer.Owner) is ConcreteType owner)
         {
-            return new Read(origin, new MemberPlace(origin, SelfHolder(origin), field.Declaration, field.Type));
+            var argument = ProgramFacts.Argument(owner, slot);
+            if(argument is LiftedType literal)
+            {
+                return new Copy(origin, SlotValue(origin, literal));
+            }
+
+            if(writer.Fields.FirstOrDefault(field => field.Slot == argument) is { } field)
+            {
+                return new Read(origin, new MemberPlace(origin, SelfHolder(origin), field.Declaration, field.Type));
+            }
         }
 
         throw new UnsupportedConstructException($"value parameter {slot.Name} without storage");
@@ -52,6 +67,12 @@ internal sealed partial class BodyLowering
         if(source.Literal is { } literal)
         {
             return new Copy(origin, new Constant(origin, literal.Value, literal.Type));
+        }
+
+        if(slot.DeclaringType is AbstractType contract
+            && ProgramFacts.DeclaringReceiver(owner, contract) is ConstructedType closed && ProgramFacts.StoredSlots(contract, closed).Contains(slot))
+        {
+            return new Call(origin, MemberBody.ValueSlot(slot, closed), carrier, [], ProgramFacts.Domain(slot));
         }
 
         if(ValueClosings.Fields(owner).FirstOrDefault(field => field.Slot == slot) is { } field)
@@ -103,7 +124,7 @@ internal sealed partial class BodyLowering
         };
     }
 
-    private List<Operand> TupleInputs(StepScope frame, TupleLiteralExpression tuple)
+    private List<Operand> AggregateInputs(StepScope frame, Expression tuple)
     {
         var elements = new List<Operand>();
         foreach(var input in facts.Content.Of(tuple).Operands)
@@ -114,30 +135,34 @@ internal sealed partial class BodyLowering
         return elements;
     }
 
-    private Operation LowerTuple(StepScope frame, TupleLiteralExpression tuple, ITupleType shape)
+    private Operation LowerAggregate(StepScope frame, Expression tuple, IMistType shape)
     {
-        return TupleValue(tuple, shape, TupleInputs(frame, tuple));
+        return AggregateValue(tuple, shape, AggregateInputs(frame, tuple));
     }
 
-    private static Construct TupleValue(TupleLiteralExpression tuple, IMistType shape, IReadOnlyList<Operand> parts)
+    private static Construct AggregateValue(Expression tuple, IMistType shape, IReadOnlyList<Operand> parts)
     {
         return new Construct(tuple, shape, null, [.. parts.Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
     }
 
-    private Operation LowerArray(StepScope frame, ArrayLiteralExpression array, IMistType type, IMistType element)
+    private Operation LowerArray(StepScope frame, Expression array, IMistType type, IMistType element)
     {
         LocalValue? result = null;
-        foreach(var action in facts.Content.Of(array).Operands)
+        var actions = facts.Content.Of(array).Operands;
+        foreach(var action in actions)
         {
             if(action.Use == OperandUse.Allocate)
             {
-                var size = new Constant(array, array.Elements.Count, facts.Integer);
+                var size = new Constant(array, actions.Count(input => input.Use == OperandUse.StoreElement), facts.Integer);
                 result = Capture(new AllocateArray(array, element, size, type));
                 continue;
             }
 
             var place = new ElementPlace(array, result!, new Constant(array, action.Position!.Value, facts.Integer), element);
-            Emit(new Store(array, place, Hold(Entering(frame, (Expression)action.Source, element))));
+            var value = action.Source is ValueAction.TypeObject literal
+                ? new Constant(array, Close(literal.Referent), element, ConstantKind.TypeObject)
+                : Hold(Entering(frame, (Expression)action.Source, element));
+            Emit(new Store(array, place, value));
         }
 
         return new Copy(array, result!);
@@ -175,18 +200,22 @@ internal sealed partial class BodyLowering
 
     private void InstallFields(Constructor constructor)
     {
-        if(Self is null || facts.Writer is not { } table || constructor.DeclaringType is not ConcreteType owner
-            || constructor.ChainKind == ConstructorChainKind.This)
+        if(Self is null || facts.Writer is not { } table || constructor.DeclaringType is not ConcreteType owner)
         {
             return;
         }
 
-        if(constructor.ChainKind == ConstructorChainKind.None && owner is ClassType child && table.Base is { } parent
+        var construction = facts.Content.Of(constructor).Construction;
+        if(construction.Any(action => action.Phase == ConstructionPhase.Sibling))
+        {
+            return;
+        }
+
+        if(owner is ClassType child && table.Base is { } parent && !construction.Any(action => action.Phase == ConstructionPhase.Base)
             && ValueClosings.Fields(parent.Owner).Any())
         {
             var target = ProgramFacts.ImplicitBase(child, facts.Values);
-            var arguments = ClosingArguments(constructor, parent.Owner, child.BaseType);
-            Emit(new DelegateConstruction(new MethodKey(target, parent.Owner, []), arguments));
+            Emit(new DelegateConstruction(new MethodKey(target, parent.Owner, []), ClosingArguments(constructor, parent.Owner, owner.BaseType)));
         }
 
         if(!ValueClosings.Fields(Self.Type).Any())

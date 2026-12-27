@@ -1,0 +1,4 @@
+name = "ClosingsInterop"
+
+[global_usings]
+namespaces = ["Standard"]

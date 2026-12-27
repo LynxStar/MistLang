@@ -124,7 +124,11 @@ internal sealed partial class BodyLowering
                 lowering.LowerStatements(frame, body.Statements);
             }
 
-            if(method is CastOperator { CopiesClone: true } conversion)
+            if(method is MemberBody { Origin: TypeParameter slot })
+            {
+                lowering.Emit(new Return(method, lowering.Hold(lowering.ReadParameter(method, slot))));
+            }
+            else if(method is CastOperator { CopiesClone: true } conversion)
             {
                 lowering.CopyStorage(conversion, parameters[0], frame.Result);
             }
@@ -253,12 +257,8 @@ internal sealed partial class BodyLowering
             return facts.Integer;
         }
 
-        if(facts.Content.TypePack(expression) is { } pack)
-        {
-            return Close(pack.Type);
-        }
-
-        return expression is ThisExpression && Self is not null ? Self.Type : Close(expression.Type);
+        var type = expression is ThisExpression && Self is not null ? Self.Type : Close(expression.Type);
+        return type is LiftedType literal ? literal.Type : type;
     }
 
     private bool IsSequenceLength(MemberAccessExpression access)

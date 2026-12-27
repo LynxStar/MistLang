@@ -16,6 +16,9 @@ internal sealed partial class BodyLowering
         {
             case DefaultKind.Zero:
                 return new StorageDefault(origin, type);
+            case DefaultKind.Tuple:
+                return new Construct(origin, type, null, [.. plan.Fills.Select(part =>
+                    new LoweredArgument(Hold(Default(frame, origin, part.Value!)), ArgumentPassing.Value, null, part.Type))]);
             case DefaultKind.Text:
                 return new Copy(origin, new Constant(origin, "", type));
             case DefaultKind.Enumeration:
@@ -49,9 +52,12 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException($"default of owned storage on {type.Name}");
             }
 
-            var input = fill.Entry is { Value: LiteralExpression literal } ? Hold(Entering(frame, literal, fill.Type))
-                : fill.Value is { } child ? Converted(Hold(Default(frame, origin, child)), child.Type, fill.Type, origin)
-                : throw new UnsupportedConstructException($"computed default entry on {type.Name}");
+            var input = fill.Entry switch
+            {
+                { Value: LiteralExpression literal } => Hold(Entering(frame, literal, fill.Type)),
+                { } entry => Hold(new Call(origin, MemberBody.Initializer(entry, type, fill.Type), null, [], fill.Type)),
+                _ => Converted(Hold(Default(frame, origin, fill.Value!)), fill.Value!.Type, fill.Type, origin),
+            };
             if(result is null)
             {
                 arguments.Add(new LoweredArgument(Snapshot(input), ArgumentPassing.Value, null, fill.Type));

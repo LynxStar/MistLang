@@ -1,9 +1,12 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -143,6 +146,11 @@ internal sealed partial class FlowContent
         }
     }
 
+    public static bool RuntimeMember(IMistType subject, PropertySubpattern sub)
+    {
+        return subject is UnknownType && sub.Member is NotFoundResult;
+    }
+
     public static object DeclarationOf(PropertySubpattern sub)
     {
         return sub.Member switch
@@ -164,11 +172,13 @@ internal sealed partial class FlowContent
         };
     }
 
-    public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts) SharedPaths(IEnumerable<Pattern> patterns)
+    public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts, IEnumerable<Property> Counts) SharedPaths(IEnumerable<Pattern> patterns)
     {
         var alternatives = patterns.SelectMany(Alternatives).ToList();
         var paths = alternatives.OfType<PropertyPattern>().SelectMany(pattern => Of(pattern).Pattern!.Members).GroupBy(DeclarationOf);
         var parts = alternatives.OfType<TuplePattern>().SelectMany(tuple => tuple.Elements.Index()).GroupBy(item => item.Index);
-        return (paths.Where(group => group.Skip(1).Any()), parts.Select(part => part.Select(item => item.Item)));
+        var counts = alternatives.OfType<ListPattern>().Select(PatternCalls.CountOf).OfType<Property>().GroupBy(property => property);
+        return (paths.Where(group => group.Skip(1).Any()), parts.Select(part => part.Select(item => item.Item)),
+            counts.Where(group => group.Skip(1).Any()).Select(group => group.Key));
     }
 }

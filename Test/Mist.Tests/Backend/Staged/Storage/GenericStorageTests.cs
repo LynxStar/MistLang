@@ -96,4 +96,20 @@ public sealed class GenericStorageTests
         Assert.Equal("Other", result.Arguments[1].Name);
         Assert.All(result.Arguments, pair => Assert.Same(converter, Assert.IsType<CsTypeOf>(pair.Value).Type));
     }
+
+    [Fact]
+    public void ALongPackNestsConstructionAtTheSameBoundaryAsItsSignature()
+    {
+        var element = new CsNamed("System", "Int32");
+        var type = Assert.IsType<CsConstructed>(TupleStorage.Of([.. Enumerable.Repeat(element, 15)]));
+        var value = TupleStorage.Construct(type, [.. Enumerable.Range(0, 15).Select(i => new CsLiteral(i, element))]);
+
+        Assert.Equal(8, type.Arguments.Length);
+        Assert.Equal(8, value.Arguments.Length);
+        var rest = Assert.IsType<CsNew>(value.Arguments[^1]);
+        Assert.Same(type.Arguments[^1], rest.Type);
+        Assert.Equal(7, Assert.IsType<CsLiteral>(rest.Arguments[0]).Value);
+        var final = Assert.IsType<CsNew>(rest.Arguments[^1]);
+        Assert.Equal(14, Assert.IsType<CsLiteral>(Assert.Single(final.Arguments)).Value);
+    }
 }

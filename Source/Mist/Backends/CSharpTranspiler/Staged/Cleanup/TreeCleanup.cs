@@ -103,8 +103,6 @@ internal sealed class TreeCleanup(CsMethod method)
         {
             var next = step switch
             {
-                CsEvaluate { Value: not (CsCall or CsNew or CsAwait) } evaluation =>
-                    throw new UnsupportedConstructException($"discard of {evaluation.Value.GetType().Name}"),
                 CsEvaluate evaluation => evaluation with { Value = Inside(evaluation.Value) },
                 CsDeclarationStatement { Initial: { } initial } declaration => declaration with { Initial = Inside(initial) },
                 CsAssign assign => assign with { Value = Inside(assign.Value) },

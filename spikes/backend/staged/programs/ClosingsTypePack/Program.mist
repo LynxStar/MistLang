@@ -1,0 +1,17 @@
+public class Program
+{
+    public static void Show<params Types>(params Types values)
+    {
+        Type[] names = Types;
+        foreach (var item in names)
+        {
+            Console.WriteLine(item.Name);
+        }
+    }
+
+    public static void Main()
+    {
+        Show(5, "five");
+        Show();
+    }
+}

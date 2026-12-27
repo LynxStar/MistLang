@@ -107,7 +107,7 @@ internal sealed partial class BodyLowering
         if(scrutinee is TupleLiteralExpression { UnionEntry: null } tuple && TypeClasses.Unaliased(TypeOf(tuple)) is ITupleType shape
             && shape.ElementTypes.Count == tuple.Elements.Count)
         {
-            var parts = TupleInputs(frame, tuple);
+            var parts = AggregateInputs(frame, tuple);
             return new Subject(null, parts, TypeParameterOccurrences.In(tuple.Type).Count > 0, Literal: tuple);
         }
 
@@ -131,7 +131,7 @@ internal sealed partial class BodyLowering
 
             default:
                 var literal = subject.Literal!;
-                var value = Hold(TupleValue(literal, TypeOf(literal), subject.Parts));
+                var value = Hold(AggregateValue(literal, TypeOf(literal), subject.Parts));
                 return Matches(frame, pattern, value, subject.Reads);
         }
     }
@@ -198,7 +198,7 @@ internal sealed partial class BodyLowering
                 return Membered(frame, property, subject, reads);
 
             case ListPattern list:
-                return Listed(frame, list, subject);
+                return Listed(frame, list, subject, reads);
 
             case TuplePattern tuple:
                 return TupleMatch(frame, tuple, subject, reads);
@@ -443,6 +443,11 @@ internal sealed partial class BodyLowering
                     });
                     break;
                 case PropertySubpattern sub:
+                    if(ProgramFacts.RuntimeMember(held.Type, sub))
+                    {
+                        steps.Add(_ => Hold(new Test(sub, TestKind.HasProperty, held, null, Truth) { Property = sub.MemberName }));
+                    }
+
                     steps.Add(nested =>
                     {
                         held = Narrowed(held, ref proved, sub);
@@ -461,6 +466,11 @@ internal sealed partial class BodyLowering
 
     private Operand? MemberOf(PropertySubpattern sub, Operand held)
     {
+        if(ProgramFacts.RuntimeMember(held.Type, sub) || held.Type is AnonymousType)
+        {
+            return Hold(new Read(sub, new MemberPlace(sub, held, sub, Close(sub.MemberType))));
+        }
+
         var (member, declaring) = sub.Member switch
         {
             FieldResult found => (found.Field, found.Field.DeclaringType),

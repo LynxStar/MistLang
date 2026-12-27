@@ -67,6 +67,14 @@ internal sealed partial class FlowContent
 
                 break;
 
+            case AnonymousObjectExpression creation when Close(creation.Type) is AnonymousType anonymous:
+                foreach(var (index, value) in creation.Values.Index())
+                {
+                    yield return new(OperandUse.Read, value, anonymous.Fields[index].Type, index);
+                }
+
+                break;
+
             case TupleLiteralExpression tuple when Ancestry.Unwrap(Close(tuple.Type)) is ITupleType shape:
                 foreach(var (index, element) in tuple.Elements.Index())
                 {
@@ -84,6 +92,15 @@ internal sealed partial class FlowContent
                 if(range.End is { } last)
                 {
                     yield return new(OperandUse.Read, last, Position: 1);
+                }
+
+                break;
+
+            case TypeReferenceExpression reference when Close(reference.Type) is LiftedType { Value: TypePackValue pack }:
+                yield return new(OperandUse.Allocate, reference);
+                foreach(var (index, referent) in pack.Elements.Index())
+                {
+                    yield return new(OperandUse.StoreElement, new ValueAction.TypeObject(referent), Position: index);
                 }
 
                 break;

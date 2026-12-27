@@ -54,11 +54,6 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
             && Call(call).Inputs.Any(input => reading.OutlivesInput(rebind, input)));
     }
 
-    public LiftedType? TypePack(Expression site)
-    {
-        return content.TypePack(site);
-    }
-
     public int? PackLength(MemberAccessExpression access)
     {
         return content.PackLength(access);
@@ -89,7 +84,7 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
         return Of(site).Runs.FirstOrDefault(run => run.Kind == RunKind.Get)?.Member as Property;
     }
 
-    public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts) SharedPaths(IEnumerable<Pattern> patterns)
+    public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts, IEnumerable<Property> Counts) SharedPaths(IEnumerable<Pattern> patterns)
     {
         return content.SharedPaths(patterns);
     }
@@ -112,6 +107,11 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
     public GuardedValue? Formatting(Expression site)
     {
         return content.Formatting(site);
+    }
+
+    public IMistType? ProjectedValue(Expression access)
+    {
+        return content.ProjectedValue(access);
     }
 
     public DependentValue ValueOf(TypeParameter slot, Method owner)

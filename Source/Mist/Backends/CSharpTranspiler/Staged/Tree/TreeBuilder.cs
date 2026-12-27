@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
@@ -16,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 internal sealed partial class TreeBuilder(Representation representation)
 {
     private readonly Dictionary<LoweredLocal, CsLocal> locals = [];
-    private readonly HashSet<MethodKey> cloneCalls = [.. Copies(representation).SelectMany(member => member.Body.References.Calls)];
+    private readonly HashSet<MethodKey> sharedCalls = [.. SeparateBodies(representation).SelectMany(member => member.Body.References.Calls)];
     private readonly ImmutableDictionary<(MemberType?, string), bool> copied = CopiedStorage(representation);
 
     private static ImmutableDictionary<(MemberType?, string), bool> CopiedStorage(Representation representation)
@@ -42,16 +43,22 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         foreach(var member in representation.Analysis.Program.Declarations.SelectMany(type => type.Members))
         {
-            visit(member.Body.Block, member.Signature.Key.Declaration is CastOperator { ClonesThrough: not null });
+            visit(member.Body.Block, SeparateBody(member));
         }
 
         return seen.ToImmutable();
     }
 
-    private static IEnumerable<ClosedMember> Copies(Representation representation)
+    private static IEnumerable<ClosedMember> SeparateBodies(Representation representation)
     {
         return representation.Analysis.Program.Declarations.SelectMany(type => type.Members)
-            .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null } or { IsDerivedClone: true });
+            .Where(SeparateBody);
+    }
+
+    private static bool SeparateBody(ClosedMember member)
+    {
+        return member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null }
+            or { IsDerivedClone: true } or { DeclaringType.DeclaringType: not null };
     }
 
     public static CsProgram Build(WaitSafeProgram safe)
@@ -181,7 +188,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var signature = representation.Signatures[member.Signature.Key];
         var access = method.Modifiers.Accessibility;
-        if(cloneCalls.Contains(member.Signature.Key) && access is Accessibility.Private or Accessibility.Protected)
+        if(member.Signature.Key.Qualified || (sharedCalls.Contains(member.Signature.Key) && access is Accessibility.Private or Accessibility.Protected))
         {
             access = Accessibility.Internal;
         }
@@ -233,6 +240,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
+            Loop { FinishOnFailure: true } loop => CompleteLoop(Block(loop.Body)),
             Loop loop => new CsWhile(new CsLiteral(true, BooleanType), Block(loop.Body)),
             Break => new CsBreak(),
             Unreachable => new CsThrow(new CsNamed("System.Diagnostics", "UnreachableException")),
@@ -261,6 +269,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Construct { DefaultFields.Count: > 0 } creation => DefaultInstance(creation),
             Construct { Arguments: [var pattern] } creation when TypeClasses.Is(creation.Type, WellKnownTypes.Regex) =>
                 CompiledRegex(representation.Types[creation.Type], Value(pattern.Value)),
+            Construct { Type: ITupleType } tuple => TupleStorage.Construct(representation.Types[tuple.Type], Arguments(tuple.Arguments)),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
             MakeFunction made => Lambda(made.Function),
@@ -268,6 +277,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Attempt attempt => Catch(attempt),
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
             AllocateArray array => Allocation(array),
+            RangeOffset offset => new CsCall(new CsMember(new CsMember(Value(offset.Range), offset.Start ? "Start" : "End"), "GetOffset"),
+                [Value(offset.Length)]),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call { Target.Declaration: MemberBody { External: true, Origin: Indexer indexer } } getter => ExternalAccess(getter, indexer),
             Call { Target.Declaration: { Modifiers.IsIntrinsic: true, Name: "Of" }, Arguments: [var input] } intrinsic
@@ -297,6 +308,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Conversion { Kind: ConvertKind.TupleLength } tuple => new CsMember(new CsCast(TupleInterface, Value(tuple.Value)), "Length"),
             Conversion { Kind: ConvertKind.TupleItem, Position: { } index } tuple =>
                 new CsElement(new CsCast(TupleInterface, Value(tuple.Value)), new CsLiteral(index, IntegerType)),
+            Test { Kind: TestKind.HasProperty, Property: { } name } test =>
+                new CsBinary(CsBinaryKind.AndAlso, new CsNotNull(Value(test.Value)), new CsNotNull(PropertyInfo(test.Value, name))),
             Test { Kind: TestKind.Holds or TestKind.IsType, Tested: { } held } test =>
                 new CsIs(Boxed(test.Value), representation.Types[held]),
             Test { Kind: TestKind.Entry, Tested: { } entry } test =>
@@ -380,6 +393,18 @@ internal sealed partial class TreeBuilder(Representation representation)
         return new CsLambda([.. function.Parameters.Select(Local)], Block(function.Block), function.Waits, result);
     }
 
+    private CsCall PropertyInfo(Operand holder, string name)
+    {
+        var type = new CsCall(new CsMember(Value(holder), "GetType"), []);
+        return new CsCall(new CsMember(type, "GetProperty"), [new CsLiteral(name, TextType)]);
+    }
+
+    private CsCast PropertyValue(MemberPlace member, string name)
+    {
+        var read = new CsMember(PropertyInfo(member.Holder, name), "GetValue");
+        return new CsCast(Representation.Stored(representation.Types[member.Type]), new CsCall(read, [Value(member.Holder)]));
+    }
+
     private CsExpression Chosen(ChosenPlace chosen)
     {
         var choice = Value(chosen.Choice);
@@ -448,6 +473,8 @@ internal sealed partial class TreeBuilder(Representation representation)
                 Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),
             StaticPlace { Member: ContextCell cell } place => ContextValue(cell, place),
             StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName(representation.Types[owner]), property.Name),
+            MemberPlace { Member: PropertySubpattern sub } member => PropertyValue(member, sub.MemberName),
+            MemberPlace { Holder.Type: AnonymousType, Field: { } field } member => PropertyValue(member, field.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Member: EnumMember member, Holder: { } owner } =>
                 new CsMember(new CsTypeName(representation.Types[owner]), member.Name),

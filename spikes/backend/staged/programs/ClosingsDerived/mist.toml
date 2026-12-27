@@ -1,0 +1,4 @@
+name = "ClosingsDerived"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -31,6 +31,14 @@ internal sealed partial class BodyLowering
         var ending = duties.Ending(type);
         switch(ending)
         {
+            case ValueEnding.Elements elements:
+                var list = held is LocalPlace place ? new LocalValue(origin, place.Local) : held;
+                var length = Hold(elements.Count is { } count ? GetterCall(origin, count, list, facts.Integer)
+                    : new ArrayLength(origin, list, facts.Integer));
+                IndexedLoop(origin, length, index =>
+                    EndValue(frame, origin, new Read(origin, new ElementPlace(origin, list, index, elements.Element))), finishOnFailure: true);
+                break;
+
             case ValueEnding.Present present:
                 var test = Hold(new Test(origin, TestKind.IsPresent, held, null, Truth));
                 Emit(new Branch(origin, test, Scope(origin, () => EndValue(frame, origin, new Convert(origin, ConvertKind.Unwrap, held, present.Payload))), null));

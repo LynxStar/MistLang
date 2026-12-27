@@ -267,7 +267,7 @@ internal sealed class FormattingCallbacks(TypeInterner? interner = null)
 
     private Edges EdgesOf(CloneDerivation clones, object member, MistType? scope)
     {
-        var opens = ImmutableHashSet<TypeParameter>.Empty;
+        var opens = new HashSet<TypeParameter>();
         var uses = new List<FormatUse>();
 
         foreach(var node in ReadonlyInference.Roots(member).SelectMany(BodyWalker.DescendantsAndSelf))
@@ -360,5 +360,5 @@ internal sealed class FormattingCallbacks(TypeInterner? interner = null)
         };
     }
 
-    private sealed record Edges(IReadOnlySet<TypeParameter> Opens, List<FormatUse> Uses, MistType? Scope);
+    private sealed record Edges(HashSet<TypeParameter> Opens, List<FormatUse> Uses, MistType? Scope);
 }

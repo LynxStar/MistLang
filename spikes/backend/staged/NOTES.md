@@ -2797,3 +2797,143 @@ I compared `2fad689db` and `be0fb6b9c` on macOS with SDK `10.0.113`,
   run of `dotnet test Mist.slnx` passed 39,568 cases, including the 265
   moved staged cases (249 Tier 1 and 16 Tier 2). No new system tests.
   The run is `TestResults/ledger/20261227-022202-1-s6JunR/`.
+
+## MIST-4596 — Members and arguments on flow steps
+
+[CONTENT.md](facts/CONTENT.md) went to the working branch first in
+`99e8f5e75`. The comparison starts at `1b527b013`. The 91 rows in
+[FACTS.md](FACTS.md) keep their original IDs.
+
+| Source of the answer | Count | IDs or scope |
+| --- | ---: | --- |
+| Flow content and its shared selectors | 14 | A23, P05–P09, P12–P15, P20, P33, T03, T10 |
+| Other existing analysis and model providers | 22 | A01–A22 |
+| Provisional inside the facts interface | 40 | Remaining P rows |
+| Tangled in step-building or checking | 15 | Remaining T rows |
+
+Two of 17 order questions moved in full. T03 covers the call sequence
+and T10 the demand for pattern reads. T06 still includes dependent
+initialization beyond the call. The part of places needed here is the
+storage endpoint, receiver, index and lending identity. General place
+acquisition, writes and exchange remain separate work, as do ownership
+obligations, slot tables, wait propagation and rule verdicts. A recorded
+edge need not be representable by the current staged subset.
+
+Git counts 1,071 lines added and one removed under `ProgramAnalysis`.
+The staged tree loses 416 lines and gains 399, a net decrease of 17.
+Of the removals, 154 are in `Facts/Provisional`. The separate passing,
+member-read and switch-read implementations are gone. The facts
+interface adapts the same selectors for declarations and checks.
+
+### Reading a body
+
+`step.Content(view)` uses a `FlowContent` for one graph and substitution.
+An open reading uses the identity substitution. Another reading indexes
+the same graph and nested graphs, caching its own answers by node, step
+kind and variable. Associated sites such as a constructor clause use
+the same description. The cache holds local effects. Edges and steps
+still give path and occurrence. `BodyRequest.Content` exposes the staged
+projection. Analysis receives no method key or copy queue.
+
+A binding preserves the actual, formal, declared ordinal, pack position,
+target, marker and effective mode. Reverse lookup accepts the selected
+formal and its source declaration. A fixed suffix counts from the end.
+Closing a forwarded pack can give zero transfers or several from one
+read. Substituting an owned struct can turn an open loan into a location.
+The constrained receiver keeps the selected slot alongside a known
+implementation. A constructor constraint uses its bound signature.
+
+### Order within one node
+
+The design counts eight families of local ordering in the inventories.
+The graph already orders children and separates conditional paths. A
+call also needs the order of receiver, captures, input reads including
+conversions, transfers including inserted copies, and invocation. A
+dependent read follows its supplying input even through a conversion.
+A pattern can demand no access, just a length, or a length followed by
+selected elements. The first demanded property read can follow an
+earlier guard, and a later arm can share it.
+
+For a frequency measure I counted the first request per call site in
+each staged body view at `aa6682b73` during the AllFeaturesV2 census.
+The temporary counter also recorded each arm or property test sequence
+requested and each list sequence enumerated. The instrumented TSV matched
+the original. These are static requests including work on refused bodies.
+The count is independent of how often the compiled program executes a site.
+
+* Of 10,657 plans, 7,485 had inputs and 122 had captures. The census
+  encountered no inserted argument copies. The hand-built transfer test
+  and `CopiesAtCalls` exercise that boundary separately.
+* The plans cover 8,360 calls, 1,563 constructions, 164 indirect calls,
+  120 waits, 102 getter plans, 87 deferred references, 86 conversions,
+  71 delegations, 60 operators and 44 caught invocations.
+* There were 419 pattern sequences (382 arms, 24 properties, 13 lists).
+  Of these, 47 had more than one action.
+
+### Program comparisons
+
+All 51 projects in `programs/` and the five requested samples
+(`HelloMist`, `GenericOptionals`, `AsyncDropChaining`, `StructInheritance`,
+`AbstractTypes`) match byte for byte on stdout, stderr and all 146
+generated C# files. Exit codes match too. There are 47 successes, eight
+identical `MIST0736` refusals, and the deliberate `ConstructorThatThrows`
+failure with the same cleanup output and `ArgumentOutOfRangeException`
+(exit 134). No existing emitted file changed.
+
+Three previously refused projects in `facts/programs/` now produce C#.
+Each exits 0 and matches standard, with the following lines in order.
+
+| Project | Earlier staged refusal | Emitted behavior | Output |
+| --- | --- | --- | --- |
+| CallDiscardedProperty | representation of unknown | The discard evaluates the subject and skips Reading. Only the literal comparison calls the getter. | `True`, `getter`, `True` |
+| CallDiscardedIndex | list pattern with a slice or optional input | Bare rest has no tests. A discard needs only Length. The literal also reads index 0 after Length succeeds. | `True`, `length`, `True`, `length`, `index`, `True` |
+| CallSwitchObservation | representation of unknown | Guard runs before the first demand for Reading. A saved value and ready flag share that read between the next two arms. | `guard`, `getter`, `30` |
+
+Incidental observations
+
+* The selected Console.WriteLine overload accepts `unknown`. Staged storage now represents that type as `System.Object` for the already accepted conversion.
+* A bare rest has no slice operation. Other list patterns requiring slice lowering and optional list inputs still meet the existing refusal.
+
+### Stopping results
+
+1. **Existing graph changes required? No.** The only edit to an existing
+   analysis file adds a method to `FlowStep`. Its fields, kinds, builders,
+   edges, earlier consumers and standard emitter are unchanged.
+2. **A second lowering in analysis? No.** The schedule names phases,
+   input indices and captures. Pattern data names tests, projections and
+   paths. Only lowering allocates locals, readiness flags and branches.
+3. **Copy-specific facts outside substitution? No.** Hand-built tests
+   read one graph at different pack widths, loan types, constrained
+   receivers and constructor signatures. The open view stays independent.
+4. **Order still chosen by the emitter for these operations? No.**
+   `CallPlan.Follow` consumes the ordered input actions. Arm tests, tuple
+   parts, property demands, list positions and shared paths come through
+   `BodyContent`. The three output traces above distinguish skipped,
+   delayed and shared reads. The emitter still chooses how to save values.
+
+### Verification
+
+* Standard `AllFeaturesV2` exited 0 with empty stderr. All 112,314 bytes
+  matched `samples/__baselines__/AllFeaturesV2.out`.
+* The [census](CENSUS.md) TSV matched byte for byte. Of 2,148 bodies
+  and 10,436 statements, 1,486 and 3,473 lower. The same 662 bodies
+  are refused for the same reasons. No check rejected a body and none
+  crashed.
+* Both inventories have 89 node and associated-site rows. The 23 new
+  Tier 2 cases construct inputs directly and exercise the flow module.
+  C13 checks constructor, operator, conversion, extension, Add,
+  counted/slice and pattern edges. A8–A10 check suffix pairing in both
+  directions, ref identity and frozen ownership at zero width, plus a
+  multi-element pack. The focused run including staged tests passed
+  288 cases. Only the shared request fixture changed in prior tests.
+* Both maps contain all 91 IDs exactly once. Searches of the staged
+  tree found no old emitter imports, no analysis imports outside
+  `Facts/`, no thread-static fields and only immutable static fields.
+  The new content has no backend references.
+* On .NET SDK 10.0.113, `dotnet build Mist.slnx` reported zero warnings
+  and errors. `dotnet format Mist.slnx --verify-no-changes` exited 0.
+  The full `dotnet test Mist.slnx` ledger run at
+  `TestResults/ledger/20261227-035553-5-wWBdk0/` passed all 39,591 cases,
+  including 265 staged tests, 23 content tests and the Tier 6 baseline.
+  The program comparisons used `aa6682b73`. The sole source changes
+  after those comparisons were formatter edits validated by the full run.

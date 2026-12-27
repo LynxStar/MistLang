@@ -3135,3 +3135,123 @@ choices selects a source operand or decides which source arm runs.
   39,631 tests in `TestResults/ledger/20261227-044606-9-Ur4n53/`,
   including the 16 new cases, all 47 previous flow content cases,
   265 staged cases and the Tier 6 baseline. The failures file is empty.
+
+## MIST-4599 — Body lifetime duties in analysis
+
+Compared `5043221d4` with code revision `678a81870`. All 22 assigned rows
+moved. Git counts 533 lines added and five removed in `ProgramAnalysis`,
+611 removed and 419 added in the staged emitter. These counts exclude
+tests and documentation. [FACTS.md](FACTS.md) changes just these rows.
+
+### Where the answers come from
+
+* **P28–P32 and P48.** `BodyLoans` indexes the source roots once per body
+  reading. It separates scope loans from evaluation loans, including
+  repeated tests and iterators. The inverse lookup uses the same bound
+  identities. `ValueEndings` reads ownership and discipline after
+  substitution. Whether the target can represent the type is a separate
+  question for lowering.
+* **P34–P38 and T14.** `BodyLifetimes.Entry` orders the receiver and
+  parameters. The lifetime plan supplies the initial state and marks
+  for evaluation, argument transfer and receiver gates. A local that
+  acquires its first value before an initializer loan ends is protected
+  before evaluation and becomes owned when filled. Task use, narrowing
+  and closed drop capability participate in the answer.
+* **P39–P42 and T15.** `ValueEndings.Action` selects presence, waiting,
+  a declared drop or synthesized storage. It follows substituted results
+  and distinguishes returning to the original type from entering another
+  cycle. `BodyLifetimes.Storage` lists slots in release order. Lowering
+  nests their holds in reverse so later cleanups still run on failure.
+  A constructor owes droppable receiver slots written by its body or
+  filled on entry through an initializer or sibling delegation.
+* **P45–P47 and T08.** The closed reading filters held operands, discards
+  and replacements. Before the incoming value is ready the old value
+  remains in place. Once ready, the incoming value is installed even
+  when ending the old value throws. The replacement answer includes
+  the owner, construction state and presence test.
+* **T17.** An optional `LifetimeExits` records ownership during the existing
+  solver replay. Scope exits, returns and breaks retain the state before
+  leaving their scopes. Failure sees argument transfers, excludes the
+  result of the operation that failed, and includes the possibility of
+  failure before entry on an absent receiver. `BodyLifetimes.AtExit`
+  transfers the constructed slots on successful return or fallthrough.
+  The check compares definite answers to live ownership flags at
+  corresponding calls, constructions,
+  getters, waits and control exits. A release consumes its target before
+  its action runs. The check still walks the generated paths, including
+  cleanup that can itself fail.
+
+The three provisional implementations are gone. `Facts/ReleaseDuties`
+projects the analysis answers. P44 stays in the emitter because the
+constructor hands over generated flags. P27 still covers failures of
+generated operations and stores. Temporary storage, flags, helper methods
+for recursion and cleanup nesting remain lowering choices.
+
+### Can the check read a second list?
+
+No independent list covers these duties. `OwnershipResults.Under` exposes
+`BodyFindings` with uses, refusals, annotations, signatures and the body
+view. It has no schedule of closed releases. `PurityJudge.ExitDrops`
+reports possible effects and itself consults `LocalLifetimes.Plan` and
+`LentValues`. The exit snapshots give the check evidence beyond the
+emitted flag writes, but they come from the same solver. A mistaken shared
+duty can still pass. A joined state that admits either owner cannot prove
+which path was taken.
+
+### Stopping results
+
+1. **No duty required generated storage.** The analysis inputs are source
+   identities, a substitution and model or lifetime answers. Two readings
+   of one hand-built plan retain the linear duties and remove them for
+   the affine argument. No changed analysis file names a backend.
+2. **No existing analysis decision changed.** Only the staged request
+   opts into exit collection in production. The solver's transfer, joins,
+   ownership decisions and diagnostics are unchanged. The standard
+   emitter has no diff.
+3. **No remaining decision about whether a release is owed in these rows.**
+   Steps read entry, storage, local, loan, operand, discard, replacement
+   and ending answers through the door. The check reads the same duties
+   and the additional exit states. Only `Facts/` imports analysis in the
+   staged tree.
+
+### Observations
+
+* The stage description says storage ends last-declared first, but the running emitter and `StorageIsReadAtExitInDeclarationOrder` establish declaration order.
+* The earlier table counts and provisional paths in the unassigned text of `FACTS.md` are historical.
+* The initial exit comparison in `SessionFromStorage` mistook a filled field for a duty remaining after successful return. A hand-built constructor now covers failure, early return and fallthrough.
+
+### Verification
+
+* Four new Tier 1 cases cover classification, the optional payload and
+  both orders of a handoff around a throwing call. Twenty new Tier 2 cases
+  exercise closed readings, storage, loan boundaries, chains and flow
+  exits. All inputs are hand-built. No new test compiles a program.
+  The focused ledger at `TestResults/ledger/20261227-050607-7-Wl6Kri/`
+  passed all 289 cases.
+* Standard `AllFeaturesV2` exited 0 with empty stderr. All 112,314 bytes
+  matched `samples/__baselines__/AllFeaturesV2.out`.
+* The [census](CENSUS.md) TSV and report matched byte for byte. Both
+  reached 2,148 bodies and 10,436 statements, lowered 1,486 bodies and
+  3,473 statements, refused 662 bodies and 6,963 statements and marked
+  35 members as waiting. The check rejected no body and none crashed.
+* Compared stdout, stderr and exit status for the 51 projects in
+  `programs/`, `CallDiscardedProperty`, `CallDiscardedIndex`,
+  `CallSwitchObservation`, `HelloMist`, `GenericOptionals`,
+  `AsyncDropChaining`, `StructInheritance` and `AbstractTypes`.
+  All 59 matched. Fifty exited 0. `ConstructorThatThrows` printed the
+  same cleanup trace, including the drop of Handle(60), then exited 134
+  with the same `ArgumentOutOfRangeException`.
+* Eight exited 1 with identical MIST0736 messages. They were
+  `CopyOfNestedOwned`, `ReadLentOptional`, `ReadLentSlot`,
+  `ReadReferenceSlot`, `ReadSelfCaptured`, `StructMemberThatWaits`,
+  `WaitInGetter` and `WaitingFunctionToSuppliedCode`.
+* **No program changed its emitted C#.** All 152 relative file paths and
+  contents matched. These comparisons use a fresh run after the final
+  compiler build. A separate run overlapping a rebuild lost one CLI
+  process to SIGKILL and is excluded.
+* With .NET SDK 10.0.113 and `taskpolicy -a` on macOS,
+  `dotnet build Mist.slnx` finished with zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0 with no diagnostics.
+  The full `dotnet test Mist.slnx` ledger run against that build passed
+  all 39,655 tests across four assemblies in 124 seconds.
+  The ledger is `TestResults/ledger/20261227-050732-8-Q3xV0D/`.

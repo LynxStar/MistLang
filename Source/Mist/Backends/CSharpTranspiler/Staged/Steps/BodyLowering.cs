@@ -26,7 +26,7 @@ internal sealed partial class BodyLowering
 
     private readonly BodyRequest facts;
 
-    private readonly Dictionary<object, LoweredLocal> locals = new(ReferenceEqualityComparer.Instance);
+    private readonly OrderedDictionary<object, LoweredLocal> locals = new(ReferenceEqualityComparer.Instance);
 
     private readonly ReleaseDuties duties;
 
@@ -150,7 +150,7 @@ internal sealed partial class BodyLowering
         });
 
         lowering.CheckBody(block);
-        var references = new BodyReferences([.. lowering.types], [.. lowering.calls], [.. lowering.fields]);
+        var references = new BodyReferences([.. lowering.types.Items], [.. lowering.calls.Items], [.. lowering.fields.Items]);
         return new LoweredBody(body, parameters, lowering.receiverLocal, block, references);
     }
 

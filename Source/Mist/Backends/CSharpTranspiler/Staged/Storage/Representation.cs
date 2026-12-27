@@ -172,11 +172,13 @@ internal sealed record Representation(
                 TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
         });
+        var slots = program.Declarations.SelectMany(type => type.Signatures).Select(item => item.Signature.Key)
+            .OrderBy(key => key.DeclarationOrder).ToLookup(key => key.Owner, Defaultability.ClosingComparer);
         var defaults = DefaultConstructor.Uses(program);
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
             {
-                var layout = TypeLayout.Choose(type, typeOf, signatures) with { Default = DefaultConstructor.Choose(type, defaults[type.Type]) };
+                var layout = TypeLayout.Choose(type, typeOf, signatures, slots) with { Default = DefaultConstructor.Choose(type, defaults[type.Type]) };
                 return typeOf(type.Type) is CsNamed owner && TypeClasses.FlatCopy(type.Type)
                     ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }
                     : layout;

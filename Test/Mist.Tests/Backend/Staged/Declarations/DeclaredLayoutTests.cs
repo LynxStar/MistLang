@@ -75,7 +75,8 @@ public sealed class DeclaredLayoutTests
         var table = new MemberTable(stack, null, [], [], [], []);
         var closed = new ClosedType(stack, stack, table, [], []);
 
-        var layout = TypeLayout.Choose(closed, _ => throw new InvalidOperationException(), new Dictionary<MethodKey, CsSignature>());
+        var layout = TypeLayout.Choose(closed, _ => throw new InvalidOperationException(),
+            new Dictionary<MethodKey, CsSignature>(), Array.Empty<MethodKey>().ToLookup(key => key.Owner));
 
         Assert.Equal(CsKind.RefStruct, layout.Kind);
         Assert.Equal(Held.OnStackOnly, Representation.Holds(stack));

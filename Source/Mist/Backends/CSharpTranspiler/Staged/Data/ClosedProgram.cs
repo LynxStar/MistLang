@@ -6,6 +6,25 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
+internal sealed class ReachOrder<T>(IEqualityComparer<T>? comparer = null)
+{
+    private readonly HashSet<T> seen = new(comparer);
+    private readonly List<T> items = [];
+
+    public IReadOnlyList<T> Items => items;
+
+    public bool Add(T value)
+    {
+        if(!seen.Add(value))
+        {
+            return false;
+        }
+
+        items.Add(value);
+        return true;
+    }
+}
+
 internal sealed record ClosedMember(ClosedSignature Signature, LoweredBody Body);
 
 internal sealed record ClosedField(Field Declaration, IMistType Type, MethodKey? Initializer, TypeParameter? Slot = null);

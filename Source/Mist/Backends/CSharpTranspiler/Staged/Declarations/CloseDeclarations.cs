@@ -16,8 +16,8 @@ internal sealed partial class CloseDeclarations(
     ValueClosings? closings = null, IMistType? unit = null)
 {
     private readonly ValueClosings values = closings ?? new();
-    private readonly HashSet<IMistType> types = new(Defaultability.ClosingComparer);
-    private readonly Dictionary<IMistType, ClosedType> declarations = new(Defaultability.ClosingComparer);
+    private readonly ReachOrder<IMistType> types = new(Defaultability.ClosingComparer);
+    private readonly OrderedDictionary<IMistType, ClosedType> declarations = new(Defaultability.ClosingComparer);
     private readonly List<SignatureOnly> signatures = [];
     private readonly HashSet<MethodKey> methods = [];
     private readonly Queue<ClosedSignature> pending = new();
@@ -102,7 +102,7 @@ internal sealed partial class CloseDeclarations(
             Views = [.. Views(type)],
             Signatures = [.. byType[type.Type]],
         });
-        return new ClosedProgram(start, [.. closed], [.. types], [.. supplied]);
+        return new ClosedProgram(start, [.. closed], [.. types.Items], [.. supplied]);
     }
 
     private static IEnumerable<DeclaredType> WithNested(DeclaredType root)

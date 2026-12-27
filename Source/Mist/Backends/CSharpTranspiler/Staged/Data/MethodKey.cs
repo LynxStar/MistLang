@@ -13,6 +13,14 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
 {
     public ConstructedType? Contract { get; init; }
 
+    public int DeclarationOrder => (Declaration is MemberBody body ? body.SetterFor ?? body.Origin : Declaration) switch
+    {
+        Method method => method.DeclarationNode?.Span.Start ?? int.MaxValue,
+        Property property => property.DeclarationNode?.Span.Start ?? int.MaxValue,
+        Indexer indexer => indexer.DeclarationNode?.Span.Start ?? int.MaxValue,
+        _ => int.MaxValue,
+    };
+
     public bool NeedsAssociatedType => Declaration.ParametersList.Select(parameter => parameter.Type).Append(Declaration.ReturnType)
         .Any(type => type is ConstructedType { Definition: TypeSlot } || TypeParameterOccurrences.In(type).Any(parameter => parameter is TypeSlot));
 

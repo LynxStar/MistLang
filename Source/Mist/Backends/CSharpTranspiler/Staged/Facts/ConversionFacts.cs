@@ -51,11 +51,6 @@ internal static class ConversionFacts
             ? payload : null;
     }
 
-    public static bool SameClosing(IMistType left, IMistType right)
-    {
-        return Defaultability.ClosingComparer.Equals(left, right);
-    }
-
     public static bool Forwards(MethodKey target, MethodKey slot)
     {
         var instance = target.Close();

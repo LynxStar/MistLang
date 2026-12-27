@@ -9,9 +9,9 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private readonly HashSet<IMistType> types = [];
-    private readonly HashSet<MethodKey> calls = [];
-    private readonly HashSet<Field> fields = [];
+    private readonly ReachOrder<IMistType> types = new();
+    private readonly ReachOrder<MethodKey> calls = new();
+    private readonly ReachOrder<Field> fields = new();
 
     private void CheckBody(LoweredBlock body)
     {

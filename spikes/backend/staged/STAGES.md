@@ -29,6 +29,9 @@ what it releases, which body it calls and when it waits are language facts.
 7. Keep temporaries explicit in the steps. Decide folding in one place,
    `Cleanup/TemporaryFolding.cs`.
 
+Emit declared members in declaration order and generated closings in first-reach order.
+Hash-table enumeration must never decide output, names or numbers.
+
 ## State in a stage
 
 Pass scope in arguments. Keep mutable output, indexes and caches with their

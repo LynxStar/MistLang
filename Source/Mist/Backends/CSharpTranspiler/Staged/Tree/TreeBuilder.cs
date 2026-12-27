@@ -43,7 +43,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             files.Add(builder.ContextFile());
         }
 
-        return new CsProgram(main, [.. files, .. builder.stores, .. layout.Carriers.Values.Select(CarrierFile)]);
+        return new CsProgram(main, [.. files, .. builder.stores, .. layout.Carriers.Values.OrderBy(carrier => carrier.Type.Name, StringComparer.Ordinal).Select(CarrierFile)]);
     }
 
     private CsFile FileOf(ClosedType type)
@@ -78,8 +78,9 @@ internal sealed partial class TreeBuilder(Representation representation)
             Property = layout.Automatic.GetValueOrDefault(field.Declaration.Name),
         });
         var owner = (CsNamed)representation.Types[type.Type];
-        var methods = type.Members.Select(member => MethodOf(member, type.Overrides))
-            .Concat(type.Signatures.Select(SignatureOf))
+        var methods = type.Members.Select(member => (member.Signature.Key, Method: MethodOf(member, type.Overrides)))
+            .Concat(type.Signatures.Select(item => (item.Signature.Key, Method: SignatureOf(item))))
+            .OrderBy(item => item.Key.DeclarationOrder).Select(item => item.Method)
             .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
         if(layout.Default is { } initial)
         {
@@ -106,7 +107,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         if(type.IsView)
         {
             fields = [];
-            methods = type.Signatures.Select(slot => new CsMethod(Accessibility.Public, representation.Signatures[slot.Signature.Key],
+            methods = type.Signatures.OrderBy(slot => slot.Signature.Key.DeclarationOrder).Select(slot => new CsMethod(Accessibility.Public, representation.Signatures[slot.Signature.Key],
                 Parameters(representation.Signatures[slot.Signature.Key]), null, new CsBlock([]),
                 Getter: slot.Signature.Key.Declaration is MemberBody { Origin: Property }, Bodyless: true))
                 .Concat(ViewFields(type, null));

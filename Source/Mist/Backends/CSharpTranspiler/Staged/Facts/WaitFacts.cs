@@ -10,7 +10,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal sealed class WaitFacts : IWaitFacts
 {
-    private readonly Dictionary<MethodKey, WaitMember> readings = [];
+    private readonly OrderedDictionary<MethodKey, WaitMember> readings = [];
     private readonly MemberWaits waits;
 
     public WaitFacts(FlowGraphs flowGraphs, ClosedProgram program)

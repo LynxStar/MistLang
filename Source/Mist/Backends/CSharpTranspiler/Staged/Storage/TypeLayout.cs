@@ -40,7 +40,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
     public string? Backing { get; init; }
 
-    private static IEnumerable<Forwarder> ForwardersFor(SlotBinding binding, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
+    private static IEnumerable<Forwarder> ForwardersFor(SlotBinding binding, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
+        ILookup<IMistType, MethodKey> slots)
     {
         if(binding.Slot.NeedsAssociatedType && !signatures.ContainsKey(binding.Slot))
         {
@@ -53,21 +54,23 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             yield break;
         }
 
-        foreach(var (key, signature) in signatures)
+        foreach(var key in slots[binding.Slot.Owner])
         {
             if((key with { Arguments = [] }) == binding.Slot)
             {
-                yield return new Forwarder(signature, signatures[binding.Target with { Arguments = key.Arguments }], false);
+                yield return new Forwarder(signatures[key], signatures[binding.Target with { Arguments = key.Arguments }], false);
             }
         }
     }
 
-    private static IEnumerable<Forwarder> ViewForwarders(ClosedType type, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
+    private static IEnumerable<Forwarder> ViewForwarders(ClosedType type, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
+        ILookup<IMistType, MethodKey> slots)
     {
         foreach(var view in type.Views)
         {
-            foreach(var (slot, signature) in signatures.Where(pair => ConversionFacts.SameClosing(pair.Key.Owner, view.Type)))
+            foreach(var slot in slots[view.Type])
             {
+                var signature = signatures[slot];
                 var target = slot with { Owner = type.Type };
                 if(!signatures.TryGetValue(target, out var implementation))
                 {
@@ -84,7 +87,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         }
     }
 
-    public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
+    public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
+        ILookup<IMistType, MethodKey> slots)
     {
         if(type.IsView)
         {
@@ -120,8 +124,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             conversions.Add(new BaseConversion((CsNamed)represent(ancestor.Owner), [.. fields.Select(field => field.Declaration.Name)]));
         }
 
-        var forwards = type.Table.Bindings.SelectMany(binding => ForwardersFor(binding, signatures));
-        forwards = forwards.Concat(ViewForwarders(type, signatures));
+        var forwards = type.Table.Bindings.SelectMany(binding => ForwardersFor(binding, signatures, slots));
+        forwards = forwards.Concat(ViewForwarders(type, signatures, slots));
         var bases = type.Table.Contracts.Concat(type.Views.Select(view => view.Type)).Select(represent);
         if(type.Declaration is ClassType { BaseType: { } parent })
         {

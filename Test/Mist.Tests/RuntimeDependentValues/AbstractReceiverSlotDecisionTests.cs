@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -22,7 +21,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class AbstractReceiverSlotDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly AbstractType take;
     private readonly TypeParameter own;
     private readonly MemberType taker;
@@ -32,13 +32,14 @@ public sealed class AbstractReceiverSlotDecisionTests
 
     public AbstractReceiverSlotDecisionTests()
     {
+        reading = new FactReading(graphs);
         take = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITake<>", "Probe", new Scope(null), null, null), "N", slots.ZeroOrPositive);
         own = take.TypeParametersList[0];
         taker = HandBuiltSlots.Generic(HandBuiltModel.Class("Taker<>"), "N", slots.ZeroOrPositive);
         ((ClassType)taker).BaseAbstractTypes.Add(slots.Closed(take, taker.TypeParametersList[0]));
         first = slots.Capture(new LocalVariable("n", slots.Int));
-        n = new Value(slots.Int, "n", HandBuiltModel.Node());
-        m = new Value(slots.Int, "m", HandBuiltModel.Node());
+        n = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
+        m = graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node());
     }
 
     private IMistType Unknown => slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
@@ -98,7 +99,7 @@ public sealed class AbstractReceiverSlotDecisionTests
         var closing = slots.Closed(take, UnknownType.Instance);
         var t = new LocalVariable("t", closing);
         var receiver = HandBuiltRefinements.Read(t);
-        var held = new Value(closing, "t", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(closing, "t", HandBuiltModel.Node());
         var state = Evaluated(FactState.Empty with { Bindings = Bindings.Empty.Set(first, n).Set(t, held).Set(Holder(held, own, closing), m) }, receiver, held);
         var meeting = new SlotMeeting([first], Receiver: receiver) { Declared = slots.ArrayOf(own) };
 
@@ -115,8 +116,8 @@ public sealed class AbstractReceiverSlotDecisionTests
         var x = slots.Capture(new LocalVariable("x", slots.Int));
         var created = new NewExpression(HandBuiltModel.Node(), slots.Closed(taker, x.Value), [], null, [], null);
         var target = slots.Closed(take, x.Value);
-        var made = new Value(created.Type, "new Taker<x>()", HandBuiltModel.Node());
-        var held = new Value(target, "t", HandBuiltModel.Node());
+        var made = graphs.FactValues.Create(created.Type, "new Taker<x>()", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(target, "t", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(new MemberHolder(made, taker.TypeParametersList[0]), n) };
 
         Assert.Same(n, SlotReads.Carry(state, made, held, created, target).Bindings.Get(Holder(held, own, target)));
@@ -130,8 +131,8 @@ public sealed class AbstractReceiverSlotDecisionTests
         var items = new Property("Items", slots.ArrayOf(own), new MemberModifiers()) { DeclaringType = take };
         var receiver = HandBuiltRefinements.Local(closing, "t");
         var reached = new MemberAccessExpression(HandBuiltModel.Node(), receiver, items.Name, slots.ArrayOf(Unknown), member: new PropertyResult(items, take, []));
-        var owner = new Value(closing, "t", HandBuiltModel.Node());
-        var made = new Value(reached.Type, "t.Items", HandBuiltModel.Node());
+        var owner = graphs.FactValues.Create(closing, "t", HandBuiltModel.Node());
+        var made = graphs.FactValues.Create(reached.Type, "t.Items", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(Holder(owner, own, closing), m) };
         var length = slots.Array.TypeParametersList[1];
 

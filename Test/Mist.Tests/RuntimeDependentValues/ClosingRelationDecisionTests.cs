@@ -18,12 +18,14 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class ClosingRelationDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly TypeParameter low;
     private readonly TypeParameter high;
 
     public ClosingRelationDecisionTests()
     {
+        reading = new FactReading(graphs);
         (low, high) = Pair("P<,>", "A", "B");
         Where(low, new ComparisonPattern(HandBuiltModel.Node(), slots.Int, ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(slots.Int, 0L)));
         Where(high, AtLeast(low));
@@ -103,7 +105,7 @@ public sealed class ClosingRelationDecisionTests
     public void AMixedClosingIsJudgedOverTheFactsInHandOfTheCaptureItNames()
     {
         var a = slots.Capture(new LocalVariable("a", slots.Int));
-        var value = new Value(slots.Int, "a", HandBuiltModel.Node());
+        var value = graphs.FactValues.Create(slots.Int, "a", HandBuiltModel.Node());
         var held = FactState.Empty with { Bindings = Bindings.Empty.Set(a, value), Bag = Bag.Empty.Add(Fact.In(value, IntegralSet.Of(Admitted.AtLeast(0)))) };
         var bounded = held with { Bag = held.Bag.Add(Fact.In(value, IntegralSet.Of(Admitted.AtMost(1)))) };
 

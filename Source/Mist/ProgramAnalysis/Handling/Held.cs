@@ -65,10 +65,14 @@ internal readonly record struct Misuse(object Source, HandlingKind Kind, TypePar
 /// </summary>
 internal sealed record HandlingSignature(ImmutableHashSet<Misuse> Misuses, ImmutableHashSet<Held> Results, ImmutableHashSet<Placed> Stored, ImmutableHashSet<Held> Unseen)
 {
-    public static HandlingSignature Nothing { get; } = new([], [], [], []);
+    public static HandlingSignature Nothing { get; } = new([], [], [], []) { Ambient = ImmutableArray<object>.Empty };
 
-    public IReadOnlyList<object> Ambient => field ??= [.. Misuses.Select(misuse => misuse.Source).Concat(Results.Select(held => held.Source))
-        .Concat(Stored.Select(placed => placed.Held.Source)).Where(source => source is ContextBinding or AmbientValue).Distinct()];
+    public IReadOnlyList<object> Ambient
+    {
+        get => field ??= Misuses.Select(misuse => misuse.Source).Concat(Results.Select(held => held.Source))
+            .Concat(Stored.Select(placed => placed.Held.Source)).Where(source => source is ContextBinding or AmbientValue).Distinct().ToImmutableArray();
+        private init;
+    }
 
     public IEnumerable<Misuse> MisusesOf(object source, bool isInstanceFollowed)
     {

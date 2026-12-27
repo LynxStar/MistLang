@@ -16,7 +16,7 @@ internal sealed partial class EscapeAnalyzer
     private static void JudgeFrames(AnalysisContext context, SourceRoot root)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root.Root).ToList();
-        var scopes = RefLocalScopes.Of(root.Root);
+        var scopes = RefLocalScopes.Of(root.Root, context.Graphs.Compounds);
         foreach(var rebind in nodes.OfType<RefRebindStatement>())
         {
             if(scopes.OutlivesSource(rebind) && !context.HasFailure(rebind.Source))
@@ -38,7 +38,7 @@ internal sealed partial class EscapeAnalyzer
     private static void JudgeFrames(
         AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, object body, ImmutableDictionary<LocalVariable, LocalFrame> entry, Expression? returned)
     {
-        var stores = new Lazy<RefLocalScopes>(() => RefLocalScopes.OfStores(body));
+        var stores = new Lazy<RefLocalScopes>(() => RefLocalScopes.OfStores(body, context.Graphs.Compounds));
         var solution = FlowSolution<ImmutableDictionary<LocalVariable, LocalFrame>>.Solve(graph, lattice, entry);
         solution.Replay((state, step) => JudgeFrameStep(context, lattice, graph, stores, state, step));
 
@@ -73,7 +73,7 @@ internal sealed partial class EscapeAnalyzer
                 break;
 
             case CompoundAssignmentExpression compound:
-                JudgeFrameStep(context, lattice, graph, stores, state, step with { Node = CompoundAssignments.LongForm(compound) });
+                JudgeFrameStep(context, lattice, graph, stores, state, step with { Node = context.Graphs.Compounds.LongForm(compound) });
                 break;
 
             case SwapExpression or ReplaceExpression:

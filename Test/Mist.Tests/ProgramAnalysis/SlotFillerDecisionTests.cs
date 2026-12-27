@@ -204,7 +204,7 @@ public sealed class SlotFillerDecisionTests
         var filler = new Method("Read", f.Int32, [], DeclarationFragments.Public) { DeclaringType = holder };
         holder.MethodsList.Add(filler);
 
-        var fillers = SlotFillers.Of(slot, new CloneDerivation([holder]));
+        var fillers = new SlotFillers(new CloneDerivation([holder])).Of(slot);
 
         if(owned)
         {
@@ -239,7 +239,7 @@ public sealed class SlotFillerDecisionTests
 
         var clones = new CloneDerivation([parent, child]);
 
-        var answer = Assert.Single(SlotFillers.Of(slot, clones), answer => SlotFillers.CanBe(child, answer.Type, clones));
+        var answer = Assert.Single(new SlotFillers(clones).Of(slot), answer => SlotFillers.CanBe(child, answer.Type, clones));
 
         Assert.Same(child, answer.Type);
         Assert.Same(inherited, answer.Filler);
@@ -277,7 +277,7 @@ public sealed class SlotFillerDecisionTests
         child.MethodsList.Add(new Method("Read", mapped ? f.Int32 : f.Void, [], DeclarationFragments.Public) { DeclaringType = child });
         var clones = new CloneDerivation([parent, child]);
 
-        var answer = Assert.Single(SlotFillers.Of(slot, clones), answer => ReferenceEquals(answer.Type, child));
+        var answer = Assert.Single(new SlotFillers(clones).Of(slot), answer => ReferenceEquals(answer.Type, child));
 
         Assert.Same(inherited, answer.Filler);
     }

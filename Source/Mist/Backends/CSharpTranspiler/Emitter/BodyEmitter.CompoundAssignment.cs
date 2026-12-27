@@ -144,7 +144,7 @@ internal static partial class BodyEmitter
 
     private static (string Opening, string Closing)? EnteringTarget(CompoundAssignmentExpression compound)
     {
-        if(SlotPredicates.Entering(CompoundAssignments.LongForm(compound).Value, compound.Target.Type) is { } spelled)
+        if(SlotPredicates.Entering(EmissionFlow.Graphs.Compounds.LongForm(compound).Value, compound.Target.Type) is { } spelled)
         {
             return spelled;
         }

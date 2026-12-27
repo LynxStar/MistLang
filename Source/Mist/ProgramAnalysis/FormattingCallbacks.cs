@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -24,7 +25,7 @@ internal readonly record struct FormatUse(object Callee, MemberModifiers Declare
 /// </summary>
 internal sealed class FormattingCallbacks(TypeInterner? interner = null)
 {
-    private static readonly IReadOnlySet<TypeParameter> None = new HashSet<TypeParameter>();
+    private static readonly IReadOnlySet<TypeParameter> None = ImmutableHashSet<TypeParameter>.Empty;
 
     private readonly TypeInterner types = interner ?? new();
     private readonly Dictionary<object, IReadOnlySet<TypeParameter>> settled = new(ReferenceEqualityComparer.Instance);

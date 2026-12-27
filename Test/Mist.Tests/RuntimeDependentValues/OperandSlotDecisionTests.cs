@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -20,7 +19,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class OperandSlotDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly TypeParameter length;
     private readonly SlotCapture own;
     private readonly SlotCapture first;
@@ -30,12 +30,13 @@ public sealed class OperandSlotDecisionTests
 
     public OperandSlotDecisionTests()
     {
+        reading = new FactReading(graphs);
         length = slots.Array.TypeParametersList[1];
         own = slots.Capture(new LocalVariable("k", slots.Int));
         first = slots.Capture(new LocalVariable("m", slots.Int));
         second = slots.Capture(new LocalVariable("m", slots.Int));
-        n = new Value(slots.Int, "n", HandBuiltModel.Node());
-        m = new Value(slots.Int, "m", HandBuiltModel.Node());
+        n = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
+        m = graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node());
     }
 
     private SlotMeeting Exact => new([own]);
@@ -85,7 +86,7 @@ public sealed class OperandSlotDecisionTests
     public void ACoalesceMeetsTheTargetThroughTheValueItsLeftHoldsAndThroughItsRight()
     {
         var o = new LocalVariable("o", Optional(slots.ArrayOf(Unknown)));
-        var held = new Value(o.Type, "o", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(o.Type, "o", HandBuiltModel.Node());
         var coalesce = new CoalesceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(o), slots.Create(first), slots.ArrayOf(Unknown));
         FactState state(Value inside, Value right)
         {

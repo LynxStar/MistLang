@@ -15,7 +15,7 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed class RefLocalScopes
 {
-    public static RefLocalScopes Empty { get; } = new();
+    public static RefLocalScopes Empty { get; } = new(compounds: null);
 
     private const int MethodScope = 1;
 
@@ -29,18 +29,21 @@ internal sealed class RefLocalScopes
     private readonly RefLocalScopes? receiverBound;
     private readonly int getterRead;
     private readonly bool forStores;
+    private readonly CompoundAssignments? compounds;
     private RefLocalScopes? byRefIndexes;
     private HashSet<Expression> lentReads = [];
     private HashSet<Expression>? storedSlots;
 
-    private RefLocalScopes(bool forStores = false)
+    private RefLocalScopes(CompoundAssignments? compounds, bool forStores = false)
     {
+        this.compounds = compounds;
         this.forStores = forStores;
     }
 
     private RefLocalScopes(RefLocalScopes receiverBound)
     {
         this.receiverBound = receiverBound;
+        compounds = receiverBound.compounds;
         declarations = receiverBound.declarations;
         initializers = receiverBound.initializers;
         allocations = receiverBound.allocations;
@@ -50,6 +53,7 @@ internal sealed class RefLocalScopes
     private RefLocalScopes(RefLocalScopes outer, int getterRead, Dictionary<StackallocExpression, int> allocations)
     {
         receiverBound = outer.receiverBound;
+        compounds = outer.compounds;
         declarations = outer.declarations;
         initializers = outer.initializers;
         evaluations = outer.evaluations;
@@ -58,7 +62,7 @@ internal sealed class RefLocalScopes
         this.getterRead = getterRead;
     }
 
-    public static RefLocalScopes Of(object root)
+    public static RefLocalScopes Of(object root, CompoundAssignments? compounds = null)
     {
         var rebinds = BodyWalker.DescendantsAndSelf(root).OfType<RefRebindStatement>().Where(node => node.Local is not null).ToList();
         if(rebinds.Count == 0)
@@ -66,7 +70,7 @@ internal sealed class RefLocalScopes
             return Empty;
         }
 
-        var scopes = new RefLocalScopes();
+        var scopes = new RefLocalScopes(compounds ?? new CompoundAssignments());
         scopes.Read(root);
         scopes.Settle(rebinds);
         var settled = new RefLocalScopes(scopes);
@@ -80,9 +84,9 @@ internal sealed class RefLocalScopes
     /// The scopes C# compares when a ref struct is stored in a local of <paramref name="body"/>. Stack memory lasts
     /// until the method returns there, where a rebound ref local is held to the block that allocates it.
     /// </summary>
-    public static RefLocalScopes OfStores(object body)
+    public static RefLocalScopes OfStores(object body, CompoundAssignments compounds)
     {
-        var scopes = new RefLocalScopes(forStores: true);
+        var scopes = new RefLocalScopes(compounds, forStores: true);
         scopes.Read(body);
         return scopes;
     }
@@ -91,13 +95,13 @@ internal sealed class RefLocalScopes
     /// The class slot reads that a stored ref struct of <paramref name="root"/> outlives the block of. The analysis
     /// lets them last as long as the object does, so the backend has to write each one as storage that does.
     /// </summary>
-    public static IReadOnlySet<Expression> StoredSlots(object root)
+    public static IReadOnlySet<Expression> StoredSlots(object root, CompoundAssignments compounds)
     {
         var slots = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var scopes = new RefLocalScopes(forStores: true) { storedSlots = slots };
+        var scopes = new RefLocalScopes(compounds, forStores: true) { storedSlots = slots };
         scopes.Read(root);
         var outlives = false;
-        foreach(var (target, value) in BodyWalker.DescendantsAndSelf(root).SelectMany(Stores))
+        foreach(var (target, value) in BodyWalker.DescendantsAndSelf(root).SelectMany(scopes.Stores))
         {
             outlives |= scopes.OutlivesValue(target, value);
         }
@@ -105,12 +109,12 @@ internal sealed class RefLocalScopes
         return outlives ? slots : new HashSet<Expression>();
     }
 
-    private static IEnumerable<(Expression Target, Expression Value)> Stores(object node)
+    private IEnumerable<(Expression Target, Expression Value)> Stores(object node)
     {
         return node switch
         {
             AssignmentExpression { IsCoalescing: false } assignment => [(assignment.Target, assignment.Value)],
-            CompoundAssignmentExpression compound => Stores(CompoundAssignments.LongForm(compound)),
+            CompoundAssignmentExpression compound => Stores(compounds!.LongForm(compound)),
             _ => Exchanges.Stores(node),
         };
     }
@@ -299,7 +303,7 @@ internal sealed class RefLocalScopes
             CastExpression cast => ValueDepth(cast.Operand),
             AsExpression converted => ValueDepth(converted.Operand),
             AssignmentExpression { IsCoalescing: false } assignment => ValueDepth(assignment.Value),
-            CompoundAssignmentExpression compound => ValueDepth(CompoundAssignments.LongForm(compound)),
+            CompoundAssignmentExpression compound => ValueDepth(compounds?.LongForm(compound) ?? CompoundAssignments.Expand(compound)),
             ReplaceExpression replace => ValueDepth(replace.Slot),
             SwitchExpression switched => Math.Min(
                 switched.Arms.Select(arm => ValueDepth(arm.Result)).DefaultIfEmpty().Max(), evaluations.GetValueOrDefault(switched)),
@@ -309,9 +313,9 @@ internal sealed class RefLocalScopes
 
     private int HeldDepth(LocalVariable local)
     {
-        if(!held.TryGetValue(local, out var depth))
+        if(!held.TryGetValue(local, out var depth) && initializers.TryGetValue(local, out var initializer))
         {
-            held[local] = depth = initializers.TryGetValue(local, out var initializer) ? ValueDepth(initializer) : 0;
+            held[local] = depth = ValueDepth(initializer);
         }
 
         return depth;

@@ -8,6 +8,7 @@ namespace Mist.Tests.ProgramAnalysis.Facts;
 [Trait("Tier", "1")]
 public sealed class RegexConjunctionDecisionTests
 {
+    private readonly FactValues symbols = new();
     private const string Lowercase = "[a-z]+";
     private const string EndsInZ = ".*z";
 
@@ -36,7 +37,7 @@ public sealed class RegexConjunctionDecisionTests
         var h = new HandBuiltRefinements();
         var node = HandBuiltModel.Node();
         var named = h.Regex(Lowercase, "Lowercase");
-        var text = new Value(hasNamedMatch ? named : h.String, "text", node);
+        var text = symbols.Create(hasNamedMatch ? named : h.String, "text", node);
         var target = HandBuiltRefinements.RefinePattern(h.String, new ConjunctionPattern(node, h.String,
             [new RegexPattern(node, h.String, Lowercase), new RegexPattern(node, h.String, EndsInZ)]));
 

@@ -14,6 +14,7 @@ internal sealed partial class LifetimePlan
 
     internal void Swap(SwapExpression swap, IReadOnlyList<SwappedHolding> swapped)
     {
+        RequireWritable();
         swaps[swap] = swapped;
         foreach(var side in swapped)
         {

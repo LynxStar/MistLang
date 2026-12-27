@@ -333,7 +333,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                     new NameValue($"pure only given the ambient '{TypeDisplay.Mist(ambient.ContextType)}' it reads, an input a call through the function value does not supply"));
             }
             else if(reference.Method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType declaring }
-                && TypeInitializer.Of(declaring) is { IsPrecise: true } initializer && !inference.Of(initializer).Pure)
+                && context.Graphs.InitializerOf(declaring) is { IsPrecise: true } initializer && !inference.Of(initializer).Pure)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],

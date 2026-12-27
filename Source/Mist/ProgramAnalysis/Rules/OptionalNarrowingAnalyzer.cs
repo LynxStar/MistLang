@@ -29,7 +29,7 @@ internal sealed class OptionalNarrowingAnalyzer : IProgramAnalyzer
                 Indexer indexer => indexer.ParametersList,
                 _ => [],
             };
-            FactFlow.CheckOptionalReads(context.Graphs, root.Root, context.GraphOf(root), BodyHolders.Of(root.Root), lifted, effects, parameters, read =>
+            FactFlow.CheckOptionalReads(context.Graphs, root.Root, context.GraphOf(root), BodyHolders.Of(root.Root, context.Graphs), lifted, effects, parameters, read =>
             {
                 if(reported.Add(read))
                 {

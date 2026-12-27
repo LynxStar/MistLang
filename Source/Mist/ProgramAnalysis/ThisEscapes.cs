@@ -16,27 +16,27 @@ namespace Mist.ProgramAnalysis;
 /// A bodiless method is untrusted, but a bodiless runtime constructor is trusted to build what
 /// it returns.
 /// </summary>
-internal static class ThisEscapes
+internal sealed class ThisEscapes
 {
-    private static readonly ConditionalWeakTable<object, StrongBox<bool>> Known = [];
+    private readonly ConditionalWeakTable<object, StrongBox<bool>> known = [];
 
-    private static readonly ConditionalWeakTable<PropertyAccessor, StrongBox<bool>> KnownThroughReceiver = [];
+    private readonly ConditionalWeakTable<PropertyAccessor, StrongBox<bool>> knownThroughReceiver = [];
 
-    private static readonly ConditionalWeakTable<object, ReceiverSummary> Summaries = [];
+    private readonly ConditionalWeakTable<object, ReceiverSummary> summaries = [];
 
-    private static readonly ConditionalWeakTable<PropertyAccessor, ReceiverSummary> SummariesThroughReceiver = [];
+    private readonly ConditionalWeakTable<PropertyAccessor, ReceiverSummary> summariesThroughReceiver = [];
 
-    public static bool Leaks(object member)
+    public bool Leaks(object member)
     {
-        return Known.GetValue(member, key => new StrongBox<bool>(Walk(key, null))).Value;
+        return known.GetValue(member, key => new StrongBox<bool>(Walk(key, null))).Value;
     }
 
-    public static bool LeaksReceiver(PropertyAccessor accessor, LocalVariable receiver)
+    public bool LeaksReceiver(PropertyAccessor accessor, LocalVariable receiver)
     {
-        return KnownThroughReceiver.GetValue(accessor, key => new StrongBox<bool>(Walk(key, receiver))).Value;
+        return knownThroughReceiver.GetValue(accessor, key => new StrongBox<bool>(Walk(key, receiver))).Value;
     }
 
-    public static Func<object, bool> ConstructorRetention(IReadOnlySet<object> constructors)
+    public Func<object, bool> ConstructorRetention(IReadOnlySet<object> constructors)
     {
         var leaking = LeakingMembers(constructors.Select(constructor => new ReceiverUse(constructor, null)));
 
@@ -47,30 +47,30 @@ internal static class ThisEscapes
         };
     }
 
-    private static bool Walk(object start, LocalVariable? receiver)
+    private bool Walk(object start, LocalVariable? receiver)
     {
         var entry = new ReceiverUse(Declared(start), receiver);
         return LeakingMembers([entry]).Contains(entry);
     }
 
-    private static HashSet<ReceiverUse> LeakingMembers(IEnumerable<ReceiverUse> entries)
+    private HashSet<ReceiverUse> LeakingMembers(IEnumerable<ReceiverUse> entries)
     {
         var dependents = new Dictionary<ReceiverUse, List<ReceiverUse>>();
         var leaking = new HashSet<ReceiverUse>();
-        var known = new HashSet<ReceiverUse>();
+        var visited = new HashSet<ReceiverUse>();
         var pending = new Stack<ReceiverUse>(entries);
         var changed = new Queue<ReceiverUse>();
 
         while(pending.TryPop(out var member))
         {
-            if(!known.Add(member))
+            if(!visited.Add(member))
             {
                 continue;
             }
 
             var summary = member is { Self: { } self, Member: PropertyAccessor accessor }
-                ? SummariesThroughReceiver.GetValue(accessor, key => Summarize(key, self))
-                : Summaries.GetValue(member.Member, key => Summarize(key, ReceiverOf(key)));
+                ? summariesThroughReceiver.GetValue(accessor, key => Summarize(key, self))
+                : summaries.GetValue(member.Member, key => Summarize(key, ReceiverOf(key)));
 
             if(summary.Leaks)
             {

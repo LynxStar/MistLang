@@ -144,7 +144,7 @@ internal sealed partial class FactFlow
                     _ = closures.Add(closure);
                 }
 
-                foreach(var (target, value) in UnseenWrites.Stores(step.Node))
+                foreach(var (target, value) in UnseenWrites.Stores(step.Node, flowGraphs.Compounds))
                 {
                     var mayClear = value is null || MayBeVoid(value, state);
                     if(step.Node is CompoundAssignmentExpression compound && UsesLiftedUpdate(compound))

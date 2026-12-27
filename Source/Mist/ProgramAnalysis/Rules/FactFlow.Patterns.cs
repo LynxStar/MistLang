@@ -99,7 +99,7 @@ internal sealed partial class FactFlow
         else if(holds && IsString(scrutinee.Type) && Matching.Stated(pattern) is { Length: > 0 } patterns
             && Term(ref state, subject) is { Constant.IsZero: true, Variables: [var text] } read && read.Multipliers[0].IsOne)
         {
-            var witness = FactReading.Fresh(ref state, scrutinee.Type, RefinementFindings.Display(scrutinee), node);
+            var witness = reading.Fresh(ref state, scrutinee.Type, RefinementFindings.Display(scrutinee), node);
             state = state with
             {
                 Bag = state.Bag.Add(new Fact(new Term(witness).Subtract(new Term(text)), Relation.Equal)),

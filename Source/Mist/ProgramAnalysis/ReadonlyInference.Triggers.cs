@@ -12,7 +12,7 @@ internal sealed partial class ReadonlyInference
         foreach(var trigger in TypeInitializer.TriggeredBy(node))
         {
             if(trigger.Type is ConcreteType or EnumType
-                && TypeInitializer.Of(trigger.Type) is var initializer
+                && flowGraphs.InitializerOf(trigger.Type) is var initializer
                 && !ReferenceEquals(initializer, member) && !initializer.NotRunBy(trigger, ScopeTypeOf(member))
                 && UnprovenDependency(initializer, callees))
             {

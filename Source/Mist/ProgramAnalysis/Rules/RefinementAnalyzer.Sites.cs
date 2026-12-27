@@ -34,7 +34,7 @@ internal sealed partial class RefinementAnalyzer
                 { Node: AssignmentExpression assignment } => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.OwesThroughOperands(assignment.Value, assignment.Target.Type)
                     || StorageClosing.OwesThrough(assignment.Target, StorageClosing.Assigned(assignment, context.Model.TypeInterner)),
                 { Node: CompoundAssignmentExpression compound } => Refined(compound.Target.Type) || compound.Target is IndexExpression
-                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || StorageClosing.OwesThrough(compound.Target, StorageClosing.Stored(compound.Target)),
+                    || Operates((BinaryExpression)context.Graphs.Compounds.LongForm(compound).Value) || StorageClosing.OwesThrough(compound.Target, StorageClosing.Stored(compound.Target)),
                 { Node: SwapExpression or ReplaceExpression } => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
                     || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || StorageClosing.OwesThrough(store.Target, store.Target.Type)),
                 { Node: BinaryExpression operation } => Operates(operation),

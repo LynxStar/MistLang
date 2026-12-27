@@ -29,7 +29,7 @@ internal static partial class CloneDispatch
         var roots = groups.Where(pair => recorded.Contains((pair.Key.Method.Scope, pair.Key.Node))
                 || pair.Key.Method.DeclaringType is AbstractType || CloneCalls.IsSlot(pair.Key.Method)
                 || ((pair.Key.Method.SourceDeclaration ?? pair.Key.Method).Body is { } target && !active(target))
-                || (TypeInitializer.StaticCall(pair.Key.Method, pair.Key.Receiver) is { Type: { } type } && TypeInitializer.Of(type).IsPrecise))
+                || (TypeInitializer.StaticCall(pair.Key.Method, pair.Key.Receiver) is { Type: { } type } && new TypeInitializer(type).IsPrecise))
             .Select(pair => pair.Value).Union(nestedBodies).Where(body => active(body.Root));
         var abstractTargets = AbstractTargets(flowGraphs.Clones, nodes, closings);
         foreach(var pattern in nodes.Select(entry => entry.Node).OfType<PropertyPattern>())

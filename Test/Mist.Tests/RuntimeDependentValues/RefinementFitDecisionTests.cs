@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -18,7 +17,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class RefinementFitDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly MemberType ring;
     private readonly TypeParameter capacity;
     private readonly RefinedType range;
@@ -30,14 +30,15 @@ public sealed class RefinementFitDecisionTests
 
     public RefinementFitDecisionTests()
     {
+        reading = new FactReading(graphs);
         ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
         capacity = ring.TypeParametersList[0];
         range = slots.Refinements.Between(slots.Int, 11L, 29L, "Range");
         n = new LocalVariable("n", range);
         written = slots.Capture(n, slots.Int);
         some = new LocalVariable("ring", slots.Closed(ring, UnknownType.Instance));
-        held = new Value(some.Type, "ring", HandBuiltModel.Node());
-        read = new Value(slots.Int, "ring.Capacity", HandBuiltModel.Node());
+        held = graphs.FactValues.Create(some.Type, "ring", HandBuiltModel.Node());
+        read = graphs.FactValues.Create(slots.Int, "ring.Capacity", HandBuiltModel.Node());
     }
 
     private FactState Holding(params Fact[] facts)
@@ -118,7 +119,7 @@ public sealed class RefinementFitDecisionTests
     public void ADeclarationsDependentParameterIsMetByEqualityNotByItsDomain()
     {
         var parameter = slots.Dependent("N");
-        var bound = new Value(slots.Int, "N", HandBuiltModel.Node());
+        var bound = graphs.FactValues.Create(slots.Int, "N", HandBuiltModel.Node());
         var state = Holding(Within(11, 29)) with { Bindings = Holding().Bindings.Set(parameter, bound) };
 
         Assert.Null(Judge(state with { Bag = state.Bag.Add(new Fact(new Term(read).Subtract(new Term(bound)), Relation.Equal)) }, slots.Closed(ring, parameter)));
@@ -132,7 +133,7 @@ public sealed class RefinementFitDecisionTests
     [Fact]
     public void AnExactCaptureIsMetByEqualityWithItsValueWhereARefinementWouldAdmit()
     {
-        var value = new Value(slots.Int, "n", HandBuiltModel.Node());
+        var value = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
         var state = Holding(Within(11, 29)) with { Bindings = Holding().Bindings.Set(written, value) };
 
         Assert.Null(Judge(state, slots.Closed(ring, written.Value)));
@@ -145,7 +146,7 @@ public sealed class RefinementFitDecisionTests
     [Fact]
     public void ARefSiteMeetsAnExactCaptureByRefinementEqualityAndByItsValue()
     {
-        var value = new Value(slots.Int, "n", HandBuiltModel.Node());
+        var value = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
         var argument = slots.Capture(n, slots.Int);
         var narrower = slots.Capture(n, slots.Int);
         var state = Holding(Within(11, 29)) with
@@ -173,8 +174,8 @@ public sealed class RefinementFitDecisionTests
     public void ASlotTheReceiversTypeClosesIsMetByEqualityWithTheReadThroughTheReceiver()
     {
         var q = new LocalVariable("q", slots.Closed(ring, written.Value));
-        var owner = new Value(q.Type, "q", HandBuiltModel.Node());
-        var own = new Value(slots.Int, "q.Capacity", HandBuiltModel.Node());
+        var owner = graphs.FactValues.Create(q.Type, "q", HandBuiltModel.Node());
+        var own = graphs.FactValues.Create(slots.Int, "q.Capacity", HandBuiltModel.Node());
         var state = Holding(Within(12, 20)) with { Bindings = Holding().Bindings.Set(q, owner).Set(new MemberHolder(owner, capacity), own) };
         var through = new SlotMeeting([], Receiver: HandBuiltRefinements.Read(q));
         var target = slots.Closed(ring, written.Value);
@@ -229,7 +230,7 @@ public sealed class RefinementFitDecisionTests
         list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
         var stated = slots.Capture(n, slots.Int);
         var mine = slots.Capture(n, slots.Int);
-        var value = new Value(slots.Int, "m", HandBuiltModel.Node());
+        var value = graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node());
         var state = Holding() with
         {
             Bindings = Holding().Bindings.Set(stated, value).Set(mine, value),
@@ -248,7 +249,7 @@ public sealed class RefinementFitDecisionTests
         Assert.Null(judge(written, stated, exact with { Inner = [stated] }));
         Assert.NotNull(judge(mine, stated, exact));
         Assert.Null(judge(mine, stated, values));
-        Assert.NotNull(judge(mine, stated, values, state with { Bindings = state.Bindings.Set(mine, new Value(slots.Int, "k", HandBuiltModel.Node())) }));
+        Assert.NotNull(judge(mine, stated, values, state with { Bindings = state.Bindings.Set(mine, graphs.FactValues.Create(slots.Int, "k", HandBuiltModel.Node())) }));
         Assert.Null(judge(mine, written, SlotMeeting.Fit));
         Assert.NotNull(judge(mine, written, SlotMeeting.Fit with { Values = values.Values }));
     }

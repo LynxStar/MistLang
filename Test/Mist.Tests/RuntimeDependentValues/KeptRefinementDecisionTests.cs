@@ -15,16 +15,18 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class KeptRefinementDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly LocalVariable n;
     private readonly SlotCapture capture;
     private readonly Value value;
 
     public KeptRefinementDecisionTests()
     {
+        reading = new FactReading(graphs);
         n = new LocalVariable("n", slots.Int);
         capture = slots.Capture(n, slots.Int);
-        value = new Value(slots.Int, "n", HandBuiltModel.Node());
+        value = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
     }
 
     private FactState Declared(params Fact[] facts)
@@ -58,7 +60,7 @@ public sealed class KeptRefinementDecisionTests
     [Fact]
     public void ARelationToAnotherValueStaysOutAndALaterFactLeavesTheRefinementAsKept()
     {
-        var m = new Value(slots.Int, "m", HandBuiltModel.Node());
+        var m = graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node());
         var kept = SlotReads.Keep(Declared(new Fact(new Term(value).Subtract(new Term(m)), Relation.LessThan)), capture);
         var later = kept with { Bag = kept.Bag.Add(new Fact(new Term(value).Subtract(new Term(15)), Relation.Equal)) };
 
@@ -70,7 +72,7 @@ public sealed class KeptRefinementDecisionTests
     [Fact]
     public void ARelationTheChainResolvesToABoundNarrowsTheRefinement()
     {
-        var k = new Value(slots.Int, "k", HandBuiltModel.Node());
+        var k = graphs.FactValues.Create(slots.Int, "k", HandBuiltModel.Node());
 
         Assert.Equal(Between(11, 15), Kept(Declared(
             new Fact(new Term(value).Subtract(new Term(k)).Subtract(new Term(2))),
@@ -83,7 +85,7 @@ public sealed class KeptRefinementDecisionTests
         var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
         var capacity = ring.TypeParametersList[0];
         var cell = new LocalVariable("cell", slots.Closed(ring, capture.Value));
-        var (first, second, made) = (new Value(cell.Type, "cell", HandBuiltModel.Node()), new Value(cell.Type, "cell", HandBuiltModel.Node()), new Value(slots.Int, "m", HandBuiltModel.Node()));
+        var (first, second, made) = (graphs.FactValues.Create(cell.Type, "cell", HandBuiltModel.Node()), graphs.FactValues.Create(cell.Type, "cell", HandBuiltModel.Node()), graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node()));
         var created = SlotReads.Keep(Declared(), capture) with
         {
             Bindings = Declared().Bindings.Set(cell, first).Set(new MemberHolder(first, capacity), value),
@@ -93,7 +95,7 @@ public sealed class KeptRefinementDecisionTests
         Assert.Equal(new Term(value), SlotReads.Value(ref created, reading, capture.Value, HandBuiltRefinements.Read(cell), capacity)!);
         Assert.Equal(new Term(made), SlotReads.Value(ref rewritten, reading, capture.Value, HandBuiltRefinements.Read(cell), capacity)!);
 
-        var unwritten = created with { Bindings = created.Bindings.Set(cell, new Value(cell.Type, "cell", HandBuiltModel.Node())) };
+        var unwritten = created with { Bindings = created.Bindings.Set(cell, graphs.FactValues.Create(cell.Type, "cell", HandBuiltModel.Node())) };
         var fresh = SlotReads.Value(ref unwritten, reading, capture.Value, HandBuiltRefinements.Read(cell), capacity)!;
 
         Assert.NotEqual(new Term(value), fresh);

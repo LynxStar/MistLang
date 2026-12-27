@@ -131,7 +131,7 @@ internal sealed class PassedClosings : IDisposable
                 var apart = Apart(method, receiver, root.Owner);
                 if(receiver is not null && answering.Contains(method))
                 {
-                    survey ??= new OriginSurvey(root.Root, isClosure: false);
+                    survey ??= new OriginSurvey(EmissionFlow.Graphs.ReceiverEscapes, root.Root, isClosure: false);
                     apart = [.. apart, .. ApartThrough(answering[method], receiver, survey, root.Owner)];
                 }
 

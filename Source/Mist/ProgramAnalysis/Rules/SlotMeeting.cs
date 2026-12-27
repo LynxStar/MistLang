@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -23,13 +24,13 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool Alike = false, Expression? Receiver = null)
 {
-    private static readonly HashSet<SlotCapture> NoValues = new(ReferenceEqualityComparer.Instance);
+    private static readonly ImmutableHashSet<SlotCapture> NoValues = ImmutableHashSet.Create<SlotCapture>(ReferenceEqualityComparer.Instance);
 
-    private static readonly Dictionary<SlotCapture, TypeParameter> NoneOwned = new(ReferenceEqualityComparer.Instance);
+    private static readonly ImmutableDictionary<SlotCapture, TypeParameter> NoneOwned = ImmutableDictionary.Create<SlotCapture, TypeParameter>(ReferenceEqualityComparer.Instance);
 
-    private static readonly Dictionary<Expression, FactState> NoneEvaluated = new(ReferenceEqualityComparer.Instance);
+    private static readonly ImmutableDictionary<Expression, FactState> NoneEvaluated = ImmutableDictionary.Create<Expression, FactState>(ReferenceEqualityComparer.Instance);
 
-    private static readonly HashSet<Expression> NoneRefused = new(ReferenceEqualityComparer.Instance);
+    private static readonly ImmutableHashSet<Expression> NoneRefused = ImmutableHashSet.Create<Expression>(ReferenceEqualityComparer.Instance);
 
     public static readonly SlotMeeting Fit = new([]);
 

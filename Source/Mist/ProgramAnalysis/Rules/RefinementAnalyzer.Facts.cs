@@ -16,7 +16,7 @@ internal sealed partial class RefinementAnalyzer
 {
     private sealed partial class Proving
     {
-        private readonly FactReading factReading = new(lifted);
+        private readonly FactReading factReading = new(lifted, context.Graphs.FactValues);
 
         private Knowledge Known(FactState state, Expression value)
         {
@@ -35,7 +35,7 @@ internal sealed partial class RefinementAnalyzer
                 }
                 else
                 {
-                    result = FactReading.Fresh(ref state, value.Type, RefinementFindings.Display(value), value.Node);
+                    result = factReading.Fresh(ref state, value.Type, RefinementFindings.Display(value), value.Node);
                     state = state with { Bag = state.Bag.Add(new Fact(new Term(result).Subtract(term), Relation.Equal)) };
                 }
 
@@ -61,9 +61,9 @@ internal sealed partial class RefinementAnalyzer
 
         private Expression CompoundValue(ref FactState state, CompoundAssignmentExpression compound)
         {
-            var result = (BinaryExpression)CompoundAssignments.LongForm(compound).Value;
+            var result = (BinaryExpression)context.Graphs.Compounds.LongForm(compound).Value;
             var old = state.CompoundInputs.GetValueOrDefault(compound) ?? factReading.Read(ref state, compound.Target);
-            var term = FactReading.Operation(ref state, result, old, factReading.Evaluated(ref state, compound.Value));
+            var term = factReading.Operation(ref state, result, old, factReading.Evaluated(ref state, compound.Value));
             state = state with { Results = state.Results.SetItem(result, term).SetItem(compound.Target, old) };
             return result;
         }
@@ -162,7 +162,7 @@ internal sealed partial class RefinementAnalyzer
                     var holder = new MemberHolder(receiver, FactReading.LengthMember(measured.Type));
                     if(state.Bindings.Get(holder) is not { } length)
                     {
-                        var value = FactReading.Fresh(ref state, expression.Type, $"{RefinementFindings.Receiver(measured)}.Length", measured.Node);
+                        var value = factReading.Fresh(ref state, expression.Type, $"{RefinementFindings.Receiver(measured)}.Length", measured.Node);
                         state = state with
                         {
                             Bindings = state.Bindings.Set(holder, value),
@@ -193,7 +193,7 @@ internal sealed partial class RefinementAnalyzer
 
             if(IntegralTypes.Range(expression.Type) is not null && reading.Of(bound, this) is { } values && !values.IsEverything)
             {
-                var value = FactReading.Fresh(ref state, expression.Type, bound.Name, expression.Node);
+                var value = factReading.Fresh(ref state, expression.Type, bound.Name, expression.Node);
                 state = state with { Bag = FactReading.AddValues(state.Bag, value, values) };
                 return new Term(value);
             }

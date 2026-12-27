@@ -36,7 +36,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         var closings = registry.Closings.Concat(registry.OpenClosings)
             .Where(closing => closing.Parameter is { IsDependent: true, IsPack: false } && context.IsInSource(closing.Node)).ToList();
         var bodies = context.Bodies.Select(root => (Root: root, Graph: context.GraphOf(root))).ToList();
-        var reading = new FactReading(lifted);
+        var reading = new FactReading(lifted, context.Graphs.FactValues);
         var written = new WrittenClosings(closings, bodies.Select(body => body.Graph),
             (closing, state) => RefuseClosing(context, closing, state, reading));
         written.JudgeUnplaced();
@@ -45,7 +45,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         foreach(var (root, graph) in bodies)
         {
-            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member)).Judge(
+            new Proving(context, lifted, effects, BodyHolders.Of(root.Root, context.Graphs), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member)).Judge(
                 graph, FactFlow.Nothing, tupleSites, root.Member switch
                 {
                     Method method => method.ParametersList,

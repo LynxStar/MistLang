@@ -37,7 +37,7 @@ internal sealed record TupleRefinementSites(
             .SelectMany(pair => Slot(pair.First, pair.Second.Type, interner));
 
         var values = targets.Select(target => (target.Value, target.To)).Concat(conversions).ToList();
-        var replayed = context.Nodes.SelectMany(node => Replayed(node, interner)).ToList();
+        var replayed = context.Nodes.SelectMany(node => Replayed(context.Graphs.Compounds, node, interner)).ToList();
         var entries = values.SelectMany(site => Entering(site.Value, site.To, interner))
             .Concat(replayed.SelectMany(site => Entering(site.Value, site.To, interner)
                 .Where(entry => !ReferenceEquals(entry.Value, site.Value)))).ToList();
@@ -47,7 +47,7 @@ internal sealed record TupleRefinementSites(
                 .Concat(replayed.SelectMany(site => Of(site.Value, site.To, interner))).Concat(deconstructed)),
             ByElement(entries.SelectMany(entry => TupleEntry.Unproven(entry.Value, entry.Target))), entries,
             values.Where(site => site.Value is not null).Select(site => (At: site.Value!, Value: site.Value!, site.To))
-                .Concat(context.Nodes.SelectMany(node => Read(node, interner)))
+                .Concat(context.Nodes.SelectMany(node => Read(context.Graphs.Compounds, node, interner)))
                 .SelectMany(site => Elements(site.Value, site.To, interner).Select(part => (site.At, Part: part)))
                 .ToLookup(site => site.At, site => site.Part, (IEqualityComparer<Expression>)ReferenceEqualityComparer.Instance));
     }
@@ -95,14 +95,14 @@ internal sealed record TupleRefinementSites(
     }
 
     // The proving replay judges these against the union they enter, and leaves the tuples nested in them.
-    private static IEnumerable<(Expression Value, IMistType To)> Replayed(object node, TypeInterner interner)
+    private static IEnumerable<(Expression Value, IMistType To)> Replayed(CompoundAssignments compounds, object node, TypeInterner interner)
     {
         return node switch
         {
             ForEachStatement or TupleDeconstructionStatement => ValueTargets.Of(node, interner).Where(target => target.Value is null)
                 .Select(target => ((Expression)new ElementReadExpression(target.About[0].Node, target.From), target.To)),
             BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operands(operation),
-            CompoundAssignmentExpression { Operator.Modifiers.IsIntrinsic: false } compound => Operands((BinaryExpression)CompoundAssignments.LongForm(compound).Value),
+            CompoundAssignmentExpression { Operator.Modifiers.IsIntrinsic: false } compound => Operands((BinaryExpression)compounds.LongForm(compound).Value),
             _ => [],
         };
     }
@@ -112,15 +112,15 @@ internal sealed record TupleRefinementSites(
         return operation.ParameterTypes is [var left, var right] ? [(operation.Left, left), (operation.Right, right)] : [];
     }
 
-    private static IEnumerable<(Expression At, Expression Value, IMistType To)> Read(object node, TypeInterner interner)
+    private static IEnumerable<(Expression At, Expression Value, IMistType To)> Read(CompoundAssignments compounds, object node, TypeInterner interner)
     {
         return node switch
         {
             TupleDeconstructionStatement { Initializer: not TupleLiteralExpression } parts => TupleStorage.PositionalFields(parts.Initializer.Type)
                 .Zip(parts.Targets, parts.ElementConversions).Where(part => part.Third is null)
                 .Select(part => (parts.Initializer, (Expression)Projected(parts.Initializer, part.First), part.Second.Type)),
-            ForEachStatement loop => Replayed(node, interner).Select(site => (loop.Collection, site.Value, site.To)),
-            _ => Replayed(node, interner).Select(site => (site.Value, site.Value, site.To)),
+            ForEachStatement loop => Replayed(compounds, node, interner).Select(site => (loop.Collection, site.Value, site.To)),
+            _ => Replayed(compounds, node, interner).Select(site => (site.Value, site.Value, site.To)),
         };
     }
 

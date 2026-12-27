@@ -100,7 +100,7 @@ internal sealed partial class ContextCalls
 
                 case InvocationExpression { Method: { } callee } call:
                     Record(call.Node, call, callee, call.ContextTypes, frame);
-                    foreach(var (_, drop) in PurityJudge.InheritedDropReleases(flowGraphs.Clones, call))
+                    foreach(var (_, drop) in PurityJudge.InheritedDropReleases(flowGraphs, call))
                     {
                         Record(call.Node, call, drop, ContextBinding.TypesOf(drop), frame);
                     }

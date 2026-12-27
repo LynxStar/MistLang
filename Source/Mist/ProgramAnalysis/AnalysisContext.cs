@@ -40,6 +40,8 @@ internal sealed class AnalysisContext(
 
     public FlowGraphs Graphs { get; } = graphs;
 
+    internal IReadOnlySet<object> DeferredConstructorWrites => field ??= ReadonlyStorage.DeferredConstructorWrites(this);
+
     public PurityInference Purity => field ??= purity ?? new PurityInference(this);
 
     public SlotRefinements Refinements { get; } = refinements ?? new();

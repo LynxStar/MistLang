@@ -109,7 +109,7 @@ internal sealed class YieldedReads
 
     private bool Builds(FlowGraphs flowGraphs, NewExpression created, Block? root)
     {
-        return (created.Constructor is not { } constructor || !ThisEscapes.Leaks(constructor))
+        return (created.Constructor is not { } constructor || !flowGraphs.ReceiverEscapes.Leaks(constructor))
             && created.Arguments.Concat(created.Initializer.Select(entry => entry.Value)).All(part => !EndedValues.Owes(flowGraphs, part.Type) || IsMade(flowGraphs, part, root, result: false));
     }
 

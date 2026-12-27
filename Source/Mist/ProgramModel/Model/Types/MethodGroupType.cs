@@ -23,7 +23,7 @@ internal sealed class MethodGroupType : MistType, IMistType
     public static readonly MethodGroupType Instance = new();
 
     private MethodGroupType()
-        : base("<method group>", new Scope(null), declaringType: null)
+        : base("<method group>", new Scope(null), declaringType: null, isPlaceholder: true)
     {
     }
 }

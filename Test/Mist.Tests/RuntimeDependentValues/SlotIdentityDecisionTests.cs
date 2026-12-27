@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -15,7 +14,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class SlotIdentityDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly MemberType ring;
     private readonly TypeParameter capacity;
     private readonly SlotCapture first;
@@ -25,12 +25,13 @@ public sealed class SlotIdentityDecisionTests
 
     public SlotIdentityDecisionTests()
     {
+        reading = new FactReading(graphs);
         ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
         capacity = ring.TypeParametersList[0];
         first = slots.Capture(new LocalVariable("n", slots.Int));
         second = slots.Capture(new LocalVariable("m", slots.Int));
-        n = new Value(slots.Int, "n", HandBuiltModel.Node());
-        m = new Value(slots.Int, "m", HandBuiltModel.Node());
+        n = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
+        m = graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node());
     }
 
     private FactState Bound()
@@ -114,8 +115,8 @@ public sealed class SlotIdentityDecisionTests
         var source = slots.Closed(ring, written.Value);
         var target = slots.Closed(ring, required.Value);
         var owner = new LocalVariable("ring", source);
-        var instance = new Value(source, owner.Name, HandBuiltModel.Node());
-        var current = rewritten ? new Value(slots.Int, named.Name, HandBuiltModel.Node()) : m;
+        var instance = graphs.FactValues.Create(source, owner.Name, HandBuiltModel.Node());
+        var current = rewritten ? graphs.FactValues.Create(slots.Int, named.Name, HandBuiltModel.Node()) : m;
         var state = FactState.Empty with
         {
             Bindings = Bindings.Empty.Set(named, current).Set(written, current).Set(required, current)
@@ -142,8 +143,8 @@ public sealed class SlotIdentityDecisionTests
         var source = slots.Closed(ring, written.Value);
         var target = slots.Closed(ring, required.Value);
         var owner = new LocalVariable("ring", source);
-        var instance = new Value(source, owner.Name, HandBuiltModel.Node());
-        var current = new Value(slots.Int, named.Name, HandBuiltModel.Node());
+        var instance = graphs.FactValues.Create(source, owner.Name, HandBuiltModel.Node());
+        var current = graphs.FactValues.Create(slots.Int, named.Name, HandBuiltModel.Node());
         var state = Knowing(FactState.Empty with
         {
             Bindings = Bindings.Empty.Set(named, current).Set(written, n).Set(required, current)
@@ -178,8 +179,8 @@ public sealed class SlotIdentityDecisionTests
         var source = slots.Closed(pair, writtenA.Value, writtenB.Value);
         var target = slots.Closed(pair, required.Value, required.Value);
         var owner = new LocalVariable("pair", source);
-        var instance = new Value(source, owner.Name, HandBuiltModel.Node());
-        var current = new Value(slots.Int, named.Name, HandBuiltModel.Node());
+        var instance = graphs.FactValues.Create(source, owner.Name, HandBuiltModel.Node());
+        var current = graphs.FactValues.Create(slots.Int, named.Name, HandBuiltModel.Node());
         var secondHeld = secondHeldName == named.Name ? n : m;
         var state = FactState.Empty with
         {
@@ -212,8 +213,8 @@ public sealed class SlotIdentityDecisionTests
     public void AnUnknownSlotOfAClassIsProvenByTheReadThroughTheValue()
     {
         var local = new LocalVariable("ring", slots.Closed(ring, UnknownType.Instance));
-        var held = new Value(local.Type, "ring", HandBuiltModel.Node());
-        var read = new Value(slots.Int, "ring.Capacity", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(local.Type, "ring", HandBuiltModel.Node());
+        var read = graphs.FactValues.Create(slots.Int, "ring.Capacity", HandBuiltModel.Node());
         var state = Keeping(Bound(), 11, 29, 11, 29) with { Bindings = Bound().Bindings.Set(local, held).Set(new MemberHolder(held, capacity), read) };
         var proven = Knowing(state, Fact.In(read, new IntegralSet([new IntegralInterval(12, 20)])));
 
@@ -229,8 +230,8 @@ public sealed class SlotIdentityDecisionTests
     public void ASlotTheSignatureGivesAReceiverClosedWithUnknownIsMetByThatReceiversOwnRead()
     {
         var local = new LocalVariable("ring", slots.Closed(ring, UnknownType.Instance));
-        var held = new Value(local.Type, "ring", HandBuiltModel.Node());
-        var read = new Value(slots.Int, "ring.Capacity", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(local.Type, "ring", HandBuiltModel.Node());
+        var read = graphs.FactValues.Create(slots.Int, "ring.Capacity", HandBuiltModel.Node());
         var state = Bound() with { Bindings = Bound().Bindings.Set(local, held).Set(new MemberHolder(held, capacity), read) };
         var unknown = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
         var argument = slots.Create(first);
@@ -258,8 +259,8 @@ public sealed class SlotIdentityDecisionTests
         var forwarded = kid.TypeParametersList[0];
         ((ConcreteType)kid).BaseType = slots.Closed(ring, forwarded);
         var local = new LocalVariable("kid", slots.Closed(kid, UnknownType.Instance));
-        var held = new Value(local.Type, "kid", HandBuiltModel.Node());
-        var read = new Value(slots.Int, "kid.C", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(local.Type, "kid", HandBuiltModel.Node());
+        var read = graphs.FactValues.Create(slots.Int, "kid.C", HandBuiltModel.Node());
         var state = Bound() with { Bindings = Bound().Bindings.Set(local, held).Set(new MemberHolder(held, forwarded), read) };
         var unknown = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
         var argument = slots.Create(first);
@@ -278,7 +279,7 @@ public sealed class SlotIdentityDecisionTests
     {
         var parameter = slots.Dependent("N");
         var buffer = HandBuiltSlots.Generic(HandBuiltModel.Class("Buffer<>"), "Size", slots.Int);
-        var bound = new Value(slots.Int, "N", HandBuiltModel.Node());
+        var bound = graphs.FactValues.Create(slots.Int, "N", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(parameter, bound) };
         var proven = Knowing(state, Equal(new Term(bound), new Term(5)));
 
@@ -356,10 +357,10 @@ public sealed class SlotIdentityDecisionTests
         var length = slots.Array.TypeParametersList[1];
         var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(local), "Length", slots.Int, member: new TypeResult(length));
         var inferred = new SlotCapture("a.Length", slots.Int, slots.Int, read, 7);
-        var held = new Value(local.Type, "a", HandBuiltModel.Node());
-        var measured = new Value(slots.Int, "a.Length", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(local.Type, "a", HandBuiltModel.Node());
+        var measured = graphs.FactValues.Create(slots.Int, "a.Length", HandBuiltModel.Node());
         var unchanged = FactState.Empty with { Bindings = Bindings.Empty.Set(local, held).Set(new MemberHolder(held, length), measured).Set(inferred, measured) };
-        var reassigned = unchanged with { Bindings = unchanged.Bindings.Set(local, new Value(local.Type, "a", HandBuiltModel.Node())) };
+        var reassigned = unchanged with { Bindings = unchanged.Bindings.Set(local, graphs.FactValues.Create(local.Type, "a", HandBuiltModel.Node())) };
         var again = HandBuiltRefinements.Read(local, 3);
 
         var call = new SlotMeeting([inferred]);
@@ -414,8 +415,8 @@ public sealed class SlotIdentityDecisionTests
         var box = HandBuiltModel.Class("Box<>");
         box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
         var local = new LocalVariable("b", slots.Closed(box, slots.Closed(ring, UnknownType.Instance)));
-        var held = new Value(local.Type, "b", HandBuiltModel.Node());
-        var read = new Value(slots.Int, "b.Capacity", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(local.Type, "b", HandBuiltModel.Node());
+        var read = graphs.FactValues.Create(slots.Int, "b.Capacity", HandBuiltModel.Node());
         var state = Bound() with { Bindings = Bound().Bindings.Set(local, held).Set(new MemberHolder(held, capacity), read) };
         var claimed = Knowing(state, Equal(new Term(read), new Term(n)));
 

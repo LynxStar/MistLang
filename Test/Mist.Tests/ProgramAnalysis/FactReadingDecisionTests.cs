@@ -17,8 +17,14 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class FactReadingDecisionTests
 {
+    private readonly FlowGraphs graphs = new();
     private readonly HandBuiltRefinements h = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FactReading reading;
+
+    public FactReadingDecisionTests()
+    {
+        reading = new FactReading(graphs);
+    }
 
     [Fact]
     public void ACloneReadsAsItsSource()
@@ -116,7 +122,7 @@ public sealed class FactReadingDecisionTests
         var parameter = new Parameter("n", h.Int);
         var local = new LocalVariable("n", h.Int) { Parameter = parameter };
         var entry = reading.Read(ref state, HandBuiltRefinements.Read(local));
-        var current = new Value(h.Int, "n", HandBuiltModel.Node());
+        var current = graphs.FactValues.Create(h.Int, "n", HandBuiltModel.Node());
         state = state with { Bindings = state.Bindings.Set(local, current) };
 
         var bound = reading.Symbol(ref state, new SymbolicBound("n", ComparisonKind.LessThanOrEqual) { Named = parameter });

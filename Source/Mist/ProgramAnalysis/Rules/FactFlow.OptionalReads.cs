@@ -17,7 +17,7 @@ internal sealed partial class FactFlow
         if(holders.Unseen.OfType<LocalVariable>().Any(local => OptionalUnion.ContainsVoid(local.Type)))
         {
             var (clearing, filling) = bodies.OptionalWrites(flowGraphs);
-            holders = holders.WithOptionalWrites(root, clearing, filling);
+            holders = holders.WithOptionalWrites(flowGraphs.Compounds, root, clearing, filling);
         }
 
         CheckOptionalReads(flowGraphs, graph, holders, lifted, effects, parameters, bodies, Nothing, refuse);
@@ -91,7 +91,7 @@ internal sealed partial class FactFlow
             // A suspended closure can resume after an enclosing write to its capture.
             foreach(var local in available.Except(outsideWrites))
             {
-                nestedEntry = SetPresence(nestedEntry, local, new Term(1));
+                nestedEntry = flow.SetPresence(nestedEntry, local, new Term(1));
             }
 
             CheckOptionalReads(flowGraphs, graph.Nested[introducer], holders.WithOutsideOptionalWrites(outsideWrites), lifted, effects, [], bodies, nestedEntry, refuse);

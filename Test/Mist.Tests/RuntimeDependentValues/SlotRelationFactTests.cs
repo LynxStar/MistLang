@@ -18,7 +18,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class SlotRelationFactTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FactReading reading = new(new FlowGraphs());
     private readonly MemberType pair;
     private readonly TypeParameter low;
     private readonly TypeParameter high;

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -25,12 +26,13 @@ internal sealed partial class TypeSubstitution
 
     public bool IsSettled { get; private init; }
 
-    public IReadOnlyDictionary<TypeParameter, IMistType> Bindings => bindings;
+    public IReadOnlyDictionary<TypeParameter, IMistType> Bindings { get; }
 
     private TypeSubstitution(
         Dictionary<TypeParameter, IMistType> bindings, Dictionary<TypeParameter, IMistType?>? wholePacks = null)
     {
         this.bindings = bindings;
+        Bindings = new ReadOnlyDictionary<TypeParameter, IMistType>(bindings);
         this.wholePacks = wholePacks ?? [];
     }
 

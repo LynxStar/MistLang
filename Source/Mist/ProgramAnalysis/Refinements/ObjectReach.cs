@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -14,7 +15,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// </summary>
 internal sealed class ObjectReach
 {
-    public static readonly ObjectReach None = new([]);
+    public static readonly ObjectReach None = new();
 
     private readonly HashSet<object> kept = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> leaving = new(ReferenceEqualityComparer.Instance);
@@ -24,17 +25,22 @@ internal sealed class ObjectReach
     private readonly HashSet<object> iterated = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IReadOnlyList<LocalVariable>> lending = new(ReferenceEqualityComparer.Instance);
 
-    private ObjectReach(IReadOnlyList<object> nodes)
+    private ObjectReach()
     {
+    }
+
+    private ObjectReach(IReadOnlyList<object> nodes, FlowGraphs graphs)
+    {
+        var escapes = graphs.ReceiverEscapes;
         foreach(var node in nodes)
         {
-            lent.UnionWith(Lent(node));
+            lent.UnionWith(Lent(node, graphs.Compounds));
             if(node is ForEachStatement { GetEnumerator.Modifiers.IsReadonly: false } loop)
             {
                 _ = iterated.Add(loop.Collection);
             }
 
-            if(node is InvocationExpression { Method: { DeclaringBlock: null } method, Receiver: MemberAccessExpression callee } && ObjectMembers.KeepsPrivate(method))
+            if(node is InvocationExpression { Method: { DeclaringBlock: null } method, Receiver: MemberAccessExpression callee } && ObjectMembers.KeepsPrivate(escapes, method))
             {
                 _ = callees.Add(callee);
             }
@@ -50,8 +56,8 @@ internal sealed class ObjectReach
         List<LocalVariable> exposed;
         do
         {
-            Settle(nodes);
-            exposed = [.. reading.SelectMany(function => ReadingFunctions.Exposed(function, Keeps)).Where(locals.Contains)];
+            Settle(nodes, escapes);
+            exposed = [.. reading.SelectMany(function => ReadingFunctions.Exposed(function, Keeps, graphs.Compounds)).Where(locals.Contains)];
             locals.ExceptWith(exposed);
         }
         while(exposed.Count > 0);
@@ -62,21 +68,21 @@ internal sealed class ObjectReach
         }
     }
 
-    private void Settle(IReadOnlyList<object> nodes)
+    private void Settle(IReadOnlyList<object> nodes, ThisEscapes escapes)
     {
         kept.Clear();
         leaving.Clear();
         foreach(var node in nodes)
         {
-            var keeps = Keeps(node).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+            var keeps = Keeps(node, escapes).ToHashSet<object>(ReferenceEqualityComparer.Instance);
             kept.UnionWith(keeps);
             leaving.UnionWith(BodyWalker.ChildrenOf(node).Where(child => !keeps.Contains(child)));
         }
     }
 
-    public static ObjectReach Of(object root)
+    public static ObjectReach Of(object root, FlowGraphs graphs)
     {
-        return new ObjectReach(BodyWalker.DescendantsAndSelf(root).ToList());
+        return new ObjectReach(BodyWalker.DescendantsAndSelf(root).ToList(), graphs);
     }
 
     public bool Holds(LocalVariable local)
@@ -133,7 +139,7 @@ internal sealed class ObjectReach
         };
     }
 
-    private IEnumerable<Expression> Keeps(object node)
+    private IEnumerable<Expression> Keeps(object node, ThisEscapes escapes)
     {
         switch(node)
         {
@@ -150,7 +156,7 @@ internal sealed class ObjectReach
                 yield return assignment.Value;
                 break;
 
-            case ForEachStatement { GetEnumerator: { DeclaringBlock: null } begins } loop when ObjectMembers.KeepsPrivate(begins):
+            case ForEachStatement { GetEnumerator: { DeclaringBlock: null } begins } loop when ObjectMembers.KeepsPrivate(escapes, begins):
                 yield return loop.Collection;
                 break;
 
@@ -159,31 +165,31 @@ internal sealed class ObjectReach
                 yield return compared.Right;
                 break;
 
-            case MemberAccessExpression { IsConditional: false } access when KeepsReceiver(access):
+            case MemberAccessExpression { IsConditional: false } access when KeepsReceiver(access, escapes):
                 yield return access.Receiver;
                 break;
 
             case IndexExpression { Indexer: { } indexer, Slice: null } index when !lent.Contains(index)
-                && ObjectMembers.KeepsPrivate(indexer.Getter, indexer.Setter, indexer.Modifiers, indexer.Type, indexer.DeclaringType)
-                && (index.FromEnd is not { Count: var count } || ObjectMembers.KeepsPrivate(count.Getter, count.Setter, count.Modifiers, count.Type, count.DeclaringType)):
+                && ObjectMembers.KeepsPrivate(escapes, indexer.Getter, indexer.Setter, indexer.Modifiers, indexer.Type, indexer.DeclaringType)
+                && (index.FromEnd is not { Count: var count } || ObjectMembers.KeepsPrivate(escapes, count.Getter, count.Setter, count.Modifiers, count.Type, count.DeclaringType)):
                 yield return index.Receiver;
                 break;
         }
     }
 
-    private bool KeepsReceiver(MemberAccessExpression access)
+    private bool KeepsReceiver(MemberAccessExpression access, ThisEscapes escapes)
     {
         return callees.Contains(access) || (!lent.Contains(access) && access.Member switch
         {
             TypeResult => true,
             FieldResult { Field: var field } => !field.Modifiers.IsRef && (IntegralTypes.Range(field.Type) is not null
                 || !(OwnedTypes.IsStructStorage(field.Type) || Requirement.Unrefined(field.Type) is ProgramModel.Model.Types.TypeParameter)),
-            PropertyResult { Property: var property } => ObjectMembers.KeepsPrivate(property.Getter, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
+            PropertyResult { Property: var property } => ObjectMembers.KeepsPrivate(escapes, property.Getter, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
             _ => false,
         });
     }
 
-    private static IEnumerable<Expression> Lent(object node)
+    private static IEnumerable<Expression> Lent(object node, CompoundAssignments compounds)
     {
         var places = node switch
         {
@@ -192,7 +198,7 @@ internal sealed class ObjectReach
             SwapExpression or ReplaceExpression => Exchanges.Written(node).OfType<LocalReferenceExpression>(),
             RefRebindStatement rebind => [rebind.Source],
             ReturnStatement { IsRef: true, Value: { } value } => [value],
-            _ => UnseenWrites.Stores(node).Select(store => store.Target),
+            _ => UnseenWrites.Stores(node, compounds).Select(store => store.Target),
         };
 
         return places.Concat(Rules.FactFlow.WrittenArguments(node));

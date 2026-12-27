@@ -189,7 +189,7 @@ internal static partial class PurityJudge
 
             var receiver = ReceiverOrigin(invocation, method);
             var promise = JudgeCall(method, receiver, $"call '{method.Name}'", invocation.Node, [invocation]);
-            foreach(var (name, drop) in InheritedDropReleases(origins.Graphs.Clones, invocation))
+            foreach(var (name, drop) in InheritedDropReleases(origins.Graphs, invocation))
             {
                 _ = JudgeCall(drop, Origin.Own, $"drop '{name}' in inherited 'Drop'", invocation.Node, [invocation]);
             }

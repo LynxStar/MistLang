@@ -101,7 +101,7 @@ public sealed class PassedClosingTests
         var body = HandBuiltModel.Block([new LocalDeclarationStatement(other, four), new LocalDeclarationStatement(held, values[0]),
             .. values.Skip(1).Select(value => new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(held), value, asked)))]);
 
-        Assert.Equal(apart ? [capacity] : [], PassedClosings.ApartThrough([same], LifetimeFragments.Ref(held), new OriginSurvey(body, isClosure: false), ring));
+        Assert.Equal(apart ? [capacity] : [], PassedClosings.ApartThrough([same], LifetimeFragments.Ref(held), new OriginSurvey(new ThisEscapes(), body, isClosure: false), ring));
     }
 
     [Fact]

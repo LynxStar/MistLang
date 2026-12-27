@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -14,9 +15,9 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// </summary>
 internal sealed record WriteReach(IMistType? Type, IReadOnlySet<Field> Fields, bool AnyField, bool ByRefParameters)
 {
-    public static readonly WriteReach Nothing = new(null, new HashSet<Field>(), false, false);
+    public static readonly WriteReach Nothing = new(null, ImmutableHashSet<Field>.Empty, false, false);
 
-    public IReadOnlySet<LocalVariable> Locals { get; init; } = new HashSet<LocalVariable>();
+    public IReadOnlySet<LocalVariable> Locals { get; init; } = ImmutableHashSet<LocalVariable>.Empty;
 
     public static WriteReach Shared(IEnumerable<LocalVariable> locals)
     {

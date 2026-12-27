@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -13,11 +12,9 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed class SlotFillers
 {
-    private static readonly ConditionalWeakTable<CloneDerivation, SlotFillers> Programs = new();
-
     private readonly Dictionary<Method, List<(Method Filler, ConcreteType Type)>> answers = new(ReferenceEqualityComparer.Instance);
 
-    private SlotFillers(CloneDerivation clones)
+    public SlotFillers(CloneDerivation clones)
     {
         foreach(var type in clones.Concretes.Where(type => CloneDerivation.IsInMist(type) && OwnedTypes.IsOwnedType(type, clones)))
         {
@@ -36,9 +33,9 @@ internal sealed class SlotFillers
         }
     }
 
-    public static IReadOnlyList<(Method Filler, ConcreteType Type)> Of(Method slot, CloneDerivation clones)
+    public IReadOnlyList<(Method Filler, ConcreteType Type)> Of(Method slot)
     {
-        return Programs.GetValue(clones, static program => new SlotFillers(program)).answers.TryGetValue(Definition(slot), out var found) ? found : [];
+        return answers.TryGetValue(Definition(slot), out var found) ? found : [];
     }
 
     public static bool CanBe(IMistType receiver, ConcreteType filler, CloneDerivation clones)

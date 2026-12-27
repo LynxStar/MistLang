@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -15,7 +14,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class RefinementClosingIdentityTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly TypeParameter bound;
     private readonly TypeParameter open;
     private readonly RefinedType below;
@@ -23,6 +23,7 @@ public sealed class RefinementClosingIdentityTests
 
     public RefinementClosingIdentityTests()
     {
+        reading = new FactReading(graphs);
         bound = slots.Dependent("N");
         open = slots.Dependent("M");
         below = new RefinedType(slots.Int, HandBuiltModel.Node(), "Below<>") { ComparedParameters = [bound] };
@@ -82,7 +83,7 @@ public sealed class RefinementClosingIdentityTests
     {
         var source = Holding(shape, open);
         var target = Holding(shape, slots.Literal(3));
-        var value = new Value(slots.Int, "M", HandBuiltModel.Node());
+        var value = graphs.FactValues.Create(slots.Int, "M", HandBuiltModel.Node());
         var bindings = FactState.Empty with { Bindings = Bindings.Empty.Set(open, value) };
         var proven = bindings with { Bag = bindings.Bag.Add(new Fact(new Term(value).Subtract(new Term(3)), Relation.Equal)) };
 
@@ -97,12 +98,12 @@ public sealed class RefinementClosingIdentityTests
     {
         var first = slots.Capture(new LocalVariable("n", slots.Int));
         var second = slots.Capture(new LocalVariable("n", slots.Int));
-        var held = new Value(slots.Int, "n", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
         var source = Holding("class", first.Value);
         var target = Holding("class", second.Value);
         var same = FactState.Empty with { Bindings = Bindings.Empty.Set(first, held).Set(second, held) };
         var nested = FactState.Empty with { Bindings = Bindings.Empty.Set(second, held) };
-        var rewritten = FactState.Empty with { Bindings = same.Bindings.Set(second, new Value(slots.Int, "n", HandBuiltModel.Node())) };
+        var rewritten = FactState.Empty with { Bindings = same.Bindings.Set(second, graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node())) };
 
         Assert.Null(Judge(same, source, target));
         Assert.NotNull(Judge(rewritten, source, target));
@@ -121,8 +122,8 @@ public sealed class RefinementClosingIdentityTests
         var shadowing = slots.Dependent(open.Name);
         var source = Holding(shape, shadowing);
         var target = Holding(shape, open);
-        var held = new Value(slots.Int, open.Name, HandBuiltModel.Node());
-        var apart = FactState.Empty with { Bindings = Bindings.Empty.Set(open, held).Set(shadowing, new Value(slots.Int, open.Name, HandBuiltModel.Node())) };
+        var held = graphs.FactValues.Create(slots.Int, open.Name, HandBuiltModel.Node());
+        var apart = FactState.Empty with { Bindings = Bindings.Empty.Set(open, held).Set(shadowing, graphs.FactValues.Create(slots.Int, open.Name, HandBuiltModel.Node())) };
         var one = FactState.Empty with { Bindings = Bindings.Empty.Set(open, held).Set(shadowing, held) };
 
         Assert.True(SlotIdentity.Owes(source, target));
@@ -140,7 +141,7 @@ public sealed class RefinementClosingIdentityTests
     {
         var closed = Holding(shape, slots.Literal(3));
         var own = Holding(shape, bound);
-        var value = new Value(slots.Int, bound.Name, HandBuiltModel.Node());
+        var value = graphs.FactValues.Create(slots.Int, bound.Name, HandBuiltModel.Node());
         var bindings = FactState.Empty with { Bindings = Bindings.Empty.Set(bound, value) };
         var proven = bindings with { Bag = bindings.Bag.Add(new Fact(new Term(value).Subtract(new Term(3)), Relation.Equal)) };
 

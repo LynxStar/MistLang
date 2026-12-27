@@ -28,6 +28,7 @@ internal sealed partial class LifetimePlan
 
     internal void HoldSwitch(SwitchExpression choice)
     {
+        RequireWritable();
         _ = heldSwitches.Add(choice);
     }
 
@@ -38,6 +39,7 @@ internal sealed partial class LifetimePlan
 
     internal void HoldLeaves(SwitchExpression choice, IReadOnlyList<Expression> leaves)
     {
+        RequireWritable();
         if(leaves.Count > 0)
         {
             heldLeaves[choice] = leaves;
@@ -51,6 +53,7 @@ internal sealed partial class LifetimePlan
 
     internal void LendLeaves(SwitchExpression choice, IReadOnlyList<Expression> leaves)
     {
+        RequireWritable();
         lentLeaves[choice] = leaves;
     }
 
@@ -61,6 +64,7 @@ internal sealed partial class LifetimePlan
 
     internal void HoldSwitchFieldOwner(SwitchExpression choice, Expression owner)
     {
+        RequireWritable();
         heldFieldOwners[choice] = owner;
     }
 
@@ -101,6 +105,7 @@ internal sealed partial class LifetimePlan
 
     internal void Bind(PatternLifetime lifetime)
     {
+        RequireWritable();
         var site = lifetime.Site;
         bindings.Add(site.Test, lifetime);
         bindings.Add(site.Pattern, lifetime);

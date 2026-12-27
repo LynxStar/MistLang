@@ -372,7 +372,7 @@ internal static partial class SlotReads
             if(state.Results.GetValueOrDefault(access.Receiver) is { Constant.IsZero: true, Variables: [_] } read && read.Multipliers[0].IsOne)
             {
                 var slot = reading.Own(ref state, access);
-                var value = HeldValue(ref state, parameter, expression, slot);
+                var value = HeldValue(reading, ref state, parameter, expression, slot);
                 state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, Member(Read(expression, parameter)) ?? parameter), value) };
             }
         }
@@ -397,7 +397,7 @@ internal static partial class SlotReads
         return value is not null && state.Details.GetValueOrDefault(value) is { } known ? known.MemberResultSlots : [];
     }
 
-    private static Value HeldValue(ref FactState state, TypeParameter parameter, Expression expression, Term term)
+    private static Value HeldValue(FactReading reading, ref FactState state, TypeParameter parameter, Expression expression, Term term)
     {
         if(term is { Constant.IsZero: true, Variables: [var held] } && term.Multipliers[0].IsOne)
         {
@@ -405,7 +405,7 @@ internal static partial class SlotReads
         }
 
         var read = Read(expression, parameter);
-        var value = FactReading.Fresh(ref state, read.Type, RefinementFindings.Display(read), read.Node);
+        var value = reading.Fresh(ref state, read.Type, RefinementFindings.Display(read), read.Node);
         state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
         return value;
     }

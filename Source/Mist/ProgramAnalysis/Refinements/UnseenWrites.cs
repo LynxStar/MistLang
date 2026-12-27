@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,9 +15,9 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// </summary>
 internal static class UnseenWrites
 {
-    public static readonly IReadOnlySet<object> None = new HashSet<object>();
+    public static readonly IReadOnlySet<object> None = ImmutableHashSet<object>.Empty;
 
-    public static IReadOnlySet<object> Of(object root, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
+    public static IReadOnlySet<object> Of(object root, CompoundAssignments compounds, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
         var unseen = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
@@ -25,15 +26,15 @@ internal static class UnseenWrites
             switch(node)
             {
                 case LambdaExpression lambda:
-                    AddCapturedWrites(unseen, lambda.Parameters, Captures.Inside(lambda), writes);
+                    AddCapturedWrites(unseen, lambda.Parameters, Captures.Inside(lambda), compounds, writes);
                     break;
 
                 case LocalFunctionStatement function:
-                    AddCapturedWrites(unseen, function.Parameters, Captures.Inside(function), writes);
+                    AddCapturedWrites(unseen, function.Parameters, Captures.Inside(function), compounds, writes);
                     break;
 
                 case AsyncBlockExpression block:
-                    AddCapturedWrites(unseen, [], BodyWalker.DescendantsAndSelf(block.Body).ToList(), writes);
+                    AddCapturedWrites(unseen, [], BodyWalker.DescendantsAndSelf(block.Body).ToList(), compounds, writes);
                     break;
 
                 case Expression { Type: var type } built and (InvocationExpression or NewExpression) when RefStructs.Is(type):
@@ -76,26 +77,26 @@ internal static class UnseenWrites
     }
 
     private static void AddCapturedWrites(
-        HashSet<object> unseen, IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? writes)
+        HashSet<object> unseen, IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside, CompoundAssignments compounds, IReadOnlyDictionary<object, HashSet<Expression>>? writes)
     {
-        unseen.UnionWith(CapturedWrites(Captures.OwnNames(parameters, inside), inside, writes));
+        unseen.UnionWith(CapturedWrites(Captures.OwnNames(parameters, inside), inside, compounds, writes));
     }
 
-    public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
+    public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside, CompoundAssignments compounds, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
         var targets = writes is null
-            ? inside.SelectMany(node => Stores(node).Select(store => store.Target))
+            ? inside.SelectMany(node => Stores(node, compounds).Select(store => store.Target))
             : inside.SelectMany(node => writes.GetValueOrDefault(node) ?? []);
 
         return targets.Select(Referenced).OfType<object>().Where(written => written is not LocalVariable local || !own.Contains(local));
     }
 
-    public static IEnumerable<(Expression Target, Expression? Value)> Stores(object node)
+    public static IEnumerable<(Expression Target, Expression? Value)> Stores(object node, CompoundAssignments compounds)
     {
         return node switch
         {
             AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(store => (store.Target, (Expression?)store.Value)),
-            CompoundAssignmentExpression compound => [(compound.Target, CompoundAssignments.LongForm(compound).Value)],
+            CompoundAssignmentExpression compound => [(compound.Target, compounds.LongForm(compound).Value)],
             SwapExpression or ReplaceExpression => Exchanges.Stores(node).Select(store => (store.Target, (Expression?)store.Value)),
             LocalDeclarationStatement { Local.IsRef: true, Initializer: { } initializer } => [(initializer, null)],
             RefRebindStatement { Local: not null } rebind => [(rebind.Source, null)],

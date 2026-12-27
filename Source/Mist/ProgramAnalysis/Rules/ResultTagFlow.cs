@@ -15,7 +15,7 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
 
     public static IReadOnlyDictionary<ResultIdentityExpression, ResultCase> Proven(FlowGraphs flowGraphs, object root, FlowGraph graph, LiftedReturns lifted, FieldEffects effects)
     {
-        var flow = new ResultTagFlow(BodyHolders.Of(root), lifted, effects);
+        var flow = new ResultTagFlow(BodyHolders.Of(root, flowGraphs), lifted, effects);
         if(BodyWalker.DescendantsAndSelf(root).OfType<MemberAccessExpression>().Any(access => ResultTypes.IsPayload(access.Member)))
         {
             flow.Solve(flowGraphs, graph, FactFlow.Nothing);

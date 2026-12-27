@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -18,7 +17,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class ReceiverOwnSlotDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly MemberType ring;
     private readonly TypeParameter capacity;
     private readonly SlotCapture first;
@@ -27,11 +27,12 @@ public sealed class ReceiverOwnSlotDecisionTests
 
     public ReceiverOwnSlotDecisionTests()
     {
+        reading = new FactReading(graphs);
         ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.ZeroOrPositive);
         capacity = ring.TypeParametersList[0];
         first = slots.Capture(new LocalVariable("n", slots.Int));
-        n = new Value(slots.Int, "n", HandBuiltModel.Node());
-        m = new Value(slots.Int, "m", HandBuiltModel.Node());
+        n = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
+        m = graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node());
     }
 
     private IMistType Unknown => slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
@@ -51,8 +52,8 @@ public sealed class ReceiverOwnSlotDecisionTests
     {
         var u = new LocalVariable("u", slots.Closed(ring, UnknownType.Instance));
         var receiver = HandBuiltRefinements.Read(u);
-        var before = new Value(u.Type, "u", HandBuiltModel.Node());
-        var after = new Value(u.Type, "u", HandBuiltModel.Node());
+        var before = graphs.FactValues.Create(u.Type, "u", HandBuiltModel.Node());
+        var after = graphs.FactValues.Create(u.Type, "u", HandBuiltModel.Node());
         var state = FactState.Empty with
         {
             Bindings = Bindings.Empty.Set(first, n).Set(u, after).Set(new MemberHolder(before, capacity), m).Set(new MemberHolder(after, capacity), n),
@@ -73,7 +74,7 @@ public sealed class ReceiverOwnSlotDecisionTests
         var last = new Field("Last", slots.ArrayOf(capacity), OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = ring };
         var read = new MemberAccessExpression(HandBuiltModel.Node(), receiver, last.Name, slots.ArrayOf(first.Value), member: new FieldResult(last, ring, []));
         var own = slots.Capture(new LocalVariable("u", slots.Int));
-        var held = new Value(x.Type, "x", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(x.Type, "x", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(x, held).Set(new MemberHolder(held, capacity), m).Set(own, m) };
 
         var slot = Assert.IsType<MemberAccessExpression>(OwnSlots.Read(read, 1));
@@ -148,8 +149,8 @@ public sealed class ReceiverOwnSlotDecisionTests
         var h = new LocalVariable("h", slots.Closed(holder, UnknownType.Instance));
         var receiver = HandBuiltRefinements.Read(h);
         var reached = new MemberAccessExpression(HandBuiltModel.Node(), receiver, member.Name, Optional(slots.Closed(ring, UnknownType.Instance)), member: new PropertyResult(member, holder, []));
-        var owner = new Value(h.Type, "h", HandBuiltModel.Node());
-        var made = new Value(reached.Type, "h.R", HandBuiltModel.Node());
+        var owner = graphs.FactValues.Create(h.Type, "h", HandBuiltModel.Node());
+        var made = graphs.FactValues.Create(reached.Type, "h.R", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(new MemberHolder(owner, k), m) };
 
         Assert.Same(m, SlotReads.Created(Evaluated(state, receiver, owner), reached, new Term(made), reading).Bindings.Get(new MemberHolder(made, capacity)));

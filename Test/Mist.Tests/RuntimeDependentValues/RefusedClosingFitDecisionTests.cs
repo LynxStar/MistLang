@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
@@ -18,7 +17,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class RefusedClosingFitDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FactReading reading = new(new FlowGraphs());
     private readonly MemberType cell;
     private readonly TypeParameter n;
 

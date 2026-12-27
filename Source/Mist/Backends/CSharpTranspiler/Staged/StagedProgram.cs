@@ -21,7 +21,7 @@ internal static class StagedProgram
             entry = MemberBody.Entry(entry, project, analysis.Integer);
         }
 
-        var units = census is null ? project.CompilationUnits : CensusRoots.Units(project, assemblies ?? [project]);
+        IEnumerable<CompilationUnit> units = census is null ? project.CompilationUnits : CensusRoots.Units(project, assemblies ?? [project]);
         var closings = analysis.Facts.Closings();
         var carriers = units.SelectMany(unit => unit.Extensions).Select(closings.Carriers.Of);
         var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,

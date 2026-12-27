@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Generated;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -40,7 +41,7 @@ internal sealed class ClosingSites
     private readonly HashSet<SlotCapture> declared = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, List<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, SyntaxNode At)>> received = new(ReferenceEqualityComparer.Instance);
 
-    public IReadOnlySet<SlotCapture> Values => values;
+    public IReadOnlySet<SlotCapture> Values => ReferenceEquals(this, None) ? ImmutableHashSet<SlotCapture>.Empty : values;
 
     public static ClosingSites Of(AnalysisContext context)
     {

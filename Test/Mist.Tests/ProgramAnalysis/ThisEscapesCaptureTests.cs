@@ -80,7 +80,7 @@ public sealed class ThisEscapesCaptureTests
         widget.ConstructorsList.Add(constructor);
         var allocation = new NewExpression(HandBuiltModel.Node(), widget, [], constructor, [], []);
         var body = HandBuiltModel.Block(new ExpressionStatement(allocation));
-        var origins = new Origins(new FlowGraphs(), body, null, ScopeKind.Pure, keepsReceiver: ThisEscapes.ConstructorRetention(ConstructorSignatures.Declarations([], [body])));
+        var origins = new Origins(new FlowGraphs(), body, null, ScopeKind.Pure, keepsReceiver: new ThisEscapes().ConstructorRetention(ConstructorSignatures.Declarations([], [body])));
         return origins.Of(allocation);
     }
 }

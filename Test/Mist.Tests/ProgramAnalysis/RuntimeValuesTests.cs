@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -82,6 +83,21 @@ public sealed class RuntimeValuesTests
         Assert.Equal(5, interval.Low);
         Assert.Equal(interval.Low, interval.High);
         Assert.Null(RuntimeValues.Tests(target, target, null));
+    }
+
+    [Fact]
+    public void ABlankSlotDoesNotEraseALiteralCheckOnItsSibling()
+    {
+        var first = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };
+        var second = new TypeParameter("M", 1, new(null), holder) { IsDependent = true, Domain = number };
+        holder.TypeParametersList.AddRange([first, second]);
+        var input = new ConstructedType(holder, [new UnknownValueType(number), new UnknownValueType(number)]);
+        var target = new ConstructedType(holder, [UnknownType.Instance, new LiftedType(number, 3L)]);
+
+        var test = Assert.Single(RuntimeValues.Tests(input, target, null)!);
+
+        Assert.Same(second, test.Slot);
+        Assert.Equal(new SlotInterval(3, 3), Assert.Single(test.Intervals));
     }
 
     [Fact]

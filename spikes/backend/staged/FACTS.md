@@ -9,8 +9,8 @@ choices. See [the stage contracts](STAGES.md) for those.
 The 95 rows count questions, grouping overloads or a checker’s inverse
 lookup with the original question. By primary source, **53** use analysis
 flow, lifetime or wait content, **39** use other analysis answers or shared
-model helpers (including the four enum answers), **2** use provisional answers behind the door, and **1**
-is still decided by the emitter. The IDs keep their original groups.
+model helpers (including the four enum answers), **2** use provisional
+answers behind the door, and **1** is still decided by the emitter. The IDs keep their original groups.
 Stage numbers are local to the staged emitter. Reader paths refer to
 `Source/Mist/Backends/CSharpTranspiler/Staged/` unless indicated otherwise.
 

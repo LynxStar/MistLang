@@ -153,8 +153,8 @@ reads and writes against backing fields.
    or conversion has a method key. A field or computed enum initializer
    gets a separate static body keyed by its field or enum member.
 4. Follow closed owners and types in steps, calls, accessors and constructor
-   delegation, each array or span element type and a union's constituents, until the queue
-   empties. A closed Standard `Result` reaches both constituents.
+   delegation, each array or span element type and a union's constituents,
+   until the queue empties. A closed Standard `Result` reaches both constituents.
 
 **Member tables.** A table holds its closed base, fields, method keys,
 abstract contracts and slot bindings. A class keeps its closed base and
@@ -162,9 +162,9 @@ uses the declaring class for inherited members. A struct flattens instance
 fields and copies inherited methods onto the derived owner. Constructors
 and static members stay on their own type. Each closed abstract has its own
 slots. A generic method slot reaches implementations on existing and future
-conformers as each method closing enters the queue. The door binds concrete slots from conformance answers,
-`with` mappings included, and a default supplies the body of a slot left
-unfilled. A type that inherits a body keeps the writer's table for it, even
+conformers as each method closing enters the queue. The door binds concrete
+slots from conformance answers, including `with` mappings. A default supplies
+the body of a slot left unfilled. A type that inherits a body keeps the writer's table for it, even
 where its own binding for a slot differs. A class with a supplied base keeps
 that base, and a call through a supplied declaration keeps that declaration
 as its owner. A slot of an abstract whose parameter is passed by reference,

@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -45,7 +46,7 @@ public sealed class FlowWriteContentTests
         var method = new Method("Try", type, [parameter], default);
         var actual = Read(local);
         var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [actual], type, method, [type]) { WrittenRef = [true] };
-        var body = new FlowContent(FlowGraphBuilder.Build(Block(declaration, new ExpressionStatement(call))));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(Block(declaration, new ExpressionStatement(call))));
         Assert.Empty(body.Of(declaration).Writes);
         Assert.Same(local, body.Of(declaration).Place!.Root.Identity);
         var write = Only(body, call);
@@ -66,7 +67,7 @@ public sealed class FlowWriteContentTests
         var target = new IndexExpression(Node(), source, index, type);
         var parameter = new Parameter("output", type, new ParameterModifier(false, true, default, ByRefDirection.Out));
         var call = Call(new Method("Try", type, [parameter], default), target);
-        var body = new FlowContent(FlowGraphBuilder.Build(call));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(call));
         var fill = Only(body, call);
         Assert.False(fill.ReadsPayload);
         Assert.True(fill.Destination.HasStorage);
@@ -82,7 +83,7 @@ public sealed class FlowWriteContentTests
         var actual = Read(new LocalVariable("captured", type));
         var call = Call(new Method("Change", type, [pack, suffix], default), Literal(type), Literal(type), actual);
         var nested = new Method("Nested", type, [], default) { Body = Block(new ExpressionStatement(call)) };
-        var body = new FlowContent(FlowGraphBuilder.Build(Block(new LocalFunctionStatement(nested, []))));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(Block(new LocalFunctionStatement(nested, []))));
         var write = Only(body, call);
         Assert.Same(suffix, write.Input!.Formal);
         Assert.Equal(2, write.Input.Index);
@@ -101,7 +102,7 @@ public sealed class FlowWriteContentTests
         var fresh = new NewExpression(Node(), type, [], null, [], []);
         var call = Call(method, Literal(type), fresh, self);
         var store = new AssignmentExpression(Node(), call, Literal(type), type);
-        var body = new FlowContent(FlowGraphBuilder.Build(store));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(store));
         var address = Only(body, store).Destination;
         Assert.Equal(Acquisition.Returned, address.Access);
         Assert.Equal(RootKind.Returned, address.Root.Kind);
@@ -128,7 +129,7 @@ public sealed class FlowWriteContentTests
         var store = new AssignmentExpression(Node(), member, Literal(type), type);
         var fresh = new LocalDeclarationStatement(local, new NewExpression(Node(), type, [], null, [], []));
         var graph = FlowGraphBuilder.Build(Block(fresh, new ExpressionStatement(update), new ExpressionStatement(store)));
-        var body = new FlowContent(graph);
+        var body = new FlowContent(CloneDerivation.Empty, graph);
         var steps = graph.Entry.Steps.Where(step => step.Node == update).Select(step => step.Content(body)).ToArray();
         Assert.Equal([WritePhase.Acquire, WritePhase.ReadOld], steps[0].Order.Select(action => action.Phase));
         Assert.Empty(steps[0].Writes);
@@ -159,7 +160,7 @@ public sealed class FlowWriteContentTests
         var member = new MemberAccessExpression(Node(), Read(first), field.Name, type, member: new FieldResult(field, type, []));
         var returned = new ReturnStatement(member, type, true);
         var graph = FlowGraphBuilder.Build(Block(bind, rebind, new ExpressionStatement(store), returned));
-        var body = new FlowContent(graph);
+        var body = new FlowContent(CloneDerivation.Empty, graph);
         var writes = graph.Entry.Steps.SelectMany(step => step.Content(body).Writes).ToArray();
         Assert.Equal([WriteKind.RefBind, WriteKind.RefRebind, WriteKind.Assign, WriteKind.Expose], writes.Select(write => write.Kind));
         Assert.Same(second.Parameter, writes[0].Referent!.Root.Identity);
@@ -183,7 +184,7 @@ public sealed class FlowWriteContentTests
         var rebind = new RefRebindStatement(Node(), Read(alias), Read(exposed));
         var converted = new ImplicitConversionExpression(Node(), Literal(exact), unknown, []);
         var store = new AssignmentExpression(Node(), Read(alias), converted, unknown);
-        var body = new FlowContent(FlowGraphBuilder.Build(Block(rebind, new ExpressionStatement(store))));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(Block(rebind, new ExpressionStatement(store))));
         var redirect = Only(body, rebind);
         Assert.Same(exposed, redirect.Referent!.Root.Identity);
         Assert.Same(alias, redirect.Destination.Root.Identity);
@@ -205,7 +206,7 @@ public sealed class FlowWriteContentTests
         var right = new IndexExpression(Node(), Read(array), sum, number);
         var take = new ReplaceExpression(Node(), right, new DefaultExpression(Node(), number), number, true);
         var assignment = new AssignmentExpression(Node(), left, take, number);
-        var body = new FlowContent(FlowGraphBuilder.Build(assignment));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(assignment));
         var source = Only(body, take);
         var destination = Only(body, assignment);
         Assert.Same(source.Destination, destination.Peer);
@@ -228,7 +229,7 @@ public sealed class FlowWriteContentTests
         var bind = new LocalDeclarationStatement(alias, Read(original));
         var take = new ReplaceExpression(Node(), Read(alias), new DefaultExpression(Node(), type), type, true);
         var assignment = new AssignmentExpression(Node(), Read(original), take, type);
-        var body = new FlowContent(FlowGraphBuilder.Build(Block(bind, new ExpressionStatement(assignment))));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(Block(bind, new ExpressionStatement(assignment))));
         var address = Only(body, bind);
         var source = Only(body, take);
         Assert.Same(address.Referent!.Root.Identity, Only(body, assignment).Destination.Root.Identity);
@@ -253,7 +254,7 @@ public sealed class FlowWriteContentTests
         var capture = new SlotCapture("N", type, type, Literal(type), 0);
         var declaration = new LocalDeclarationStatement(new LocalVariable("value", type), null) { Captures = [capture] };
         var graph = FlowGraphBuilder.Build(Block(declaration, tuple, context, loop));
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         var effects = graph.Blocks.SelectMany(block => block.Steps).SelectMany(step => step.Content(view).Writes).ToArray();
         Assert.Equal(5, effects.Length);
         var captured = Assert.Single(effects, write => write.Destination.Root.Kind == RootKind.Capture);
@@ -286,7 +287,7 @@ public sealed class FlowWriteContentTests
         var subject = Literal(type);
         var test = new IsPatternExpression(Node(), subject, tuple, type);
         var graph = FlowGraphBuilder.Build(test);
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         var steps = graph.Blocks.SelectMany(block => block.Steps).ToArray();
         var writes = steps.SelectMany(step => step.Content(view).Writes).ToArray();
         var items = new SubjectPath(new SubjectPath(subject, 0), field);
@@ -310,7 +311,7 @@ public sealed class FlowWriteContentTests
         var failed = new ObjectInitializerAssignment(Node(), "Missing", value, null) { IsTargetFailed = true };
         var creation = new NewExpression(Node(), type, [], null, [entry, set, add, failed], []);
         var graph = FlowGraphBuilder.Build(creation);
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         var writes = graph.Entry.Steps.SelectMany(step => step.Content(view).Writes).ToArray();
         Assert.Equal([field, property], writes.Select(write => write.Destination.Member));
         Assert.All(writes, write => Assert.Same(creation, write.Destination.Root.Identity));
@@ -336,7 +337,7 @@ public sealed class FlowWriteContentTests
         var local = Read(new LocalVariable("cell", item));
         var argument = new ImplicitConversionExpression(Node(), local, item, []);
         var call = Call(method, local, Literal(item), argument);
-        var body = new FlowContent(FlowGraphBuilder.Build(call));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(call));
         var effects = body.Of(call).Writes;
         Assert.Equal([InputMode.Readonly, InputMode.Lent, InputMode.Writable], effects.Select(write => write.Input!.Mode));
         Assert.Equal(WriteCondition.ReadOnly, effects[0].Condition);
@@ -357,7 +358,7 @@ public sealed class FlowWriteContentTests
         var target = new TupleLiteralExpression(Node(), [left, right], [null, null], tuple);
         var source = Literal(tuple);
         var assignment = new AssignmentExpression(Node(), target, source, tuple);
-        var body = new FlowContent(FlowGraphBuilder.Build(assignment));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(assignment));
         var answer = body.Of(assignment);
         Assert.Empty(answer.Order);
         Assert.Equal([left, right], answer.Writes.Select(write => write.Destination.Site));

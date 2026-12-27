@@ -36,18 +36,18 @@ internal sealed record BodyRequest(
     public ValueClosings Values { get; init; } = new();
 }
 
-internal sealed class AnalysisHandoff(Model model, ProgramFacts? facts = null)
+internal sealed class AnalysisHandoff(Model model, ProgramFacts facts)
 {
     public IMistType Unit => Required(WellKnownTypes.Void);
 
-    public ProgramFacts Facts { get; } = facts ?? new(model);
+    public ProgramFacts Facts { get; } = facts;
 
     public BodyRequest Request(Method method, TypeSubstitution closing)
     {
         var body = method.Body ?? (method is CastOperator { CopiesClone: true }
             ? new Block(new BlockNode())
             : throw new UnsupportedConstructException($"bodyless member {method.Name}"));
-        var owner = ProgramFacts.Receiver(method);
+        var owner = Facts.Receiver(method);
         var (content, duties) = Facts.Read(method, body, closing, owner);
         return new BodyRequest(method, body, closing, content, duties, model.Clones,
             Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, Unit)

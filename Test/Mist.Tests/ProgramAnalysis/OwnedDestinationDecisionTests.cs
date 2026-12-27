@@ -124,7 +124,7 @@ public sealed class OwnedDestinationDecisionTests
         };
 
         var checkedBody = new CheckedBody(method, [body], Holder.Owner) { Body = body, Parameters = [ext] };
-        var findings = BodyCheck.Check(checkedBody, Signatures.Empty, new CloneDerivation([.. f.F.Types, f.Gauge]));
+        var findings = BodyCheck.Check(new FlowGraphs(), checkedBody, Signatures.Empty, new CloneDerivation([.. f.F.Types, f.Gauge]));
         var refusal = Assert.Single(findings.Uses);
         var step = new FlowStep(FlowStepKind.Evaluate, assignment);
         var replacements = UsesTable.Of(step, findings.View).SelectMany(call => call.Uses)
@@ -174,7 +174,7 @@ public sealed class OwnedDestinationDecisionTests
         var initial = new TupleLiteralExpression(HandBuiltModel.Node(), [Fresh(box), Fresh(box)], [null, null], pair);
         var body = HandBuiltModel.Block(Declare(first, Fresh(box)), Declare(second, Fresh(box)), Declare(target, initial), store);
         var method = new Method("StorePair", f.F.Int32, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Gauge, Body = body };
-        var findings = BodyCheck.Check(new CheckedBody(method, [body], Holder.Owner) { Body = body }, Signatures.Empty,
+        var findings = BodyCheck.Check(new FlowGraphs(), new CheckedBody(method, [body], Holder.Owner) { Body = body }, Signatures.Empty,
             new CloneDerivation([.. f.F.Types, f.Gauge, box]));
         var graph = FlowGraphBuilder.Build(body);
         var walk = new OwnershipWalk(step => UsesTable.Of(step, findings.View));

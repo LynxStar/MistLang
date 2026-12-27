@@ -28,7 +28,7 @@ public sealed class StampableDeclarationTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         var finding = Assert.Single(findings.ToImmutableArray(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         Assert.Equal("MIST0224", finding.Number.Value);
@@ -50,7 +50,7 @@ public sealed class StampableDeclarationTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         Assert.Empty(findings.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
     }

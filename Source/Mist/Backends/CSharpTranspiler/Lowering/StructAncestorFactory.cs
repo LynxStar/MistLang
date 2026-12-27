@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;

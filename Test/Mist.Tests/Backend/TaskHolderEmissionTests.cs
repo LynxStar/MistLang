@@ -120,7 +120,7 @@ public sealed class TaskHolderEmissionTests
             _ => HandBuiltModel.Block(declaration, handing),
         };
 
-        Assert.Equal(expected, LocalLifetimes.Plan(body).ReleaseOf(held));
+        Assert.Equal(expected, LocalLifetimes.Plan(new FlowGraphs(), body).ReleaseOf(held));
     }
 
     [Theory]
@@ -131,13 +131,13 @@ public sealed class TaskHolderEmissionTests
         var watching = new Method("Watch", f.Task, [new Parameter("p", f.Task)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var body = HandBuiltModel.Block([Declare(held, Started("First")), Run(f.Call(watching, Ref(held))), .. replaced ? [Run(Assign(held, Started("Second")))] : Array.Empty<Statement>()]);
 
-        Assert.Equal(expected, LocalLifetimes.Plan(body).TaskOf(held));
+        Assert.Equal(expected, LocalLifetimes.Plan(new FlowGraphs(), body).TaskOf(held));
     }
 
     [Fact]
     public void AnInitializedLocalWhoseTaskIsNeverHandedOnKeepsItsUnconditionalAwait()
     {
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(held, Started("First")), Run(Assign(held, Started("Second")))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(held, Started("First")), Run(Assign(held, Started("Second")))));
 
         Assert.Null(plan.TaskOf(held));
         Assert.False(plan.Covers(held));
@@ -182,7 +182,7 @@ public sealed class TaskHolderEmissionTests
         var body = HandBuiltModel.Block(Declare(local, null), Run(Assign(local, Started("First", f.ValueTask))),
             aliased ? Declare(f.Local("w", f.ValueTask), Ref(local)) : Run(f.Call(f.Risky)));
 
-        Assert.Equal(aliased ? LifetimeRelease.None : LifetimeRelease.Guarded, LocalLifetimes.Plan(body).ReleaseOf(local));
+        Assert.Equal(aliased ? LifetimeRelease.None : LifetimeRelease.Guarded, LocalLifetimes.Plan(new FlowGraphs(), body).ReleaseOf(local));
     }
 
     private static void AssertInOrder(string emitted, params string[] parts)
@@ -200,7 +200,7 @@ public sealed class TaskHolderEmissionTests
     {
         var emitted = "";
         var body = HandBuiltModel.Block(statements);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
         BodyEmitter.WithCleanupAwaits(asynchronous: true, body: null, () => emitted = Emitted(body));
         return emitted;
     }

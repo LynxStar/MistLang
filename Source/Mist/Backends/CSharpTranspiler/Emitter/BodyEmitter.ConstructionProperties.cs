@@ -267,7 +267,7 @@ internal static partial class BodyEmitter
     private static string? AccessorLocation(Expression receiver, DiagnosticBag diagnostics)
     {
         return NotALocation(receiver) is null
-            && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null
+            && ReadonlyStorage.Of(receiver, member: null, EmissionFlow.Graphs.Clones) is null
             ? ConstructedLocation(receiver, RenderLocation(receiver, diagnostics), diagnostics) : null;
     }
 
@@ -344,7 +344,7 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        if(ReplacementLifetimes.ReplacesInConstructors(property))
+        if(ReplacementLifetimes.ReplacesInConstructors(EmissionFlow.Graphs, property))
         {
             EmitPropertyStorageStore(assignment, target, property, writer, diagnostics);
             return true;

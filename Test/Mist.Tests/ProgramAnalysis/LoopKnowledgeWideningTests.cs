@@ -41,7 +41,7 @@ public sealed class LoopKnowledgeWideningTests
         var body = Block(Give(items, h.Array(1000, erased: true)),
             new WhileStatement(flag, Block(Evaluate(Assign(items, h.Sliced(items, h.Slice(h.Literal(1L), null)))))));
         var graph = FlowGraphBuilder.Build(body);
-        var counting = new Counting(new FactFlow(BodyHolders.None, new LiftedReturns(), graph: graph));
+        var counting = new Counting(new FactFlow(new FlowGraphs(), BodyHolders.None, new LiftedReturns(new FlowGraphs()), graph: graph));
 
         var solution = FlowSolution<FactState>.Solve(graph, counting, FactFlow.Nothing);
 
@@ -73,7 +73,7 @@ public sealed class LoopKnowledgeWideningTests
                 Evaluate(Assign(temporary, first)), Evaluate(Assign(first, second)), Evaluate(Assign(second, temporary)),
                 If(choose, Evaluate(Assign(first, relay))))));
         var graph = FlowGraphBuilder.Build(body);
-        var counting = new Counting(new FactFlow(BodyHolders.None, new LiftedReturns(), graph: graph));
+        var counting = new Counting(new FactFlow(new FlowGraphs(), BodyHolders.None, new LiftedReturns(new FlowGraphs()), graph: graph));
 
         var solution = FlowSolution<FactState>.Solve(graph, counting, FactFlow.Nothing);
 

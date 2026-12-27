@@ -16,7 +16,7 @@ internal sealed partial class MemberWaits
     private void End(Node node, IMistType type)
     {
         type = OwnedTypes.Unwrapped(type);
-        if(EndedValues.Owes(type))
+        if(EndedValues.Owes(flowGraphs, type))
         {
             node.Needs(Require(WaitMember.Release(type)));
         }
@@ -43,7 +43,7 @@ internal sealed partial class MemberWaits
             node.Needs(Require(target));
             End(node, member.Closing.Apply(drop.ReturnType, null));
         }
-        else if(OwnedTypes.DroppableArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
+        else if(OwnedTypes.DroppableArrayElement(type, flowGraphs.Clones) is { } element)
         {
             End(node, element);
         }
@@ -62,7 +62,7 @@ internal sealed partial class MemberWaits
 
     private void Entry(Node node, WaitMember member, Method method, LifetimePlan plan)
     {
-        if(OwnedReceivers.Of(method) is { } self && plan.ReleaseOf(self.Owner) != LifetimeRelease.None)
+        if(OwnedReceivers.Of(flowGraphs, method) is { } self && plan.ReleaseOf(self.Owner) != LifetimeRelease.None)
         {
             End(node, member.Receiver ?? member.Closing.Apply(self.Type, null));
         }
@@ -101,7 +101,7 @@ internal sealed partial class MemberWaits
         {
             case { Kind: FlowStepKind.Run, Node: WithBlockStatement scope }:
                 var installed = member.Closing.Apply(scope.KeyType, null);
-                if(BodyLifetimes.Installation(scope, installed, plan, FlowGraphs.Shared.SynthesizesDrop).Release != LifetimeRelease.None)
+                if(BodyLifetimes.Installation(flowGraphs, scope, installed, plan, flowGraphs.SynthesizesDrop).Release != LifetimeRelease.None)
                 {
                     node.Needs(Require(WaitMember.Release(installed)));
                 }
@@ -116,7 +116,7 @@ internal sealed partial class MemberWaits
                     end(local.Local.Type);
                 }
 
-                foreach(var loan in LentValues.LoanedBy(local, plan.Tiers))
+                foreach(var loan in LentValues.LoanedBy(flowGraphs, local, plan.Tiers))
                 {
                     end(loan.Type);
                 }
@@ -126,7 +126,7 @@ internal sealed partial class MemberWaits
                 end(variable.Type);
                 break;
             case { Kind: FlowStepKind.End, Node: ExpressionStatement statement }:
-                foreach(var pending in EndedValues.AwaitedAtExit(statement.Expression))
+                foreach(var pending in EndedValues.AwaitedAtExit(flowGraphs, statement.Expression))
                 {
                     end(pending.Type);
                 }
@@ -150,12 +150,12 @@ internal sealed partial class MemberWaits
                     }
                 }
 
-                foreach(var fresh in FreshReceivers.At(value))
+                foreach(var fresh in FreshReceivers.At(flowGraphs, value))
                 {
                     end(fresh.Type);
                 }
 
-                foreach(var (loan, _) in LentValues.Of(value))
+                foreach(var (loan, _) in LentValues.Of(flowGraphs, value))
                 {
                     end(loan.Type);
                 }

@@ -383,7 +383,7 @@ internal static partial class UsesTable
 
                 if(concrete is { HasDrop: true })
                 {
-                    drops.Add(PurityJudge.Drops(concrete, awaitable: false).Select(drop => drop.Drop).FirstOrDefault());
+                    drops.Add(PurityJudge.Drops(view.Graphs.Clones, concrete, awaitable: false).Select(drop => drop.Drop).FirstOrDefault());
                 }
 
                 drops.AddRange((concrete is null ? [] : InstanceStorage.Of(concrete)).SelectMany(slot => collect(closing.Apply(slot.Type, interner: null))));

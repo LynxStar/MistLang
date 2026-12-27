@@ -119,7 +119,7 @@ public sealed class RangeIndexMemberDecisionTests
             Assert.Null(slice.Indexer);
         });
         var diagnostics = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, diagnostics);
+        _ = ProgramAnalysisRunner.Run(model, diagnostics);
         Assert.Equal("MIST0157", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
     }
 

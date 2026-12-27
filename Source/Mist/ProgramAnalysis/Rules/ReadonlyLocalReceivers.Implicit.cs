@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -26,7 +27,7 @@ internal static partial class ReadonlyLocalReceivers
         };
     }
 
-    public static ReadonlyCall? MutableImplicitCall(
+    public static ReadonlyCall? MutableImplicitCall(FlowGraphs flowGraphs,
         object site, Expression? scrutinee, Func<Method, bool> methodIsReadonly,
         Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly, bool includeDirectParameters = false,
         CloneDerivation? clones = null, Func<Expression, string?>? describe = null)
@@ -36,11 +37,11 @@ internal static partial class ReadonlyLocalReceivers
             return member switch
             {
                 Method { Modifiers.IsStatic: false } method
-                    => MutableMember(receiver, method, method => KeepsReceiver(receiver, method, methodIsReadonly), method.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern), describe: describe),
+                    => MutableMember(flowGraphs, receiver, method, method => KeepsReceiver(receiver, method, methodIsReadonly), method.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern), describe: describe),
                 Property { Getter: not null } property
-                    => MutableMember(receiver, property, propertyIsReadonly, property.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern), describe: describe),
+                    => MutableMember(flowGraphs, receiver, property, propertyIsReadonly, property.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern), describe: describe),
                 Indexer { Getter: not null } indexer
-                    => MutableMember(receiver, indexer, indexerIsReadonly, "this[]", includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern), describe: describe),
+                    => MutableMember(flowGraphs, receiver, indexer, indexerIsReadonly, "this[]", includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern), describe: describe),
                 _ => null,
             };
         }
@@ -58,7 +59,7 @@ internal static partial class ReadonlyLocalReceivers
         };
     }
 
-    public static IEnumerable<(SyntaxNode At, ReadonlyCall Call)> MutableConstrainedReads(
+    public static IEnumerable<(SyntaxNode At, ReadonlyCall Call)> MutableConstrainedReads(FlowGraphs flowGraphs,
         object site, Func<Method, bool> methodIsReadonly, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
     {
         var scrutinee = site switch
@@ -68,16 +69,16 @@ internal static partial class ReadonlyLocalReceivers
             _ => null,
         };
 
-        if(scrutinee is null || HeldBy(scrutinee, includeDirectParameters: true, includeConstrained: false) is not null)
+        if(scrutinee is null || HeldBy(flowGraphs, scrutinee, includeDirectParameters: true, includeConstrained: false) is not null)
         {
             yield break;
         }
 
         var patterns = site is SwitchExpression { Arms: var arms } ? arms.Select(arm => arm.Pattern) : [((IsPatternExpression)site).Pattern];
 
-        foreach(var read in patterns.SelectMany(pattern => ReadonlyConstrainedReceivers.ReadsOf(pattern, scrutinee)))
+        foreach(var read in patterns.SelectMany(pattern => ReadonlyConstrainedReceivers.ReadsOf(flowGraphs, pattern, scrutinee)))
         {
-            var name = read.Members.Where(ValueWrites.By).Select(member => member switch
+            var name = read.Members.Where(member => ValueWrites.By(flowGraphs, member)).Select(member => member switch
             {
                 Property { Getter: not null } property when !propertyIsReadonly(property) => property.Name,
                 Indexer { Getter: not null } indexer when !indexerIsReadonly(indexer) => "this[]",
@@ -93,10 +94,10 @@ internal static partial class ReadonlyLocalReceivers
         }
     }
 
-    public static ReadonlyCall? MutableFormatter(Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)
+    public static ReadonlyCall? MutableFormatter(FlowGraphs flowGraphs, Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)
     {
-        return HeldBy(receiver) is { } held
-            && callbacks.DirectFormatters(receiver.Type).FirstOrDefault(formatter => !KeepsReceiver(receiver, formatter, isReadonly)) is { } mutable
+        return HeldBy(flowGraphs, receiver) is { } held
+            && callbacks.DirectFormatters(flowGraphs.Clones, receiver.Type).FirstOrDefault(formatter => !KeepsReceiver(receiver, formatter, isReadonly)) is { } mutable
             ? new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, mutable.Name, held.Description)
             : null;
     }

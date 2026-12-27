@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,7 +17,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class FlowPlaceContentTests
 {
     private readonly ClassType type = Class("Item");
-    private readonly FlowContent content = new(FlowGraphBuilder.Build(Block()));
+    private readonly FlowContent content = new(CloneDerivation.Empty, FlowGraphBuilder.Build(Block()));
 
     [Fact]
     public void PlainAndCoalescingAssignmentsReadDifferentValuesOnDifferentPaths()
@@ -33,7 +34,7 @@ public sealed class FlowPlaceContentTests
 
         var fill = new AssignmentExpression(Node(), target, value, type, true);
         var graph = FlowGraphBuilder.Build(fill);
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         var actions = view.Actions(fill).ToArray();
         Assert.Equal([WritePhase.Acquire, WritePhase.ReadOld, WritePhase.Incoming, WritePhase.Store], actions.Select(action => action.Phase));
         Assert.Equal([WriteCondition.Reached, WriteCondition.Reached, WriteCondition.Absent, WriteCondition.Absent], actions.Select(action => action.Condition));
@@ -89,7 +90,7 @@ public sealed class FlowPlaceContentTests
         var reference = new PropertyReferenceExpression(Node(), property);
         var assignment = new AssignmentExpression(Node(), reference, Literal(type), type);
         var graph = FlowGraphBuilder.Build(assignment);
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         var answer = view.Of(assignment);
         Assert.Equal(Acquisition.Returned, Assert.Single(answer.Writes).Destination.Access);
         Assert.Equal(RunKind.Get, Assert.Single(graph.Entry.Steps.SelectMany(step => step.Content(view).Runs)).Kind);
@@ -140,8 +141,8 @@ public sealed class FlowPlaceContentTests
         var access = new MemberAccessExpression(Node(), source, field.Name, type, member: new FieldResult(field, open, []));
         var graph = FlowGraphBuilder.Build(access);
         var value = Struct("Cell");
-        var byValue = new FlowContent(graph, TypeSubstitution.ForParameters([open], [value]));
-        var byObject = new FlowContent(graph, TypeSubstitution.ForParameters([open], [type]));
+        var byValue = new FlowContent(CloneDerivation.Empty, graph, TypeSubstitution.ForParameters([open], [value]));
+        var byObject = new FlowContent(CloneDerivation.Empty, graph, TypeSubstitution.ForParameters([open], [type]));
         var first = byValue.PlaceOf(access);
         var second = byObject.PlaceOf(access);
         Assert.Same(value, first.Root.Type);
@@ -164,7 +165,7 @@ public sealed class FlowPlaceContentTests
         var other = new LocalReferenceExpression(Node(), new LocalVariable("other", type));
         var last = new SwitchArm(Node(), new CatchAllPattern(Node(), type, null), null, other);
         var selection = new SwitchExpression(Node(), test, [first, last], type);
-        var body = new FlowContent(FlowGraphBuilder.Build(selection));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(selection));
         var selected = body.Of(selection).Place!;
         Assert.True(selected.HasStorage);
         Assert.Same(test, selected.Parts[0].Source);

@@ -57,7 +57,7 @@ public sealed class FunctionAllocationElementTypeTests : ProgramModelProbe
         _ = Assert.IsType<FunctionType>(ElementOf(allocation));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         var finding = Assert.Single(Errors(findings.ToImmutableArray(), diagnosticId));
         Assert.Contains("reference type", finding.Message, StringComparison.Ordinal);

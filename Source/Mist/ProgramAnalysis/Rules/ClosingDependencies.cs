@@ -285,7 +285,7 @@ internal static class ClosingSurvey
         var uses = ClosingDependencies.Recorded(model.TypeClosings, model.MemberClosings, model.CompositeApplications, model.TypeInterner)
             .Concat(ClosingDependencies.InBodies(context.Bodies)).ToList();
         var calls = new List<MemberClosing>();
-        foreach(var _ in new DeclarationClosings(new ClosingDependencies(uses), model.TypeInterner)
+        foreach(var _ in new DeclarationClosings(context.Graphs.Clones, new ClosingDependencies(uses), model.TypeInterner)
             .Reach(uses.Where(use => use.Node is { } node && context.IsInSource(node)), calls.Add))
         {
         }
@@ -293,13 +293,13 @@ internal static class ClosingSurvey
         return calls;
     }
 
-    public static IReadOnlyList<ClosedTypeUse> Of(ProgramModelClass model, IEnumerable<SourceRoot> bodies, IReadOnlySet<string> sourcePaths)
+    public static IReadOnlyList<ClosedTypeUse> Of(CloneDerivation clones, ProgramModelClass model, IEnumerable<SourceRoot> bodies, IReadOnlySet<string> sourcePaths)
     {
         var registry = model.ConstructorConstraintClosures;
         var uses = ClosingDependencies.Recorded(registry.TypeClosings, registry.MemberClosings, model.CompositeApplications.Applications, model.TypeInterner)
             .Concat(ClosingDependencies.InBodies(bodies)).ToList();
         var seeds = uses.Where(use => use.Node is { } node
             && DiagnosticHelper.ResolveLocation(node).Location.Path is { } path && sourcePaths.Contains(path));
-        return [.. new DeclarationClosings(new ClosingDependencies(uses), model.TypeInterner).Reach(seeds)];
+        return [.. new DeclarationClosings(clones, new ClosingDependencies(uses), model.TypeInterner).Reach(seeds)];
     }
 }

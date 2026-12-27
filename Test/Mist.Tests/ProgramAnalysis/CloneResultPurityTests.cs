@@ -135,13 +135,11 @@ public sealed class CloneResultPurityTests
             return model.Analyze(new PurityAnalyzer(), bump.Body, [point, probe], probe, bump);
         }
 
-        using(FlowGraphs.Enter(model.Model))
-        {
-            SourceRoot[] roots = [new(made.Body, point, MistAssembly.Synthetic, made), new(clone.Body, point, MistAssembly.Synthetic, clone), new(bump.Body, probe, MistAssembly.Synthetic, bump)];
-            _ = OwnershipResults.Of(new AnalysisScope([point, probe], roots, [], []), model.Interner, new CloneDerivation([point, probe]), _ => Promise.None);
+        var graphs = new FlowGraphs(model.Model);
+        SourceRoot[] roots = [new(made.Body, point, MistAssembly.Synthetic, made), new(clone.Body, point, MistAssembly.Synthetic, clone), new(bump.Body, probe, MistAssembly.Synthetic, bump)];
+        _ = OwnershipResults.Of(graphs, new AnalysisScope([point, probe], roots, [], []), model.Interner, new CloneDerivation([point, probe]), _ => Promise.None);
 
-            return model.Analyze(new PurityAnalyzer(), bump.Body, [point, probe], probe, bump);
-        }
+        return model.Analyze(new PurityAnalyzer(), bump.Body, [point, probe], probe, bump, graphs: graphs);
     }
 
     private MemberAccessExpression Read(LocalVariable local, Field field)

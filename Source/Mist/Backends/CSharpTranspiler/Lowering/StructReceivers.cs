@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -16,7 +15,7 @@ internal static class StructReceivers
 
     public static bool ByLocation(Method method)
     {
-        return ExtensionReceivers.BorrowedLocation(method, FlowGraphs.Shared.Clones, Level) is { } type
+        return ExtensionReceivers.BorrowedLocation(method, EmissionFlow.Graphs.Clones, Level) is { } type
             && SlotBases.Answered(type) is null;
     }
 
@@ -38,7 +37,7 @@ internal static class StructReceivers
 
     public static bool KeepsReceiver(Indexer indexer)
     {
-        var signature = (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.OfGetter(indexer) ?? MemberSignature.Nothing;
+        var signature = (stipulated ?? EmissionFlow.Graphs.Check()?.Signatures)?.OfGetter(indexer) ?? MemberSignature.Nothing;
         return KeepsReceiver(signature, indexer.Modifiers, indexer.DeclaringType);
     }
 
@@ -53,7 +52,7 @@ internal static class StructReceivers
         return Known?.OfGetter(member).Level ?? ThisTier.None;
     }
 
-    private static Signatures? Known => stipulated ?? FlowGraphs.Shared.Check()?.Signatures;
+    private static Signatures? Known => stipulated ?? EmissionFlow.Graphs.Check()?.Signatures;
 
     private static MemberSignature Signature(Method method)
     {

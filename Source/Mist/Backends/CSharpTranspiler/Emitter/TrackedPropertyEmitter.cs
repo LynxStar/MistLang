@@ -35,7 +35,7 @@ internal static class TrackedPropertyEmitter
     public static bool Replaces(Property property)
     {
         return property is { DeclaringType: ConcreteType, Setter.IsAuto: true }
-            && LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(property.Type));
+            && LocalLifetimes.IsRelevant(EmissionFlow.Graphs, TypeNameEmitter.Closed(property.Type));
     }
 
     public static void EmitSetter(string header, Property property, string storage, CSharpWriter writer)

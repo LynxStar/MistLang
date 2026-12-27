@@ -25,7 +25,7 @@ internal sealed partial class PurityInference
                 register();
             }
 
-            readonlyInference = new ReadonlyInference(Answer, Formatting, Clones, KeepsAllocation, ConstructorIsReadonly);
+            readonlyInference = new ReadonlyInference(flowGraphs, Answer, Formatting, Clones, KeepsAllocation, ConstructorIsReadonly);
 
             foreach(var member in inferred.Keys.ToList())
             {
@@ -82,7 +82,7 @@ internal sealed partial class PurityInference
         // A frozen level also describes loans used only to read stable storage.
         return !current.RequiresFrozenReceiver && (current.Pure || DeclaredOf(member).Pure)
             && member is Method { Modifiers.IsStatic: false, DeclaredThisTier: null, DeclaringType: not null } method
-            && Origins.ReceiverLevel(method, signatures) == ThisTier.Frozen && Refused(member, ScopeKind.Pure, externalThis: true)
+            && Origins.ReceiverLevel(flowGraphs, method, signatures) == ThisTier.Frozen && Refused(member, ScopeKind.Pure, externalThis: true)
                 ? current with { RequiresFrozenReceiver = true }
                 : current;
     }

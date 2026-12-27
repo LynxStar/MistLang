@@ -21,48 +21,48 @@ internal readonly record struct PassedTask(Expression Argument, HeldTask Held, b
 /// </summary>
 internal static class PassedTasks
 {
-    public static bool Keeps(object node, int index)
+    public static bool Keeps(FlowGraphs flowGraphs, object node, int index)
     {
-        return Of(node, index) switch
+        return Of(flowGraphs, node, index) switch
         {
-            HeldTask.Unread when !MayHandOn(node, index) => true,
+            HeldTask.Unread when !MayHandOn(flowGraphs, node, index) => true,
             HeldTask.Unread or HeldTask.Read or HeldTask.Watched => Operands.Unwrapped(ArgumentsOf(node)[index]) is LocalReferenceExpression,
             _ => false,
         };
     }
 
-    public static HeldTask Of(object node, int index)
+    public static HeldTask Of(FlowGraphs flowGraphs, object node, int index)
     {
-        var held = Judged(node, index).Held;
+        var held = Judged(flowGraphs, node, index).Held;
         return held is HeldTask.Read && node is InvocationExpression call && TaskResult.Awaits(call.Type) ? HeldTask.Watched : held;
     }
 
-    public static bool MayHandOn(object node, int index)
+    public static bool MayHandOn(FlowGraphs flowGraphs, object node, int index)
     {
-        return Judged(node, index).MayHandOn;
+        return Judged(flowGraphs, node, index).MayHandOn;
     }
 
-    public static IEnumerable<PassedTask> PassedBy(object node)
+    public static IEnumerable<PassedTask> PassedBy(FlowGraphs flowGraphs, object node)
     {
         var arguments = ArgumentsOf(node);
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(Of(node, i) is (HeldTask.Unread or HeldTask.Read or HeldTask.Watched) and var held)
+            if(Of(flowGraphs, node, i) is (HeldTask.Unread or HeldTask.Read or HeldTask.Watched) and var held)
             {
                 foreach(var leaf in Operands.Selected(arguments[i]).Where(leaf => TaskResult.IsTask(OptionalUnion.InnerType(leaf.Type) ?? leaf.Type)))
                 {
-                    yield return new PassedTask(leaf, held, MayHandOn(node, i));
+                    yield return new PassedTask(leaf, held, MayHandOn(flowGraphs, node, i));
                 }
             }
         }
     }
 
-    public static IEnumerable<PassedTask> PassedIn(IEnumerable<object> scope)
+    public static IEnumerable<PassedTask> PassedIn(FlowGraphs flowGraphs, IEnumerable<object> scope)
     {
         var nodes = scope.ToList();
         var awaited = nodes.OfType<Expression>().Select(TaskResult.Dropped).OfType<Expression>().Select(Operands.Unwrapped).ToHashSet<object>(ReferenceEqualityComparer.Instance);
         var lifted = nodes.OfType<AsyncExpression>().Where(lift => lift.IsLift).Select(lift => Operands.Unwrapped(lift.Operand)).ToHashSet<object>(ReferenceEqualityComparer.Instance);
-        return nodes.SelectMany(node => PassedBy(node).Select(passed => passed with
+        return nodes.SelectMany(node => PassedBy(flowGraphs, node).Select(passed => passed with
         {
             Held = passed.Held switch
             {
@@ -73,9 +73,9 @@ internal static class PassedTasks
         }));
     }
 
-    public static IEnumerable<PassedTask> StartedFor(object node)
+    public static IEnumerable<PassedTask> StartedFor(FlowGraphs flowGraphs, object node)
     {
-        return PassedBy(node).Where(passed => IsStarted(passed.Argument));
+        return PassedBy(flowGraphs, node).Where(passed => IsStarted(passed.Argument));
     }
 
     public static bool IsStarted(Expression argument)
@@ -83,7 +83,7 @@ internal static class PassedTasks
         return argument is AsyncExpression or AsyncBlockExpression || EndedValues.IsTemporary(argument);
     }
 
-    private static (HeldTask Held, bool MayHandOn) Judged(object node, int index)
+    private static (HeldTask Held, bool MayHandOn) Judged(FlowGraphs flowGraphs, object node, int index)
     {
         var (known, receiver) = Taken(node, index);
         if(receiver is not { } asked)
@@ -91,7 +91,7 @@ internal static class PassedTasks
             return known;
         }
 
-        var judgment = FlowGraphs.Shared.Handovers.Of(asked);
+        var judgment = flowGraphs.Handovers.Of(flowGraphs, asked);
         return (judgment.Held, judgment.MayHandOn);
     }
 

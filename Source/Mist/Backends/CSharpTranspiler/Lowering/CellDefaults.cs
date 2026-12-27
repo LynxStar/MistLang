@@ -100,7 +100,7 @@ internal static class CellDefaults
     {
         var substitution = ConformanceAnalyzer.ReachedTypes([closing], interner: null, type).First(each => ReferenceEquals(each.Abstract, slot.DeclaringType)).Substitution;
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
-        return ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, AsyncPromotion.Interner, closing: closing, conformer: type) is null or { Member.DeclaringType: AbstractType }
-            && QualifiedAnswers.At(type, closing, slot) is null or { Member: Method { DeclaringType: AbstractType } };
+        return ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings: null, AsyncPromotion.Interner, closing: closing, conformer: type) is null or { Member.DeclaringType: AbstractType }
+            && QualifiedAnswers.At(EmissionFlow.Graphs.Clones, type, closing, slot) is null or { Member: Method { DeclaringType: AbstractType } };
     }
 }

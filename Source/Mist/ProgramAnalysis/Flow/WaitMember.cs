@@ -68,7 +68,7 @@ internal sealed partial class FlowContent
                 var fillers = ConformanceAnalyzer.Fillers(receiver).ToList();
                 foreach(var reached in QualifiedAnswers.Reached(receiver).Where(item => item.Abstract == contract))
                 {
-                    if(ConformanceAnswers.Property(slot, reached.Substitution, fillers, reached.Conformance, interner,
+                    if(ConformanceAnswers.Property(slotClones, slot, reached.Substitution, fillers, reached.Conformance, interner,
                         concrete, reached.Closing, receiver)?.Member is { } answer)
                     {
                         member = answer;
@@ -78,7 +78,7 @@ internal sealed partial class FlowContent
             }
             else if(member is Method { DeclaringType: AbstractType } method && run.Implementation is null)
             {
-                member = SlotFillers.Answers(concrete, SlotFillers.IsDispatched)
+                member = SlotFillers.Answers(slotClones, concrete, SlotFillers.IsDispatched)
                     .FirstOrDefault(pair => pair.Slot == (method.SourceDeclaration ?? method)).Filler ?? method;
             }
         }

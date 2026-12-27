@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -116,9 +117,9 @@ internal sealed class CheckFragments
         return OwnershipResults.Of(Context(new DiagnosticBag(), []));
     }
 
-    public OwnershipResults Results(Func<object, Promise> promised)
+    public OwnershipResults Results(Func<object, Promise> promised, FlowGraphs? graphs = null)
     {
-        return OwnershipResults.Of(Program, U.F.Model.Interner, new CloneDerivation(types), promised);
+        return OwnershipResults.Of(graphs ?? new FlowGraphs(), Program, U.F.Model.Interner, new CloneDerivation(types), promised);
     }
 
     public IReadOnlyList<Diagnostic> Analyze(params Method[] judged)
@@ -153,6 +154,6 @@ internal sealed class CheckFragments
 
         return new AnalysisContext(
             U.F.Model.Model, scope, [.. roots.Keys], roots, new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance),
-            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, new OwnershipCheckAnalyzer().Id, CloneConversionRefusals.None, program: Program);
+            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, new OwnershipCheckAnalyzer().Id, CloneConversionRefusals.None, new FlowGraphs(), program: Program);
     }
 }

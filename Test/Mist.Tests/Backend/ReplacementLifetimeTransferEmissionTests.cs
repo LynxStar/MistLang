@@ -46,7 +46,7 @@ public sealed class ReplacementLifetimeTransferEmissionTests
         owner.MethodsList.Add(method);
 
         using var construction = ConstructionLowering.Enter();
-        using var lifetime = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var lifetime = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
         using var witness = witnessed ? ClosingWitnesses.Enter([parameter]) : null;
         ConstructionLowering.DiscoverCalls(f.Model.Model);
         var writer = new CSharpWriter();
@@ -71,7 +71,7 @@ public sealed class ReplacementLifetimeTransferEmissionTests
         var field = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
         var node = HandBuiltModel.Node();
         var assignment = new AssignmentExpression(node, new FieldReferenceExpression(node, field), HandBuiltModel.Literal(f.Int32, 0), type);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         if(plannedInOpenBody)
         {
             plan.Replace(assignment, null, Holding.Owned);
@@ -115,7 +115,7 @@ public sealed class ReplacementLifetimeTransferEmissionTests
         var diagnostics = new DiagnosticBag();
         using var construction = ConstructionLowering.Enter();
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
-        using var lifetime = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var lifetime = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
         PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
         var body = Emitted(HandBuiltModel.Block(Declare(f.Local("result", value), read)));
 
@@ -153,7 +153,7 @@ public sealed class ReplacementLifetimeTransferEmissionTests
             Indexer = indexer,
             ParameterType = f.Int32,
         };
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         IndexerEmitter.Emit(indexer, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
@@ -221,7 +221,7 @@ public sealed class ReplacementLifetimeTransferEmissionTests
         var body = Emitted(HandBuiltModel.Block(Declare(local, new DefaultExpression(node, holder)), Declare(f.Local("result", value), read)));
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
         PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics, self: holder);
 
         Assert.Empty(diagnostics.ToImmutableArray());
@@ -268,7 +268,7 @@ public sealed class ReplacementLifetimeTransferEmissionTests
         var pending = TaskLocal(value);
         var slot = StaticSlot(value);
         var assignment = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), slot), Await(pending, value), value);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Replace(assignment, null, Holding.Owned);
 
         using var active = LifetimeLowering.Enter(plan);
@@ -483,7 +483,7 @@ public sealed class ReplacementLifetimeTransferEmissionTests
             isConditional: true, member: new FieldResult(field, f.Box, []))
         { BoundReceiverType = f.Box };
         var assignment = new AssignmentExpression(node, target, new DefaultExpression(node, optional), optional);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Replace(assignment, null, Holding.Owned);
 
         ExchangeLowering.Reset();

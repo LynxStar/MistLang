@@ -55,7 +55,7 @@ public sealed class BodyCheckTests
 
     private LifetimePlan Owing(Expression? handedOn = null)
     {
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [held.Local] = held });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [held.Local] = held });
         plan.Owe(held.Local);
         if(handedOn is not null)
         {
@@ -161,7 +161,7 @@ public sealed class BodyCheckTests
         var call = f.Call(f.Take, input);
         var exits = new LifetimeExits();
         exits.Fail(call, System.Collections.Immutable.ImmutableDictionary<object, Holding>.Empty.Add(held.Local, Holding.Unowned), null);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [held.Local] = held }) { Exits = exits };
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [held.Local] = held }) { Exits = exits };
         plan.Owe(held.Local);
         plan.Mark(input, held.Local, false);
         var owns = new LoweredLocal("owns", f.Boolean, LoweredLocalKind.OwnershipFlag, held.Local);

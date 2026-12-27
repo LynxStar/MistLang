@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
@@ -70,7 +69,7 @@ internal static class ConformanceEmitter
         var name = $"{interfaceName}.{TypeEmitter.AtWidths(slot, copied is null ? SlotName(mapping) : OverloadNames.Spelled(contract))}";
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
-        if(RefStructDefaults.BoxedBy(mapping.Source.DefaultDeclaration ?? mapping.Source, type, mapping.Source.DefaultClosing) is not null)
+        if(RefStructDefaults.BoxedBy(EmissionFlow.Graphs.Clones, mapping.Source.DefaultDeclaration ?? mapping.Source, type, mapping.Source.DefaultClosing) is not null)
         {
             writer.WriteLine($"{signature} => throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
             return;
@@ -83,7 +82,7 @@ internal static class ConformanceEmitter
     internal static bool IsDeclared(MethodMapping mapping)
     {
         return mapping.Target.EnclosingConditions.Count == 0 || Specialized(mapping.Declarer) is not { } closing
-            || OverloadResolution.AdmitsConstraintOverload(mapping.Target, TypeSubstitution.ForReceiver(closing), new());
+            || OverloadResolution.AdmitsConstraintOverload(mapping.Target, TypeSubstitution.ForReceiver(closing), new(), clones: EmissionFlow.Graphs.Clones);
     }
 
     internal static string SlotName(MethodMapping mapping)

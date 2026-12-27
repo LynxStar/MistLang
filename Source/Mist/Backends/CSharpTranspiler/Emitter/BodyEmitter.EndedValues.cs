@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,7 +15,7 @@ internal static partial class BodyEmitter
         }
 
         var awaits = AwaitsEndingValue(discarded);
-        var expression = EndedValues.Owed(discarded);
+        var expression = EndedValues.Owed(EmissionFlow.Graphs, discarded);
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
         var ended = TemporaryName();
         if(ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(expression.Type)))
@@ -46,7 +45,7 @@ internal static partial class BodyEmitter
 
         writer.Append($"{TypeNames.Of("MistOwnership")}.Ended(");
         EmitMarked(expression, writer, diagnostics);
-        var release = DropInsertion.EndChain(ended, expression.Type, blocking: true, dropsResult: EndedValues.OwesResult(expression));
+        var release = DropInsertion.EndChain(ended, expression.Type, blocking: true, dropsResult: EndedValues.OwesResult(EmissionFlow.Graphs, expression));
         writer.Append($", {StaticUnlessOwing(release)}{ended} => {{ {release} }})");
         return true;
     }

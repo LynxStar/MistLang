@@ -53,7 +53,7 @@ internal sealed partial class UnionSpecialization
         var contract = (closing as ConstructedType)?.Definition ?? closing;
         var slot = (contract as AbstractType)?.MethodsList.Find(candidate => candidate.Name == answer.Name
             && candidate.TypeParametersList.Count > 0
-            && SlotSignatures.Answers(candidate, answer, substitution, TypeSubstitution.Empty, interner: null));
+            && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, candidate, answer, substitution, TypeSubstitution.Empty, interner: null));
 
         return slot is null || CopiesOf(slot, answer).Any(arguments => copy is null || Name(slot, arguments!) == Name(slot, copy));
     }

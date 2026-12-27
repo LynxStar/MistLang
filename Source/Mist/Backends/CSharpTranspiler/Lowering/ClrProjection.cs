@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -23,7 +24,7 @@ internal static class ClrProjection
     /// </summary>
     public static string? Name(IMistType definition)
     {
-        return definition is AbstractType ? ClrSpelling.Spelling(definition) : null;
+        return definition is AbstractType ? ClrSpelling.Spelling(definition, TypeNames.Of) : null;
     }
 
     public static bool Projects(IMistType type)

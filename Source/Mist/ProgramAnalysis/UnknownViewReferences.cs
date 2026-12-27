@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -37,10 +38,10 @@ internal static class UnknownViewReferences
         return isConditional || TypeParameterOccurrences.BearsUnknown(type) || parameters.Any(IsLentLocation);
     }
 
-    public static (string Copy, string Member)? LostWrite(Expression expression)
+    public static (string Copy, string Member)? LostWrite(FlowGraphs flowGraphs, Expression expression)
     {
         return Reached(expression) is var (receiver, member, name) && OwnedTypes.IsValueHolder(receiver.Type)
-            && (HeldCopy(receiver) ?? UnknownViewPlaces.CopyWritten(receiver)) is { } copy && ValueWrites.By(member) ? (copy, name) : null;
+            && (HeldCopy(receiver) ?? UnknownViewPlaces.CopyWritten(receiver)) is { } copy && ValueWrites.By(flowGraphs, member) ? (copy, name) : null;
     }
 
     /// <summary>The instance member an expression runs, and what it runs it on.</summary>

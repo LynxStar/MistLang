@@ -69,7 +69,7 @@ internal sealed partial class PurityFragments
             new ExpressionStatement(Assign(Ref(r), Call(kept, null, 0, Ref(h))))];
         var body = HandBuiltModel.Block([declaration, .. remainder]);
 
-        return DropInsertion.ReleaseOf(declaration, remainder, LocalLifetimes.Plan(body)) != LifetimeRelease.None;
+        return DropInsertion.ReleaseOf(declaration, remainder, LocalLifetimes.Plan(new FlowGraphs(), body)) != LifetimeRelease.None;
     }
 
     private enum LentFrom

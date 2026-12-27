@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.Tests.ProgramAnalysis.Facts;
@@ -112,7 +113,7 @@ public sealed class FactJoinTests
 
     private static FactFlow Lattice()
     {
-        return new FactFlow(BodyHolders.None, new LiftedReturns());
+        return new FactFlow(new FlowGraphs(), BodyHolders.None, new LiftedReturns(new FlowGraphs()));
     }
 
     private static FactState State(params (object Holder, Value Value, int Low, int High)[] bindings)

@@ -51,18 +51,18 @@ internal static partial class BodyEmitter
 
     internal static IEnumerable<(Expression Root, List<Expression> Owed)> RegionsApart(Expression root, bool isDiscardedTask = false)
     {
-        var evaluated = isDiscardedTask ? EndedValues.Owed(root) : root;
-        if(isDiscardedTask ? EndedValues.Discard(root) is DiscardedLifetime.Scope : ContainsAwait(root))
+        var evaluated = isDiscardedTask ? EndedValues.Owed(EmissionFlow.Graphs, root) : root;
+        if(isDiscardedTask ? EndedValues.Discard(EmissionFlow.Graphs, root) is DiscardedLifetime.Scope : ContainsAwait(root))
         {
             var switchOwners = LifetimeLowering.SwitchFieldOwners(evaluated);
-            yield return (evaluated, [.. LentValues.Within(evaluated).Where(value => RefStructs.Is(value.Type) && !switchOwners.Contains(Operands.Unwrapped(value)))]);
+            yield return (evaluated, [.. LentValues.Within(EmissionFlow.Graphs, evaluated).Where(value => RefStructs.Is(value.Type) && !switchOwners.Contains(Operands.Unwrapped(value)))]);
         }
     }
 
     internal static IEnumerable<Expression> HeldAroundLoop(Statement loop)
     {
         return loop is WhileStatement or ForStatement && ContainsAwait(loop)
-            ? LentValues.Repeated(loop).Concat(LoopClauses(loop).SelectMany(FreshReceivers.Within)).Where(value => RefStructs.Is(value.Type)).Except(RegionsApart(loop).SelectMany(apart => apart.Owed))
+            ? LentValues.Repeated(EmissionFlow.Graphs, loop).Concat(LoopClauses(loop).SelectMany(root => FreshReceivers.Within(EmissionFlow.Graphs, root))).Where(value => RefStructs.Is(value.Type)).Except(RegionsApart(loop).SelectMany(apart => apart.Owed))
             : [];
     }
 
@@ -84,14 +84,14 @@ internal static partial class BodyEmitter
 
     internal static IEnumerable<Expression> StackOnlyOperands(Expression root)
     {
-        return ContainsAwait(root) ? [] : LentValues.HeldWithin([root])
+        return ContainsAwait(root) ? [] : LentValues.HeldWithin(EmissionFlow.Graphs, [root])
             .Where(operand => RefStructs.Is(operand.Type) && LifetimeLowering.Active.HoldsOperand(operand));
     }
 
     internal static IEnumerable<Expression> StackOnlyArguments(LocalDeclarationStatement declaration, bool kept = false)
     {
         return declaration.Initializer is not { } initializer || blockingAwaits || !ContainsAwait(initializer)
-            ? [] : LentValues.ArgumentTemporaries(initializer)
+            ? [] : LentValues.ArgumentTemporaries(EmissionFlow.Graphs, initializer)
                 .Where(lent => RefStructs.Is(lent.Value.Type) && KeepsLoan(declaration.Local, lent.Taker) == kept).Select(lent => lent.Value);
     }
 
@@ -103,9 +103,9 @@ internal static partial class BodyEmitter
 
     private static List<Expression> StackOnlyWithin(Expression root, bool isCondition, bool awaits, bool isClause)
     {
-        var receivers = (isCondition ? LentValues.Receivers(root).Concat(awaits ? LentValues.Arguments(root) : []) : LentValues.InitializerReceivers(root))
+        var receivers = (isCondition ? LentValues.Receivers(EmissionFlow.Graphs, root).Concat(awaits ? LentValues.Arguments(EmissionFlow.Graphs, root) : []) : LentValues.InitializerReceivers(EmissionFlow.Graphs, root))
             .Where(receiver => RefStructs.Is(receiver.Type));
-        return [.. (isClause ? FreshReceivers.Within(root) : []).Where(receiver => RefStructs.Is(receiver.Type)).Concat(receivers).Concat(StackOnlyOperands(root)).Distinct<Expression>(ReferenceEqualityComparer.Instance)];
+        return [.. (isClause ? FreshReceivers.Within(EmissionFlow.Graphs, root) : []).Where(receiver => RefStructs.Is(receiver.Type)).Concat(receivers).Concat(StackOnlyOperands(root)).Distinct<Expression>(ReferenceEqualityComparer.Instance)];
     }
 
     private static IEnumerable<Expression> ConditionsApart(IfStatement chain)

@@ -108,7 +108,7 @@ internal static class ExtensionFallback
     {
         return !RefArguments.Unwritten(call).Any()
             && !StrayRefAnalyzer.Of(call.Arguments, call.Parameters, call.WrittenRef).Any()
-            && (call.Method?.ReceiverBlock is not { } block || ExtensionRanking.Admits(block, call.Method.BlockClosing, interner))
+            && (call.Method?.ReceiverBlock is not { } block || ExtensionRanking.Admits(block, call.Method.BlockClosing, interner, CloneDerivation.Empty))
             && holds(call);
 
         bool holds(object part)

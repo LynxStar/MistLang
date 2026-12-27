@@ -99,7 +99,7 @@ internal static partial class UnitHoisting
     private static bool ReadsCompoundFirst(CompoundAssignmentExpression compound)
     {
         return compound.IncrementForm == IncrementForm.None
-            && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
+            && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones)
             && (compound.Target is not LocalReferenceExpression || MayChange(new Operand(compound.Target), [new Operand(compound.Value)]));
     }
 
@@ -124,7 +124,7 @@ internal static partial class UnitHoisting
         }
 
         var roots = new List<object>();
-        return operand.Reading == Reading.Value && OwnedTypes.IsOwnedValue(expression.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
+        return operand.Reading == Reading.Value && OwnedTypes.IsOwnedValue(expression.Type, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones)
             && Chooses(expression, conditional: false, roots, []) && !BindsItsOwnTest(expression) && !NeedsSequencing(expression)
             && LifetimeLowering.Active.ReleaseOfSelection(expression) != SelectedRelease.Conditional
             ? [.. roots] : [];
@@ -153,7 +153,7 @@ internal static partial class UnitHoisting
             case SwitchExpression choice:
                 var tested = choice.Scrutinee;
                 if(choice.Arms.Any(arm => arm.Guard is not null)
-                    || OwnedTypes.IsOwnedValue(tested.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
+                    || OwnedTypes.IsOwnedValue(tested.Type, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones)
                     || (conditional && tested is not (LiteralExpression or LocalReferenceExpression)))
                 {
                     return false;
@@ -186,7 +186,7 @@ internal static partial class UnitHoisting
 
     private static object? PlaceRoot(Expression expression, Reading reading, Expression? owner)
     {
-        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        var clones = CloneDemand.Clones ?? EmissionFlow.Graphs.Clones;
         var at = ProgramAnalysis.Operands.Unwrapped(expression);
         var owned = OwnedTypes.IsOwnedValue(at.Type, clones);
         if(!owned && (reading == Reading.Value || KeepsReceiver(owner, expression)))

@@ -35,13 +35,13 @@ internal sealed class ResultAnalyzer : IProgramAnalyzer
             }
         }
 
-        var lifted = new LiftedReturns(context.GraphOf);
-        var effects = new FieldEffects();
+        var lifted = new LiftedReturns(context.Graphs, context.GraphOf);
+        var effects = new FieldEffects(context.Graphs);
         foreach(var root in context.Bodies)
         {
             if(BodyWalker.DescendantsAndSelf(root.Root).OfType<ResultIdentityExpression>().Any())
             {
-                ResultErrorFlow.Judge(root.Root, context, ResultTagFlow.Proven(root.Root, context.GraphOf(root), lifted, effects));
+                ResultErrorFlow.Judge(root.Root, context, ResultTagFlow.Proven(context.Graphs, root.Root, context.GraphOf(root), lifted, effects));
             }
         }
     }

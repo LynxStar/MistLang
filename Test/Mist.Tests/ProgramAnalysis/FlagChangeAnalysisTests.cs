@@ -92,7 +92,7 @@ public sealed class FlagChangeAnalysisTests
         var body = HandBuiltModel.Block(
             new LocalDeclarationStatement(value, HandBuiltModel.Literal(f.Access, 1L)),
             new LocalDeclarationStatement(result, Change(new LocalReferenceExpression(HandBuiltModel.Node(), value))));
-        var solution = FlowSolution<FactState>.Solve(FlowGraphBuilder.Build(body), new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+        var solution = FlowSolution<FactState>.Solve(FlowGraphBuilder.Build(body), new FactFlow(new FlowGraphs(), BodyHolders.Of(body), new LiftedReturns(new FlowGraphs())), FactFlow.Nothing);
         var known = new List<Admitted>();
         solution.Replay((state, step) =>
         {

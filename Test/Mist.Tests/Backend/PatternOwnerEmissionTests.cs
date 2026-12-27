@@ -31,7 +31,7 @@ public sealed partial class PatternOwnerEmissionTests
         var arm = new SwitchArm(HandBuiltModel.Node(), pattern, f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
         var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, null), null, HandBuiltModel.Literal(f.Int32, 0));
         var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -58,7 +58,7 @@ public sealed partial class PatternOwnerEmissionTests
         Expression value = readInArm ? Ref(alias) : HandBuiltModel.Literal(f.Int32, 1);
         var arm = new SwitchArm(HandBuiltModel.Node(), pattern, null, value);
         var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
         var body = HandBuiltModel.Block(Declare(alias, location), Declare(f.Local("result", f.Int32), choice), Return(Ref(alias)));
         var diagnostics = new DiagnosticBag();
@@ -88,7 +88,7 @@ public sealed partial class PatternOwnerEmissionTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, pattern, f.Boolean);
         var condition = new BinaryExpression(HandBuiltModel.Node(), test, BinaryOperatorKind.LogicalAnd, f.Condition(), f.Boolean);
         var branch = new IfStatement(condition, HandBuiltModel.Block(new ReturnStatement(null, null)), HandBuiltModel.Block(Run(f.Call(f.Risky))));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, test, branch)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -113,7 +113,7 @@ public sealed partial class PatternOwnerEmissionTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, conjunction, f.Boolean);
         var condition = new BinaryExpression(HandBuiltModel.Node(), test, BinaryOperatorKind.LogicalAnd, f.Condition(), f.Boolean);
         var branch = new IfStatement(condition, HandBuiltModel.Block(Return(f.Call(f.Risky))), HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Int32, 0))));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, test, branch)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -162,7 +162,7 @@ public sealed partial class PatternOwnerEmissionTests
         var arm = new SwitchArm(HandBuiltModel.Node(), pattern, null, result(1));
         var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Shared, null), null, result(0));
         var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], arm.Result.Type);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -199,7 +199,7 @@ public sealed partial class PatternOwnerEmissionTests
         var arm = new SwitchArm(HandBuiltModel.Node(), pattern, f.Condition(), f.Call(f.Risky));
         var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Shared, null), null, HandBuiltModel.Literal(f.Int32, 0));
         var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -229,7 +229,7 @@ public sealed partial class PatternOwnerEmissionTests
         var second = new SwitchArm(HandBuiltModel.Node(), secondPattern, f.Condition(), HandBuiltModel.Literal(f.Int32, 2));
         var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Shared, null), null, f.Call(f.Risky));
         var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [first, second, fallback], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(firstPattern, firstPattern.Binding!, receiver, first, first)));
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(secondPattern, secondPattern.Binding!, receiver, second, second)));
 
@@ -503,7 +503,7 @@ public sealed partial class PatternOwnerEmissionTests
         var receiver = f.Call(maybe);
         var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, pattern, f.Boolean);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], test, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Boolean));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new PatternHandoff(new MovingPatternSite(pattern, binding, receiver, test, test), receiver, Temporary: true));
         plan.Cover(binding);
         plan.Owe(binding);
@@ -572,7 +572,7 @@ public sealed partial class PatternOwnerEmissionTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, pattern, f.Boolean);
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
         var handoff = new PatternHandoff(new MovingPatternSite(pattern, binding, receiver, test, branch), receiver, Temporary: true);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(handoff);
         plan.Cover(binding);
         plan.Owe(binding);
@@ -588,7 +588,7 @@ public sealed partial class PatternOwnerEmissionTests
 
     private static LifetimePlan Plan(LocalDeclarationStatement declaration, params PatternHandoff[] handoffs)
     {
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [declaration.Local] = declaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [declaration.Local] = declaration });
         foreach(var handoff in handoffs)
         {
             plan.Bind(handoff);

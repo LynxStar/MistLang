@@ -27,9 +27,9 @@ public sealed class DiscardedLifetimePlanTests
     {
         var type = f.DisciplinedValue(shape, discipline);
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot", type)), Fresh(type), type);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(replace));
+        plan.DiscardAt(new FlowGraphs(), Run(replace));
 
         Assert.Equal(releases, plan.EndsAtStatement(replace));
     }
@@ -39,9 +39,9 @@ public sealed class DiscardedLifetimePlanTests
     {
         var make = new Method("Make", f.Token, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var call = f.Call(make);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(call));
+        plan.DiscardAt(new FlowGraphs(), Run(call));
 
         Assert.True(plan.EndsAtStatement(call));
     }
@@ -60,10 +60,10 @@ public sealed class DiscardedLifetimePlanTests
     [InlineData("valued-lambda", false)]
     public void EachShapeOfADiscardedTemporaryEndsWhereItsDisciplineSays(string shape, bool releases)
     {
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         var (site, ended) = Discarded(shape);
 
-        plan.DiscardAt(site);
+        plan.DiscardAt(new FlowGraphs(), site);
 
         Assert.Equal(releases, plan.EndsAtStatement(ended));
     }
@@ -74,9 +74,9 @@ public sealed class DiscardedLifetimePlanTests
         var first = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(1), f.Token);
         var second = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(2), f.Token);
         var choice = f.Selected("switch", first, second);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(choice));
+        plan.DiscardAt(new FlowGraphs(), Run(choice));
 
         Assert.True(plan.EndsAtStatement(first));
         Assert.True(plan.EndsAtStatement(second));
@@ -88,9 +88,9 @@ public sealed class DiscardedLifetimePlanTests
     {
         var left = f.Call(new Method("Maybe", f.Optional(f.Token), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
         var coalesce = new CoalesceExpression(HandBuiltModel.Node(), left, f.New(2), f.Token);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(coalesce));
+        plan.DiscardAt(new FlowGraphs(), Run(coalesce));
 
         Assert.True(plan.EndsAtStatement(coalesce));
         Assert.False(plan.EndsAtStatement(left));
@@ -102,9 +102,9 @@ public sealed class DiscardedLifetimePlanTests
         var named = Ref(f.Local("maybe", f.Optional(f.Token), OwnershipKind.Owned));
         var right = f.New(2);
         var coalesce = new CoalesceExpression(HandBuiltModel.Node(), named, right, f.Token);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(coalesce));
+        plan.DiscardAt(new FlowGraphs(), Run(coalesce));
 
         Assert.True(plan.EndsAtStatement(right));
         Assert.False(plan.EndsAtStatement(named));
@@ -122,9 +122,9 @@ public sealed class DiscardedLifetimePlanTests
         var left = chained ? new CoalesceExpression(HandBuiltModel.Node(), named, fresh, optional) : (Expression)fresh;
         var right = chained ? f.New(2) : (Expression)Ref(f.Local("fallback", f.Token, OwnershipKind.Owned));
         var coalesce = new CoalesceExpression(HandBuiltModel.Node(), left, right, f.Token);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(coalesce));
+        plan.DiscardAt(new FlowGraphs(), Run(coalesce));
 
         Assert.Equal(chained ? SelectedRelease.Conditional : SelectedRelease.Always, plan.ReleaseOfSelection(left));
         Assert.Equal(SelectedRelease.Always, plan.ReleaseOfSelection(fresh));
@@ -141,13 +141,13 @@ public sealed class DiscardedLifetimePlanTests
         var slow = new Method("Slow", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var first = f.Call(slow);
         var choice = f.Selected("switch", first, f.Call(slow));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(choice));
+        plan.DiscardAt(new FlowGraphs(), Run(choice));
 
-        Assert.Equal(DiscardedLifetime.Scope, EndedValues.Discard(choice));
+        Assert.Equal(DiscardedLifetime.Scope, EndedValues.Discard(new FlowGraphs(), choice));
         Assert.False(plan.EndsAtStatement(first));
-        Assert.Same(choice, Assert.Single(EndedValues.Ending(choice, scopeless: true)).Value);
+        Assert.Same(choice, Assert.Single(EndedValues.Ending(new FlowGraphs(), choice, scopeless: true)).Value);
     }
 
     [Theory]
@@ -156,14 +156,14 @@ public sealed class DiscardedLifetimePlanTests
     public void ADiscardedCoalesceOfTasksIsAwaitedWholeWhereTheContextIsAsync(bool inAsyncContext)
     {
         var coalesce = Coalesce(Started(f.Optional(f.Task), inAsyncContext), Started(f.Task, inAsyncContext));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(coalesce));
+        plan.DiscardAt(new FlowGraphs(), Run(coalesce));
 
-        Assert.Equal(inAsyncContext ? DiscardedLifetime.Scope : DiscardedLifetime.Statement, EndedValues.Discard(coalesce));
+        Assert.Equal(inAsyncContext ? DiscardedLifetime.Scope : DiscardedLifetime.Statement, EndedValues.Discard(new FlowGraphs(), coalesce));
         Assert.Equal(!inAsyncContext, plan.EndsAtStatement(coalesce));
-        Assert.Equal(inAsyncContext ? [coalesce] : [], EndedValues.AwaitedAtExit(coalesce));
-        Assert.Same(coalesce, Assert.Single(EndedValues.Ending(coalesce, scopeless: true)).Value);
+        Assert.Equal(inAsyncContext ? [coalesce] : [], EndedValues.AwaitedAtExit(new FlowGraphs(), coalesce));
+        Assert.Same(coalesce, Assert.Single(EndedValues.Ending(new FlowGraphs(), coalesce, scopeless: true)).Value);
     }
 
     [Fact]
@@ -174,10 +174,10 @@ public sealed class DiscardedLifetimePlanTests
         var picked = Started(f.Optional(f.Task), inAsyncContext: true);
         var waited = Started(f.Task, inAsyncContext: true);
 
-        Assert.Equal([picked], EndedValues.AwaitedAtExit(Coalesce(picked, kept)));
-        Assert.Equal([waited], EndedValues.AwaitedAtExit(Coalesce(maybe, waited)));
-        Assert.Empty(EndedValues.AwaitedAtExit(Coalesce(maybe, kept)));
-        Assert.Empty(EndedValues.AwaitedAtExit(Coalesce(maybe, Started(f.Task, inAsyncContext: false))));
+        Assert.Equal([picked], EndedValues.AwaitedAtExit(new FlowGraphs(), Coalesce(picked, kept)));
+        Assert.Equal([waited], EndedValues.AwaitedAtExit(new FlowGraphs(), Coalesce(maybe, waited)));
+        Assert.Empty(EndedValues.AwaitedAtExit(new FlowGraphs(), Coalesce(maybe, kept)));
+        Assert.Empty(EndedValues.AwaitedAtExit(new FlowGraphs(), Coalesce(maybe, Started(f.Task, inAsyncContext: false))));
     }
 
     [Fact]
@@ -187,10 +187,10 @@ public sealed class DiscardedLifetimePlanTests
         var maybe = Ref(f.Local("maybe", f.Optional(f.Task)));
         var started = Started(f.Task, inAsyncContext: true);
 
-        Assert.Equal([started], EndedValues.AwaitedAtExit(f.Selected("switch", kept, started)));
-        Assert.Equal([started], EndedValues.AwaitedAtExit(f.Selected("switch", started, kept)));
-        Assert.Equal([started], EndedValues.AwaitedAtExit(f.Selected("switch", kept, Coalesce(maybe, started))));
-        Assert.Empty(EndedValues.AwaitedAtExit(f.Selected("switch", kept, kept)));
+        Assert.Equal([started], EndedValues.AwaitedAtExit(new FlowGraphs(), f.Selected("switch", kept, started)));
+        Assert.Equal([started], EndedValues.AwaitedAtExit(new FlowGraphs(), f.Selected("switch", started, kept)));
+        Assert.Equal([started], EndedValues.AwaitedAtExit(new FlowGraphs(), f.Selected("switch", kept, Coalesce(maybe, started))));
+        Assert.Empty(EndedValues.AwaitedAtExit(new FlowGraphs(), f.Selected("switch", kept, kept)));
     }
 
     [Theory]
@@ -208,7 +208,7 @@ public sealed class DiscardedLifetimePlanTests
             _ => f.Call(combined),
         };
 
-        Assert.Equal(owes, EndedValues.OwesResult(discarded));
+        Assert.Equal(owes, EndedValues.OwesResult(new FlowGraphs(), discarded));
     }
 
     [Theory]
@@ -222,7 +222,7 @@ public sealed class DiscardedLifetimePlanTests
         var declaration = Declare(held, called ? Started(task, inAsyncContext: true) : Ref(f.Local("other", task)));
         var rest = f.Lambda(HandBuiltModel.Block(Run(read ? Ref(held) : f.Call(f.Risky))));
 
-        Assert.Equal(unread, EndedValues.IsUnread(declaration, [rest]));
+        Assert.Equal(unread, EndedValues.IsUnread(new FlowGraphs(), declaration, [rest]));
     }
 
     [Theory]
@@ -234,7 +234,7 @@ public sealed class DiscardedLifetimePlanTests
         var started = Started(task, inAsyncContext: true);
         var body = HandBuiltModel.Block(named ? Declare(f.Local("held", task), started) : Run(started));
 
-        Assert.Same(f.Shared.MethodsList[0], Assert.Single(PurityJudge.ExitDropEffects(body, null)).Drop);
+        Assert.Same(f.Shared.MethodsList[0], Assert.Single(PurityJudge.ExitDropEffects(new FlowGraphs(), body, null)).Drop);
     }
 
     [Fact]
@@ -242,9 +242,9 @@ public sealed class DiscardedLifetimePlanTests
     {
         var replace = Replace(f.Task);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], replace, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Void));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(lambda);
+        plan.DiscardAt(new FlowGraphs(), lambda);
 
         Assert.True(plan.EndsAtStatement(replace));
     }
@@ -265,11 +265,11 @@ public sealed class DiscardedLifetimePlanTests
     public void ADiscardedReplaceOfATaskIsBoundAndAwaitedLikeADiscardedTaskCall()
     {
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("pending", f.Task)), Fresh(f.Task), f.Task);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(Run(replace));
+        plan.DiscardAt(new FlowGraphs(), Run(replace));
 
-        Assert.Equal(DiscardedLifetime.Scope, EndedValues.Discard(replace));
+        Assert.Equal(DiscardedLifetime.Scope, EndedValues.Discard(new FlowGraphs(), replace));
         Assert.False(plan.EndsAtStatement(replace));
     }
 
@@ -288,9 +288,9 @@ public sealed class DiscardedLifetimePlanTests
             "initializer" => Declare(f.Local("kept", f.Token), replace),
             _ => Run(f.Call(take, replace)),
         };
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(statement);
+        plan.DiscardAt(new FlowGraphs(), statement);
 
         Assert.False(plan.EndsAtStatement(replace));
     }

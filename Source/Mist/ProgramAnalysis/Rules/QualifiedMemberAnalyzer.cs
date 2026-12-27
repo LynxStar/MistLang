@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -22,7 +23,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
     {
         foreach(var type in context.Types.OfType<MemberType>())
         {
-            foreach(var finding in Judge(type, context.Model.TypeInterner))
+            foreach(var finding in Judge(context.Graphs.Clones, type, context.Model.TypeInterner))
             {
                 context.Report(finding.Descriptor, finding.At, [], [.. finding.Arguments]);
             }
@@ -43,7 +44,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            foreach(var read in node is PropertyPattern pattern ? Ambiguities(pattern) : [])
+            foreach(var read in node is PropertyPattern pattern ? Ambiguities(context.Graphs.Clones, pattern) : [])
             {
                 context.Report(read.Descriptor, read.At, [], [.. read.Arguments]);
             }
@@ -62,7 +63,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         }
     }
 
-    public static IEnumerable<Finding> Judge(MemberType type, TypeInterner interner)
+    public static IEnumerable<Finding> Judge(CloneDerivation clones, MemberType type, TypeInterner interner)
     {
         var qualified = Qualified(type.MethodsList, type.PropertiesList).ToList();
 
@@ -114,7 +115,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
             object? slot = member switch
             {
                 Method method => abstractType.MethodsList.Find(candidate => !candidate.Modifiers.IsStatic && candidate.Name == name
-                    && SlotSignatures.Answers(candidate, method, substitution, TypeSubstitution.Empty, interner)),
+                    && SlotSignatures.Answers(clones, candidate, method, substitution, TypeSubstitution.Empty, interner)),
                 Property property => abstractType.PropertiesList.Find(candidate => candidate.Name == name
                     && QualifiedAnswers.Implements(candidate, property, substitution, TypeSubstitution.Empty, interner)),
                 _ => null,
@@ -147,10 +148,10 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         }
     }
 
-    public static IEnumerable<Finding> Ambiguities(PropertyPattern pattern)
+    public static IEnumerable<Finding> Ambiguities(CloneDerivation clones, PropertyPattern pattern)
     {
         return pattern.Subpatterns.Select(member => member.Member is PropertyResult { Property: var property }
-            ? Ambiguity(property, pattern.NarrowedType, member.Node)
+            ? Ambiguity(clones, property, pattern.NarrowedType, member.Node)
             : null).OfType<Finding>();
     }
 
@@ -174,7 +175,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         };
 
         return member is not null && receiver is not null && at is not null
-            ? Ambiguity(member, receiver, at, closing, path, arguments, typeArguments, context.Model.TypeInterner)
+            ? Ambiguity(context.Graphs.Clones, member, receiver, at, closing, path, arguments, typeArguments, context.Model.TypeInterner)
             : null;
     }
 
@@ -191,17 +192,17 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         };
     }
 
-    public static Finding? Ambiguity(
+    public static Finding? Ambiguity(CloneDerivation clones,
         object member, IMistType receiver, Storm.Runtime.SyntaxNode at, IMistType? selectedClosing = null,
         IReadOnlyList<ConstructedType>? path = null, IReadOnlyList<Expression>? arguments = null,
         IReadOnlyList<IMistType>? typeArguments = null, TypeInterner? interner = null)
     {
         var concrete = DefaultSlots.ConcreteReceiver(receiver);
-        var closings = DefaultSlots.Answering(concrete, member, selectedClosing, selectedClosing is null ? null : admits);
+        var closings = DefaultSlots.Answering(clones, concrete, member, selectedClosing, selectedClosing is null ? null : admits);
 
         if(closings.Count < 2)
         {
-            closings = BoundSlots.CompetingBounds(receiver, member, path, arguments, typeArguments, interner);
+            closings = BoundSlots.CompetingBounds(clones, receiver, member, path, arguments, typeArguments, interner);
         }
 
         var name = member is Property property ? property.Name : ((Method)member).Name;
@@ -209,7 +210,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
 
         bool admits(Method slot, TypeSubstitution substitution)
         {
-            return BoundSlots.Admits(slot, substitution, typeArguments ?? [], interner ?? new());
+            return BoundSlots.Admits(clones, slot, substitution, typeArguments ?? [], interner ?? new());
         }
     }
 

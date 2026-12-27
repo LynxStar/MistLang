@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -17,14 +18,14 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal static partial class ReadonlyConstrainedReceivers
 {
-    public static TypeParameter? ParameterOf(Expression? receiver)
+    public static TypeParameter? ParameterOf(FlowGraphs flowGraphs, Expression? receiver)
     {
         if(receiver is null)
         {
             return null;
         }
 
-        return Constrained(receiver.Type) ?? Operands.Selected(receiver).Select(OfSelected).FirstOrDefault(parameter => parameter is not null);
+        return Constrained(receiver.Type) ?? Operands.Selected(receiver).Select(selected => OfSelected(flowGraphs, selected)).FirstOrDefault(parameter => parameter is not null);
     }
 
     public static TypeParameter? Constrained(IMistType type)
@@ -38,10 +39,10 @@ internal static partial class ReadonlyConstrainedReceivers
             : null;
     }
 
-    public static TypeParameter? LentBy(Expression access)
+    public static TypeParameter? LentBy(FlowGraphs flowGraphs, Expression access)
     {
         return ReadonlyReceiverPath.IsReference(access)
-            ? new ValueNames(new ValueBody(access, ValueBody.Constrained, false)).ReturnedBy(access) as TypeParameter
+            ? new ValueNames(flowGraphs, new ValueBody(access, ValueBody.Constrained, false)).ReturnedBy(access) as TypeParameter
             : null;
     }
 
@@ -50,10 +51,10 @@ internal static partial class ReadonlyConstrainedReceivers
         return $"a value of readonly type parameter '{parameter.Name}'";
     }
 
-    private static TypeParameter? OfSelected(Expression selected)
+    private static TypeParameter? OfSelected(FlowGraphs flowGraphs, Expression selected)
     {
         return Constrained(selected.Type) ?? (!OwnedTypes.IsValueHolder(selected.Type) ? null
-            : selected is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } ? ParameterOf(holder)
-            : LentBy(selected));
+            : selected is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } ? ParameterOf(flowGraphs, holder)
+            : LentBy(flowGraphs, selected));
     }
 }

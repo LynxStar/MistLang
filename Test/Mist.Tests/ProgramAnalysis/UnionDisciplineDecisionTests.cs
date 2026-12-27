@@ -71,16 +71,16 @@ public sealed class UnionDisciplineDecisionTests
     [Fact]
     public void AUnionIsTrackedOrScopedAsItsMembersAre()
     {
-        Assert.True(LocalLifetimes.IsTracked(Optional(f.Token)));
-        Assert.True(LocalLifetimes.IsTracked(new UnionType([f.Token, Text])));
-        Assert.False(LocalLifetimes.IsScoped(new UnionType([f.Token, Text])));
-        Assert.False(LocalLifetimes.IsTracked(Optional(f.Once)));
-        Assert.True(LocalLifetimes.IsScoped(Optional(f.Once)));
-        Assert.True(LocalLifetimes.IsScoped(new UnionType([f.Once, Text])));
-        Assert.True(LocalLifetimes.IsTracked(new UnionType([f.Once, f.Token])));
-        Assert.False(LocalLifetimes.IsScoped(new UnionType([f.Once, f.Token])));
-        Assert.False(LocalLifetimes.IsTracked(new UnionType([f.Shared, f.Void])));
-        Assert.False(LocalLifetimes.IsScoped(new UnionType([f.Shared, f.Void])));
+        Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), Optional(f.Token)));
+        Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), new UnionType([f.Token, Text])));
+        Assert.False(LocalLifetimes.IsScoped(new FlowGraphs(), new UnionType([f.Token, Text])));
+        Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), Optional(f.Once)));
+        Assert.True(LocalLifetimes.IsScoped(new FlowGraphs(), Optional(f.Once)));
+        Assert.True(LocalLifetimes.IsScoped(new FlowGraphs(), new UnionType([f.Once, Text])));
+        Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), new UnionType([f.Once, f.Token])));
+        Assert.False(LocalLifetimes.IsScoped(new FlowGraphs(), new UnionType([f.Once, f.Token])));
+        Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), new UnionType([f.Shared, f.Void])));
+        Assert.False(LocalLifetimes.IsScoped(new FlowGraphs(), new UnionType([f.Shared, f.Void])));
     }
 
     [Fact]

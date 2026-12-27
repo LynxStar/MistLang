@@ -1,8 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -126,7 +124,7 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocation(AssignmentExpression assignment)
     {
         return RebindsCapturedStorage(assignment.Target) || ConstructionLowering.Carries(TypeNameEmitter.Closed(assignment.Target.Type)) || MayWriteConstructedContents(assignment.Target)
-            || OwnedTypes.IsOwnedValue(assignment.Target.Type, FlowGraphs.Shared.Clones);
+            || OwnedTypes.IsOwnedValue(assignment.Target.Type, EmissionFlow.Graphs.Clones);
     }
 
     private static bool EmitPlaceStore(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

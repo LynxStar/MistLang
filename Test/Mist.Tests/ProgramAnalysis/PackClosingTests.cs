@@ -36,7 +36,7 @@ public sealed class PackClosingTests
         var domain = HandBuiltModel.Class("TypePack");
         var refusedAt = HandBuiltModel.Node(refusedFirst ? 10 : 20);
         var admittedAt = HandBuiltModel.Node(refusedFirst ? 20 : 10);
-        var closings = new DeclarationClosings(new ClosingDependencies([use]), interner).Reach(
+        var closings = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies([use]), interner).Reach(
             [seedAt(ordinary, admittedAt), seedAt(resource, refusedAt), seedAt(resource, HandBuiltModel.Node(30))]);
 
         var finding = Assert.Single(ClosedContainment.FindViolations(closings, interner));
@@ -69,7 +69,7 @@ public sealed class PackClosingTests
         var domain = HandBuiltModel.Class("TypePack");
         var refusedAt = HandBuiltModel.Node(refusedFirst ? 10 : 20);
         var admittedAt = HandBuiltModel.Node(refusedFirst ? 20 : 10);
-        var closings = new DeclarationClosings(new ClosingDependencies([use]), interner).Reach(
+        var closings = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies([use]), interner).Reach(
             [seedAt(ordinary, owned, admittedAt), seedAt(owned, ordinary, refusedAt), seedAt(owned, ordinary, HandBuiltModel.Node(30))]);
 
         var finding = Assert.Single(OwnedFieldTypes.ClosedCompositeRefusals(closings, new CloneDerivation([])));
@@ -102,7 +102,7 @@ public sealed class PackClosingTests
         var at = HandBuiltModel.Node(20);
         var argument = interner.LiftPack(domain, new TypePackValue([ordinary, ordinary, resource]));
         var seed = new CallableUse(new MemberClosing(scope, TypeSubstitution.ForMethod(method, [argument]), at));
-        var closings = new DeclarationClosings(new ClosingDependencies([use, recursive]), interner).Reach([seed]);
+        var closings = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies([use, recursive]), interner).Reach([seed]);
 
         var finding = Assert.Single(ClosedContainment.FindViolations(closings, interner));
 

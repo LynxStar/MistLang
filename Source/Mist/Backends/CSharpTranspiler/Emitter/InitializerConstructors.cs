@@ -1,6 +1,5 @@
 using System.Reflection;
 using Microsoft.CodeAnalysis.CSharp;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts;

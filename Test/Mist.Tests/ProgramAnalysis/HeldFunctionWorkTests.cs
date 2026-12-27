@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Handling;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -48,7 +49,7 @@ public sealed class HeldFunctionWorkTests
         var asked = 0;
         var member = new Method("Read", f.Void, [given.Parameter!], default) { DeclaringType = f.Host, Body = Block([.. handed]) };
 
-        _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
+        _ = new HeldValues(new FlowGraphs(), [member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
 
         Assert.InRange(asked, count, 40 * count);
 
@@ -82,7 +83,7 @@ public sealed class HeldFunctionWorkTests
             Body = Block([.. functions.Select(function => new LocalFunctionStatement(function, [])), Do(Calling(functions[0], changing()))]),
         };
 
-        _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
+        _ = new HeldValues(new FlowGraphs(), [member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
 
         Assert.InRange(asked, Functions, 20_000);
 
@@ -134,7 +135,7 @@ public sealed class HeldFunctionWorkTests
             Body = Block([.. own.Select(local => Let(local, new LambdaExpression(Node(), [], null, Block(), isStatic: false, runs))), .. functions.Select(function => new LocalFunctionStatement(function, [])), Do(Calling(functions[0]))]),
         };
 
-        _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
+        _ = new HeldValues(new FlowGraphs(), [member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
 
         Assert.InRange(asked, count, 400 * count);
 
@@ -170,7 +171,7 @@ public sealed class HeldFunctionWorkTests
             Body = Block([.. functions.Select(function => new LocalFunctionStatement(function, [])), Do(Calling(functions[0]))]),
         };
 
-        _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
+        _ = new HeldValues(new FlowGraphs(), [member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
 
         return (calls, asked);
 

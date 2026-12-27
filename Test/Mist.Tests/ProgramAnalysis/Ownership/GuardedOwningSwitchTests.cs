@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -304,7 +305,7 @@ public sealed class GuardedOwningSwitchTests
     {
         var view = u.View(body);
 
-        return BodyCheck.Check(new CheckedBody(body, [body], Holder.Owner) { Body = body, Parameters = [.. parameters] }, view.Signatures, view.Clones);
+        return BodyCheck.Check(new FlowGraphs(), new CheckedBody(body, [body], Holder.Owner) { Body = body, Parameters = [.. parameters] }, view.Signatures, view.Clones);
     }
 
     private Expression Value(string source)

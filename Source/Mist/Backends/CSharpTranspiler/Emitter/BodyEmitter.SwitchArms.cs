@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -36,7 +35,7 @@ internal static partial class BodyEmitter
     private static void EndSelectedLeaves(SwitchExpression choice, SwitchArm arm, List<(string? Flag, string Release)> held, CSharpWriter writer)
     {
         var plan = LifetimeLowering.Active;
-        if(SwitchPreparesScrutinee(choice) && plan.BindingAt(arm) is null && PatternBindings.BindsScrutinee(arm)
+        if(SwitchPreparesScrutinee(choice) && plan.BindingAt(arm) is null && PatternBindings.BindsScrutinee(EmissionFlow.Graphs, arm)
             && !PatternBindings.TestsSwitchResultAfter(choice, arm))
         {
             CompleteArmReleases([.. held, .. LentLeafReleases(choice)], writer);
@@ -68,7 +67,7 @@ internal static partial class BodyEmitter
 
     private static void EmitEndingUnyieldedLeaves(SwitchExpression choice, SwitchArm arm, Action<Action> emit, CSharpWriter writer)
     {
-        var ending = PatternBindings.YieldsOwnedBinding(arm) ? [] : LentLeafReleases(choice);
+        var ending = PatternBindings.YieldsOwnedBinding(EmissionFlow.Graphs.Clones, arm) ? [] : LentLeafReleases(choice);
         EmitWrapped([.. ending.Select(leaf => (leaf.Flag, $"{leaf.Flag} = false; {leaf.Release}"))], 0,
             () => emit(() => CompleteArmReleases(ending, writer)), writer);
     }

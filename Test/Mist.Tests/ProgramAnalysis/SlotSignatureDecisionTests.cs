@@ -62,7 +62,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = new Method("Add", Int, [new Parameter("value", thing, borrowed) { RetainedOwnership = declared }], default);
         var filler = new Method("Add", Int, [new Parameter("value", thing, borrowed) { RetainedOwnership = implemented }], default);
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, built.Interner));
     }
 
     [Theory]
@@ -83,7 +83,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = new Method("Add", Int, [input], default);
         var filler = new Method("Add", Int, [implementation], default);
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, built.Interner));
     }
 
     [Theory]
@@ -106,7 +106,7 @@ public sealed class SlotSignatureDecisionTests
         var filler = Declare(thing, "Use", Int, [], Passed("x", condition, ByRefDirection.None));
         filler.EnclosingConditions.Add(condition);
 
-        Assert.Equal(promised, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty.With(declared, implementing), TypeSubstitution.Empty, built.Interner));
+        Assert.Equal(promised, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty.With(declared, implementing), TypeSubstitution.Empty, built.Interner));
     }
 
     private IMistType Int => built.Type("Int32");
@@ -143,7 +143,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "Act", Int, [], Passed("x", Int, slotPassing));
         var filler = Declare(thing, "Act", Int, [], Passed("y", Int, fillerPassing));
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, built.Interner));
     }
 
     [Theory]
@@ -154,7 +154,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "Act", Int, [], new Parameter("x", Int, new ParameterModifier(false, false, slotTier)));
         var filler = Declare(thing, "Act", Int, [], new Parameter("x", Int, new ParameterModifier(false, false, fillerTier)));
 
-        Assert.True(SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+        Assert.True(SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, built.Interner));
     }
 
     [Theory]
@@ -167,7 +167,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "Get", Int, [], modifiers: DeclarationFragments.Public with { IsRef = slotRef });
         var filler = Declare(thing, "Get", Int, [], modifiers: DeclarationFragments.Public with { IsRef = fillerRef });
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, built.Interner));
     }
 
     [Theory]
@@ -192,7 +192,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "Identity", Spelled(slotReturns, t), [t], new Parameter("x", Spelled(slotTakes, t)));
         var filler = Declare(thing, "Identity", Spelled(fillerReturns, u), [u], new Parameter("x", Spelled(fillerTakes, u)));
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, built.Interner));
     }
 
     [Theory]
@@ -205,7 +205,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "First", a, [a, b], new Parameter("a", a), new Parameter("b", b));
         var filler = Declare(thing, "First", returned == 0 ? x : y, [x, y], new Parameter("a", x), new Parameter("b", y));
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, built.Interner));
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "Make", t, [t]);
         var filler = Declare(thing, "Make", Int, []);
 
-        Assert.False(SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+        Assert.False(SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, built.Interner));
     }
 
     [Theory]
@@ -227,7 +227,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "Get", t, []);
         var filler = Declare(thing, "Get", built.Type(filled), []);
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.ForParameters([t], [Int]), built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.ForParameters([t], [Int]), built.Interner));
     }
 
     [Theory]
@@ -240,7 +240,7 @@ public sealed class SlotSignatureDecisionTests
         var filler = Declare(thing, "Get", held, []);
         var throughBase = TypeSubstitution.ForParameters([held], [built.Type(baseArgument)]);
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, throughBase, built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.Empty, throughBase, built.Interner));
     }
 
     [Theory]
@@ -253,7 +253,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "Get", abstractParameter, []);
         var filler = Declare(thing, "Get", returnsTheOther ? u : t, []);
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.ForParameters([abstractParameter], [t]), built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.ForParameters([abstractParameter], [t]), built.Interner));
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed class SlotSignatureDecisionTests
         var slot = Declare(shape, "Take", Spelled(slotSpelling, element), [], new Parameter("x", Spelled(slotSpelling, element)));
         var filler = Declare(thing, "Take", Filled(fillerSpelling), [], new Parameter("x", Filled(fillerSpelling)));
 
-        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.ForParameters([element], [Text]), built.Interner));
+        Assert.Equal(answers, SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.ForParameters([element], [Text]), built.Interner));
     }
 
     [Fact]
@@ -294,8 +294,8 @@ public sealed class SlotSignatureDecisionTests
         var filler = Declare(thing, "Echo", u, [u], new Parameter("value", u), new Parameter("tag", Text));
         var crossed = Declare(thing, "Echo", u, [u], new Parameter("value", Text), new Parameter("tag", u));
 
-        Assert.True(SlotSignatures.Answers(slot, filler, TypeSubstitution.ForParameters([element], [Text]), built.Interner));
-        Assert.False(SlotSignatures.Answers(slot, crossed, TypeSubstitution.ForParameters([element], [Text]), built.Interner));
+        Assert.True(SlotSignatures.Answers(CloneDerivation.Empty, slot, filler, TypeSubstitution.ForParameters([element], [Text]), built.Interner));
+        Assert.False(SlotSignatures.Answers(CloneDerivation.Empty, slot, crossed, TypeSubstitution.ForParameters([element], [Text]), built.Interner));
     }
 
     [Theory]

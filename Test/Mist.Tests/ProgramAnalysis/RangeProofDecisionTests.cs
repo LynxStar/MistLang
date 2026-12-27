@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -14,7 +15,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class RangeProofDecisionTests
 {
     private readonly HandBuiltRefinements h = new();
-    private readonly LiftedReturns lifted = new();
+    private readonly LiftedReturns lifted = new(new FlowGraphs());
     private readonly FactReading reader;
     private readonly LocalReferenceExpression numbers;
     private readonly LocalReferenceExpression window;

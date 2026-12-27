@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -59,7 +58,7 @@ internal static class ConstructorInitializers
             Modifiers: { IsStatic: false, IsIntrinsic: false, IsReadonly: false },
         }
             && (OptionalUnion.InnerType(field.Type) is not null || TypeNameEmitter.IsReferenceKind(field.Type))
-            && LocalLifetimes.IsRelevant(field.Type)
+            && LocalLifetimes.IsRelevant(EmissionFlow.Graphs, field.Type)
             ? $"{ConstructionLowering.FieldName(field)}ǀinit" : null;
     }
 

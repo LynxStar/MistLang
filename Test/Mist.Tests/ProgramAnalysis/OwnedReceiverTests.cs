@@ -39,7 +39,7 @@ public sealed class OwnedReceiverTests
             _ => Member(HandBuiltModel.Block()),
         };
 
-        Assert.Equal(owns, OwnedReceivers.Of(method) is not null);
+        Assert.Equal(owns, OwnedReceivers.Of(new FlowGraphs(), method) is not null);
     }
 
     [Theory]
@@ -68,10 +68,10 @@ public sealed class OwnedReceiverTests
             "taken by a local function" => HandBuiltModel.Block(new LocalFunctionStatement(taken, [])),
             _ => HandBuiltModel.Block(Run(f.Call(f.Risky))),
         });
-        var plan = LocalLifetimes.Plan(method.Body!, method);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), method.Body!, method);
 
-        Assert.Equal(release, plan.ReleaseOf(OwnedReceivers.Of(method)!.Value.Owner).ToString());
-        Assert.Equal(release != "None", PurityJudge.ExitDrops(method.Body!, method).Any(exit => exit.Name == "this"));
+        Assert.Equal(release, plan.ReleaseOf(OwnedReceivers.Of(new FlowGraphs(), method)!.Value.Owner).ToString());
+        Assert.Equal(release != "None", PurityJudge.ExitDrops(new FlowGraphs(), method.Body!, method).Any(exit => exit.Name == "this"));
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class OwnedReceiverTests
         var later = f.Call(f.Risky);
         var consume = Member(HandBuiltModel.Block(), parameters: new Parameter("n", f.Int32));
         var body = HandBuiltModel.Block(Run(Calls(consume, made, later)));
-        var plan = LocalLifetimes.Plan(body);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
         using var active = LifetimeLowering.Enter(plan);
 
         var emitted = Emitted(body);
@@ -117,7 +117,7 @@ public sealed class OwnedReceiverTests
         var named = f.Local("named");
         var consume = Member(HandBuiltModel.Block(), parameters: new Parameter("n", f.Int32));
         Expression argument = mayFail ? f.Call(f.Risky) : HandBuiltModel.Literal(f.Int32, 1);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(named, f.New(1)), Run(Calls(consume, Ref(named), argument))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(named, f.New(1)), Run(Calls(consume, Ref(named), argument))));
 
         Assert.Equal(release, plan.ReleaseOf(named).ToString());
     }
@@ -133,9 +133,9 @@ public sealed class OwnedReceiverTests
         var consume = Member(HandBuiltModel.Block(), parameters: new Parameter("n", f.Int32));
         Expression argument = mayFail ? f.Call(f.Risky) : HandBuiltModel.Literal(f.Int32, 1);
         var call = Calls(consume, f.Selected("switch", first, second), argument);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(call)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(call)));
 
-        Assert.Equal(mayFail ? [first, second] : [], HeldOperands.Of(call));
+        Assert.Equal(mayFail ? [first, second] : [], HeldOperands.Of(new FlowGraphs(), call));
         Assert.Equal((mayFail, mayFail), (plan.HoldsOperand(first), plan.HoldsOperand(second)));
         Assert.Equal(mayFail ? 2 : 0, plan.MarksAfter(argument, atArgument: true).Count);
     }
@@ -149,7 +149,7 @@ public sealed class OwnedReceiverTests
         var binding = f.Local("selected", ownership: OwnershipKind.Owned);
         var single = new SwitchExpression(HandBuiltModel.Node(), f.New(1),
             [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, binding), null, Ref(binding))], f.Token);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(role == "receiver" ? Calls(Member(HandBuiltModel.Block()), single) : f.Call(f.Take, single))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(role == "receiver" ? Calls(Member(HandBuiltModel.Block()), single) : f.Call(f.Take, single))));
 
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
     }

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -176,8 +177,8 @@ public sealed class PackedLayoutTests
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), component, "Change", method.ReturnType, member: new MethodGroupResult([method]));
         var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], method.ReturnType, method, []);
 
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
-        Assert.Equal(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, ReadonlyLocalReceivers.MutableCall(call, _ => false)!.Value.Diagnostic);
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => true));
+        Assert.Equal(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false)!.Value.Diagnostic);
     }
 
     [Fact]

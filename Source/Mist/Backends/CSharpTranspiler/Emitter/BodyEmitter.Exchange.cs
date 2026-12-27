@@ -165,7 +165,7 @@ internal static partial class BodyEmitter
             CompoundAssignmentExpression compound => compound.Target,
             _ => null,
         };
-        if(written is not null && !ReferenceEquals(written, constructorTarget) && ReplacementLifetimes.ConstructorStorage(written) is not null)
+        if(written is not null && !ReferenceEquals(written, constructorTarget) && ReplacementLifetimes.ConstructorStorage(EmissionFlow.Graphs, written) is not null)
         {
             var outer = constructorTarget;
             constructorTarget = written;
@@ -174,7 +174,7 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        if(constructorTarget is null || !ReferenceEquals(expression, constructorTarget) || ReplacementLifetimes.ConstructorStorage(expression) is not { } property)
+        if(constructorTarget is null || !ReferenceEquals(expression, constructorTarget) || ReplacementLifetimes.ConstructorStorage(EmissionFlow.Graphs, expression) is not { } property)
         {
             return false;
         }

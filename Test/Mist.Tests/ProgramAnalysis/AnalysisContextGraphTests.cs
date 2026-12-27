@@ -19,7 +19,7 @@ public sealed class AnalysisContextGraphTests
     public void AnalyzerContextsInDifferentScopesBuildEachRootOnce()
     {
         var built = new List<object>();
-        var graphs = new FlowGraphs((root, introducer, introduced) =>
+        var graphs = new FlowGraphs(build: (root, introducer, introduced) =>
         {
             built.Add(root);
             return FlowGraphBuilder.Build(root, introducer, introduced, null);
@@ -39,22 +39,23 @@ public sealed class AnalysisContextGraphTests
     }
 
     [Fact]
-    public void DefaultContextsShareTheirGraphsWithStandaloneConsumers()
+    public void ContextsShareTheGraphValueTheyAreGiven()
     {
         var model = new HandBuiltModel();
         var body = HandBuiltModel.Block();
-        var first = model.Context(new DefiniteAssignmentAnalyzer(), new DiagnosticBag(), body);
-        var second = model.Context(new RefinementAnalyzer(), new DiagnosticBag(), body);
+        var graphs = new FlowGraphs();
+        var first = model.Context(new DefiniteAssignmentAnalyzer(), new DiagnosticBag(), body, graphs: graphs);
+        var second = model.Context(new RefinementAnalyzer(), new DiagnosticBag(), body, graphs: graphs);
 
         Assert.Same(first.GraphOf(body), second.GraphOf(body));
-        Assert.Same(first.GraphOf(body), FlowGraphs.Shared.GraphOf(body));
+        Assert.Same(first.GraphOf(body), graphs.GraphOf(body));
     }
 
     [Fact]
-    public void ConsumersHandedOnlyABodyReadTheGraphOfTheCompileTheyRunIn()
+    public void ConsumersUseTheGraphsTheyAreGiven()
     {
         var built = new List<object>();
-        var graphs = new FlowGraphs((root, introducer, introduced) =>
+        var graphs = new FlowGraphs(build: (root, introducer, introduced) =>
         {
             built.Add(root);
             return FlowGraphBuilder.Build(root, introducer, introduced, null);
@@ -66,53 +67,39 @@ public sealed class AnalysisContextGraphTests
         var lifted = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(integer, 1), integer));
         var method = new Method("Lifted", integer, [], default) { Body = lifted };
 
-        using(FlowGraphs.Enter(graphs))
-        {
-            Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(body).ReleaseOf(source));
-            Assert.Equal([body], built);
-            var ownership = f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), body);
-            var results = OwnershipResults.Of(ownership);
-            Assert.Equal(Holder.Owner, results.TierOf(source));
-            _ = new LiftedReturns().Of(method);
-            Assert.Equal([body, lifted], built);
+        Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(graphs, body).ReleaseOf(source));
+        Assert.Equal([body], built);
+        var ownership = f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), body, graphs: graphs);
+        var results = OwnershipResults.Of(ownership);
+        Assert.Equal(Holder.Owner, results.TierOf(source));
+        _ = new LiftedReturns(graphs).Of(method);
+        Assert.Equal([body, lifted], built);
 
-            var context = f.Model.Context(new DefiniteAssignmentAnalyzer(), new DiagnosticBag(), body);
-            Assert.Same(graphs.GraphOf(body), context.GraphOf(body));
-            Assert.Same(graphs.GraphOf(lifted), context.GraphOf(lifted));
-        }
+        var context = f.Model.Context(new DefiniteAssignmentAnalyzer(), new DiagnosticBag(), body, graphs: graphs);
+        Assert.Same(graphs.GraphOf(body), context.GraphOf(body));
+        Assert.Same(graphs.GraphOf(lifted), context.GraphOf(lifted));
 
         Assert.Equal([body, lifted], built);
-        Assert.NotSame(graphs, FlowGraphs.Shared);
+        Assert.NotSame(graphs, f.Model.Context(new DefiniteAssignmentAnalyzer(), new DiagnosticBag(), body).Graphs);
     }
 
     [Fact]
-    public void AnalysisAndEmissionOfOneModelEnterTheSameGraphs()
+    public void SharingOneGraphValueKeepsItsGraphsAcrossReads()
     {
         var model = new HandBuiltModel();
         var other = new HandBuiltModel();
         var body = HandBuiltModel.Block();
-        FlowGraph analysed;
+        var graphs = new FlowGraphs(model.Model);
+        var unrelated = new FlowGraphs(other.Model);
+        var analysed = graphs.GraphOf(body);
 
-        using(FlowGraphs.Enter(model.Model))
-        {
-            analysed = FlowGraphs.Shared.GraphOf(body);
-        }
-
-        using(FlowGraphs.Enter(model.Model))
-        {
-            Assert.Same(analysed, FlowGraphs.Shared.GraphOf(body));
-
-            using(FlowGraphs.Enter(other.Model))
-            {
-                Assert.NotSame(analysed, FlowGraphs.Shared.GraphOf(body));
-            }
-
-            Assert.Same(analysed, FlowGraphs.Shared.GraphOf(body));
-        }
+        Assert.Same(analysed, graphs.GraphOf(body));
+        Assert.NotSame(analysed, unrelated.GraphOf(body));
+        Assert.Same(analysed, graphs.GraphOf(body));
     }
 
     [Fact]
-    public void AnEnteredCompileResolvesASourceBodyToItsMember()
+    public void ACompilesGraphsResolveASourceBodyToItsMember()
     {
         var model = new HandBuiltModel();
         var assembly = model.Model.AddSelfAssembly("Probe", isLibrary: false);
@@ -121,10 +108,10 @@ public sealed class AnalysisContextGraphTests
         assembly.CompilationUnits.Add(new CompilationUnit { SourcePath = "probe.mist", HasTopLevelStatements = true, TopLevelMethod = method });
         var loose = new FlowGraphs();
 
-        using var scope = FlowGraphs.Enter(model.Model);
+        var graphs = new FlowGraphs(model.Model);
 
-        Assert.Same(method, FlowGraphs.Shared.MemberOf(body));
-        Assert.Null(FlowGraphs.Shared.MemberOf(HandBuiltModel.Block()));
+        Assert.Same(method, graphs.MemberOf(body));
+        Assert.Null(graphs.MemberOf(HandBuiltModel.Block()));
         Assert.Null(loose.MemberOf(body));
     }
 

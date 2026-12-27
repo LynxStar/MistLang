@@ -123,7 +123,7 @@ public sealed class ReplacementStorageEmissionTests
         var assignment = new AssignmentExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(field), f.New(5, f.Shared), f.Shared);
         var drop = owner.MethodsList.Single();
         drop.Body!.Statements = [LifetimeFragments.Run(assignment)];
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Replace(assignment, field, Holding.Owned);
         using var active = LifetimeLowering.Enter(plan);
         using var construction = ConstructionLowering.Enter();

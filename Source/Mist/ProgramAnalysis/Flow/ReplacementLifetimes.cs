@@ -12,30 +12,30 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal static class ReplacementLifetimes
 {
-    public static bool Ends(IMistType type)
+    public static bool Ends(FlowGraphs flowGraphs, IMistType type)
     {
-        return LocalLifetimes.IsTracked(type) || LocalLifetimes.IsRelevant(type);
+        return LocalLifetimes.IsTracked(flowGraphs, type) || LocalLifetimes.IsRelevant(flowGraphs, type);
     }
 
-    public static bool IsStackOwner(IMistType type)
+    public static bool IsStackOwner(FlowGraphs flowGraphs, IMistType type)
     {
         return PurityJudge.DefinitionOf(type) is StructType { IsRef: true, IsIntrinsic: false }
-            && LocalLifetimes.IsRelevant(type);
+            && LocalLifetimes.IsRelevant(flowGraphs, type);
     }
 
-    public static bool Applies(AssignmentExpression assignment)
+    public static bool Applies(FlowGraphs flowGraphs, AssignmentExpression assignment)
     {
-        return !assignment.IsCoalescing && (Ends(assignment.Target.Type) || UsesLocationConstruction(assignment.Target))
+        return !assignment.IsCoalescing && (Ends(flowGraphs, assignment.Target.Type) || UsesLocationConstruction(flowGraphs, assignment.Target))
             && (assignment.Target is LocalReferenceExpression or FieldReferenceExpression
                 or MemberAccessExpression { Member: FieldResult }
-                || ConstructorStorage(assignment.Target) is not null
+                || ConstructorStorage(flowGraphs, assignment.Target) is not null
                 || (assignment.Target is InvocationExpression { Signature.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
-                    && (UsesLocationConstruction(assignment.Target) || IsStackOwner(assignment.Target.Type)))
-                || IsConstructionArrayElement(assignment.Target))
-            && (!UninitializedStaticValue(assignment.Target) || UsesConstructionState(assignment.Target));
+                    && (UsesLocationConstruction(flowGraphs, assignment.Target) || IsStackOwner(flowGraphs, assignment.Target.Type)))
+                || IsConstructionArrayElement(flowGraphs, assignment.Target))
+            && (!UninitializedStaticValue(assignment.Target) || UsesConstructionState(flowGraphs, assignment.Target));
     }
 
-    public static Property? ConstructorStorage(Expression target)
+    public static Property? ConstructorStorage(FlowGraphs flowGraphs, Expression target)
     {
         var property = target switch
         {
@@ -43,10 +43,10 @@ internal static class ReplacementLifetimes
             MemberAccessExpression { Member: PropertyResult found } => found.Property,
             _ => null,
         };
-        return property is not null && ReplacesInConstructors(property) ? property : null;
+        return property is not null && ReplacesInConstructors(flowGraphs, property) ? property : null;
     }
 
-    public static bool ReplacesInConstructors(Property property)
+    public static bool ReplacesInConstructors(FlowGraphs flowGraphs, Property property)
     {
         return property is
         {
@@ -56,32 +56,32 @@ internal static class ReplacementLifetimes
             Modifiers: { IsIntrinsic: false, IsRef: false },
             ProjectedParameter: null,
         }
-            && (LocalLifetimes.IsRelevant(property.Type) || TracksConstruction(property.Type) || HasRelevantParameter(property.Type));
+            && (LocalLifetimes.IsRelevant(flowGraphs, property.Type) || TracksConstruction(flowGraphs, property.Type) || HasRelevantParameter(property.Type));
     }
 
-    private static bool IsConstructionArrayElement(Expression target)
+    private static bool IsConstructionArrayElement(FlowGraphs flowGraphs, Expression target)
     {
         return target is IndexExpression { Indexer: null, Slice: null } index
             && Indexability.ArrayElement(OwnedTypes.Unwrapped(index.Receiver.Type)) is not null
-            && TracksConstruction(index.Type);
+            && TracksConstruction(flowGraphs, index.Type);
     }
 
-    public static bool UsesConstructionState(Expression target)
+    public static bool UsesConstructionState(FlowGraphs flowGraphs, Expression target)
     {
-        return FieldOf(target) is { Modifiers.IsStatic: true } && UsesLocationConstruction(target);
+        return FieldOf(target) is { Modifiers.IsStatic: true } && UsesLocationConstruction(flowGraphs, target);
     }
 
-    public static bool UsesLocationConstruction(Expression target)
+    public static bool UsesLocationConstruction(FlowGraphs flowGraphs, Expression target)
     {
-        return TracksConstruction(target.Type) || HasRelevantParameter(target.Type);
+        return TracksConstruction(flowGraphs, target.Type) || HasRelevantParameter(target.Type);
     }
 
-    public static bool TracksConstruction(IMistType type)
+    public static bool TracksConstruction(FlowGraphs flowGraphs, IMistType type)
     {
         return UnionMembers.Of(type) is { } members
-            ? !LocalLifetimes.IsTracked(type) && members.Any(TracksConstruction)
+            ? !LocalLifetimes.IsTracked(flowGraphs, type) && members.Any(type => TracksConstruction(flowGraphs, type))
             : PurityJudge.DefinitionOf(type) is StructType { IsIntrinsic: false, IsRef: false }
-                && LocalLifetimes.IsRelevant(type);
+                && LocalLifetimes.IsRelevant(flowGraphs, type);
     }
 
     private static bool UninitializedStaticValue(Expression target)

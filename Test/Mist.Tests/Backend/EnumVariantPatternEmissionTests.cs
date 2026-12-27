@@ -374,7 +374,7 @@ public sealed class EnumVariantPatternEmissionTests
         var list = new ListPattern(node, [new ListPatternElement(Variant("South"), false, direction)], sequence);
         var property = new PropertyPattern(node, resource, [new PropertySubpattern(node, steps.Name, list, sequence, new FieldResult(steps, resource, []))]);
         var choice = new SwitchExpression(node, subject, [first, new SwitchArm(node, property, null, Number(1))], built.Type("Int32"));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(named, binding, subject, first, first)));
 
         using var active = LifetimeLowering.Enter(plan);

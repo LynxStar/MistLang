@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -534,7 +535,7 @@ internal sealed partial class StructuredContextFragments
 
         analyzer.Analyze(new AnalysisContext(
             model.Model, scope, nodes, roots, assignments, new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" },
-            diagnostics, analyzer.Id, CloneConversionRefusals.None, program: new AnalysisScope(types, bodies, extensions, [])));
+            diagnostics, analyzer.Id, CloneConversionRefusals.None, new FlowGraphs(), program: new AnalysisScope(types, bodies, extensions, [])));
 
         return diagnostics.ToImmutableArray();
     }

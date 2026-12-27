@@ -14,24 +14,24 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal static class FreshReceivers
 {
-    public static IEnumerable<Expression> In(Statement statement)
+    public static IEnumerable<Expression> In(FlowGraphs flowGraphs, Statement statement)
     {
         return statement switch
         {
             WhileStatement => [],
-            ForStatement loop => loop.Initializer is { } initializer ? In(initializer) : [],
-            _ => Within(statement),
+            ForStatement loop => loop.Initializer is { } initializer ? In(flowGraphs, initializer) : [],
+            _ => Within(flowGraphs, statement),
         };
     }
 
-    public static IEnumerable<Expression> Within(object root)
+    public static IEnumerable<Expression> Within(FlowGraphs flowGraphs, object root)
     {
         var found = new List<Expression>();
-        Collect(root, found);
+        Collect(flowGraphs, root, found);
         return found.Distinct<Expression>(ReferenceEqualityComparer.Instance);
     }
 
-    public static IEnumerable<Expression> At(object node)
+    public static IEnumerable<Expression> At(FlowGraphs flowGraphs, object node)
     {
         var receiver = node switch
         {
@@ -40,14 +40,14 @@ internal static class FreshReceivers
             FunctionReferenceExpression function => function.Receiver,
             MethodGroupExpression group => group.Receiver,
             ExtensionPropertyAccessExpression property => property.Receiver,
-            CloneExpression copy when FlowGraphs.Shared.Check()?.RunsClone(copy) == true => copy.Source,
+            CloneExpression copy when flowGraphs.Check()?.RunsClone(copy) == true => copy.Source,
             _ => null,
         };
 
-        return (receiver is null ? [] : Fresh(receiver)).Concat(PassedTasks.StartedFor(node).Select(passed => passed.Argument));
+        return (receiver is null ? [] : Fresh(flowGraphs, receiver)).Concat(PassedTasks.StartedFor(flowGraphs, node).Select(passed => passed.Argument));
     }
 
-    private static void Collect(object node, List<Expression> found)
+    private static void Collect(FlowGraphs flowGraphs, object node, List<Expression> found)
     {
         if(node is Block or LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true })
         {
@@ -57,16 +57,16 @@ internal static class FreshReceivers
         var made = node is IndexExpression element ? element.Receiver : null;
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            Collect(child, found);
+            Collect(flowGraphs, child, found);
             if(ReferenceEquals(child, made))
             {
-                found.AddRange(At(node));
+                found.AddRange(At(flowGraphs, node));
             }
         }
 
         if(made is null)
         {
-            found.AddRange(At(node));
+            found.AddRange(At(flowGraphs, node));
         }
     }
 
@@ -75,23 +75,23 @@ internal static class FreshReceivers
         return ReferenceEquals(access.Node, access.Receiver.Node) && ResultPatterns.Matched(access) is not null;
     }
 
-    private static IEnumerable<Expression> Fresh(Expression value)
+    private static IEnumerable<Expression> Fresh(FlowGraphs flowGraphs, Expression value)
     {
         var made = Operands.Unwrapped(value);
         return made switch
         {
-            SwitchExpression or CoalesceExpression => Operands.Selected(made).SelectMany(Fresh),
-            ResultConstructionExpression construction => Fresh(construction.Payload),
-            ResultIdentityExpression identity => Fresh(identity.Operand),
-            ResultPropagationExpression propagation when !HeldOperands.IsFreshElement(propagation) => Fresh(propagation.Operand),
-            _ when LocalLifetimes.IsRelevant(made.Type) => IsMade(made) ? [made] : [],
-            _ => LocalLifetimes.IsRelevant(value.Type) && IsMade(made) ? [value] : [],
+            SwitchExpression or CoalesceExpression => Operands.Selected(made).SelectMany(value => Fresh(flowGraphs, value)),
+            ResultConstructionExpression construction => Fresh(flowGraphs, construction.Payload),
+            ResultIdentityExpression identity => Fresh(flowGraphs, identity.Operand),
+            ResultPropagationExpression propagation when !HeldOperands.IsFreshElement(flowGraphs, propagation) => Fresh(flowGraphs, propagation.Operand),
+            _ when LocalLifetimes.IsRelevant(flowGraphs, made.Type) => IsMade(flowGraphs, made) ? [made] : [],
+            _ => LocalLifetimes.IsRelevant(flowGraphs, value.Type) && IsMade(flowGraphs, made) ? [value] : [],
         };
     }
 
-    private static bool IsMade(Expression value)
+    private static bool IsMade(FlowGraphs flowGraphs, Expression value)
     {
         return EndedValues.IsTemporary(value) || value is ArrayLiteralExpression or DefaultExpression or ReplaceExpression { DisplacesLoan: false }
-            || YieldedReads.Yields(value);
+            || YieldedReads.Yields(flowGraphs, value);
     }
 }

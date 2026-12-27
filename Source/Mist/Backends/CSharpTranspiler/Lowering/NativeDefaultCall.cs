@@ -26,7 +26,7 @@ internal static class NativeDefaultCall
 
         var start = OptionalUnion.InnerType(receiver) ?? receiver;
 
-        if(Definition(start) is not ConcreteType || ((spellsQualified || Definition(start) is StructType) && QualifiedAnswers.Call(start, selected) is [{ Qualified: true }]))
+        if(Definition(start) is not ConcreteType || ((spellsQualified || Definition(start) is StructType) && QualifiedAnswers.Call(EmissionFlow.Graphs.Clones, start, selected) is [{ Qualified: true }]))
         {
             return null;
         }

@@ -127,7 +127,7 @@ public sealed partial class StructLeaseEmissionTests
         structure.MethodsList.Add(new Method("Probe", field.Type, [parameter], Public with { IsStatic = true, IsAsync = true }) { Body = body, DeclaringType = structure });
 
         using var demand = CloneDemand.Enter(model.Model, tiers: tiers);
-        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
+        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
         var (code, diagnostics) = Emit(body, tiers);
 
         Assert.Empty(diagnostics);
@@ -229,7 +229,7 @@ public sealed partial class StructLeaseEmissionTests
         };
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, source), EmitAwait(), Return(Access(Ref(lease), IntegerField(structure))));
         var tiers = Tiers(lease, Holder.Borrowed);
-        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
+        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
         var (_, diagnostics) = Emit(body, tiers);
 
         AssertLeaseReason(diagnostics, LenderReason);
@@ -453,7 +453,7 @@ public sealed partial class StructLeaseEmissionTests
         var nested = new Method("Read", field.Type, [], default) { Body = HandBuiltModel.Block(Return(Access(Ref(lease), field))) };
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, Ref(lender)), EmitAwait(), new LocalFunctionStatement(nested, []));
         var tiers = Tiers(lease, Holder.Borrowed);
-        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
+        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
         var (_, diagnostics) = Emit(body, tiers);
 
         AssertLeaseReason(diagnostics, "it is used inside a nested callable or async lift");

@@ -48,7 +48,7 @@ public sealed class ResultFlowTests
         var declaration = new LocalDeclarationStatement(payload, Literal(resource));
         var wrapped = new ResultConstructionExpression(Node(), new LocalReferenceExpression(Node(), payload), (ConstructedType)result.Type, ProgramModel.Construction.Binding.ResultCase.Success);
         var destination = new LocalDeclarationStatement(result, wrapped);
-        var plan = LocalLifetimes.Plan(Block(declaration, destination));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), Block(declaration, destination));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(payload));
         Assert.Contains(plan.MarksAfter(wrapped), mark => ReferenceEquals(mark.Owner, payload) && !mark.Owned);
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(result));
@@ -68,7 +68,7 @@ public sealed class ResultFlowTests
 
         var body = Block(new LocalDeclarationStatement(result, Literal(type)), taken, new ReturnStatement(wrapped, type));
 
-        Assert.Empty(PurityJudge.ExitDropEffects(body, member: null));
+        Assert.Empty(PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null));
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class ResultFlowTests
         var made = Literal(type);
         var last = returned ? new ReturnStatement(new LocalReferenceExpression(Node(), result), type) : new ReturnStatement(null, null);
 
-        var exits = PurityJudge.ExitDrops(Block(new LocalDeclarationStatement(result, made), last), member: null);
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), Block(new LocalDeclarationStatement(result, made), last), member: null);
 
         Assert.Equal(returned ? [] : [("result", drop, made.Node)], exits.Select(exit => (exit.Name, exit.Drop, exit.At)));
     }
@@ -112,7 +112,7 @@ public sealed class ResultFlowTests
             _ => new ExpressionStatement(payload),
         };
 
-        var exits = PurityJudge.ExitDrops(Block(used), member: null);
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), Block(used), member: null);
 
         Assert.Equal(expected is null ? [] : [(expected, drop)], exits.Select(exit => (exit.Name, exit.Drop)));
 
@@ -175,7 +175,7 @@ public sealed class ResultFlowTests
         };
         var take = Static(resource, "Take", shapes.Void, [Owned(resource), .. operands.Select((_, i) => new Parameter($"n{i}", shapes.Integer))]);
 
-        var exits = PurityJudge.ExitDrops(Block(new ExpressionStatement(Calls(take, [payload, .. operands]))), member: null);
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), Block(new ExpressionStatement(Calls(take, [payload, .. operands]))), member: null);
 
         Assert.Equal(ends ? [("propagated result", drop)] : [], exits.Select(exit => (exit.Name, exit.Drop)));
     }
@@ -235,7 +235,7 @@ public sealed class ResultFlowTests
         var tested = new IsPatternExpression(
             Node(), new LocalReferenceExpression(Node(), local), new ComparisonPattern(Node(), shapes.Integer, ComparisonKind.GreaterThanOrEqual, Literal(shapes.Integer, 0L)), shapes.Boolean);
 
-        var exits = PurityJudge.ExitDrops(later.Contains("tested", StringComparison.Ordinal) ? Block(new IfStatement(tested, body, null)) : body, member: null);
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), later.Contains("tested", StringComparison.Ordinal) ? Block(new IfStatement(tested, body, null)) : body, member: null);
 
         Assert.Equal(ends ? [("propagated result", drop)] : [], exits.Select(exit => (exit.Name, exit.Drop)));
     }
@@ -272,7 +272,7 @@ public sealed class ResultFlowTests
             _ => new NewExpression(Node(), box, [], constructor, [count, holding], []),
         };
 
-        var exits = PurityJudge.ExitDrops(Block(new ExpressionStatement(creation)), member: null);
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), Block(new ExpressionStatement(creation)), member: null);
 
         Assert.Equal(ends ? [("propagated result", drop)] : [], exits.Select(exit => (exit.Name, exit.Drop)));
     }
@@ -287,7 +287,7 @@ public sealed class ResultFlowTests
         var call = new InvocationExpression(
             Node(), new MemberAccessExpression(Node(), receiver, "Take", shapes.Void, member: new MethodGroupResult([take])), [payload], shapes.Void, take, [resource]);
 
-        Assert.Empty(PurityJudge.ExitDrops(Block(new ExpressionStatement(call)), member: null));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), Block(new ExpressionStatement(call)), member: null));
     }
 
     private (ClassType Resource, Method Drop, ResultPropagationExpression Payload) LinearPayload()
@@ -385,7 +385,7 @@ public sealed class ResultFlowTests
         var returned = new LocalReferenceExpression(Node(), payload);
         var conditional = new IfStatement(shapes.Matches(source, resource, payload),
             Block(new ReturnStatement(returned, resource)), null);
-        var plan = LocalLifetimes.Plan(Block(conditional));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), Block(conditional));
         Assert.True(plan.Covers(source));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(source));
         Assert.Contains(plan.MarksAfter(returned), mark => ReferenceEquals(mark.Owner, source) && !mark.Owned);

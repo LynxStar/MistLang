@@ -327,13 +327,13 @@ public sealed class StoredRangeDecisionTests
         var graph = FlowGraphBuilder.Build(body);
 
         return FlowSolution<FactState>.Solve(
-            graph, new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+            graph, new FactFlow(new FlowGraphs(), BodyHolders.Of(body), new LiftedReturns(new FlowGraphs())), FactFlow.Nothing);
     }
 
     private static ImmutableArray<Diagnostic> Findings(ProgramModelClass model)
     {
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         return findings.ToImmutableArray();
     }
 }

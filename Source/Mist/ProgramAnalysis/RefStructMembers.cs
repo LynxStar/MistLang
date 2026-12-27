@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -42,12 +43,12 @@ internal static class RefStructMembers
         }
     }
 
-    public static RefStructDefaults.Use? Boxed(IMistType receiver, object member, PropertyAccessor? accessor = null)
+    public static RefStructDefaults.Use? Boxed(CloneDerivation clones, IMistType receiver, object member, PropertyAccessor? accessor = null)
     {
-        return Boxed(receiver, member, accessor, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        return Boxed(clones, receiver, member, accessor, new HashSet<object>(ReferenceEqualityComparer.Instance));
     }
 
-    private static RefStructDefaults.Use? Boxed(IMistType receiver, object member, PropertyAccessor? accessor, HashSet<object> visited)
+    private static RefStructDefaults.Use? Boxed(CloneDerivation clones, IMistType receiver, object member, PropertyAccessor? accessor, HashSet<object> visited)
     {
         member = (member as Method)?.SourceDeclaration ?? member;
         if(Inherited(receiver, member) is not { } closing || !visited.Add(accessor ?? member))
@@ -66,18 +67,18 @@ internal static class RefStructMembers
 
         return nodes.Select(node => Taken(node, interner)).FirstOrDefault(taken => taken is not null) is { } boxed
             ? boxed with { Target = closing.Apply(boxed.Target, interner: null) }
-            : (member is Constructor constructor ? Chained(receiver, constructor, visited) : null)
-            ?? Uses(nodes).Where(use => use.IsOnSelf).Select(use => Boxed(receiver, use.Member, use.Accessor, visited) ?? Defaulted(receiver, use, visited))
+            : (member is Constructor constructor ? Chained(clones, receiver, constructor, visited) : null)
+            ?? Uses(nodes).Where(use => use.IsOnSelf).Select(use => Boxed(clones, receiver, use.Member, use.Accessor, visited) ?? Defaulted(clones, receiver, use, visited))
                 .FirstOrDefault(found => found is not null)
-            ?? Answering(receiver, nodes, visited);
+            ?? Answering(clones, receiver, nodes, visited);
     }
 
-    public static RefStructDefaults.Use? Chained(IMistType receiver, object constructor)
+    public static RefStructDefaults.Use? Chained(CloneDerivation clones, IMistType receiver, object constructor)
     {
-        return Chained(receiver, constructor, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        return Chained(clones, receiver, constructor, new HashSet<object>(ReferenceEqualityComparer.Instance));
     }
 
-    private static RefStructDefaults.Use? Chained(IMistType receiver, object constructor, HashSet<object> visited)
+    private static RefStructDefaults.Use? Chained(CloneDerivation clones, IMistType receiver, object constructor, HashSet<object> visited)
     {
         var chained = PurityJudge.ChainedOf(constructor);
         while(chained is ConcreteType)
@@ -85,18 +86,18 @@ internal static class RefStructMembers
             chained = PurityJudge.ChainedOf(chained);
         }
 
-        return chained is null ? null : Boxed(receiver, chained, null, visited);
+        return chained is null ? null : Boxed(clones, receiver, chained, null, visited);
     }
 
-    public static RefStructDefaults.Use? Answered(IMistType receiver, Use use)
+    public static RefStructDefaults.Use? Answered(CloneDerivation clones, IMistType receiver, Use use)
     {
-        return Answers(receiver, use).Select(answer => Boxed(receiver, answer.Member, answer.Accessor)).FirstOrDefault(found => found is not null);
+        return Answers(clones, receiver, use).Select(answer => Boxed(clones, receiver, answer.Member, answer.Accessor)).FirstOrDefault(found => found is not null);
     }
 
-    public static RefStructDefaults.Use? Answering(IMistType receiver, IReadOnlyList<object> nodes, HashSet<object> visited)
+    public static RefStructDefaults.Use? Answering(CloneDerivation clones, IMistType receiver, IReadOnlyList<object> nodes, HashSet<object> visited)
     {
-        return !HasBase(receiver) ? null : Uses(nodes).Where(use => use.IsOnSelf).SelectMany(use => Answers(receiver, use))
-            .Select(answer => Boxed(receiver, answer.Member, answer.Accessor, visited)).FirstOrDefault(found => found is not null);
+        return !HasBase(receiver) ? null : Uses(nodes).Where(use => use.IsOnSelf).SelectMany(use => Answers(clones, receiver, use))
+            .Select(answer => Boxed(clones, receiver, answer.Member, answer.Accessor, visited)).FirstOrDefault(found => found is not null);
     }
 
     public static bool HasBase(IMistType type)
@@ -104,11 +105,11 @@ internal static class RefStructMembers
         return RefStructs.Is(type) && ConformanceAnalyzer.ReceiverChain(type).Any(link => link.Type is StructType { IsRef: false });
     }
 
-    private static RefStructDefaults.Use? Defaulted(IMistType receiver, Use use, HashSet<object> visited)
+    private static RefStructDefaults.Use? Defaulted(CloneDerivation clones, IMistType receiver, Use use, HashSet<object> visited)
     {
         return use.Node is InvocationExpression call && QualifiedAnswers.SlotOwner(use.Member) is { } owner
             ? QualifiedAnswers.Reached(receiver).Where(each => ReferenceEquals(each.Abstract, owner))
-                .Select(each => RefStructDefaults.Called(receiver, each.Closing, call, visited)).FirstOrDefault(found => found is not null)
+                .Select(each => RefStructDefaults.Called(clones, receiver, each.Closing, call, visited)).FirstOrDefault(found => found is not null)
             : null;
     }
 
@@ -257,17 +258,17 @@ internal static class RefStructMembers
         }
     }
 
-    private static IEnumerable<(object Member, PropertyAccessor? Accessor)> Answers(IMistType receiver, Use use)
+    private static IEnumerable<(object Member, PropertyAccessor? Accessor)> Answers(CloneDerivation clones, IMistType receiver, Use use)
     {
         var fillers = ConformanceAnalyzer.Fillers(receiver).ToList();
         foreach(var (closing, contract, substitution, _) in QualifiedAnswers.Reached(receiver))
         {
             var answer = use.Member switch
             {
-                Method slot when ReferenceEquals(QualifiedAnswers.SlotOwner(slot), contract) => Answered(receiver, closing, slot)
-                    ?? ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, receiver)?.Member,
-                Property slot when ReferenceEquals(slot.DeclaringType, contract) => Answered(receiver, closing, slot)
-                    ?? ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null)?.Member,
+                Method slot when ReferenceEquals(QualifiedAnswers.SlotOwner(slot), contract) => Answered(clones, receiver, closing, slot)
+                    ?? ConformanceAnswers.Method(clones, slot, substitution, fillers, mappings: null, interner: null, receiver)?.Member,
+                Property slot when ReferenceEquals(slot.DeclaringType, contract) => Answered(clones, receiver, closing, slot)
+                    ?? ConformanceAnswers.Property(clones, slot, substitution, fillers, mappings: null, interner: null)?.Member,
                 Indexer slot when ReferenceEquals(slot.DeclaringType, contract) => ConformanceAnswers.Indexer(slot, substitution, fillers, interner: null),
                 _ => null,
             };
@@ -289,9 +290,9 @@ internal static class RefStructMembers
         }
     }
 
-    private static object? Answered(IMistType receiver, IMistType closing, object slot)
+    private static object? Answered(CloneDerivation clones, IMistType receiver, IMistType closing, object slot)
     {
-        return QualifiedAnswers.At(receiver, closing, slot) is { } found && (found.Qualified || found.Mapping is not null) ? found.Member : null;
+        return QualifiedAnswers.At(clones, receiver, closing, slot) is { } found && (found.Qualified || found.Mapping is not null) ? found.Member : null;
     }
 
     private static PropertyAccessor? Same(Use use, PropertyAccessor? getter, PropertyAccessor? setter)

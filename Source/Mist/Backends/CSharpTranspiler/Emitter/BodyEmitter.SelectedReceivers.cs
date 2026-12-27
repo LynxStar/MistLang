@@ -57,7 +57,7 @@ internal static partial class BodyEmitter
 
     private static bool LendsInPlace(InvocationExpression call)
     {
-        return call.Method is { } method && !AsyncPromotion.EmitsAsync(method) && !OwnedReceivers.Takes(call);
+        return call.Method is { } method && !AsyncPromotion.EmitsAsync(method) && !OwnedReceivers.Takes(EmissionFlow.Graphs, call);
     }
 
     private static bool SelectsLocation(Expression source)

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -15,33 +16,33 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class ValueWrites
 {
-    public static bool By(object? member)
+    public static bool By(FlowGraphs flowGraphs, object? member)
     {
-        return ValueBody.Entered(member) is { } body && Reaches(body);
+        return ValueBody.Entered(member) is { } body && Reaches(flowGraphs, body);
     }
 
-    public static bool ThroughParameter(Method? callee, int slot)
+    public static bool ThroughParameter(FlowGraphs flowGraphs, Method? callee, int slot)
     {
-        return ValueBody.Lent(callee, slot, isPlace: true) is not { } body || Reaches(body);
+        return ValueBody.Lent(callee, slot, isPlace: true) is not { } body || Reaches(flowGraphs, body);
     }
 
-    public static bool ThroughReference(object? root, Expression source)
+    public static bool ThroughReference(FlowGraphs flowGraphs, object? root, Expression source)
     {
-        return root is null || Reaches(new ValueBody(root, source, true));
+        return root is null || Reaches(flowGraphs, new ValueBody(root, source, true));
     }
 
     /// <summary>
     /// The nodes of <paramref name="root"/>, its nested functions included, that write the storage of a local declared in it.
     /// </summary>
-    public static IEnumerable<object> To(object root, LocalVariable local)
+    public static IEnumerable<object> To(FlowGraphs flowGraphs, object root, LocalVariable local)
     {
         var returned = new ReturnedNames();
-        var names = new ValueNames(new ValueBody(root, local, true), returned);
+        var names = new ValueNames(flowGraphs, new ValueBody(root, local, true), returned);
         return names.Nodes.Where(node => ValueNames.Stores(node).Any(names.IsPlace)
-            || Calls(node, names).Any(called => called is not { } next || Reaches(next, returned)));
+            || Calls(node, names).Any(called => called is not { } next || Reaches(flowGraphs, next, returned)));
     }
 
-    private static bool Reaches(ValueBody entry, ReturnedNames? known = null)
+    private static bool Reaches(FlowGraphs flowGraphs, ValueBody entry, ReturnedNames? known = null)
     {
         var returned = known ?? new ReturnedNames();
         var entered = new HashSet<ValueBody>();
@@ -54,7 +55,7 @@ internal static class ValueWrites
                 continue;
             }
 
-            var names = new ValueNames(body, returned);
+            var names = new ValueNames(flowGraphs, body, returned);
 
             foreach(var node in names.Nodes)
             {

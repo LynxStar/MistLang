@@ -12,6 +12,8 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal sealed partial class MemberWaits
 {
+    private readonly FlowGraphs flowGraphs;
+
     private sealed class Node
     {
         public bool Waiting { get; set; }
@@ -28,13 +30,14 @@ internal sealed partial class MemberWaits
     private readonly Queue<WaitMember> pending = new();
     private readonly Queue<Node> seeds = new();
 
-    private MemberWaits()
+    private MemberWaits(FlowGraphs flowGraphs)
     {
+        this.flowGraphs = flowGraphs;
     }
 
-    public static MemberWaits Analyze(IEnumerable<WaitMember> roots)
+    public static MemberWaits Analyze(FlowGraphs flowGraphs, IEnumerable<WaitMember> roots)
     {
-        var result = new MemberWaits();
+        var result = new MemberWaits(flowGraphs);
         foreach(var member in roots)
         {
             _ = result.Require(member);
@@ -122,7 +125,7 @@ internal sealed partial class MemberWaits
 
         if(member.Declaration is Constructor constructor)
         {
-            var content = new FlowContent(member.Closing);
+            var content = new FlowContent(flowGraphs.Clones, member.Closing);
             foreach(var run in content.Of(constructor).Runs)
             {
                 Follow(member, node, content, run);
@@ -169,8 +172,8 @@ internal sealed partial class MemberWaits
 
     private void ReadBody(WaitMember member, Node node, object root)
     {
-        var graph = FlowGraphs.Shared.GraphOf(root);
-        var content = new FlowContent(graph, member.Closing);
+        var graph = flowGraphs.GraphOf(root);
+        var content = new FlowContent(flowGraphs.Clones, graph, member.Closing);
         var steps = graph.ReachableBlocks().SelectMany(block => block.Steps).ToArray();
         // The shared graph inlines a lifted operand. Its execution belongs to the started work.
         var lifted = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -183,7 +186,7 @@ internal sealed partial class MemberWaits
         }
 
         var method = member.Declaration as Method;
-        var plan = LocalLifetimes.Plan(root, method?.Body == root ? method : null, method?.DeclaringType as ConcreteType, graph);
+        var plan = LocalLifetimes.Plan(flowGraphs, root, method?.Body == root ? method : null, method?.DeclaringType as ConcreteType, graph);
         if(method?.Body == root)
         {
             Entry(node, member, method, plan);

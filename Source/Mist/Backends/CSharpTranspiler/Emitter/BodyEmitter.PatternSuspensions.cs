@@ -17,7 +17,7 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        var graph = FlowGraphs.Shared.GraphOf(root);
+        var graph = EmissionFlow.Graphs.GraphOf(root);
         var deferred = DeferredAwaits(AsyncCallGraph.OwnNodes(root));
         var conflicts = PatternSuspensions.Conflicts(graph, LifetimeLowering.Active, LoweredAwait, deferred);
         var reported = false;

@@ -150,7 +150,7 @@ public sealed class PatternDecisionTests : ProgramModelProbe
         var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
         var findings = new DiagnosticBag();
 
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. findings.ToImmutableArray().Where(d => Ids.Contains(d.Number.Value))];
     }

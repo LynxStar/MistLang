@@ -1,8 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -21,7 +19,7 @@ internal static partial class BodyEmitter
             || !ConstructionLowering.TracksReceiver(method) || !TracksConstructionCall(invocation, method)
             || (!blockingAwaits && invocation.Arguments.Any(ContainsAwait))
             || !IsDirectLocation(receiver) || IsReadonlyReceiverElement(receiver)
-            || ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is not null)
+            || ReadonlyStorage.Of(receiver, member: null, EmissionFlow.Graphs.Clones) is not null)
         {
             return null;
         }

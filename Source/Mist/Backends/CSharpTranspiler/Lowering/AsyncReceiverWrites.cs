@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -54,7 +53,7 @@ internal static class AsyncReceiverWrites
                 }
 
                 return slot.Body is { } nested && Reached(receiver, through, slot.DeclaringType) is { Type: { } closing, Substitution: var substitution }
-                    && ConformanceAnswers.Method(slot, substitution, [.. ConformanceAnalyzer.Fillers(receiver)], mappings: null, interner: null, receiver)?.Member is null or { DeclaringType: AbstractType }
+                    && ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, [.. ConformanceAnalyzer.Fillers(receiver)], mappings: null, interner: null, receiver)?.Member is null or { DeclaringType: AbstractType }
                     && ThroughQualified(receiver, nested, closing, visited);
             });
     }
@@ -130,7 +129,7 @@ internal static class AsyncReceiverWrites
                     switch(node)
                     {
                         case LocalDeclarationStatement { Local: var local, Initializer: { } initial } when Location(initial)
-                            && (local.IsRef || (LocalTiers.Current.Located(local) && LocalTiers.Current.IsLoan(local))):
+                            && (local.IsRef || (EmissionFlow.Graphs.Tiers.Located(local) && EmissionFlow.Graphs.Tiers.IsLoan(local))):
                             _ = aliases.Add(local);
                             break;
                         case WithBlockStatement { Binding: { } binding, Value: var value } when Location(value) && LendingConvention.LocatedStruct(binding.Type):
@@ -145,7 +144,7 @@ internal static class AsyncReceiverWrites
                     return;
                 }
 
-                FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(FlowGraphs.Shared.GraphOf(root), new Rebinding(reaching), []).Replay((bound, step) =>
+                FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(EmissionFlow.Graphs.GraphOf(root), new Rebinding(reaching), []).Replay((bound, step) =>
                 {
                     if(!bound.IsEmpty && step.Node is Expression expression)
                     {
@@ -232,7 +231,7 @@ internal static class AsyncReceiverWrites
             }
             else if(Closing(declaration.DeclaringType) is { } closing)
             {
-                declaration = ConformanceAnswers.Method(declaration, closing, [.. ConformanceAnalyzer.Fillers(conformer!)],
+                declaration = ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, declaration, closing, [.. ConformanceAnalyzer.Fillers(conformer!)],
                     mappings: null, AsyncPromotion.Interner, conformer)?.Member ?? declaration;
             }
 
@@ -259,7 +258,7 @@ internal static class AsyncReceiverWrites
         {
             return QualifiedCall.RestatedAnswer(property, conformer) as Property is { } own ? own
                 : property is not null && Closing(property.DeclaringType) is { } closing && AsyncPromotion.Interner is { } interner
-                ? ConformanceAnswers.Property(property, closing, [.. ConformanceAnalyzer.Fillers(conformer!)], mappings: null, interner)?.Member ?? property
+                ? ConformanceAnswers.Property(EmissionFlow.Graphs.Clones, property, closing, [.. ConformanceAnalyzer.Fillers(conformer!)], mappings: null, interner)?.Member ?? property
                 : property;
         }
 

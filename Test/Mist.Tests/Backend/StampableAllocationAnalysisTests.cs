@@ -26,7 +26,7 @@ public sealed class StampableAllocationAnalysisTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         AssertVerdict(findings, allocation, accepted);
     }
@@ -54,7 +54,7 @@ public sealed class StampableAllocationAnalysisTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         AssertVerdict(findings, allocation, accepted);
     }

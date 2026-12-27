@@ -15,7 +15,7 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class CapturedTupleWrites
 {
-    public static IEnumerable<LocalReferenceExpression> Of(object function, IReadOnlyList<object> innermostFirst)
+    public static IEnumerable<LocalReferenceExpression> Of(FlowGraphs flowGraphs, object function, IReadOnlyList<object> innermostFirst)
     {
         if(!BodyWalker.DescendantsAndSelf(function).Any(node => HoldsTuple(node) || Runs.Entered(node) is not null))
         {
@@ -32,7 +32,7 @@ internal static class CapturedTupleWrites
         {
             if(!answers.TryGetValue(read.Local, out var written))
             {
-                answers[read.Local] = written = OwnerOf(read.Local, function, innermostFirst) is { } owner && IsWrittenAfter(read.Local, function, owner, runs);
+                answers[read.Local] = written = OwnerOf(read.Local, function, innermostFirst) is { } owner && IsWrittenAfter(flowGraphs, read.Local, function, owner, runs);
             }
 
             if(written)
@@ -63,14 +63,14 @@ internal static class CapturedTupleWrites
         };
     }
 
-    private static bool IsWrittenAfter(LocalVariable local, object function, object owner, Runs runs)
+    private static bool IsWrittenAfter(FlowGraphs flowGraphs, LocalVariable local, object function, object owner, Runs runs)
     {
-        if(BodyOf(owner) is not { } body || !FlowGraphs.Shared.SurveyOf(body, isClosure: false).ElementsWritten.Contains(local))
+        if(BodyOf(owner) is not { } body || !flowGraphs.SurveyOf(body, isClosure: false).ElementsWritten.Contains(local))
         {
             return false;
         }
 
-        var writes = ValueWrites.To(body, local).ToHashSet(ReferenceEqualityComparer.Instance);
+        var writes = ValueWrites.To(flowGraphs, body, local).ToHashSet(ReferenceEqualityComparer.Instance);
         if(writes.Count == 0)
         {
             return false;
@@ -86,7 +86,7 @@ internal static class CapturedTupleWrites
                 return false;
             }
 
-            var steps = FlowGraphs.Shared.GraphOf(run).Blocks
+            var steps = flowGraphs.GraphOf(run).Blocks
                 .SelectMany(block => block.Steps.Select((step, at) => (Block: block, At: at, step.Node, step.Kind)))
                 .Where(step => step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run && step.Node is not LocalFunctionStatement).ToList();
             var captures = steps.Where(step => isCapture(step.Node) || runs.Of(step.Node).Any(isCapture)).ToList();

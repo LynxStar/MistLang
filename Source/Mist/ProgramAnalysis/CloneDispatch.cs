@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -18,7 +19,7 @@ namespace Mist.ProgramAnalysis;
 
 internal static partial class CloneDispatch
 {
-    public static ImmutableDictionary<ConcreteType, Evidence> OfBodies(
+    public static ImmutableDictionary<ConcreteType, Evidence> OfBodies(FlowGraphs flowGraphs,
         IEnumerable<SourceRoot> bodies, Func<SourceRoot, IEnumerable<(object Node, Scope? Scope)>> nodesOf, IEnumerable<MemberClosing> members,
         IEnumerable<ConcreteType> candidates)
     {
@@ -118,26 +119,26 @@ internal static partial class CloneDispatch
             {
                 var active = nodes.Where(entry => initialization.Active(entry.Node, dormant)).ToList();
                 var sites = closings.Where(site => initialization.Active(site, dormant)).ToList();
-                var reached = PruneCallableSites(active, sites, functionBodies, nestedBodies, callableUses, getterRoots,
+                var reached = PruneCallableSites(flowGraphs, active, sites, functionBodies, nestedBodies, callableUses, getterRoots,
                     root => initialization.Active(root, dormant), includeEscapes);
                 if(!initialization.Activate(active, dormant))
                 {
                     hasEscapes = reached?.SawEscape == true;
-                    return Of(active, sites, accessors, storage, candidates, reached);
+                    return Of(flowGraphs.Clones, active, sites, accessors, storage, candidates, reached);
                 }
             }
         }
     }
 
-    public static ImmutableDictionary<ConcreteType, Evidence> Of(IReadOnlyList<(object Node, Scope? Scope)> nodes, IEnumerable<MemberClosing> members,
+    public static ImmutableDictionary<ConcreteType, Evidence> Of(CloneDerivation clones, IReadOnlyList<(object Node, Scope? Scope)> nodes, IEnumerable<MemberClosing> members,
         IReadOnlyDictionary<object, PropertyAccessor>? accessors = null,
         IReadOnlyDictionary<object, InitializerScope>? staticStorage = null,
         IEnumerable<ConcreteType>? candidates = null)
     {
-        return Of(nodes, members, accessors, staticStorage, candidates, callableReachability: null);
+        return Of(clones, nodes, members, accessors, staticStorage, candidates, callableReachability: null);
     }
 
-    private static ImmutableDictionary<ConcreteType, Evidence> Of(IReadOnlyList<(object Node, Scope? Scope)> nodes, IEnumerable<MemberClosing> members,
+    private static ImmutableDictionary<ConcreteType, Evidence> Of(CloneDerivation clones, IReadOnlyList<(object Node, Scope? Scope)> nodes, IEnumerable<MemberClosing> members,
         IReadOnlyDictionary<object, PropertyAccessor>? accessors, IReadOnlyDictionary<object, InitializerScope>? staticStorage,
         IEnumerable<ConcreteType>? candidates, CallableReachability? callableReachability)
     {
@@ -284,7 +285,7 @@ internal static partial class CloneDispatch
         }
 
         var sites = closings.SelectMany(closing => RecordedSites(closing, accesses, accessorSites, staticStorage, initializerTargets))
-            .Concat(initializerSites).Concat(AbstractClosings(calls, values, closings)).ToList();
+            .Concat(initializerSites).Concat(AbstractClosings(clones, calls, values, closings)).ToList();
         var incoming = sites.ToLookup(site => site.Target, ReferenceEqualityComparer.Instance);
         var byTarget = sites.Where(site => MayDispatch(site, incoming, []))
             .ToLookup(site => site.Target, ReferenceEqualityComparer.Instance);
@@ -425,7 +426,7 @@ internal static partial class CloneDispatch
         return null;
     }
 
-    private static IEnumerable<ClosingSite> AbstractClosings(
+    private static IEnumerable<ClosingSite> AbstractClosings(CloneDerivation clones,
         List<AbstractCall> calls,
         HashSet<(IMistType Type, object? In)> values,
         List<MemberClosing> closings)
@@ -447,7 +448,7 @@ internal static partial class CloneDispatch
                 var fillers = ConformanceAnalyzer.Fillers(candidate.Type).ToList();
                 if(call.Slot is Property property)
                 {
-                    var answer = ConformanceAnswers.Property(property, candidate.Substitution, fillers, candidate.Conformance,
+                    var answer = ConformanceAnswers.Property(clones, property, candidate.Substitution, fillers, candidate.Conformance,
                         interner: null, closing: candidate.Closing, receiver: candidate.Type);
                     if(answer is not null)
                     {
@@ -477,7 +478,7 @@ internal static partial class CloneDispatch
                 }
 
                 var slot = (Method)call.Slot;
-                var method = ConformanceAnswers.Method(slot, candidate.Substitution, fillers, candidate.Conformance,
+                var method = ConformanceAnswers.Method(clones, slot, candidate.Substitution, fillers, candidate.Conformance,
                     interner: null, receiver: candidate.Type, closing: candidate.Closing)?.Member;
                 if(method?.Scope is { } methodScope)
                 {

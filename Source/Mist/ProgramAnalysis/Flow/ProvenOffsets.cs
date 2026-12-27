@@ -13,19 +13,19 @@ internal sealed class ProvenOffsets(object root)
 {
     private HashSet<Expression>? proven;
 
-    public bool Contains(Expression offset)
+    public bool Contains(FlowGraphs flowGraphs, Expression offset)
     {
-        return RangeBound.Of(offset) is { Values.Low: >= 0 } || (proven ??= Solve()).Contains(offset);
+        return RangeBound.Of(offset) is { Values.Low: >= 0 } || (proven ??= Solve(flowGraphs)).Contains(offset);
     }
 
-    private HashSet<Expression> Solve()
+    private HashSet<Expression> Solve(FlowGraphs flowGraphs)
     {
         var found = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var graph = FlowGraphs.Shared.GraphOf(root);
-        var lifted = new LiftedReturns();
+        var graph = flowGraphs.GraphOf(root);
+        var lifted = new LiftedReturns(flowGraphs);
         var reading = new FactReading(lifted);
 
-        new FactFlow(BodyHolders.Of(root), lifted, graph: graph).Solve(graph, FactFlow.Nothing, []).Replay((state, step) =>
+        new FactFlow(flowGraphs, BodyHolders.Of(root), lifted, graph: graph).Solve(graph, FactFlow.Nothing, []).Replay((state, step) =>
         {
             foreach(var offset in step.Kind == FlowStepKind.Evaluate ? OffsetsOf(step.Node) : [])
             {

@@ -21,9 +21,9 @@ public sealed class ContextFactsTests
     public void AViewDoesNotAcquireTheInstalledValuesDrop()
     {
         var scope = new WithBlockStatement(LifetimeFragments.Ref(f.Local("token")), Block());
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = new LocalTiers(_ => null, site => site == scope ? false : null) };
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = new LocalTiers(_ => null, site => site == scope ? false : null) };
 
-        Assert.Equal(LifetimeRelease.None, BodyLifetimes.Installation(scope, f.Token, plan, null).Release);
+        Assert.Equal(LifetimeRelease.None, BodyLifetimes.Installation(new FlowGraphs(), scope, f.Token, plan, null).Release);
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public sealed class ContextFactsTests
     {
         var scope = new WithBlockStatement(f.New(1, f.Plain), Block());
 
-        var (owner, release) = BodyLifetimes.Installation(scope, f.Plain, LifetimePlan.Empty, null);
+        var (owner, release) = BodyLifetimes.Installation(new FlowGraphs(), scope, f.Plain, LifetimePlan.Empty, null);
 
         Assert.Same(scope, owner);
         Assert.Equal(LifetimeRelease.AtExit, release);

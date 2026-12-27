@@ -239,7 +239,7 @@ public sealed class ClonableConversionPrograms
             """);
         Assert.Empty(Errors(built));
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         Assert.Empty(Errors(findings.ToImmutableArray()));
 
         var owner = Assert.IsType<ClassType>(model.TypesByFQN["Probe.AcceptedCasts"]);
@@ -254,7 +254,7 @@ public sealed class ClonableConversionPrograms
     {
         var model = Build(statement, out var built);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         return [.. Errors(built), .. Errors(findings.ToImmutableArray())];
     }
 

@@ -55,7 +55,7 @@ public sealed class BindingToAnalysisBoundaryTests : ProgramModelProbe
             bag.Add(finding);
         }
 
-        ProgramAnalysisRunner.Run(model, bag);
+        _ = ProgramAnalysisRunner.Run(model, bag);
         var diagnostics = bag.ToImmutableArray().Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ToArray();
         Assert.True(diagnostics is [var only] && only.Number.Value == expected,
             $"{caseName}: expected only {expected}; got {string.Join(", ", diagnostics.Select(diagnostic => diagnostic.Number.Value))}");
@@ -82,7 +82,7 @@ public sealed class BindingToAnalysisBoundaryTests : ProgramModelProbe
         var model = Build(source, out var binding);
         Assert.Empty(binding);
         var bag = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, bag);
+        _ = ProgramAnalysisRunner.Run(model, bag);
         var diagnostics = bag.ToImmutableArray().Where(finding => finding.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
             .OrderBy(finding => finding.Position().Start.Line).ToArray();
         string[] expected = [
@@ -120,7 +120,7 @@ public sealed class BindingToAnalysisBoundaryTests : ProgramModelProbe
             """, out var binding);
         Assert.Empty(binding);
         var bag = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, bag);
+        _ = ProgramAnalysisRunner.Run(model, bag);
         Assert.Equal(
             [("MIST0694", 3, 33), ("MIST0694", 4, 76), ("MIST0694", 5, 63)],
             bag.ToImmutableArray().Where(finding => finding.Severity == DiagnosticSeverity.Error)
@@ -141,7 +141,7 @@ public sealed class BindingToAnalysisBoundaryTests : ProgramModelProbe
             bag.Add(finding);
         }
 
-        ProgramAnalysisRunner.Run(model, bag);
+        _ = ProgramAnalysisRunner.Run(model, bag);
         var diagnostics = bag.ToImmutableArray().Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ToArray();
         Assert.True(diagnostics is [{ Number.Value: "MIST0298" }],
             $"expected only MIST0298; got {string.Join(", ", diagnostics.Select(diagnostic => diagnostic.Number.Value))}");

@@ -91,11 +91,11 @@ public sealed class ResourceTransferDecisionTests
         var fresh = f.New(1);
         var made = f.Call(f.Make);
 
-        Assert.Equal([fresh], LentValues.Of(f.Call(f.Peek, fresh)).Select(lent => lent.Value));
-        Assert.Equal([made], LentValues.Of(f.Call(borrowed, made)).Select(lent => lent.Value));
-        Assert.Empty(LentValues.Of(f.Call(f.Peek, Ref(f.Local("t")))));
-        Assert.Empty(LentValues.Of(f.Call(f.Take, f.New(2))));
-        Assert.Empty(LentValues.Of(f.Call(f.Lend, f.New(3))));
+        Assert.Equal([fresh], LentValues.Of(new FlowGraphs(), f.Call(f.Peek, fresh)).Select(lent => lent.Value));
+        Assert.Equal([made], LentValues.Of(new FlowGraphs(), f.Call(borrowed, made)).Select(lent => lent.Value));
+        Assert.Empty(LentValues.Of(new FlowGraphs(), f.Call(f.Peek, Ref(f.Local("t")))));
+        Assert.Empty(LentValues.Of(new FlowGraphs(), f.Call(f.Take, f.New(2))));
+        Assert.Empty(LentValues.Of(new FlowGraphs(), f.Call(f.Lend, f.New(3))));
     }
 
     [Fact]
@@ -106,9 +106,9 @@ public sealed class ResourceTransferDecisionTests
         var fresh = f.New(1);
         var returned = f.Call(f.Make);
 
-        Assert.Equal([fresh], LentValues.Of(f.Call(read, fresh)).Select(lent => lent.Value));
-        Assert.Equal([returned], LentValues.Of(f.Call(read, returned)).Select(lent => lent.Value));
-        Assert.Empty(LentValues.Of(f.Call(read, Ref(f.Local("t")))));
+        Assert.Equal([fresh], LentValues.Of(new FlowGraphs(), f.Call(read, fresh)).Select(lent => lent.Value));
+        Assert.Equal([returned], LentValues.Of(new FlowGraphs(), f.Call(read, returned)).Select(lent => lent.Value));
+        Assert.Empty(LentValues.Of(new FlowGraphs(), f.Call(read, Ref(f.Local("t")))));
     }
 
     [Theory]
@@ -118,7 +118,7 @@ public sealed class ResourceTransferDecisionTests
     {
         var made = f.Call(f.Make);
 
-        Assert.Equal([made], LentValues.Of(f.Call(f.Peek, f.Selected(selection, Ref(f.Local("t")), made))).Select(lent => lent.Value));
+        Assert.Equal([made], LentValues.Of(new FlowGraphs(), f.Call(f.Peek, f.Selected(selection, Ref(f.Local("t")), made))).Select(lent => lent.Value));
     }
 
     [Theory]
@@ -136,7 +136,7 @@ public sealed class ResourceTransferDecisionTests
         var converted = new CastExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 6L), type,
             [new ConversionFunction(conversion, f.Int32, type)], type);
 
-        Assert.Equal(lent ? [converted] : [], LentValues.Of(f.Call(borrow, converted)).Select(found => found.Value));
+        Assert.Equal(lent ? [converted] : [], LentValues.Of(new FlowGraphs(), f.Call(borrow, converted)).Select(found => found.Value));
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class ResourceTransferDecisionTests
         var exchange = new ReplaceExpression(node, Ref(new LocalVariable("slot", type)), new NewExpression(node, type, [], null, [], []), type);
         var selection = f.Selected("switch", f.Call(storage), exchange);
 
-        Assert.Same(exchange, Assert.Single(LentValues.Of(f.Call(borrow, selection))).Value);
+        Assert.Same(exchange, Assert.Single(LentValues.Of(new FlowGraphs(), f.Call(borrow, selection))).Value);
     }
 
     /// <summary>
@@ -172,10 +172,10 @@ public sealed class ResourceTransferDecisionTests
         var inspected = f.Call(maker(carrying));
         var named = new LocalVariable("r", carrying);
 
-        Assert.Same(propagated, Assert.Single(LentValues.Once(Declare(f.Local("v"), shapes.Propagate(propagated, plain)))));
-        Assert.Same(inspected, Assert.Single(LentValues.Once(Run(shapes.Value(inspected)))));
-        Assert.Empty(LentValues.Once(Declare(f.Local("w"), shapes.Propagate(Ref(named), plain))));
-        Assert.Empty(LentValues.Once(Declare(f.Local("n", shapes.Integer), shapes.Propagate(f.Call(maker(plain)), plain))));
+        Assert.Same(propagated, Assert.Single(LentValues.Once(new FlowGraphs(), Declare(f.Local("v"), shapes.Propagate(propagated, plain)))));
+        Assert.Same(inspected, Assert.Single(LentValues.Once(new FlowGraphs(), Run(shapes.Value(inspected)))));
+        Assert.Empty(LentValues.Once(new FlowGraphs(), Declare(f.Local("w"), shapes.Propagate(Ref(named), plain))));
+        Assert.Empty(LentValues.Once(new FlowGraphs(), Declare(f.Local("n", shapes.Integer), shapes.Propagate(f.Call(maker(plain)), plain))));
     }
 
     [Fact]
@@ -186,8 +186,8 @@ public sealed class ResourceTransferDecisionTests
         var plain = shapes.Result(shapes.Integer, shapes.Text);
         var made = f.Call(new Method("Made", carrying, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
 
-        Assert.Empty(LentValues.Once(Run(test(shapes.Propagate(Ref(new LocalVariable("r", carrying)), plain)))));
-        Assert.Same(made, Assert.Single(LentValues.Once(Run(test(shapes.Propagate(made, plain))))));
+        Assert.Empty(LentValues.Once(new FlowGraphs(), Run(test(shapes.Propagate(Ref(new LocalVariable("r", carrying)), plain)))));
+        Assert.Same(made, Assert.Single(LentValues.Once(new FlowGraphs(), Run(test(shapes.Propagate(made, plain))))));
 
         IsPatternExpression test(Expression payload)
         {
@@ -198,19 +198,19 @@ public sealed class ResourceTransferDecisionTests
     [Fact]
     public void ALeaseOrAFieldReadOnlyViewsAValueItsHolderReleases()
     {
-        Assert.True(LifetimeOwners.IsView(Ref(f.Local("v", ownership: OwnershipKind.Frozen))));
-        Assert.True(LifetimeOwners.IsView(Ref(f.Local("b", ownership: OwnershipKind.Borrowed))));
-        Assert.True(LifetimeOwners.IsView(Ref(Owned("p", f.Token, OwnershipKind.Frozen))));
-        Assert.True(LifetimeOwners.IsView(Ref(f.First)));
-        Assert.False(LifetimeOwners.IsView(Ref(f.Local("t"))));
-        Assert.False(LifetimeOwners.IsView(f.New(1)));
-        Assert.False(LifetimeOwners.IsView(Ref(f.Local("s", f.Shared, OwnershipKind.Frozen))));
+        Assert.True(LifetimeOwners.IsView(new FlowGraphs(), Ref(f.Local("v", ownership: OwnershipKind.Frozen))));
+        Assert.True(LifetimeOwners.IsView(new FlowGraphs(), Ref(f.Local("b", ownership: OwnershipKind.Borrowed))));
+        Assert.True(LifetimeOwners.IsView(new FlowGraphs(), Ref(Owned("p", f.Token, OwnershipKind.Frozen))));
+        Assert.True(LifetimeOwners.IsView(new FlowGraphs(), Ref(f.First)));
+        Assert.False(LifetimeOwners.IsView(new FlowGraphs(), Ref(f.Local("t"))));
+        Assert.False(LifetimeOwners.IsView(new FlowGraphs(), f.New(1)));
+        Assert.False(LifetimeOwners.IsView(new FlowGraphs(), Ref(f.Local("s", f.Shared, OwnershipKind.Frozen))));
     }
 
     [Fact]
     public void ALinearRefStructIsTrackedLikeAnyLinearValue()
     {
-        Assert.True(LocalLifetimes.IsTracked(f.Lease));
+        Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), f.Lease));
     }
 
     /// <summary>
@@ -223,7 +223,7 @@ public sealed class ResourceTransferDecisionTests
         ticket.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
         ticket.FieldsList.Add(new Field("Id", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = ticket });
 
-        Assert.False(LocalLifetimes.IsTracked(ticket));
-        Assert.True(LocalLifetimes.IsTracked(f.Holder));
+        Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), ticket));
+        Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), f.Holder));
     }
 }

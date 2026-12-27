@@ -203,7 +203,7 @@ public sealed class StructReceiverEmissionTests
         built.Model.TaskDrops.RecordDrop(next);
         using var signatures = StructReceivers.Enter(For(call.Method!, ThisTier.Borrowed));
         using var promotion = AsyncPromotion.Enter(built.Model);
-        using var lifetime = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var lifetime = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
         var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
         BodyEmitter.ResetTemporaries();
@@ -574,7 +574,7 @@ public sealed class StructReceiverEmissionTests
         var built = new HandBuiltModel();
         var result = new LifetimeFragments().DisciplinedValue("struct", SubstructuralDiscipline.Linear);
         var call = ConditionalBump(built, extension: false, out _, result);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndAtStatement(call);
         using var signatures = StructReceivers.Enter(For(call.Method!, ThisTier.Borrowed));
         using var lifetime = LifetimeLowering.Enter(plan);

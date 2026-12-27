@@ -222,7 +222,7 @@ internal static partial class BodyEmitter
             var slot = lambda.IsAsync ? TaskResult.Of(ResultTypeOf(lambda)) : ResultTypeOf(lambda);
 
             var keeps = KeepsWithin(result);
-            var awaited = discarded && EndedValues.AwaitedBy(lambda) is not null;
+            var awaited = discarded && EndedValues.AwaitedBy(EmissionFlow.Graphs, lambda) is not null;
 
             if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null || LocalNames.OwnsBoundCell(parameter)
                 || LifetimeLowering.Active.ReleaseOf(parameter) is not LifetimeRelease.None)

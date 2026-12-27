@@ -492,7 +492,7 @@ internal static partial class BodyEmitter
     {
         if(!assignment.IsCoalescing && assignment.Target is BackingFieldReferenceExpression backing
             && !ConstructionLowering.TracksPropertyStorage(backing.Property) && !OwnedTypes.IsValueHolder(backing.Type)
-            && LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(backing.Type)))
+            && LocalLifetimes.IsRelevant(EmissionFlow.Graphs, TypeNameEmitter.Closed(backing.Type)))
         {
             EmitReplacingAssignment(assignment, null, writer, diagnostics);
             return true;
@@ -528,7 +528,7 @@ internal static partial class BodyEmitter
         if(target is BackingFieldReferenceExpression backing && ConstructionLowering.TracksPropertyStorage(backing.Property))
         {
             EmitPropertyStorageStore(assignment, target, backing.Property, writer, diagnostics,
-                replace: LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(target.Type)));
+                replace: LocalLifetimes.IsRelevant(EmissionFlow.Graphs, TypeNameEmitter.Closed(target.Type)));
             return true;
         }
 
@@ -577,7 +577,7 @@ internal static partial class BodyEmitter
         {
             input.Append($"{runtime}.Read<{TypeNameEmitter.Emit(target.Type)}>(");
             EmitEntering(assignment.Value, target.Type, input, diagnostics);
-            input.Append(LocalLifetimes.IsRelevant(closed) ? ", true)" : ", false)");
+            input.Append(LocalLifetimes.IsRelevant(EmissionFlow.Graphs, closed) ? ", true)" : ", false)");
         }
 
         var value = input.ToString();

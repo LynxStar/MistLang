@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -101,7 +102,7 @@ public sealed class AlternativeValueTests
 public sealed class AlternativeContentTests
 {
     private readonly HandBuiltModel model = new();
-    private readonly FlowContent content = new(TypeSubstitution.Empty);
+    private readonly FlowContent content = new(CloneDerivation.Empty, TypeSubstitution.Empty);
 
     [Fact]
     public void AReleaseCanRecurThroughOneOfSeveralResultAlternatives()

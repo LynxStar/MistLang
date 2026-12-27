@@ -95,7 +95,7 @@ public sealed class RealImplementationDecisionTests
         var nodes = implementation.MethodsList.SelectMany(method => BodyWalker.DescendantsAndSelf(Assert.IsType<Block>(method.Body))).ToList();
         Assert.DoesNotContain(nodes.OfType<Expression>(), expression => expression.Type is ErrorType);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         return findings.ToImmutableArray();
     }
 }

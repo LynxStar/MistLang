@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -8,7 +9,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class AbstractClosingCalls
 {
-    public static (AbstractType Definition, IReadOnlyList<ConstructedType> Closings)? Judge(Method method, IMistType? held)
+    public static (AbstractType Definition, IReadOnlyList<ConstructedType> Closings)? Judge(CloneDerivation clones, Method method, IMistType? held)
     {
         var member = method.SourceDeclaration ?? method;
         if(member.DeclaringType is not AbstractType owner || held is null
@@ -50,12 +51,12 @@ internal static class AbstractClosingCalls
 
             foreach(var slot in slots)
             {
-                if(!ownsSlot && !closings.Any(closing => branches.Exists(branch => ReferenceEquals(branch.Method, member) && branch.Answers(slot, closing, identity))))
+                if(!ownsSlot && !closings.Any(closing => branches.Exists(branch => ReferenceEquals(branch.Method, member) && branch.Answers(clones, slot, closing, identity))))
                 {
                     continue;
                 }
 
-                if(HaveDifferentAnswers(slot, closings, branches, fillers, identity))
+                if(HaveDifferentAnswers(clones, slot, closings, branches, fillers, identity))
                 {
                     return (family.Key, closings);
                 }
@@ -65,7 +66,7 @@ internal static class AbstractClosingCalls
         return null;
     }
 
-    private static bool HaveDifferentAnswers(
+    private static bool HaveDifferentAnswers(CloneDerivation clones,
         Method slot, List<ConstructedType> closings, List<Branch> branches,
         List<ConformanceAnalyzer.Filler> fillers, ClosingIdentity identity)
     {
@@ -73,13 +74,13 @@ internal static class AbstractClosingCalls
 
         IEnumerable<(Method Member, int? Receiver)> answers(ConstructedType closing)
         {
-            if(ConformanceAnswers.Method(slot, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null) is { } answer
+            if(ConformanceAnswers.Method(clones, slot, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null) is { } answer
                 && (answer.Member.SourceDeclaration ?? answer.Member) is var declaration && !ReferenceEquals(declaration, slot))
             {
                 return [(declaration, null)];
             }
 
-            var inherited = branches.FindAll(branch => branch.Answers(slot, closing, identity));
+            var inherited = branches.FindAll(branch => branch.Answers(clones, slot, closing, identity));
             return inherited.Count == 0
                 ? [(slot, identity.Of(closing))]
                 : inherited.Where(branch => !inherited.Exists(nearer => nearer.Bases.Contains(branch.Receiver)))
@@ -152,10 +153,10 @@ internal static class AbstractClosingCalls
 
     private sealed record Branch(Method Method, int Receiver, TypeSubstitution Substitution, HashSet<int> Bases)
     {
-        public bool Answers(Method slot, ConstructedType closing, ClosingIdentity identity)
+        public bool Answers(CloneDerivation clones, Method slot, ConstructedType closing, ClosingIdentity identity)
         {
             return Bases.Contains(identity.Of(closing))
-                && SlotSignatures.Answers(slot, Method, TypeSubstitution.ForReceiver(closing), Substitution, interner: null);
+                && SlotSignatures.Answers(clones, slot, Method, TypeSubstitution.ForReceiver(closing), Substitution, interner: null);
         }
     }
 }

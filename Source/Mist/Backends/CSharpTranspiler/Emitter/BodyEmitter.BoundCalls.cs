@@ -1,8 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -181,7 +179,7 @@ internal static partial class BodyEmitter
             return ByRefDirection.None;
         }
 
-        return ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is not null
+        return ReadonlyStorage.Of(receiver, member: null, EmissionFlow.Graphs.Clones) is not null
             || IsReadonlyReceiverElement(receiver)
                 ? ByRefDirection.In
                 : ByRefDirection.Ref;

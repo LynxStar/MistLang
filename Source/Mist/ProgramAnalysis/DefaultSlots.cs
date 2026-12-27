@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -32,21 +33,21 @@ internal static class DefaultSlots
         return current;
     }
 
-    public static List<IMistType> Answering(
+    public static List<IMistType> Answering(CloneDerivation clones,
         IMistType concrete, object member, IMistType? selectedClosing = null, Func<Method, TypeSubstitution, bool>? admits = null)
     {
-        return QualifiedAnswers.Call(concrete, member, selectedClosing, admits: admits) is { Count: > 1 } answers
+        return QualifiedAnswers.Call(clones, concrete, member, selectedClosing, admits: admits) is { Count: > 1 } answers
             ? answers.Select(answer => answer.Closing).ToList()
-            : CompetingClosings(concrete, member, selectedClosing, admits);
+            : CompetingClosings(clones, concrete, member, selectedClosing, admits);
     }
 
-    public static bool IsDecidedByConstraints(IMistType receiver, Method selected, IMistType closing)
+    public static bool IsDecidedByConstraints(CloneDerivation clones, IMistType receiver, Method selected, IMistType closing)
     {
-        return CompetingClosings(receiver, selected, closing, (slot, _) => !OverloadSignature.Conditions(slot).Any()).Count
-            < CompetingClosings(receiver, selected, closing).Count;
+        return CompetingClosings(clones, receiver, selected, closing, (slot, _) => !OverloadSignature.Conditions(slot).Any()).Count
+            < CompetingClosings(clones, receiver, selected, closing).Count;
     }
 
-    public static List<IMistType> CompetingClosings(
+    public static List<IMistType> CompetingClosings(CloneDerivation clones,
         IMistType receiver, object? selected, IMistType? selectedClosing = null, Func<Method, TypeSubstitution, bool>? admits = null)
     {
         if(selected is not Method method || QualifiedAnswers.SlotOwner(method) is not { } owner
@@ -75,9 +76,9 @@ internal static class DefaultSlots
             if(candidates.Any(candidate => candidate is { Body: not null, Modifiers.IsStatic: false } && candidate.Name == slot.Name
                 && (signature is null || signature == OverloadSignature.Of(candidate, substitution, interner: null))
                 && (admits is null || admits(candidate, substitution))
-                && (ReferenceEquals(candidate, slot) || origins.Exists(origin => SlotSignatures.Answers(slot, candidate, origin.Substitution, substitution, interner: null)))
-                && QualifiedAnswers.Method(receiver, closing, candidate, substitution, interner: null) is null
-                && ConformanceAnswers.Method(candidate, substitution, fillers, conformance, interner: null) is null))
+                && (ReferenceEquals(candidate, slot) || origins.Exists(origin => SlotSignatures.Answers(clones, slot, candidate, origin.Substitution, substitution, interner: null)))
+                && QualifiedAnswers.Method(clones, receiver, closing, candidate, substitution, interner: null) is null
+                && ConformanceAnswers.Method(clones, candidate, substitution, fillers, conformance, interner: null) is null))
             {
                 answers.Add(closing);
             }

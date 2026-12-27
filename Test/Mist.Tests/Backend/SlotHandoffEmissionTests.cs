@@ -479,7 +479,7 @@ public sealed class SlotHandoffEmissionTests
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Read(holder, local, property, type, Accessibility.Public)(), Made(packed), type);
         _ = Hosted(Run(replace));
         f.AddSourceTypes(holder, packed, f.Sink);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndAtStatement(replace);
 
         using var replaced = ReplacedProperties.Enter(f.Model.Model);

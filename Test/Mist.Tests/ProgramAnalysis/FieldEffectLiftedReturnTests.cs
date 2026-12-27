@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -27,7 +28,7 @@ public sealed class FieldEffectLiftedReturnTests
         var call = form == "declared-readonly-call-given-a-ref-argument"
             ? f.Call(f.Method("Peek", null, readonlyModifiers, parameters: FieldEffectFragments.ByRef(f.H.Int)), HandBuiltRefinements.Local(f.H.Int, "slot"))
             : f.Call(f.Method("Peek", null, readonlyModifiers, parameters: new Parameter("pick", pick)), HandBuiltRefinements.Local(pick, "pick"));
-        var effects = new FieldEffects();
+        var effects = new FieldEffects(new FlowGraphs());
 
         Assert.Equal((writesFields, writesBeyondWhatItIsHanded), (effects.MayWrite(call), effects.MayWriteUnhanded(call)));
     }
@@ -50,7 +51,7 @@ public sealed class FieldEffectLiftedReturnTests
         var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), property.Name, f.H.Literal(1L), f.H.Int,
             member: new PropertyResult(property, f.Owner, []));
 
-        Assert.Equal(writes, new FieldEffects().MayWrite(entry));
+        Assert.Equal(writes, new FieldEffects(new FlowGraphs()).MayWrite(entry));
     }
 
     // Refinement-types Requirements 18.1 and 18.3: a member's lift is the union of what its returns
@@ -75,7 +76,7 @@ public sealed class FieldEffectLiftedReturnTests
         };
         var property = new Property("Wide", wide, new MemberModifiers()) { Getter = getter, DeclaringType = owner };
 
-        Assert.Equal(low is { } from && high is { } to ? Admitted.Between(from, to) : null, new LiftedReturns().Of(property));
+        Assert.Equal(low is { } from && high is { } to ? Admitted.Between(from, to) : null, new LiftedReturns(new FlowGraphs()).Of(property));
     }
 
     // Requirement 18.1: a use reads the lift of the member it names.
@@ -87,7 +88,7 @@ public sealed class FieldEffectLiftedReturnTests
         var (three, threeOwner) = Counted(h, "Three", 3L);
         var (seven, sevenOwner) = Counted(h, "Seven", 7L);
         var (forty, fortyOwner) = Counted(h, "Forty", 40L);
-        var lifted = new LiftedReturns();
+        var lifted = new LiftedReturns(new FlowGraphs());
 
         Assert.Equal(Admitted.Exactly(3), lifted.Of(new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), threeOwner),
             three.Name, three.Type, member: new PropertyResult(three, threeOwner, []))));
@@ -111,7 +112,7 @@ public sealed class FieldEffectLiftedReturnTests
         var property = new Property("Age", h.Int, new MemberModifiers()) { Getter = new PropertyAccessor { Body = body } };
         var value = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner), property, "Extensions", property.Type);
 
-        Assert.Equal(allConstant ? Admitted.Exactly(17).Or(Admitted.Exactly(40)) : null, new LiftedReturns().Of(value));
+        Assert.Equal(allConstant ? Admitted.Exactly(17).Or(Admitted.Exactly(40)) : null, new LiftedReturns(new FlowGraphs()).Of(value));
     }
 
     [Theory]
@@ -129,7 +130,7 @@ public sealed class FieldEffectLiftedReturnTests
         };
         var value = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner), property, "Extensions", adult);
 
-        Assert.Equal(expected is { } exact ? Admitted.Exactly(exact) : null, new LiftedReturns().Of(value));
+        Assert.Equal(expected is { } exact ? Admitted.Exactly(exact) : null, new LiftedReturns(new FlowGraphs()).Of(value));
     }
 
     // Requirement 18.5, whether the use is a call or the member itself.
@@ -143,7 +144,7 @@ public sealed class FieldEffectLiftedReturnTests
         var method = f.Method("Five", HandBuiltModel.Block(new ReturnStatement(f.H.Literal(5L), f.H.Int)), new MemberModifiers { IsAsync = isAsync });
         var expected = produced is { } value ? Admitted.Exactly(value) : null;
 
-        Assert.Equal((expected, expected), (new LiftedReturns().Of(f.Call(method)), new LiftedReturns().Of(method)));
+        Assert.Equal((expected, expected), (new LiftedReturns(new FlowGraphs()).Of(f.Call(method)), new LiftedReturns(new FlowGraphs()).Of(method)));
     }
 
     private static ExpressionStatement Counted(FieldEffectFragments f)

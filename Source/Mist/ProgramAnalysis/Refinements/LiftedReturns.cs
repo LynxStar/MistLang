@@ -14,7 +14,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// into a member's inferred signature. As with <see cref="ReadonlyInference"/>, uses read that signature;
 /// flow narrowing contributes nothing beyond the returned expressions' types.
 /// </summary>
-internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
+internal sealed class LiftedReturns(FlowGraphs flowGraphs, Func<object, FlowGraph>? graphOf = null)
 {
     private readonly Dictionary<object, Admitted?> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> settling = new(ReferenceEqualityComparer.Instance);
@@ -76,7 +76,7 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
     {
         var values = root is Expression body
             ? [body]
-            : (graphOf ?? FlowGraphs.Shared.GraphOf)(root).Blocks
+            : (graphOf ?? flowGraphs.GraphOf)(root).Blocks
                 .SelectMany(block => block.Steps)
                 .Select(step => step.Node is ReturnStatement { Value: { } value } ? value : null)
                 .OfType<Expression>()

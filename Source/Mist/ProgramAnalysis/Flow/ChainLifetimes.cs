@@ -14,7 +14,7 @@ internal sealed class ChainLifetimes
     private readonly NewExpression call;
     private readonly List<Holdings> entries = [];
 
-    private ChainLifetimes(Constructor constructor, NewExpression call, IReadOnlyList<Parameter> owned)
+    private ChainLifetimes(FlowGraphs flowGraphs, Constructor constructor, NewExpression call, IReadOnlyList<Parameter> owned)
     {
         this.constructor = constructor;
         this.call = call;
@@ -25,12 +25,12 @@ internal sealed class ChainLifetimes
         for(var i = 0; i < call.Arguments.Count; i++)
         {
             entries.Add(state);
-            if(Forwarded(i) is { } passed && Hands(i))
+            if(Forwarded(flowGraphs, i) is { } passed && Hands(flowGraphs, i))
             {
                 forwarded.Add(passed);
             }
 
-            var (_, exit) = Solve(i, call.Arguments[i]);
+            var (_, exit) = Solve(flowGraphs, i, call.Arguments[i]);
             state = state.SetItems(exit.Where(held => state.ContainsKey(held.Key)));
         }
 
@@ -41,7 +41,7 @@ internal sealed class ChainLifetimes
 
     public Holdings AtBody { get; }
 
-    public static ChainLifetimes? Of(Constructor constructor)
+    public static ChainLifetimes? Of(FlowGraphs flowGraphs, Constructor constructor)
     {
         if(ChainCalls.Of(constructor) is not { } call)
         {
@@ -49,24 +49,24 @@ internal sealed class ChainLifetimes
         }
 
         var owned = constructor.ParametersList
-            .Where(parameter => LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)).ToList();
-        return owned.Count == 0 ? null : new ChainLifetimes(constructor, call, owned);
+            .Where(parameter => LifetimeOwners.Owns(flowGraphs, parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)).ToList();
+        return owned.Count == 0 ? null : new ChainLifetimes(flowGraphs, constructor, call, owned);
     }
 
-    public bool Hands(int index)
+    public bool Hands(FlowGraphs flowGraphs, int index)
     {
-        return LocalLifetimes.Hands(call.Arguments, call.Constructor?.ParametersList, index);
+        return LocalLifetimes.Hands(flowGraphs, call.Arguments, call.Constructor?.ParametersList, index);
     }
 
-    public LifetimePlan At(int index, Expression root)
+    public LifetimePlan At(FlowGraphs flowGraphs, int index, Expression root)
     {
-        var (plan, exit) = Solve(index, root);
+        var (plan, exit) = Solve(flowGraphs, index, root);
         return Owing(plan, exit);
     }
 
-    public LifetimePlan OfCall(NewExpression chained)
+    public LifetimePlan OfCall(FlowGraphs flowGraphs, NewExpression chained)
     {
-        var (plan, exit) = LocalLifetimes.Solved(chained, constructor);
+        var (plan, exit) = LocalLifetimes.Solved(flowGraphs, chained, constructor);
         return Owing(plan, exit);
     }
 
@@ -80,13 +80,13 @@ internal sealed class ChainLifetimes
         return plan;
     }
 
-    private (LifetimePlan Plan, Holdings Exit) Solve(int index, Expression root)
+    private (LifetimePlan Plan, Holdings Exit) Solve(FlowGraphs flowGraphs, int index, Expression root)
     {
-        return LocalLifetimes.Solved(root, constructor, handsOn: Forwarded(index) is null, lends: !Hands(index), entering: entries[index]);
+        return LocalLifetimes.Solved(flowGraphs, root, constructor, handsOn: Forwarded(flowGraphs, index) is null, lends: !Hands(flowGraphs, index), entering: entries[index]);
     }
 
-    public Parameter? Forwarded(int index)
+    public Parameter? Forwarded(FlowGraphs flowGraphs, int index)
     {
-        return LifetimeOwners.Of(call.Arguments[index], constructor, holder: null).OwnerOf(call.Arguments[index]) as Parameter;
+        return LifetimeOwners.Of(flowGraphs, call.Arguments[index], constructor, holder: null).OwnerOf(call.Arguments[index]) as Parameter;
     }
 }

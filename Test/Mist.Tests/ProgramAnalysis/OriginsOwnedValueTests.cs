@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -21,7 +22,7 @@ public sealed class OriginsOwnedValueTests
         engine.FieldsList.Add(new Field("Rpm", model.Type("Int32"), OwnershipKind.Unrestricted, default) { DeclaringType = engine });
         var slot = Parameter("e", engine, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed));
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Read(slot), new NewExpression(HandBuiltModel.Node(), engine, [], null, [], []), engine);
-        var origins = new Origins(HandBuiltModel.Block(new ExpressionStatement(replace)), null, ScopeKind.Readonly);
+        var origins = new Origins(new FlowGraphs(), HandBuiltModel.Block(new ExpressionStatement(replace)), null, ScopeKind.Readonly);
 
         Assert.NotEqual(Origin.Own, origins.Of(replace.Slot));
         Assert.Equal(Origin.Own, origins.Of(replace));
@@ -36,7 +37,7 @@ public sealed class OriginsOwnedValueTests
         view.Modifiers = new MemberModifiers { IsRef = true };
         var source = Parameter("v", view, default);
         var copy = new CloneExpression(HandBuiltModel.Node(), Read(source), copiesOwnedFields);
-        var origins = new Origins(HandBuiltModel.Block(new ExpressionStatement(copy)), null, ScopeKind.Readonly);
+        var origins = new Origins(new FlowGraphs(), HandBuiltModel.Block(new ExpressionStatement(copy)), null, ScopeKind.Readonly);
 
         Assert.Equal(Enum.Parse<Origin>(expected), origins.Of(copy));
     }
@@ -51,7 +52,7 @@ public sealed class OriginsOwnedValueTests
         var handle = HandBuiltModel.Struct("Handle");
         handle.Modifiers = new MemberModifiers { Discipline = discipline };
         var lent = Parameter("h", handle, new ParameterModifier(IsReadonly: false, IsRef: false, ownership));
-        var origins = new Origins(HandBuiltModel.Block(new ExpressionStatement(Read(lent))), null, ScopeKind.Pure);
+        var origins = new Origins(new FlowGraphs(), HandBuiltModel.Block(new ExpressionStatement(Read(lent))), null, ScopeKind.Pure);
 
         Assert.Equal(Enum.Parse<Origin>(expected), origins.Of(Read(lent)));
     }

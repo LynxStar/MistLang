@@ -21,6 +21,8 @@ internal sealed class HandBuiltModel
 {
     private readonly Dictionary<string, ClassType> primitives = new(StringComparer.Ordinal);
 
+    private readonly FlowGraphs standaloneGraphs = new();
+
     public Model Model { get; } = new();
 
     public TypeInterner Interner => Model.TypeInterner;
@@ -150,22 +152,22 @@ internal sealed class HandBuiltModel
 
         return new AnalysisContext(Model, new AnalysisScope(types ?? [], bodies, extensions ?? [], []), nodes, roots, assignments,
             new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, CloneConversionRefusals.None,
-            failures: failures, graphs: graphs);
+            graphs ?? standaloneGraphs, failures: failures);
     }
 
     public IReadOnlyList<Diagnostic> Analyze(
         IProgramAnalyzer analyzer, object? root = null, IReadOnlyList<MistType>? types = null,
-        MistType? owner = null, object? member = null, IReadOnlyList<ExtensionBlock>? extensions = null)
+        MistType? owner = null, object? member = null, IReadOnlyList<ExtensionBlock>? extensions = null, FlowGraphs? graphs = null)
     {
         var diagnostics = new DiagnosticBag();
-        analyzer.Analyze(Context(analyzer, diagnostics, root, types, owner, member, extensions));
+        analyzer.Analyze(Context(analyzer, diagnostics, root, types, owner, member, extensions, graphs: graphs));
         return diagnostics.ToImmutableArray();
     }
 
-    public IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer, IReadOnlyList<SourceRoot> bodies, IReadOnlyList<MistType>? types = null)
+    public IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer, IReadOnlyList<SourceRoot> bodies, IReadOnlyList<MistType>? types = null, FlowGraphs? graphs = null)
     {
         var diagnostics = new DiagnosticBag();
-        analyzer.Analyze(Context(analyzer, diagnostics, bodies, types));
+        analyzer.Analyze(Context(analyzer, diagnostics, bodies, types, graphs: graphs));
         return diagnostics.ToImmutableArray();
     }
 }

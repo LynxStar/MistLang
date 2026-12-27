@@ -33,7 +33,7 @@ public sealed class StatementHostLifetimeTests
         var choice = Switch(scrutinee, f.Int32,
             Arm(Test(fieldType, first), HandBuiltModel.Literal(f.Int32, 0), guard),
             Arm(Test(fieldType, later), f.Count(later)));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.HoldSwitchFieldOwner(choice, owner);
         var method = new StatementHost.Hosted("Initialize", choice, f.Int32, [], null, plan);
         var writer = new CSharpWriter();

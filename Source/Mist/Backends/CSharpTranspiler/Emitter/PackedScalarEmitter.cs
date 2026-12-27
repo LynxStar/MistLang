@@ -1,5 +1,4 @@
 using System.Numerics;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Types;

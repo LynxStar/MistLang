@@ -427,7 +427,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
     {
         var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out var buildDiagnostics);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. buildDiagnostics.Concat(findings.ToImmutableArray()).Where(d => Ids.Contains(d.Number.Value))];
     }

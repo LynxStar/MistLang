@@ -43,7 +43,7 @@ internal sealed partial class PurityInference
 
                 var answering = slot switch
                 {
-                    Method method => QualifiedAnswers.Method(concrete, closing, method, substitution, interner) ?? AnsweringMethod(concrete, method, substitution, interner),
+                    Method method => QualifiedAnswers.Method(flowGraphs.Clones, concrete, closing, method, substitution, interner) ?? AnsweringMethod(concrete, method, substitution, interner),
                     PropertyAccessor accessor => QualifiedAccessor(concrete, closing, accessor, substitution) ?? AnsweringAccessor(concrete, accessor, substitution, interner),
                     _ => null,
                 };
@@ -86,13 +86,13 @@ internal sealed partial class PurityInference
         var fillers = FillersOf(concrete);
         var mapped = concrete.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
             .FirstOrDefault(mapping => mapping.TargetName == slot.Name && Declares(mapping.Declarer, slot.DeclaringType)
-                && SlotSignatures.Answers(slot, mapping.Source, substitution, ConformanceAnswers.SourceClosing(mapping.Source, fillers), interner));
+                && SlotSignatures.Answers(flowGraphs.Clones, slot, mapping.Source, substitution, ConformanceAnswers.SourceClosing(mapping.Source, fillers), interner));
 
         var answering = mapped?.Source
             ?? SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-                && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner))?.Method;
+                && SlotSignatures.Answers(flowGraphs.Clones, slot, method, substitution, filler.Substitution, interner))?.Method;
 
-        return answering ?? (SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner) && SlotFillers.HasSynthesizedDrop(concrete)
+        return answering ?? (SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner) && SlotFillers.HasSynthesizedDrop(flowGraphs.Clones, concrete)
             ? (object)concrete
             : null);
     }
@@ -101,7 +101,7 @@ internal sealed partial class PurityInference
     {
         var owner = accessors[slot];
 
-        return owner.Property is { } property && QualifiedAnswers.Property(concrete, closing, property, substitution, interner) is { } answering
+        return owner.Property is { } property && QualifiedAnswers.Property(flowGraphs.Clones, concrete, closing, property, substitution, interner) is { } answering
             ? owner.IsSetter ? answering.Setter : answering.Getter
             : null;
     }

@@ -204,7 +204,7 @@ internal static class ConstructorEmitter
             captured = ChainOperands.Of(constructor).FindAll(operand => inline?.DelayedClones.Contains(operand.Argument) != true);
             var arguments = hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
             captured = [.. arguments.SelectMany(argument => ChainOperands.Receivers(argument, constructor)).Concat(captured).OrderBy(operand => operand.Index)];
-            var held = ChainLifetimes.Of(constructor);
+            var held = ChainLifetimes.Of(EmissionFlow.Graphs, constructor);
             var leavingAt = ChainGuards.LeavingArgument(constructor);
             (Expression Value, string Text, bool Entered)? leaving = null;
             var clauseFlags = new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);

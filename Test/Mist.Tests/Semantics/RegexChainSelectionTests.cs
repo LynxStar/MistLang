@@ -144,7 +144,7 @@ public sealed class RegexChainSelectionTests
     {
         var model = StandardModelProbe.Build("var pattern = `ab+`; " + statement, out var diagnostics, Types);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. diagnostics.AddRange(findings.ToImmutableArray()).Where(d => d.Severity == DiagnosticSeverity.Error)];
     }

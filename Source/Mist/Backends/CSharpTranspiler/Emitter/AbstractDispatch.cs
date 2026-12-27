@@ -195,7 +195,7 @@ internal static partial class AbstractDispatch
         var reached = only ?? (onSelf ? AbstractClosingEmitter.Closing(DefaultMemberDuplication.ReachedByWritten(definition)) : null);
         var answers = reached is not null ? [reached] : closings;
         var qualifying = only is not null ? receiving : concrete;
-        var found = answers.ConvertAll(closing => ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, qualifying, closing)?.Member);
+        var found = answers.ConvertAll(closing => ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, qualifying, closing)?.Member);
 
         return found.Count == 0 || Defaults(member, found[0]) || found.Exists(answer => !ReferenceEquals(answer, found[0]))
             || (onSelf && closings.Count > 1 && answers.Exists(closing => MappedAnswer(member, closing, fillers, concrete) is { } mapped && !ReferenceEquals(mapped, found[0]))) ? null : found[0];
@@ -204,7 +204,7 @@ internal static partial class AbstractDispatch
     private static Method? MappedAnswer(Method member, ConstructedType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)
     {
         return Mapped(concrete, closing, member) is { } mappings
-            ? ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings, interner: null, concrete, closing)?.Member
+            ? ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, member, TypeSubstitution.ForReceiver(closing), fillers, mappings, interner: null, concrete, closing)?.Member
             : null;
     }
 
@@ -270,7 +270,7 @@ internal static partial class AbstractDispatch
     private static bool AnsweredBy(Method member, IMistType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete, Method renamed)
     {
         var substitution = closing is ConstructedType constructed ? TypeSubstitution.ForReceiver(constructed) : TypeSubstitution.Empty;
-        return ReferenceEquals(ConformanceAnswers.Method(member, substitution, fillers, mappings: null, interner: null, concrete)?.Member, renamed);
+        return ReferenceEquals(ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, member, substitution, fillers, mappings: null, interner: null, concrete)?.Member, renamed);
     }
 
     public static IEnumerable<IMistType> Bounds(IMistType? type)
@@ -435,7 +435,7 @@ internal static partial class AbstractDispatch
 
     private static ConformanceDeclaration? Mapped(ConcreteType type, ConstructedType closing, Method slot)
     {
-        foreach(var (owner, substitution) in QualifiedAnswers.Qualifying(type, closing, slot, TypeSubstitution.ForReceiver(closing), interner: null, writer: null))
+        foreach(var (owner, substitution) in QualifiedAnswers.Qualifying(EmissionFlow.Graphs.Clones, type, closing, slot, TypeSubstitution.ForReceiver(closing), interner: null, writer: null))
         {
             foreach(var conformance in owner.ConformancesList)
             {

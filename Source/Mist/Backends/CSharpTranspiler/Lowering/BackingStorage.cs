@@ -20,7 +20,7 @@ internal static class BackingStorage
 {
     public static string? DeclaredField(Property property)
     {
-        if(ReplacementLifetimes.ReplacesInConstructors(property) || ReplacedProperties.Contains(property) || ReplacesInDrop(property))
+        if(ReplacementLifetimes.ReplacesInConstructors(EmissionFlow.Graphs, property) || ReplacedProperties.Contains(property) || ReplacesInDrop(property))
         {
             return IdentifierSpelling.Generated("__field", MemberName(property));
         }

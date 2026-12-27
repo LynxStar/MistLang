@@ -42,9 +42,9 @@ internal static class DistinctAnswerEmitter
             foreach(var slot in definition.MethodsList)
             {
                 if(slot.Modifiers.IsStatic || UnionSpecialization.Specializes(slot)
-                    || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null
+                    || QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, type, reached, slot, substitution, interner: null) is not null
                     || SlotBridgeEmitter.Owns(type, reached, slot, substitution) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
-                    || ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is not { Member: { } source } answer
+                    || ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings: null, interner: null, type) is not { Member: { } source } answer
                     || ReferenceEquals(source.SourceDeclaration ?? source, slot)
                     || (inherited && !ReferenceEquals(source.DeclaringType, type))
                     || (OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null)

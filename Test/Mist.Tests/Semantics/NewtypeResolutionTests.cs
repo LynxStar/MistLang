@@ -89,7 +89,7 @@ public sealed class NewtypeResolutionTests : ProgramModelProbe
     {
         var model = BuildModel("var n = actor.name;", extraTypes: "", extraPreamble: "", out _);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         _ = Assert.Single(findings.ToImmutableArray(), finding => finding.Number.Value == "MIST0159");
     }

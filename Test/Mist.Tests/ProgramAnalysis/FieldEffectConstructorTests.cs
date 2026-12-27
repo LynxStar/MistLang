@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -36,7 +37,7 @@ public sealed class FieldEffectConstructorTests
             new LocalDeclarationStatement(local, allocation),
             HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(target, f.H.Literal(2L)))));
 
-        Assert.Equal(mayWrite, new FieldEffects(signatures).MayWrite(f.Call(method)));
+        Assert.Equal(mayWrite, new FieldEffects(new FlowGraphs(), signatures).MayWrite(f.Call(method)));
     }
 
     [Theory]
@@ -65,12 +66,12 @@ public sealed class FieldEffectConstructorTests
         };
         box.ConstructorsList.Add(chain);
         box.ConstructorsList.Add(entry);
-        var signatures = ConstructorSignatures.Publish([box], []);
+        var signatures = ConstructorSignatures.Publish(new FlowGraphs(), [box], []);
         var allocation = new NewExpression(HandBuiltModel.Node(), box, [], chain, [], []);
         var method = f.Method("Make", HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("box", box), allocation)));
 
         Assert.Equal(!publishesReceiver, signatures.KeepsReceiver(chain));
-        Assert.Equal(publishesReceiver, new FieldEffects(signatures).MayWrite(f.Call(method)));
+        Assert.Equal(publishesReceiver, new FieldEffects(new FlowGraphs(), signatures).MayWrite(f.Call(method)));
     }
 
     [Theory]
@@ -91,7 +92,7 @@ public sealed class FieldEffectConstructorTests
         };
         box.ConstructorsList.Add(constructor);
 
-        var contracts = ConstructorSignatures.Publish([box], []);
+        var contracts = ConstructorSignatures.Publish(new FlowGraphs(), [box], []);
         var local = new LocalVariable("box", box);
         var allocation = new NewExpression(HandBuiltModel.Node(), box, [], constructor, [], []);
         var target = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), local),
@@ -101,7 +102,7 @@ public sealed class FieldEffectConstructorTests
             HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(target, f.H.Literal(2L)))));
 
         Assert.Equal(!publishesReceiver, contracts.KeepsReceiver(constructor));
-        Assert.Equal(publishesReceiver, new FieldEffects(contracts).MayWrite(f.Call(method)));
+        Assert.Equal(publishesReceiver, new FieldEffects(new FlowGraphs(), contracts).MayWrite(f.Call(method)));
     }
 
     [Theory]
@@ -137,11 +138,11 @@ public sealed class FieldEffectConstructorTests
             constructor.ChainArgumentsList.Add(f.Call(helper));
         }
 
-        var contracts = ConstructorSignatures.Publish([box], []);
+        var contracts = ConstructorSignatures.Publish(new FlowGraphs(), [box], []);
 
         Assert.Equal(!helperWrites, contracts.IsReadonly(constructor));
         var published = helperWrites ? Promise.All : Promise.None;
-        var withSuppliedPromise = new ReadonlyInference(member => ReferenceEquals(member, helper) ? published : Promise.All, constructors: contracts);
+        var withSuppliedPromise = new ReadonlyInference(new FlowGraphs(), member => ReferenceEquals(member, helper) ? published : Promise.All, constructors: contracts);
         Assert.Equal(helperWrites, withSuppliedPromise.IsReadonly(constructor));
     }
 }

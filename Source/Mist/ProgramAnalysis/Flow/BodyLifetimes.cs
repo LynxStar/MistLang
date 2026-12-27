@@ -12,7 +12,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-internal sealed class BodyLifetimes(
+internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
     object? receiver, LoanSources? sources, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes,
     FlowContent content, ConcreteType? storageOwner = null)
@@ -38,7 +38,7 @@ internal sealed class BodyLifetimes(
 
     public bool ChainHandsOn()
     {
-        return method is Constructor constructor && ChainLifetimes.Of(constructor) is { } chain && chain.AtBody.Values.Any(held => held != Holding.Owned);
+        return method is Constructor constructor && ChainLifetimes.Of(flowGraphs, constructor) is { } chain && chain.AtBody.Values.Any(held => held != Holding.Owned);
     }
 
     private bool Holds(Parameter parameter)
@@ -64,10 +64,10 @@ internal sealed class BodyLifetimes(
         return Closed(type, release, parameter.Type);
     }
 
-    public static (object Owner, LifetimeRelease Release) Installation(WithBlockStatement scope, IMistType type, LifetimePlan plan,
+    public static (object Owner, LifetimeRelease Release) Installation(FlowGraphs flowGraphs, WithBlockStatement scope, IMistType type, LifetimePlan plan,
         Func<ConcreteType, bool>? synthesizes)
     {
-        if(plan.Tiers.IsView(scope) || !ValueEndings.EndsInstallation(type, synthesizes))
+        if(plan.Tiers.IsView(flowGraphs, scope) || !ValueEndings.EndsInstallation(type, synthesizes))
         {
             return (scope, LifetimeRelease.None);
         }
@@ -77,7 +77,7 @@ internal sealed class BodyLifetimes(
 
     public (object Owner, LifetimeRelease Release) Installation(WithBlockStatement scope)
     {
-        var (owner, release) = Installation(scope, Close(scope.KeyType), plan, synthesizes);
+        var (owner, release) = Installation(flowGraphs, scope, Close(scope.KeyType), plan, synthesizes);
         var late = release != LifetimeRelease.None && Loans.At(scope.Value).Evaluation.Count > 0;
         return (owner, late ? LifetimeRelease.Guarded : release);
     }

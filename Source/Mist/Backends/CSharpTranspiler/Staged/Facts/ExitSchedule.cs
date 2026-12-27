@@ -25,6 +25,6 @@ internal sealed partial class ReleaseDuties
 
     public ExitSchedule ExitAt(object? site)
     {
-        return site is null ? new(false, []) : new(site is Expression expression && plan.CanFail(expression), lifetimes.AtExit(site));
+        return site is null ? new(false, []) : new(site is Expression expression && plan.CanFail(flowGraphs, expression), lifetimes.AtExit(site));
     }
 }

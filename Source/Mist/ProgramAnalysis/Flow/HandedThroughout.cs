@@ -33,19 +33,19 @@ internal static class HandedThroughout
         return false;
     }
 
-    public static bool HandsOn(Block body, Property property)
+    public static bool HandsOn(FlowGraphs flowGraphs, Block body, Property property)
     {
-        var endsOnEveryPath = LocalLifetimes.IsTracked(property.Type) || TaskResult.Awaits(property.Type)
+        var endsOnEveryPath = LocalLifetimes.IsTracked(flowGraphs, property.Type) || TaskResult.Awaits(property.Type)
             || OwnedTypes.DisciplineOf(property.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
 
         var lendsArguments = property.Getter is null or { IsAuto: true }
-            && (LocalLifetimes.IsRelevant(property.Type) || OwnedTypes.DisciplineOf(property.Type) is SubstructuralDiscipline.Relevant);
+            && (LocalLifetimes.IsRelevant(flowGraphs, property.Type) || OwnedTypes.DisciplineOf(property.Type) is SubstructuralDiscipline.Relevant);
 
         return ReadsStorage(property.Getter, onEveryPath: endsOnEveryPath) && (endsOnEveryPath ? Holds(body, moves) : body.Statements.Any(moves));
 
         bool moves(Statement statement)
         {
-            return Unnested(statement).Any(node => (node is ReturnStatement || !lendsArguments) && PurityJudge.Moves(node, named));
+            return Unnested(statement).Any(node => (node is ReturnStatement || !lendsArguments) && PurityJudge.Moves(flowGraphs, node, named));
         }
 
         bool named(Expression candidate)

@@ -48,7 +48,7 @@ public sealed class DropPropertyStoreEmissionTests
         _ = holder.MethodsList.RemoveAll(method => method.Name == "Drop");
         holder.MethodsList.Add(drop);
         f.AddSourceTypes(holder, present);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Cover(property);
         plan.Follow(property);
         plan.Owe(property);
@@ -153,7 +153,7 @@ public sealed class DropPropertyStoreEmissionTests
         _ = holder.MethodsList.RemoveAll(method => method.Name == "Drop");
         holder.MethodsList.Add(drop);
         f.AddSourceTypes(holder, present);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Cover(property);
         plan.Owe(property);
         plan.Mark(store, property, owned: true);
@@ -227,7 +227,7 @@ public sealed class DropPropertyStoreEmissionTests
         _ = holder.MethodsList.RemoveAll(method => method.Name == "Drop");
         holder.MethodsList.Add(drop);
         f.AddSourceTypes(holder, present);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Cover(slot);
         plan.Follow(slot);
         plan.Owe(slot);

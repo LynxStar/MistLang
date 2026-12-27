@@ -59,7 +59,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
             {
                 JudgeContract(context, concrete);
 
-                foreach(var finding in NativeFillFindings(concrete, context.Model.TypeInterner, signatures, judgedFills))
+                foreach(var finding in NativeFillFindings(context.Graphs.Clones, concrete, context.Model.TypeInterner, signatures, judgedFills))
                 {
                     context.Report(finding.Descriptor, finding.At, finding.About, finding.Args);
                 }
@@ -91,7 +91,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
         var interner = context.Model.TypeInterner;
         var judged = new HashSet<(Method Slot, Method Member)>();
 
-        foreach(var (abstractType, slot, answer, at) in ContextCalls.Answers(concrete, interner))
+        foreach(var (abstractType, slot, answer, at) in ContextCalls.Answers(context.Graphs.Clones, concrete, interner))
         {
             var differences = ContextDecision.Contract(
                 ContextBinding.TypesOf(slot, key => answer.Target.Apply(key, interner)),
@@ -163,7 +163,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
 
     private static void JudgeAvailability(AnalysisContext context)
     {
-        var calls = new ContextCalls(context.Program, context.Model.TypeInterner);
+        var calls = new ContextCalls(context.Graphs, context.Program, context.Model.TypeInterner);
         var judged = new HashSet<object>(ReferenceEqualityComparer.Instance);
         judged.UnionWith(context.Bodies.Select(body => body.Root));
         judged.UnionWith(context.Types);

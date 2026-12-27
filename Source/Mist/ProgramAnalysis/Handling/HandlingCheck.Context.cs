@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -50,7 +50,7 @@ internal sealed partial class HandlingCheck
     /// </summary>
     private IEnumerable<HandlingUse> DropsContext(object node)
     {
-        if(!values.IsOrdered || node is not WithBlockStatement { Value: var value } scope || HeldBy(value) is not { IsEmpty: false } held || LocalTiers.Current.IsView(scope)
+        if(!values.IsOrdered || node is not WithBlockStatement { Value: var value } scope || HeldBy(value) is not { IsEmpty: false } held || flowGraphs.Tiers.IsView(flowGraphs, scope)
             || PurityJudge.DefinitionOf(value.Type) is not ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } type || DropOf(type) is not { } drop
             || CalledMember.Implied(scope, drop, value.Type) is not { } called || signatureOf(called) is not { } signature)
         {
@@ -58,7 +58,7 @@ internal sealed partial class HandlingCheck
         }
 
         var changed = signature.Misuses.SelectMany(misuse => misuse.Source is InstancePart part ? Closed(misuse, called, values.HeldIn(value, part)) : [])
-            .Concat(IsNamedReadonly(values.Resolved(value)) && ValueWrites.By(drop) ? held : []);
+            .Concat(IsNamedReadonly(values.Resolved(value)) && ValueWrites.By(flowGraphs, drop) ? held : []);
 
         yield return new HandlingUse(HandlingKind.Changed, [.. changed], value.Node, value.Node, value, $"call '{drop.Name}'");
     }
@@ -70,10 +70,10 @@ internal sealed partial class HandlingCheck
     private IEnumerable<HandlingUse> DropsInContext(object node)
     {
         var scope = PurityJudge.NestedExitScope(node) ?? (roots.Contains(node, ReferenceEqualityComparer.Instance) ? node : null);
-        var exits = (scope is null ? [] : PurityJudge.ExitDropEffects(scope, member))
+        var exits = (scope is null ? [] : PurityJudge.ExitDropEffects(flowGraphs, scope, member))
             .Where(exit => exit.Declaration?.Initializer is not null).Select(exit => (exit.Drop, At: (object)exit.Declaration!, Value: exit.Declaration!.Initializer!));
 
-        foreach(var (drop, at, value) in node is WithBlockStatement block ? DropsOf(block).Select(drop => (drop, At: node, block.Value)) : exits)
+        foreach(var (drop, at, value) in node is WithBlockStatement block ? DropsOf(flowGraphs, block).Select(drop => (drop, At: node, block.Value)) : exits)
         {
             if(CalledMember.Implied(at, drop, value.Type) is not { } called || signatureOf(called) is null)
             {
@@ -87,10 +87,10 @@ internal sealed partial class HandlingCheck
         }
     }
 
-    private static IEnumerable<Method> DropsOf(WithBlockStatement scope)
+    private static IEnumerable<Method> DropsOf(FlowGraphs flowGraphs, WithBlockStatement scope)
     {
-        return LocalTiers.Current.IsView(scope) ? []
-            : PurityJudge.Drops(scope.Value.Type, awaitable: false).Select(ending => ending.Drop)
+        return flowGraphs.Tiers.IsView(flowGraphs, scope) ? []
+            : PurityJudge.Drops(flowGraphs.Clones, scope.Value.Type, awaitable: false).Select(ending => ending.Drop)
                 .Union(PurityJudge.DefinitionOf(scope.Value.Type) is ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } type && DropOf(type) is { } drop ? [drop] : []);
     }
 

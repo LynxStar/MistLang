@@ -24,7 +24,7 @@ public sealed class ResourceTransferPlanTests
         var t = Owned("t", f.Token);
         var dropped = Ref(t);
         var use = f.Function("Use", HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(DropOf(dropped))))), t);
-        var plan = LocalLifetimes.Plan(use.Body!, use);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), use.Body!, use);
 
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
         Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(dropped));
@@ -43,7 +43,7 @@ public sealed class ResourceTransferPlanTests
             new IfStatement(condition, HandBuiltModel.Block(Run(replacement)), null));
         var method = f.Function("ReplaceIf", body, parameter, flag);
 
-        var plan = LocalLifetimes.Plan(body, method);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, method);
 
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));
         Assert.Equal([new LifetimeMark(parameter, Owned: false)], plan.MarksAfter(dropped));
@@ -71,9 +71,9 @@ public sealed class ResourceTransferPlanTests
         var destination = f.Local("u");
         var early = f.Function("Early", HandBuiltModel.Block(f.If(HandBuiltModel.Block(new ReturnStatement(null, null))), Run(DropOf(Ref(returning)))), returning);
         var moved = f.Function("Moved", HandBuiltModel.Block(Declare(destination, Ref(moving)), Run(f.Call(f.Risky))), moving);
-        var movedPlan = LocalLifetimes.Plan(moved.Body!, moved);
+        var movedPlan = LocalLifetimes.Plan(new FlowGraphs(), moved.Body!, moved);
 
-        Assert.Equal(LifetimeRelease.Guarded, LocalLifetimes.Plan(early.Body!, early).ReleaseOf(returning));
+        Assert.Equal(LifetimeRelease.Guarded, LocalLifetimes.Plan(new FlowGraphs(), early.Body!, early).ReleaseOf(returning));
         Assert.Equal([LifetimeRelease.None, LifetimeRelease.AtExit], [movedPlan.ReleaseOf(moving), movedPlan.ReleaseOf(destination)]);
     }
 
@@ -83,7 +83,7 @@ public sealed class ResourceTransferPlanTests
         var t = Owned("t", f.Token);
         var inner = f.Local("t");
         var use = f.Function("Use", HandBuiltModel.Block(HandBuiltModel.Block(Declare(inner, f.New(5)), Run(Drop(inner)))), t);
-        var plan = LocalLifetimes.Plan(use.Body!, use);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), use.Body!, use);
 
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(t));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(inner));
@@ -96,7 +96,7 @@ public sealed class ResourceTransferPlanTests
         var body = HandBuiltModel.Block();
         var method = f.Function("Use", body, parameter);
 
-        var plan = LocalLifetimes.Plan(body, method);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, method);
 
         Assert.True(plan.Covers(parameter));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(parameter));
@@ -109,7 +109,7 @@ public sealed class ResourceTransferPlanTests
         var borrowed = Owned("b", f.Token, OwnershipKind.Borrowed);
         var lent = new Parameter("r", f.Token, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted));
         var use = f.Function("Use", HandBuiltModel.Block(Run(f.Call(f.Risky))), frozen, borrowed, lent);
-        var plan = LocalLifetimes.Plan(use.Body!, use);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), use.Body!, use);
 
         Assert.Equal(
             [LifetimeRelease.None, LifetimeRelease.None, LifetimeRelease.None],
@@ -121,7 +121,7 @@ public sealed class ResourceTransferPlanTests
     {
         var dropped = Ref(f.Second);
         var drop = f.HolderDrop(HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(DropOf(dropped))))));
-        var plan = LocalLifetimes.Plan(drop.Body!, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), drop.Body!, drop, f.Holder);
 
         Assert.Equal([LifetimeRelease.AtExit, LifetimeRelease.Guarded], [plan.ReleaseOf(f.First), plan.ReleaseOf(f.Second)]);
         Assert.Equal([new LifetimeMark(f.Second, Owned: false)], plan.MarksAfter(dropped));
@@ -131,7 +131,7 @@ public sealed class ResourceTransferPlanTests
     public void AFieldTheDropHandsBackIsNotReleased()
     {
         var drop = f.HolderDrop(HandBuiltModel.Block(Return(Ref(f.First))));
-        var plan = LocalLifetimes.Plan(drop.Body!, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), drop.Body!, drop, f.Holder);
 
         Assert.Equal([LifetimeRelease.None, LifetimeRelease.AtExit], [plan.ReleaseOf(f.First), plan.ReleaseOf(f.Second)]);
     }
@@ -534,11 +534,11 @@ public sealed class ResourceTransferPlanTests
     private LifetimeRelease Release(Parameter parameter, Block body)
     {
         var method = f.Function("Use", body, parameter);
-        return LocalLifetimes.Plan(body, method).ReleaseOf(parameter);
+        return LocalLifetimes.Plan(new FlowGraphs(), body, method).ReleaseOf(parameter);
     }
 
     private static LifetimePlan Plan(params Statement[] statements)
     {
-        return LocalLifetimes.Plan(HandBuiltModel.Block(statements));
+        return LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(statements));
     }
 }

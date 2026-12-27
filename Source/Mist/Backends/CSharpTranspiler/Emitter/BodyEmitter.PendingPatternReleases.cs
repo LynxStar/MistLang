@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;

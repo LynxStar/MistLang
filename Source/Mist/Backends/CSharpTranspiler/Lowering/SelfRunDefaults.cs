@@ -44,7 +44,7 @@ internal static class SelfRunDefaults
             && !AbstractDispatch.Dispatched(method) && !AsyncPromotion.IsPromoted(method) && !ConstructionLowering.TracksAbstractDispatch(method)
             && !UnionSpecialization.Specializes(method) && !UnionSpecialization.Specializes(owner)
             && !method.TypeParametersList.Exists(parameter => parameter.IsPack) && !owner.TypeParametersList.Exists(parameter => parameter.IsPack)
-            && ClosingWitnesses.Stored(owner).Count == 0 && OwnedReceivers.Of(method) is null
+            && ClosingWitnesses.Stored(owner).Count == 0 && OwnedReceivers.Of(EmissionFlow.Graphs, method) is null
             && KeepsReceiver(body, parent: null);
     }
 

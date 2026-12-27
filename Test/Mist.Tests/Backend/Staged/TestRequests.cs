@@ -18,8 +18,8 @@ internal static class TestRequests
         Func<IMistType, bool>? droppable = null, IMistType? unit = null, IMistType? receiver = null, MemberTable? writer = null,
         Func<ConcreteType, bool>? synthesizes = null)
     {
-        var content = new FlowContent(closing);
-        var duties = new ReleaseDuties(method, body, closing, plan, clones, ownedReceiver, temporaries, droppable, synthesizes, content);
+        var content = new FlowContent(CloneDerivation.Empty, closing);
+        var duties = new ReleaseDuties(new FlowGraphs(), method, body, closing, plan, clones, ownedReceiver, temporaries, droppable, synthesizes, content);
         return new BodyRequest(method, body, closing, new BodyContent(content), duties, clones, truth, integer, ownedReceiver, unit, receiver, writer);
     }
 }

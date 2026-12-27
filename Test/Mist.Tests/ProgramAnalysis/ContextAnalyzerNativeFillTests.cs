@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -56,7 +57,7 @@ public sealed class ContextAnalyzerNativeFillTests
             ? new Signatures(new Dictionary<object, MemberSignature> { [filler] = Reads(reader) },
                 new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>())
             : Signatures.Empty;
-        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, new Lazy<Signatures>(() => signatures), []).ToList();
+        var findings = ContextAnalyzer.NativeFillFindings(CloneDerivation.Empty, concrete, f.Built.Interner, new Lazy<Signatures>(() => signatures), []).ToList();
 
         if(refused)
         {
@@ -117,10 +118,10 @@ public sealed class ContextAnalyzerNativeFillTests
 
         var signatures = new Lazy<Signatures>(() => new Signatures(members, getter, setter));
         var judged = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        var finding = Assert.Single(ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, judged));
+        var finding = Assert.Single(ContextAnalyzer.NativeFillFindings(CloneDerivation.Empty, concrete, f.Built.Interner, signatures, judged));
 
         AssertNames(finding, filler.DeclarationNode, filler.Name, filler.Name, reader.Name);
-        Assert.Empty(ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, judged));
+        Assert.Empty(ContextAnalyzer.NativeFillFindings(CloneDerivation.Empty, concrete, f.Built.Interner, signatures, judged));
     }
 
     [Theory]
@@ -145,7 +146,7 @@ public sealed class ContextAnalyzerNativeFillTests
         var signatures = new Lazy<Signatures>(() => new Signatures(
             new Dictionary<object, MemberSignature> { [unmappedReads ? unmapped : mapped] = Reads(reader) },
             new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
-        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+        var findings = ContextAnalyzer.NativeFillFindings(CloneDerivation.Empty, concrete, f.Built.Interner, signatures, []).ToList();
 
         if(unmappedReads)
         {
@@ -186,7 +187,7 @@ public sealed class ContextAnalyzerNativeFillTests
 
         var signatures = new Lazy<Signatures>(() => new Signatures(members, getter, setter));
 
-        Assert.Empty(ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []));
+        Assert.Empty(ContextAnalyzer.NativeFillFindings(CloneDerivation.Empty, concrete, f.Built.Interner, signatures, []));
     }
 
     [Theory]
@@ -219,7 +220,7 @@ public sealed class ContextAnalyzerNativeFillTests
         var setter = new Dictionary<object, MemberSignature>();
         (getterReads ? getter : setter).Add(filler.Member, Reads(reader));
         var signatures = new Lazy<Signatures>(() => new Signatures(new Dictionary<object, MemberSignature>(), getter, setter));
-        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+        var findings = ContextAnalyzer.NativeFillFindings(CloneDerivation.Empty, concrete, f.Built.Interner, signatures, []).ToList();
 
         if(getterReads)
         {

@@ -48,8 +48,8 @@ public sealed class TemporarySwitchCustodyDecisionTests
         };
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, arms, f.Int32);
 
-        Assert.Equal(expected, new PatternBindings(_ => true, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
-        Assert.False(new PatternBindings(_ => false, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
+        Assert.Equal(expected, new PatternBindings(new FlowGraphs(), _ => true, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
+        Assert.False(new PatternBindings(new FlowGraphs(), _ => false, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class TemporarySwitchCustodyDecisionTests
             new SwitchArm(HandBuiltModel.Node(), next, null, HandBuiltModel.Literal(f.Int32, 2)),
         ], f.Int32);
 
-        Assert.True(new PatternBindings(_ => true, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
+        Assert.True(new PatternBindings(new FlowGraphs(), _ => true, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
     }
 
     [Theory]
@@ -83,6 +83,6 @@ public sealed class TemporarySwitchCustodyDecisionTests
             new SwitchArm(HandBuiltModel.Node(), last, null, HandBuiltModel.Literal(f.Int32, 2)),
         ], f.Int32);
 
-        Assert.Equal(owned, new PatternBindings(_ => true, type => ReferenceEquals(type, f.Token) || (owned && ReferenceEquals(type, other)), _ => null).ResumesTemporary(choice));
+        Assert.Equal(owned, new PatternBindings(new FlowGraphs(), _ => true, type => ReferenceEquals(type, f.Token) || (owned && ReferenceEquals(type, other)), _ => null).ResumesTemporary(choice));
     }
 }

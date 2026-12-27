@@ -62,7 +62,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             {
                 foreach(var slot in abstractType.PropertiesList.Where(slot => IsPropertySlot(slot) && slot.Setter is { IsInit: false }))
                 {
-                    if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, derived, closing)?.Member is { } answer && ReadonlyStorage.IsAutomatic(answer)
+                    if(ConformanceAnswers.Property(context.Graphs.Clones, slot, substitution, fillers, mappings, interner, derived, closing)?.Member is { } answer && ReadonlyStorage.IsAutomatic(answer)
                         && (answer.ImplementedClosing is not null || !ConformanceAnswers.SetsElsewhere(derived, closing, slot, answer, mappings)))
                     {
                         context.Report(
@@ -109,7 +109,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
         foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
         {
-            var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete);
+            var answer = ConformanceAnswers.Method(context.Graphs.Clones, slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete);
             var answering = answer?.Member;
 
             if(answering is not null)
@@ -160,7 +160,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            var synthesizedDrop = slot.Name == "Drop" && SlotFillers.HasSynthesizedDrop(concrete);
+            var synthesizedDrop = slot.Name == "Drop" && SlotFillers.HasSynthesizedDrop(context.Graphs.Clones, concrete);
             if(synthesizedDrop && SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner))
             {
                 if(Promise.Declared(slot.Modifiers) != Promise.None)
@@ -177,7 +177,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(slot.Body is not null && !ConformanceAnswers.IsAmbiguous(slot, substitution, fillers, interner))
+            if(slot.Body is not null && !ConformanceAnswers.IsAmbiguous(context.Graphs.Clones, slot, substitution, fillers, interner))
             {
                 continue;
             }
@@ -189,7 +189,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
         foreach(var slot in abstractType.PropertiesList.Where(IsPropertySlot))
         {
-            var answer = ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, concrete, closing)?.Member;
+            var answer = ConformanceAnswers.Property(context.Graphs.Clones, slot, substitution, fillers, mappings, interner, concrete, closing)?.Member;
 
             if(answer is null && (mappings?.UnresolvedTargets.Contains(slot.Name) == true || QualifiedAnswers.Claims(concrete, closing, slot.Name)))
             {

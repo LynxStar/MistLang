@@ -68,6 +68,8 @@ internal sealed class CloneDerivation
         DropCandidates = new DropCandidates(concretes, this);
     }
 
+    public static CloneDerivation Empty { get; } = new([]);
+
     public DropCandidates DropCandidates { get; }
 
     public bool IsEmpty => concretes.Count == 0;

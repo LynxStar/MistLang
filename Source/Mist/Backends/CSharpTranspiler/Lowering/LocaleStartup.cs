@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Driver.Contracts;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;

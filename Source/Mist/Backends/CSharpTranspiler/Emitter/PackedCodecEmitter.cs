@@ -1,6 +1,5 @@
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;

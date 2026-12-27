@@ -10,26 +10,26 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    public static void CheckOptionalReads(object root, FlowGraph graph, BodyHolders holders, LiftedReturns lifted, FieldEffects effects,
+    public static void CheckOptionalReads(FlowGraphs flowGraphs, object root, FlowGraph graph, BodyHolders holders, LiftedReturns lifted, FieldEffects effects,
         IReadOnlyList<Parameter> parameters, Action<LocalReferenceExpression> refuse)
     {
         var bodies = new OptionalBodies(graph, holders, lifted, effects, parameters);
         if(holders.Unseen.OfType<LocalVariable>().Any(local => OptionalUnion.ContainsVoid(local.Type)))
         {
-            var (clearing, filling) = bodies.OptionalWrites();
+            var (clearing, filling) = bodies.OptionalWrites(flowGraphs);
             holders = holders.WithOptionalWrites(root, clearing, filling);
         }
 
-        CheckOptionalReads(graph, holders, lifted, effects, parameters, bodies, Nothing, refuse);
+        CheckOptionalReads(flowGraphs, graph, holders, lifted, effects, parameters, bodies, Nothing, refuse);
     }
 
-    private static void CheckOptionalReads(FlowGraph graph, BodyHolders holders, LiftedReturns lifted, FieldEffects effects,
+    private static void CheckOptionalReads(FlowGraphs flowGraphs, FlowGraph graph, BodyHolders holders, LiftedReturns lifted, FieldEffects effects,
         IReadOnlyList<Parameter> parameters, OptionalBodies bodies, FactState entry, Action<LocalReferenceExpression> refuse)
     {
         var captures = graph.Nested.Select(pair => (pair.Key, Locals: NarrowedLocals(pair.Value).ToHashSet()))
             .Where(pair => pair.Locals.Count != 0).ToDictionary(pair => pair.Key, pair => pair.Locals, ReferenceEqualityComparer.Instance);
-        var sites = bodies.ClosureSites(graph, captures);
-        var flow = new FactFlow(holders, lifted, effects, graph, closureSites: sites);
+        var sites = bodies.ClosureSites(flowGraphs, graph, captures);
+        var flow = new FactFlow(flowGraphs, holders, lifted, effects, graph, closureSites: sites);
         var solution = flow.Solve(graph, entry, parameters);
         var lost = new HashSet<(object Closure, LocalVariable Local)>();
         var nestedEntries = new Dictionary<object, HashSet<LocalVariable>>(ReferenceEqualityComparer.Instance);
@@ -94,7 +94,7 @@ internal sealed partial class FactFlow
                 nestedEntry = SetPresence(nestedEntry, local, new Term(1));
             }
 
-            CheckOptionalReads(graph.Nested[introducer], holders.WithOutsideOptionalWrites(outsideWrites), lifted, effects, [], bodies, nestedEntry, refuse);
+            CheckOptionalReads(flowGraphs, graph.Nested[introducer], holders.WithOutsideOptionalWrites(outsideWrites), lifted, effects, [], bodies, nestedEntry, refuse);
         }
     }
 

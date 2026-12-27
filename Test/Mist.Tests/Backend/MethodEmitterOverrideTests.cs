@@ -1,6 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -92,7 +92,7 @@ public sealed class MethodEmitterOverrideTests
         var label = f.MemberProperty(f.Source("Mine", clr), "Label", f.Text, settable: false);
         var writer = new CSharpWriter();
 
-        using(NativeSlotFills.Enter(f.Types.OfType<ConcreteType>(), f.Built.Interner))
+        using(EmissionNativeSlots.Enter(f.Types.OfType<ConcreteType>(), f.Built.Interner))
         {
             PropertyEmitter.Emit(label, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
         }
@@ -121,7 +121,7 @@ public sealed class MethodEmitterOverrideTests
         source.IndexersList.Add(indexer);
         var writer = new CSharpWriter();
 
-        using(NativeSlotFills.Enter(f.Types.OfType<ConcreteType>(), f.Built.Interner))
+        using(EmissionNativeSlots.Enter(f.Types.OfType<ConcreteType>(), f.Built.Interner))
         {
             IndexerEmitter.Emit(indexer, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
         }
@@ -134,7 +134,7 @@ public sealed class MethodEmitterOverrideTests
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
-        using(NativeSlotFills.Enter(f.Types.OfType<ConcreteType>(), f.Built.Interner))
+        using(EmissionNativeSlots.Enter(f.Types.OfType<ConcreteType>(), f.Built.Interner))
         {
             MethodEmitter.Emit(method, emitReadonly: false, writer, diagnostics);
         }

@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -192,7 +191,7 @@ internal static partial class BodyEmitter
     {
         var source = LocationOperand(receiver);
         return HasLenderSelection(source)
-            && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf)).Concat(PatternBindings.LentTemporaries(source))
+            && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(EmissionFlow.Graphs, source, leaf).Prepend(leaf)).Concat(PatternBindings.LentTemporaries(EmissionFlow.Graphs, source))
                 .Any(held => LifetimeLowering.LentAt(held) is not null && !LifetimeLowering.Active.HoldsOperand(held));
     }
 
@@ -408,7 +407,7 @@ internal static partial class BodyEmitter
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
                 when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => HeldFieldOwner(source) is not null || HeldSelection(source) is not null || IsDirectLocation(receiver),
             ResultPropagationExpression propagation => ResultPayloads.HasLocation(propagation),
-            _ => NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
+            _ => NotALocation(source) is null && !LentCopies.Fresh(source, EmissionFlow.Graphs.Clones),
         };
     }
 
@@ -562,7 +561,7 @@ internal static partial class BodyEmitter
 
     internal static bool NeedsWritableTemporary(Expression argument)
     {
-        return ReadonlyStorage.Of(argument, constructing, FlowGraphs.Shared.Clones) is not null
+        return ReadonlyStorage.Of(argument, constructing, EmissionFlow.Graphs.Clones) is not null
             || (ReceiverSpelling.IsReadonly && LenderStorage.Of(argument) is { RequiresSelection: false, Place.Root: var root }
                 && ReferenceEquals(root, BodyView.ThisRoot))
             || (argument is IndexExpression { Receiver.Type: ConstructedType { Definition.FullyQualifiedName: var name } }
@@ -737,7 +736,7 @@ internal static partial class BodyEmitter
 
     internal static bool ClonesLentArgument(Expression argument, Parameter parameter)
     {
-        return LentCopies.ClonesArgument(parameter, argument, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
+        return LentCopies.ClonesArgument(parameter, argument, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones);
     }
 
     private static bool EmitClonedArgument(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)

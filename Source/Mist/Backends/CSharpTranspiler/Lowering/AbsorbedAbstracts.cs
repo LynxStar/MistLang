@@ -67,9 +67,9 @@ internal static class AbsorbedAbstracts
     {
         object slot = mapping is MethodMapping method ? method.Target : ((PropertyMapping)mapping).Target;
         var substitution = closing is ConstructedType constructed ? TypeSubstitution.ForReceiver(constructed) : TypeSubstitution.Empty;
-        object? qualified = slot is Method target ? QualifiedAnswers.Method(derived, closing, target, substitution, interner: null)
-            : QualifiedAnswers.Property(derived, closing, (Property)slot, substitution, interner: null);
-        return qualified is null && QualifiedAnswers.Qualifying(derived, closing, slot, substitution, interner: null, writer: null).Any(link => ReferenceEquals(link.Type, ancestor));
+        object? qualified = slot is Method target ? QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, derived, closing, target, substitution, interner: null)
+            : QualifiedAnswers.Property(EmissionFlow.Graphs.Clones, derived, closing, (Property)slot, substitution, interner: null);
+        return qualified is null && QualifiedAnswers.Qualifying(EmissionFlow.Graphs.Clones, derived, closing, slot, substitution, interner: null, writer: null).Any(link => ReferenceEquals(link.Type, ancestor));
     }
 
     public static bool AnswersByMapping(ConcreteType type, IMistType closing, Method slot, TypeSubstitution substitution, Method answer)
@@ -81,12 +81,12 @@ internal static class AbsorbedAbstracts
     public static bool AnswersExplicitly(ConcreteType type, IMistType closing, Method slot, TypeSubstitution substitution, Method answer)
     {
         return AnswersByMapping(type, closing, slot, substitution, answer)
-            || QualifiedAnswers.Method(type, closing, slot, substitution, interner: null) is not null;
+            || QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, type, closing, slot, substitution, interner: null) is not null;
     }
 
     public static bool Implements(MemberType type, IMistType closing, object member)
     {
-        return InheritedAbstracts.Holds(type, closing) && QualifiedAnswers.IsAnswer(type, closing, member);
+        return InheritedAbstracts.Holds(type, closing) && QualifiedAnswers.IsAnswer(EmissionFlow.Graphs.Clones, type, closing, member);
     }
 
     public static IReadOnlyList<IMistType> WithWithheld(MemberType type)

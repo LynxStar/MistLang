@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -32,16 +31,16 @@ internal static class ChainOperands
             return [];
         }
 
-        var lent = LentValues.Of(call).Where(found => !found.Parameter.Modifier.IsRef).Select(found => found.Value).ToList();
-        var taken = HeldOperands.Of(call).ToList();
+        var lent = LentValues.Of(EmissionFlow.Graphs, call).Where(found => !found.Parameter.Modifier.IsRef).Select(found => found.Value).ToList();
+        var taken = HeldOperands.Of(EmissionFlow.Graphs, call).ToList();
         var captured = new List<Captured>();
-        var held = ChainLifetimes.Of(constructor);
+        var held = ChainLifetimes.Of(EmissionFlow.Graphs, constructor);
         for(var i = 0; i < call.Arguments.Count; i++)
         {
             var operand = Operands.Unwrapped(call.Arguments[i]);
             var leaves = Operands.SelectedPayloads(operand).ToList();
             var lends = leaves.TrueForAll(lent.Contains);
-            if((lends || taken.Contains(operand) || (held?.Forwarded(i) is null && HandsSelection(call, i))) && ParameterAt(chained, call.Arguments.Count, i) is { } parameter
+            if((lends || taken.Contains(operand) || (held?.Forwarded(EmissionFlow.Graphs, i) is null && HandsSelection(call, i))) && ParameterAt(chained, call.Arguments.Count, i) is { } parameter
                 && !ConstructionLowering.Carries(parameter.Type))
             {
                 captured.Add(new Captured(call.Arguments[i], operand, i, lends, BodyEmitter.TemporaryName()));
@@ -62,9 +61,9 @@ internal static class ChainOperands
     public static List<Captured> Receivers(Expression argument, Constructor constructor)
     {
         var index = constructor.ChainArgumentsList.FindIndex(passed => BodyWalker.DescendantsAndSelf(passed).Contains(argument, ReferenceEqualityComparer.Instance));
-        var started = ChainCalls.Of(constructor) is { } call ? BodyWalker.DescendantsAndSelf(call).SelectMany(PassedTasks.StartedFor).ToList() : [];
+        var started = ChainCalls.Of(constructor) is { } call ? BodyWalker.DescendantsAndSelf(call).SelectMany(node => PassedTasks.StartedFor(EmissionFlow.Graphs, node)).ToList() : [];
         var passed = started.Select(task => task.Argument).Where(task => Operands.Selected(argument).Contains(task, ReferenceEqualityComparer.Instance));
-        return [.. FreshReceivers.Within(argument).Concat(passed)
+        return [.. FreshReceivers.Within(EmissionFlow.Graphs, argument).Concat(passed)
             .Select(receiver => new Captured(argument, receiver, index, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName())
             {
                 IsScoped = true,
@@ -110,7 +109,7 @@ internal static class ChainOperands
     public static List<Captured> EndedBy(Expression argument, Constructor constructor, List<Captured> captured)
     {
         var index = constructor.ChainArgumentsList.IndexOf(argument);
-        if(index < 0 || constructor.ChainedConstructor is not { } chained || !LocalLifetimes.ArgumentMayThrow(argument)
+        if(index < 0 || constructor.ChainedConstructor is not { } chained || !LocalLifetimes.ArgumentMayThrow(EmissionFlow.Graphs, argument)
             || ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is not { Modifier.IsRef: false })
         {
             return [];
@@ -124,14 +123,14 @@ internal static class ChainOperands
     public static bool MayAbandon(Expression argument, Constructor constructor)
     {
         var index = constructor.ChainArgumentsList.FindIndex(passed => ReferenceEquals(passed, argument));
-        return index >= 0 && LocalLifetimes.ArgumentMayThrow(argument) && HostedArguments.CanHost(argument, constructor) && constructor.ChainedConstructor is { } chained
+        return index >= 0 && LocalLifetimes.ArgumentMayThrow(EmissionFlow.Graphs, argument) && HostedArguments.CanHost(argument, constructor) && constructor.ChainedConstructor is { } chained
             && ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is { Modifier.IsRef: false };
     }
 
     private static bool HandsSelection(NewExpression call, int index)
     {
-        return Operands.Unwrapped(call.Arguments[index]) is SwitchExpression or CoalesceExpression && LocalLifetimes.IsTracked(call.Arguments[index].Type)
-            && LocalLifetimes.Hands(call.Arguments, call.Constructor?.ParametersList, index) && LocalLifetimes.Settled(call.Arguments, index) != index;
+        return Operands.Unwrapped(call.Arguments[index]) is SwitchExpression or CoalesceExpression && LocalLifetimes.IsTracked(EmissionFlow.Graphs, call.Arguments[index].Type)
+            && LocalLifetimes.Hands(EmissionFlow.Graphs, call.Arguments, call.Constructor?.ParametersList, index) && LocalLifetimes.Settled(EmissionFlow.Graphs, call.Arguments, index) != index;
     }
 
     public static Owing? OwedBy(Expression argument, Expression value, Constructor constructor, ChainLifetimes? lifetimes, Dictionary<Parameter, string> flags)
@@ -143,10 +142,10 @@ internal static class ChainOperands
             return null;
         }
 
-        var plan = lifetimes?.At(index, value);
+        var plan = lifetimes?.At(EmissionFlow.Graphs, index, value);
         var owed = new List<Owed>();
         var hosts = !taking.Modifier.IsRef && HostedArguments.CanHost(value, constructor);
-        foreach(var (parameter, release) in Released(constructor, plan, LocalLifetimes.ArgumentMayThrow(argument)))
+        foreach(var (parameter, release) in Released(constructor, plan, LocalLifetimes.ArgumentMayThrow(EmissionFlow.Graphs, argument)))
         {
             if(ConstructionLowering.Carries(parameter.Type) ? !hosts || release is LifetimeRelease.Guarded || ReadsConstruction(argument)
                 : !hosts && release is not LifetimeRelease.Guarded)
@@ -158,7 +157,7 @@ internal static class ChainOperands
             owed.Add(Owe(constructor, parameter, release is LifetimeRelease.Guarded ? flags[parameter] : null, declares));
         }
 
-        return owed.Count == 0 ? null : new Owing(owed.Exists(held => LocalLifetimes.IsTracked(held.Parameter.Type)) ? plan : null, owed, hosts)
+        return owed.Count == 0 ? null : new Owing(owed.Exists(held => LocalLifetimes.IsTracked(EmissionFlow.Graphs, held.Parameter.Type)) ? plan : null, owed, hosts)
         {
             Location = taking.Modifier.IsRef ? new Located(taking, index) : null,
         };
@@ -168,7 +167,7 @@ internal static class ChainOperands
     {
         return DropInsertion.ReleasedAheadOf(constructor, plan ?? LifetimePlan.Empty)
             .Where(owed => !TaskResult.Awaits(owed.Parameter.Type)
-                && (mayThrow || LocalLifetimes.IsTracked(owed.Parameter.Type)));
+                && (mayThrow || LocalLifetimes.IsTracked(EmissionFlow.Graphs, owed.Parameter.Type)));
     }
 
     public static string? EndsAtCall(Constructor constructor, IReadOnlyList<Captured> captured, Holdings? held, Dictionary<Parameter, string> flags)
@@ -217,8 +216,8 @@ internal static class ChainOperands
 
     public static IEnumerable<Owed> OwedAtCall(Constructor constructor, Holdings? held, Dictionary<Parameter, string> flags)
     {
-        return constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
-                && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
+        return constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(EmissionFlow.Graphs, parameter.Type)
+                && LifetimeOwners.Owns(EmissionFlow.Graphs, parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
             .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
             .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
             .Select(owned => Owe(constructor, owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter]))
@@ -300,7 +299,7 @@ internal static class ChainOperands
     private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, List<string>? located = null, string? frameHeld = null)
     {
         return captured.Reverse().Select(operand => (operand.Flag, operand.Task is HeldTask.Nothing ? end(operand.Name, operand.Value.Type, operand.Construction)
-                : TaskReleases.Held(operand.Name, operand.Value.Type, operand.Task, blocking: true, EndedValues.OwesResult(operand.Value), mayHandOn: operand.MayHandOn)))
+                : TaskReleases.Held(operand.Name, operand.Value.Type, operand.Task, blocking: true, EndedValues.OwesResult(EmissionFlow.Graphs, operand.Value), mayHandOn: operand.MayHandOn)))
             .Concat(owed.Reverse().Select(held => (held.Flag, end(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, held.Construction))));
 
         string end(string name, IMistType type, string? state)

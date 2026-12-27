@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -79,7 +80,7 @@ public sealed class ThisEscapesCaptureTests
         widget.ConstructorsList.Add(constructor);
         var allocation = new NewExpression(HandBuiltModel.Node(), widget, [], constructor, [], []);
         var body = HandBuiltModel.Block(new ExpressionStatement(allocation));
-        var origins = new Origins(body, null, ScopeKind.Pure, keepsReceiver: ThisEscapes.ConstructorRetention(ConstructorSignatures.Declarations([], [body])));
+        var origins = new Origins(new FlowGraphs(), body, null, ScopeKind.Pure, keepsReceiver: ThisEscapes.ConstructorRetention(ConstructorSignatures.Declarations([], [body])));
         return origins.Of(allocation);
     }
 }

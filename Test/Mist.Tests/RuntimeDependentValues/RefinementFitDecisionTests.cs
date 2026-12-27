@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -17,7 +18,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class RefinementFitDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
     private readonly MemberType ring;
     private readonly TypeParameter capacity;
     private readonly RefinedType range;

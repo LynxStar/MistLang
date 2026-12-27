@@ -435,7 +435,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
     {
         var model = BuildModel("int ok = 1;", extraTypes, "", out var buildDiagnostics);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. buildDiagnostics, .. findings.ToImmutableArray()];
     }

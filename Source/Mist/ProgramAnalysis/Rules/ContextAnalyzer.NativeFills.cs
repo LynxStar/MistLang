@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -15,15 +16,15 @@ internal sealed partial class ContextAnalyzer
 {
     internal readonly record struct NativeFill(SlotMember Filler, string SlotName, SlotMember? AccessorSlot = null);
 
-    internal static IEnumerable<Finding> NativeFillFindings(
+    internal static IEnumerable<Finding> NativeFillFindings(CloneDerivation clones,
         ConcreteType concrete, TypeInterner interner, Lazy<Signatures> signatures, HashSet<object> judged)
     {
         var fills = NativeSlotFills.Of(concrete, interner).Select(fill => new NativeFill(fill.Filler, fill.Slot.Name, fill.Slot))
-            .Concat(ContextCalls.Answers(concrete, interner).Where(answer => IsDotNet(answer.Abstract))
+            .Concat(ContextCalls.Answers(clones, concrete, interner).Where(answer => IsDotNet(answer.Abstract))
                 .Select(answer => new NativeFill(new SlotMember(answer.Answer.Member), answer.Slot.Name)))
-            .Concat(ContextCalls.PropertyAnswers(concrete, interner).Where(answer => IsDotNet(answer.Abstract))
+            .Concat(ContextCalls.PropertyAnswers(clones, concrete, interner).Where(answer => IsDotNet(answer.Abstract))
                 .Select(answer => new NativeFill(answer.Member, answer.Slot.Name, answer.Slot)))
-            .Concat(StaticInterfaceFills(concrete, interner));
+            .Concat(StaticInterfaceFills(clones, concrete, interner));
 
         foreach(var fill in fills)
         {
@@ -35,7 +36,7 @@ internal sealed partial class ContextAnalyzer
         }
     }
 
-    private static IEnumerable<NativeFill> StaticInterfaceFills(ConcreteType concrete, TypeInterner interner)
+    private static IEnumerable<NativeFill> StaticInterfaceFills(CloneDerivation clones, ConcreteType concrete, TypeInterner interner)
     {
         var chain = ConformanceAnalyzer.ReceiverChain(concrete).ToList();
         foreach(var (_, contract, substitution, _, _) in ContextCalls.Reaches(concrete, interner).Where(reach => IsDotNet(reach.Abstract)))
@@ -43,7 +44,7 @@ internal sealed partial class ContextAnalyzer
             var slots = contract.MethodsList.Concat(contract.OperatorsList).Concat(contract.CastOperatorsList);
             foreach(var slot in slots.Where(method => method.IsClrStaticInterfaceSlot))
             {
-                if(StaticAnswer(slot, substitution, chain, interner).Member is { } method)
+                if(StaticAnswer(clones, slot, substitution, chain, interner).Member is { } method)
                 {
                     yield return new NativeFill(new SlotMember(method), slot.Name);
                 }
@@ -66,13 +67,13 @@ internal sealed partial class ContextAnalyzer
         }
     }
 
-    internal static (Method? Member, ConcreteType Owner, TypeSubstitution Closing) StaticAnswer(
+    internal static (Method? Member, ConcreteType Owner, TypeSubstitution Closing) StaticAnswer(CloneDerivation clones,
         Method slot, TypeSubstitution substitution, IEnumerable<(ConcreteType Type, IMistType Reached, TypeSubstitution Substitution)> chain, TypeInterner interner)
     {
         return chain.SelectMany(entry => entry.Type.MethodsList.Concat(entry.Type.OperatorsList).Concat(entry.Type.CastOperatorsList)
                 .Where(method => IsPublicStatic(method.Modifiers)).Select(method => ((Method?)method, entry.Type, entry.Substitution)))
             .FirstOrDefault(candidate => MatchesStaticMethod(slot, candidate.Item1!)
-                && SlotSignatures.AnswersForClrDispatch(slot, candidate.Item1!, substitution, candidate.Substitution, interner));
+                && SlotSignatures.AnswersForClrDispatch(clones, slot, candidate.Item1!, substitution, candidate.Substitution, interner));
     }
 
     private static bool MatchesStaticMethod(Method slot, Method member)

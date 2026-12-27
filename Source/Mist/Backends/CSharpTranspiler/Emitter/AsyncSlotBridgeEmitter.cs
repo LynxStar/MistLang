@@ -35,7 +35,7 @@ internal static class AsyncSlotBridgeEmitter
                     continue;
                 }
 
-                var source = ConformanceAnswers.Method(slot, substitution, fillers, null, null)?.Member;
+                var source = ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, null, null)?.Member;
 
                 if(source is null && AnswersWithAsyncDrop(type, slot, substitution))
                 {
@@ -72,12 +72,12 @@ internal static class AsyncSlotBridgeEmitter
     private static bool AnswersWithAsyncDrop(ConcreteType type, Method slot, TypeSubstitution substitution)
     {
         return AsyncPromotion.Interner is { } interner && SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner)
-            && SlotFillers.HasSynthesizedDrop(type) && DropInsertion.TaskOfDrop(type) is not null;
+            && SlotFillers.HasSynthesizedDrop(EmissionFlow.Graphs.Clones, type) && DropInsertion.TaskOfDrop(type) is not null;
     }
 
     internal static bool IsWithheld(Method slot, IMistType closing)
     {
         return slot.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is not null
-            && !OverloadResolution.AdmitsConstraintOverload(slot, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(closing) as ConstructedType), new());
+            && !OverloadResolution.AdmitsConstraintOverload(slot, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(closing) as ConstructedType), new(), clones: EmissionFlow.Graphs.Clones);
     }
 }

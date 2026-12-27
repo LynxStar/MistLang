@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -47,7 +48,7 @@ public sealed class DeclaredMemberTests
         var pair = new Property("Label", value, Qualified) { DeclaringType = owner, ImplementedClosing = contract, Getter = new(), Setter = new() };
         owner.PropertiesList.AddRange([getter, pair]);
 
-        var answers = MemberInheritance.Answers(owner, []).ToDictionary(item => item.Slot, item => item.Target);
+        var answers = MemberInheritance.Answers(CloneDerivation.Empty, owner, []).ToDictionary(item => item.Slot, item => item.Target);
 
         Assert.Same(answer, answers[tick]);
         Assert.Same(getter, answers[count]);
@@ -68,7 +69,7 @@ public sealed class DeclaredMemberTests
         contract.MethodsList.Add(slot);
         owner.MethodsList.Add(answer);
 
-        var answers = MemberInheritance.Answers(owner, []).ToList();
+        var answers = MemberInheritance.Answers(CloneDerivation.Empty, owner, []).ToList();
 
         Assert.Same(slot, answers.Single(item => item.Closing == left).Target);
         Assert.Same(answer, answers.Single(item => item.Closing == right).Target);

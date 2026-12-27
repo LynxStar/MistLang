@@ -8,7 +8,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 
 internal static class SlotIndices
 {
-    public static Func<LocalReferenceExpression, Int128?> Resolve(
+    public static Func<LocalReferenceExpression, Int128?> Resolve(FlowGraphs flowGraphs,
         List<(object Root, FlowGraph Graph)> flows, List<FlowStep> steps)
     {
         Dictionary<LocalReferenceExpression, Int128?>? reads = null;
@@ -33,7 +33,7 @@ internal static class SlotIndices
 
         foreach(var (root, graph) in flows)
         {
-            var flow = new FactFlow(BodyHolders.Of(root), new LiftedReturns(), graph: graph);
+            var flow = new FactFlow(flowGraphs, BodyHolders.Of(root), new LiftedReturns(flowGraphs), graph: graph);
             flow.Solve(graph, FactFlow.Nothing, []).Replay((state, step) =>
             {
                 if(step is { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } && reads.ContainsKey(read)

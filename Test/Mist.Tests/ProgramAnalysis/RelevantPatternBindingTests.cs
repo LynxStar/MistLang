@@ -40,7 +40,7 @@ public sealed class RelevantPatternBindingTests
             _ => new TypeTestPattern(node, type, input == "unbound" ? null : local),
         };
 
-        Assert.Same(releases ? pattern : null, PatternBindings.ReleasingCallBinding(pattern, subject));
+        Assert.Same(releases ? pattern : null, PatternBindings.ReleasingCallBinding(new FlowGraphs(), pattern, subject));
     }
 
     [Theory]
@@ -53,6 +53,6 @@ public sealed class RelevantPatternBindingTests
         var producer = new Method("Produce", type, [], new MemberModifiers { IsStatic = true });
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), type, f.Local("task", type));
 
-        Assert.Same(releases ? pattern : null, PatternBindings.ReleasingCallBinding(pattern, f.Call(producer)));
+        Assert.Same(releases ? pattern : null, PatternBindings.ReleasingCallBinding(new FlowGraphs(), pattern, f.Call(producer)));
     }
 }

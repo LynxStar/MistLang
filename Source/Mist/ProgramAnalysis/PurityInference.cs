@@ -63,7 +63,7 @@ internal readonly record struct Promise(bool Readonly, bool Local, bool Pure)
 /// Discovered callees join the fixed point. Constructors include the initializers they run;
 /// sibling chains delegate them. Implicit constructors key by type and use its initializers.
 /// </summary>
-internal sealed partial class PurityInference(
+internal sealed partial class PurityInference(FlowGraphs flowGraphs,
     AnalysisScope seeded, TypeInterner interner, CloneDerivation? clones = null, Signatures? signatures = null,
     IReadOnlySet<object>? constructorDeclarations = null)
 {
@@ -81,21 +81,21 @@ internal sealed partial class PurityInference(
     private readonly HashSet<Method> answeringBodiless = new(ReferenceEqualityComparer.Instance);
     private readonly Queue<Action> pendingBodies = new();
     private readonly IReadOnlySet<object> constructors = constructorDeclarations ?? ConstructorSignatures.Declarations(seeded.Types, seeded.Bodies.Select(root => root.Root));
-    private readonly ConstructorSignatures publishedConstructors = constructorDeclarations is null ? FlowGraphs.Shared.Constructors : ConstructorSignatures.Empty;
+    private readonly ConstructorSignatures publishedConstructors = constructorDeclarations is null ? flowGraphs.Constructors : ConstructorSignatures.Empty;
     private Func<object, bool> constructorRetention = _ => false;
-    private ReadonlyInference readonlyInference = new();
+    private ReadonlyInference readonlyInference = new(flowGraphs);
     private bool built;
     private bool running;
     private bool dirty;
 
     public PurityInference(AnalysisContext context)
-        : this(context.Program, context.Model.TypeInterner, context.Model.Clones)
+        : this(context.Graphs, context.Program, context.Model.TypeInterner, context.Model.Clones)
     {
     }
 
     public FormattingCallbacks Formatting { get; } = new(interner);
 
-    public HandlingSignatures Handling => field ??= new HandlingSignatures(this, Clones);
+    public HandlingSignatures Handling => field ??= new HandlingSignatures(flowGraphs, this, Clones);
 
     public HandlingPromises Promises => field ??= new HandlingPromises(seeded, this);
 
@@ -196,7 +196,7 @@ internal sealed partial class PurityInference(
             return PurityJudge.Judge(closure, kind, description, OriginsFor(closure, kind, externalThis), Answer).Any();
         }
 
-        if(member is Constructor or ConcreteType && PurityJudge.JudgeChain(member, kind, description, Answer) is not null)
+        if(member is Constructor or ConcreteType && PurityJudge.JudgeChain(flowGraphs.Clones, member, kind, description, Answer) is not null)
         {
             return true;
         }
@@ -215,10 +215,10 @@ internal sealed partial class PurityInference(
         var made = scope switch
         {
             LambdaExpression lambda when enclosingOf.TryGetValue(lambda, out var outer) =>
-                new Origins(lambda, lambda, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
+                new Origins(flowGraphs, lambda, lambda, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
             LocalFunctionStatement function when enclosingOf.TryGetValue(function, out var outer) =>
-                new Origins(function, function.Function, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
-            _ => new Origins(scope, OriginsMember(memberOfRoot.GetValueOrDefault(scope)), kind, keepsReceiver: KeepsAllocation, signatures: signatures, assumeExternalThis: externalThis),
+                new Origins(flowGraphs, function, function.Function, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
+            _ => new Origins(flowGraphs, scope, OriginsMember(memberOfRoot.GetValueOrDefault(scope)), kind, keepsReceiver: KeepsAllocation, signatures: signatures, assumeExternalThis: externalThis),
         };
 
         origins[(scope, kind, externalThis)] = made;

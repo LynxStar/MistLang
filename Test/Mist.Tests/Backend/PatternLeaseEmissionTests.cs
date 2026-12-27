@@ -33,7 +33,7 @@ public sealed class PatternLeaseEmissionTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(f.Local("m", gauge)), pattern, f.Boolean);
         var branch = new IfStatement(test, HandBuiltModel.Block(Return(Ref(binding))), null);
 
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
         var emitted = Emitted(HandBuiltModel.Block(branch));
 
         Assert.Contains(expected, emitted);
@@ -57,7 +57,7 @@ public sealed class PatternLeaseEmissionTests
         var read = new MemberAccessExpression(HandBuiltModel.Node(), Ref(binding), "Rpm", f.Int32);
         var choice = new SwitchExpression(HandBuiltModel.Node(), source,
             [new SwitchArm(HandBuiltModel.Node(), pattern, guard, read)], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         if(held)
         {
             plan.HoldSwitch(choice);
@@ -186,7 +186,7 @@ public sealed class PatternLeaseEmissionTests
 
     private static (string Emitted, string Payload) EmitHeldOptionalSwitch(SwitchExpression choice, Expression owner)
     {
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.HoldSwitchFieldOwner(choice, owner);
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
@@ -233,7 +233,7 @@ public sealed class PatternLeaseEmissionTests
         var source = new IndexExpression(HandBuiltModel.Node(), array, f.Call(f.Risky), f.Lease);
         var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
         var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(Ref(binding))), null);
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = Emitted(HandBuiltModel.Block(branch));
 
@@ -253,7 +253,7 @@ public sealed class PatternLeaseEmissionTests
         var source = OwnedSlotFragments.Access(receiver, field);
         var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
         var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(Ref(binding))), null);
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = Emitted(HandBuiltModel.Block(branch));
 
@@ -269,7 +269,7 @@ public sealed class PatternLeaseEmissionTests
         var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
         var branch = new IfStatement(f.Is(cast, binding), HandBuiltModel.Block(Return(Ref(binding))), null);
 
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         Assert.Contains("ref Lease e = ref m;", Emitted(HandBuiltModel.Block(branch)));
     }
@@ -287,7 +287,7 @@ public sealed class PatternLeaseEmissionTests
         var branch = new IfStatement(condition, HandBuiltModel.Block(Return(Ref(binding))), null);
         var constructor = new Constructor("Box", f.Box, [], default) { DeclaringType = f.Box, Body = HandBuiltModel.Block(branch) };
         var writer = new CSharpWriter();
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         BodyEmitter.EmitConstructorBody(constructor, f.Box, writer, new DiagnosticBag());
 
@@ -307,7 +307,7 @@ public sealed class PatternLeaseEmissionTests
              new SwitchArm(HandBuiltModel.Node(), last, null, Ref(f.Local("right", f.Lease)))], f.Lease);
         var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
         var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(Ref(binding))), null);
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = Emitted(HandBuiltModel.Block(branch));
 
@@ -333,7 +333,7 @@ public sealed class PatternLeaseEmissionTests
         var awaited = Drop(f.Local("pending", f.Task));
         var call = new InvocationExpression(HandBuiltModel.Node(), callee, [awaited], f.Int32, null, [f.Int32]);
         var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(call)), null);
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = Emitted(HandBuiltModel.Block(Declare(left, null), Declare(right, null), branch));
 
@@ -353,7 +353,7 @@ public sealed class PatternLeaseEmissionTests
         var choice = new SwitchExpression(HandBuiltModel.Node(), source,
             [new SwitchArm(HandBuiltModel.Node(), first, f.Condition(), f.Condition()),
              new SwitchArm(HandBuiltModel.Node(), last, null, ready)], f.Boolean);
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
 

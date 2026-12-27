@@ -1,5 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -36,7 +36,7 @@ internal static partial class BodyEmitter
         }
 
         var kind = StatementSlotBinding(receiver, reading == Reading.Receiver, readOnly: false);
-        return kind == SlotBindingKind.Location && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is not null
+        return kind == SlotBindingKind.Location && ReadonlyStorage.Of(receiver, member: null, EmissionFlow.Graphs.Clones) is not null
             ? SlotBindingKind.ReadonlyLocation
             : kind;
     }

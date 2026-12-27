@@ -41,7 +41,7 @@ public sealed class DropSynthesisTests
     {
         var holder = Holder(shape);
 
-        Assert.Equal(synthesizes, DropSynthesis.Synthesizes(holder));
+        Assert.Equal(synthesizes, DropSynthesis.Synthesizes(CloneDerivation.Empty, holder));
     }
 
     [Theory]
@@ -58,7 +58,7 @@ public sealed class DropSynthesisTests
 
         DropSynthesis.MarkSubclassDrops([ticket, parent, child, holder]);
 
-        Assert.Equal((synthesizes, synthesizes), (DropSynthesis.Synthesizes(parent), DropSynthesis.Synthesizes(holder)));
+        Assert.Equal((synthesizes, synthesizes), (DropSynthesis.Synthesizes(CloneDerivation.Empty, parent), DropSynthesis.Synthesizes(CloneDerivation.Empty, holder)));
     }
 
     [Theory]
@@ -71,7 +71,7 @@ public sealed class DropSynthesisTests
         var leaf = Holding(Disciplined(HandBuiltModel.Struct("Leaf"), SubstructuralDiscipline.Relevant, declaresDrop: false), payload);
         leaf.BaseType = root;
 
-        Assert.Equal(synthesizes, DropSynthesis.Synthesizes(leaf));
+        Assert.Equal(synthesizes, DropSynthesis.Synthesizes(CloneDerivation.Empty, leaf));
     }
 
     private ConcreteType Holder(string shape)

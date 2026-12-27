@@ -22,12 +22,12 @@ internal sealed class MemberConditions
             known.Add(type, conditions);
         }
 
-        return conditions.All(condition => OverloadResolution.AdmitsCondition(condition, closing, interner));
+        return conditions.All(condition => OverloadResolution.AdmitsCondition(condition, closing, interner, clones: EmissionFlow.Graphs.Clones));
     }
 
     public IReadOnlySet<Method> Excluded(MemberType? type, TypeSubstitution closing)
     {
-        return (type?.MethodsList ?? []).Where(method => method.EnclosingConditions.Exists(condition => !OverloadResolution.AdmitsCondition(condition, closing, interner)))
+        return (type?.MethodsList ?? []).Where(method => method.EnclosingConditions.Exists(condition => !OverloadResolution.AdmitsCondition(condition, closing, interner, clones: EmissionFlow.Graphs.Clones)))
             .ToHashSet<Method>(ReferenceEqualityComparer.Instance);
     }
 
@@ -44,7 +44,7 @@ internal sealed class MemberConditions
             return string.Empty;
         }
 
-        var admitted = string.Concat(conditions.Select(condition => OverloadResolution.AdmitsCondition(condition, closing, interner) ? '1' : '0'));
+        var admitted = string.Concat(conditions.Select(condition => OverloadResolution.AdmitsCondition(condition, closing, interner, clones: EmissionFlow.Graphs.Clones) ? '1' : '0'));
         // A forwarded argument can change a later guard without changing the guards on the current closing.
         var shapes = TypeParameterReach.Around(type).Select(parameter => closing.Bindings.TryGetValue(parameter, out var argument) ? ArgumentShape(argument) : string.Empty);
         return $"/{admitted}:{string.Join(";", shapes)}";

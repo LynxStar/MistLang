@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -113,6 +114,6 @@ public sealed class OwnershipSeamTests
 
     private static BodyView View()
     {
-        return new BodyView(_ => Holder.Owner, Holder.Frozen, _ => null, Signatures.Empty, null!);
+        return new BodyView(new FlowGraphs(), _ => Holder.Owner, Holder.Frozen, _ => null, Signatures.Empty, null!);
     }
 }

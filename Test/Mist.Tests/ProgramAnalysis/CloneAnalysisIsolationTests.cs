@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -382,7 +383,7 @@ public sealed class CloneAnalysisIsolationTests
         _ = fixture.Model.RegisterType(fixture.Clone);
         var diagnostics = new DiagnosticBag();
 
-        ProgramAnalysisRunner.Run(fixture.Model, diagnostics);
+        _ = ProgramAnalysisRunner.Run(fixture.Model, diagnostics);
 
         Assert.Equal(ProgramAnalysisDiagnostics.ConstraintNotSatisfied.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
     }
@@ -494,7 +495,7 @@ public sealed class CloneAnalysisIsolationTests
             }
 
             return new AnalysisContext(Model, scope, nodes, roots, assignments, SourcePaths, diagnostics, analyzer.Id,
-                refusals ?? CloneConversionRefusals.None);
+                refusals ?? CloneConversionRefusals.None, new FlowGraphs());
         }
 
         public IReadOnlyList<Diagnostic> Analyze(AnalysisScope scope, IProgramAnalyzer analyzer,

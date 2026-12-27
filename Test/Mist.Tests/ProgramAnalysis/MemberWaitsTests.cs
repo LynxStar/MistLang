@@ -44,7 +44,7 @@ public sealed class MemberWaitsTests
     private bool Waits(Expression expression)
     {
         var root = WaitMember.Of(Method("Use", expression));
-        return MemberWaits.Analyze([root]).Waits(root);
+        return MemberWaits.Analyze(new FlowGraphs(), [root]).Waits(root);
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class MemberWaitsTests
         generic.TypeParametersList.Add(parameter);
         var first = WaitMember.Of(Method("First", Call(generic, type)));
         var second = WaitMember.Of(Method("Second", Call(generic, quiet)));
-        var waits = MemberWaits.Analyze([first, second, WaitMember.Of(generic)]);
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [first, second, WaitMember.Of(generic)]);
         Assert.True(waits.Waits(first));
         Assert.False(waits.Waits(second));
         Assert.False(waits.Waits(WaitMember.Of(generic)));
@@ -197,7 +197,7 @@ public sealed class MemberWaitsTests
         var leaf = Method("Leaf");
         var second = Method("Second", Call(first), Wait());
         first.Body!.Statements = [new ExpressionStatement(Call(leaf)), new ExpressionStatement(Call(second))];
-        var waits = MemberWaits.Analyze([WaitMember.Of(first)]);
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [WaitMember.Of(first)]);
         Assert.True(waits.Waits(WaitMember.Of(first)));
         Assert.True(waits.Waits(WaitMember.Of(second)));
         Assert.False(waits.Waits(WaitMember.Of(leaf)));
@@ -215,7 +215,7 @@ public sealed class MemberWaitsTests
         var other = new FunctionType([type], type);
         var maker = WaitMember.Of(Method("Maker", slow, quiet));
         var caller = WaitMember.Of(Method("Caller", new InvocationExpression(Node(), Literal(shape), [], type, null, [])));
-        var waits = MemberWaits.Analyze([caller, maker]);
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [caller, maker]);
         Assert.True(waits.Waits(caller));
         Assert.False(waits.Waits(maker));
         Assert.True(waits.Waits(maker, quiet, shape));
@@ -234,7 +234,7 @@ public sealed class MemberWaitsTests
         caller.Body!.Statements = [new ExpressionStatement(lambda), new ReturnStatement(work, task)];
         var member = WaitMember.Of(caller);
         var declared = WaitMember.Of(asyncMethod);
-        var waits = MemberWaits.Analyze([member, declared]);
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [member, declared]);
         Assert.True(waits.Waits(declared));
         Assert.False(waits.Suspends(declared));
         Assert.True(waits.Waits(member, lambda, shape));
@@ -254,7 +254,7 @@ public sealed class MemberWaitsTests
         var forward = new Method("Forward", task, [], default) { Body = Block(new ReturnStatement(Call(fetch), task)) };
         var keep = Method("Keep");
         keep.Body!.Statements = [new LocalDeclarationStatement(new LocalVariable("pending", task), Call(fetch))];
-        var waits = MemberWaits.Analyze([WaitMember.Of(keep), WaitMember.Of(forward)]);
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [WaitMember.Of(keep), WaitMember.Of(forward)]);
         Assert.True(waits.Waits(WaitMember.Of(fetch)));
         Assert.False(waits.Waits(WaitMember.Of(forward)));
         Assert.True(waits.Waits(WaitMember.Of(keep)));
@@ -270,7 +270,7 @@ public sealed class MemberWaitsTests
         var adapted = new InvocationExpression(Node(), Literal(type), [deferred], task, null, null) { CatchAdapter = new ClrCatchAdapter(result, true) };
         var forward = new Method("Forward", task, [], default) { Body = Block(new ReturnStatement(adapted, task)) };
         Assert.True(Waits(caught));
-        Assert.False(MemberWaits.Analyze([WaitMember.Of(forward)]).Waits(WaitMember.Of(forward)));
+        Assert.False(MemberWaits.Analyze(new FlowGraphs(), [WaitMember.Of(forward)]).Waits(WaitMember.Of(forward)));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class MemberWaitsTests
         var read = Method("Read", access);
         read.TypeParametersList.Add(parameter);
         var closed = WaitMember.Of(read, TypeSubstitution.ForMethod(read, [type]));
-        Assert.True(MemberWaits.Analyze([closed]).Waits(closed));
+        Assert.True(MemberWaits.Analyze(new FlowGraphs(), [closed]).Waits(closed));
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public sealed class MemberWaitsTests
         var clean = Method("Clean");
         clean.Body!.Statements = [new LocalDeclarationStatement(new LocalVariable("resource", resource), new NewExpression(Node(), resource, [], null, [], []))];
         var caller = WaitMember.Of(Method("Caller", Call(clean)));
-        var waits = MemberWaits.Analyze([caller]);
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [caller]);
         Assert.True(waits.Waits(caller));
         Assert.True(waits.Waits(WaitMember.Of(clean)));
         Assert.False(waits.Waits(WaitMember.Of(drop)));

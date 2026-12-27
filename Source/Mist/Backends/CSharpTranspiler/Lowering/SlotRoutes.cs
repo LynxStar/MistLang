@@ -631,7 +631,7 @@ internal sealed partial class SlotRoutes : IDisposable
 
                     fillers ??= ConformanceAnalyzer.Fillers(concrete).ToList();
 
-                    if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner) is { } answer)
+                    if(ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings, interner) is { } answer)
                     {
                         yield return (slot, answer, substitution);
                     }

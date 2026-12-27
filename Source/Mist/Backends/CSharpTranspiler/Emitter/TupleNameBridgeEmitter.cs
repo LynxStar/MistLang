@@ -30,8 +30,8 @@ internal static class TupleNameBridgeEmitter
 
             foreach(var slot in definition.PropertiesList.Where(slot => !slot.Modifiers.IsStatic && SlotLift.Erased(slot.Type) is null))
             {
-                if(QualifiedAnswers.Property(type, reached, slot, substitution, interner: null) is not null
-                    || ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null) is not { Member: { } answer } filled
+                if(QualifiedAnswers.Property(EmissionFlow.Graphs.Clones, type, reached, slot, substitution, interner: null) is not null
+                    || ConformanceAnswers.Property(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings: null, interner: null) is not { Member: { } answer } filled
                     || ConformanceAnswers.Mapped(type, reached, slot, answer) is not null
                     || AsyncPromotion.IsPromoted(answer.Getter) || AsyncPromotion.IsPromoted(answer.Setter)
                     || !(Differ([(slot.Type, answer.Type)], closing, filled.Source) || MemberAccessibility.Confines(answer, type)
@@ -79,7 +79,7 @@ internal static class TupleNameBridgeEmitter
     {
         return Contract(closing, answer.DeclaringType) is var (definition, substitution)
             && definition.MethodsList.Find(slot => slot.Name == answer.Name && !slot.Modifiers.IsStatic
-                && SlotSignatures.Answers(slot, answer, substitution, TypeSubstitution.Empty, interner: null)
+                && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, slot, answer, substitution, TypeSubstitution.Empty, interner: null)
                 && Differ(slot, answer, substitution, TypeSubstitution.Empty)) is { } named
             ? (named, substitution)
             : null;

@@ -24,8 +24,8 @@ public sealed class ForInitializerLifetimeTests
         var method = fragments.Function("Use", body);
         var graph = FlowGraphBuilder.Build(body);
 
-        var plan = LocalLifetimes.Plan(body, method, graph: graph);
-        var owners = LifetimeOwners.Of(body, method, holder: null);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, method, graph: graph);
+        var owners = LifetimeOwners.Of(new FlowGraphs(), body, method, holder: null);
 
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(initializer));
         Assert.False(owners.IsHome(local, body));

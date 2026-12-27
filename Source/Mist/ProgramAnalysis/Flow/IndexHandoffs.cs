@@ -20,9 +20,9 @@ internal static class IndexHandoffs
         return index is { Slice: null, FromEnd: null, Indexer.ParametersList: [var parameter] } && TakesValue(parameter) ? parameter : null;
     }
 
-    public static bool Receives(Parameter parameter)
+    public static bool Receives(FlowGraphs flowGraphs, Parameter parameter)
     {
-        return TakesValue(parameter) && LocalLifetimes.EntersRelevant(parameter.Type);
+        return TakesValue(parameter) && LocalLifetimes.EntersRelevant(flowGraphs, parameter.Type);
     }
 
     public static bool IsCopied(IMistType index)
@@ -41,7 +41,7 @@ internal static class IndexHandoffs
         };
     }
 
-    public static IndexExpression? Repeated(object node)
+    public static IndexExpression? Repeated(FlowGraphs flowGraphs, object node)
     {
         var target = node switch
         {
@@ -50,7 +50,7 @@ internal static class IndexHandoffs
             _ => null,
         };
 
-        return target is IndexExpression { Indexer.Modifiers.IsRef: false } index && ParameterOf(index) is { } parameter && Receives(parameter) ? index : null;
+        return target is IndexExpression { Indexer.Modifiers.IsRef: false } index && ParameterOf(index) is { } parameter && Receives(flowGraphs, parameter) ? index : null;
     }
 
     private static bool TakesValue(Parameter parameter)

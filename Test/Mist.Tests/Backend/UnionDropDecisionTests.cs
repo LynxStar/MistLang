@@ -123,7 +123,7 @@ public sealed class UnionDropDecisionTests
         holder.FieldsList.Add(slot);
         holder.MethodsList.Add(drop);
 
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Cover(slot);
         plan.Owe(slot);
 

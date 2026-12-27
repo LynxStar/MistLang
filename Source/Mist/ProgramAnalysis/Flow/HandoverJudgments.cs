@@ -21,20 +21,20 @@ internal sealed class HandoverJudgments
 {
     private readonly ConcurrentDictionary<Parameter, HandoverJudgment> settled = new(ReferenceEqualityComparer.Instance);
 
-    public HandoverJudgment Of(TaskReceiver receiver)
+    public HandoverJudgment Of(FlowGraphs flowGraphs, TaskReceiver receiver)
     {
         if(!settled.ContainsKey(receiver.Parameter))
         {
-            Settle(receiver);
+            Settle(flowGraphs, receiver);
         }
 
         return settled[receiver.Parameter];
     }
 
-    private void Settle(TaskReceiver asked)
+    private void Settle(FlowGraphs flowGraphs, TaskReceiver asked)
     {
         var group = new Group(settled);
-        group.Reach(asked);
+        group.Reach(flowGraphs, asked);
         group.Solve(judgesReads: false);
         group.Solve(judgesReads: true);
         foreach(var (parameter, judgment) in group.Judgments)
@@ -50,7 +50,7 @@ internal sealed class HandoverJudgments
 
         public Dictionary<Parameter, HandoverJudgment> Judgments { get; } = new(ReferenceEqualityComparer.Instance);
 
-        public void Reach(TaskReceiver asked)
+        public void Reach(FlowGraphs flowGraphs, TaskReceiver asked)
         {
             var pending = new Stack<TaskReceiver>([asked]);
             while(pending.TryPop(out var receiver))
@@ -60,7 +60,7 @@ internal sealed class HandoverJudgments
                     continue;
                 }
 
-                var member = new TaskHandovers(receiver.Callee, receiver.Body, receiver.Parameter);
+                var member = new TaskHandovers(flowGraphs, receiver.Callee, receiver.Body, receiver.Parameter);
                 members.Add(member);
                 foreach(var passedTo in member.Receivers)
                 {

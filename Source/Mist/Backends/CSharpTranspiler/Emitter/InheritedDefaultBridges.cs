@@ -117,7 +117,7 @@ internal static class InheritedDefaultBridges
             {
                 foreach(var method in definition.MethodsList)
                 {
-                    if(!AbstractDispatch.Dispatched(method) && QualifiedAnswers.Method(baseType, closing, method, substitution, interner: null) is { } answer)
+                    if(!AbstractDispatch.Dispatched(method) && QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, baseType, closing, method, substitution, interner: null) is { } answer)
                     {
                         foreach(var width in TypeEmitter.RestatedWidths(method, uses, type))
                         {
@@ -136,7 +136,7 @@ internal static class InheritedDefaultBridges
 
                 foreach(var property in definition.PropertiesList)
                 {
-                    if(!ClosingProperties.IsKeyed(property) && QualifiedAnswers.Property(baseType, closing, property, substitution, interner: null) is { } answer)
+                    if(!ClosingProperties.IsKeyed(property) && QualifiedAnswers.Property(EmissionFlow.Graphs.Clones, baseType, closing, property, substitution, interner: null) is { } answer)
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
                         EmitProperty(property, "", $"{interfaceName}.{IdentifierSpelling.Of(property.Name)}", QualifiedCall.HiddenName(answer), writer, answer);

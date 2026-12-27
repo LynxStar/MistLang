@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -53,7 +54,7 @@ internal static class InheritedMembers
     public static IEnumerable<SlotBinding> Answers(IMistType owner, MemberTable? parent, StagedCensus? census, IMistType? unit)
     {
         var inherited = parent?.Contracts ?? [];
-        foreach(var (closing, slot, target) in MemberInheritance.Answers(owner, inherited, type => ContractsOf(type, census)))
+        foreach(var (closing, slot, target) in MemberInheritance.Answers(CloneDerivation.Empty, owner, inherited, type => ContractsOf(type, census)))
         {
             if(slot is Property or Indexer && target is not null)
             {

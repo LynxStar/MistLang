@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel;

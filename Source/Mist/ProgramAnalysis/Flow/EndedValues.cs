@@ -35,22 +35,22 @@ internal static class EndedValues
     /// An end in place completes a task by blocking, which an async expression lambda must never do: the task
     /// it discards is awaited at the lambda's end instead, and a task inside the discarded value is left alone.
     /// </summary>
-    public static Expression? AwaitedBy(object site)
+    public static Expression? AwaitedBy(FlowGraphs flowGraphs, object site)
     {
         return site is LambdaExpression { IsAsync: true } && DiscardedBy(site) is { } result
-            && TaskResult.Awaits(Owed(result).Type) && Discard(result) is not DiscardedLifetime.None ? result : null;
+            && TaskResult.Awaits(Owed(flowGraphs, result).Type) && Discard(flowGraphs, result) is not DiscardedLifetime.None ? result : null;
     }
 
-    public static IEnumerable<DiscardedEnd> EndingAt(object site)
+    public static IEnumerable<DiscardedEnd> EndingAt(FlowGraphs flowGraphs, object site)
     {
-        if(DiscardedBy(site) is not { } discarded || AwaitedBy(site) is not null)
+        if(DiscardedBy(site) is not { } discarded || AwaitedBy(flowGraphs, site) is not null)
         {
             return [];
         }
 
         return site is LambdaExpression { IsAsync: true }
-            ? Ending(discarded).Where(end => !TaskResult.Awaits(Owed(end.Value).Type))
-            : Ending(discarded, scopeless: site is ForStatement or LambdaExpression);
+            ? Ending(flowGraphs, discarded).Where(end => !TaskResult.Awaits(Owed(flowGraphs, end.Value).Type))
+            : Ending(flowGraphs, discarded, scopeless: site is ForStatement or LambdaExpression);
     }
 
     public static Expression? DiscardedRoot(object? member, Expression root)
@@ -69,9 +69,9 @@ internal static class EndedValues
     /// A discarded coalesce ends a fresh left payload only when it passes the presence test.
     /// A loop step, lambda body or setter has no scope to bind a task into.
     /// </summary>
-    public static IEnumerable<DiscardedEnd> Ending(Expression discarded, bool scopeless = false)
+    public static IEnumerable<DiscardedEnd> Ending(FlowGraphs flowGraphs, Expression discarded, bool scopeless = false)
     {
-        var lifetime = Discard(discarded);
+        var lifetime = Discard(flowGraphs, discarded);
         if(lifetime is DiscardedLifetime.Statement || (scopeless && lifetime is DiscardedLifetime.Scope))
         {
             return [new DiscardedEnd(discarded)];
@@ -79,16 +79,16 @@ internal static class EndedValues
 
         return lifetime is DiscardedLifetime.None ? Operands.Unwrapped(discarded) switch
         {
-            SwitchExpression choice => choice.Arms.SelectMany(arm => Ending(arm.Result, scopeless)),
-            CoalesceExpression coalesce => SelectedEnds(coalesce.Left).Concat(Ending(coalesce.Right, scopeless)),
+            SwitchExpression choice => choice.Arms.SelectMany(arm => Ending(flowGraphs, arm.Result, scopeless)),
+            CoalesceExpression coalesce => SelectedEnds(flowGraphs, coalesce.Left).Concat(Ending(flowGraphs, coalesce.Right, scopeless)),
             _ => [],
         } : [];
     }
 
-    private static IEnumerable<DiscardedEnd> SelectedEnds(Expression left)
+    private static IEnumerable<DiscardedEnd> SelectedEnds(FlowGraphs flowGraphs, Expression left)
     {
         return Operands.Selected(left)
-            .Where(leaf => IsUnheld(leaf) && Owes(leaf.Type))
+            .Where(leaf => IsUnheld(flowGraphs, leaf) && Owes(flowGraphs, leaf.Type))
             .Select(leaf => new DiscardedEnd(leaf, WhenSelected: true));
     }
 
@@ -96,9 +96,9 @@ internal static class EndedValues
     /// A discarded value under the casts that hide what it owes, as a task written as an object does. Such a cast reaches
     /// only a type the value already is, so it cannot fail and the value under it is what a statement ends.
     /// </summary>
-    public static Expression Owed(Expression discarded)
+    public static Expression Owed(FlowGraphs flowGraphs, Expression discarded)
     {
-        if(Owes(discarded.Type))
+        if(Owes(flowGraphs, discarded.Type))
         {
             return discarded;
         }
@@ -111,38 +111,38 @@ internal static class EndedValues
             _ => null,
         };
 
-        return operand is not null && Owed(operand) is var owed && Owes(owed.Type) ? owed : discarded;
+        return operand is not null && Owed(flowGraphs, operand) is var owed && Owes(flowGraphs, owed.Type) ? owed : discarded;
     }
 
-    public static DiscardedLifetime Discard(Expression discarded)
+    public static DiscardedLifetime Discard(FlowGraphs flowGraphs, Expression discarded)
     {
-        var expression = Owed(discarded);
+        var expression = Owed(flowGraphs, discarded);
         var unwrapped = Operands.Unwrapped(expression);
         if((expression is AsyncExpression or AsyncBlockExpression || unwrapped is InvocationExpression or ReplaceExpression { IsTake: false, DisplacesLoan: false }
-                || YieldedReads.Yields(unwrapped) || ((unwrapped is SwitchExpression || AwaitsSelection(unwrapped)) && Operands.Selected(unwrapped).All(StartsTask)))
+                || YieldedReads.Yields(flowGraphs, unwrapped) || ((unwrapped is SwitchExpression || AwaitsSelection(flowGraphs, unwrapped)) && Operands.Selected(unwrapped).All(leaf => StartsTask(flowGraphs, leaf))))
             && TaskResult.Awaits(expression.Type))
         {
             return DiscardedLifetime.Scope;
         }
 
         var leaves = unwrapped is CoalesceExpression ? Operands.Selected(unwrapped) : [unwrapped];
-        return leaves.All(IsUnheld) && Owes(expression.Type)
+        return leaves.All(leaf => IsUnheld(flowGraphs, leaf)) && Owes(flowGraphs, expression.Type)
             ? DiscardedLifetime.Statement
             : DiscardedLifetime.None;
     }
 
-    public static IEnumerable<Expression> AwaitedAtExit(Expression discarded)
+    public static IEnumerable<Expression> AwaitedAtExit(FlowGraphs flowGraphs, Expression discarded)
     {
-        if(Discard(discarded) is DiscardedLifetime.Scope)
+        if(Discard(flowGraphs, discarded) is DiscardedLifetime.Scope)
         {
-            return [Owed(discarded)];
+            return [Owed(flowGraphs, discarded)];
         }
 
         return Operands.Unwrapped(discarded) switch
         {
-            SwitchExpression choice when TaskResult.Awaits(choice.Type) => choice.Arms.SelectMany(arm => AwaitedAtExit(arm.Result)),
-            CoalesceExpression coalesce when AwaitsSelection(coalesce) && TaskResult.IsTask(OptionalUnion.InnerType(coalesce.Type) ?? coalesce.Type)
-                => SelectedEnds(coalesce.Left).Select(end => end.Value).Where(leaf => TaskResult.Awaits(leaf.Type)).Concat(AwaitedAtExit(coalesce.Right)),
+            SwitchExpression choice when TaskResult.Awaits(choice.Type) => choice.Arms.SelectMany(arm => AwaitedAtExit(flowGraphs, arm.Result)),
+            CoalesceExpression coalesce when AwaitsSelection(flowGraphs, coalesce) && TaskResult.IsTask(OptionalUnion.InnerType(coalesce.Type) ?? coalesce.Type)
+                => SelectedEnds(flowGraphs, coalesce.Left).Select(end => end.Value).Where(leaf => TaskResult.Awaits(leaf.Type)).Concat(AwaitedAtExit(flowGraphs, coalesce.Right)),
             _ => [],
         };
     }
@@ -151,19 +151,19 @@ internal static class EndedValues
     /// Whether nobody else can hold what a discarded task yields. A replaced task may have been awaited in its slot,
     /// and a combinator of <c>Task</c> answers with the results of tasks that still have their own holders.
     /// </summary>
-    public static bool OwesResult(Expression discarded)
+    public static bool OwesResult(FlowGraphs flowGraphs, Expression discarded)
     {
-        return !Operands.Selected(discarded).Any(leaf => leaf is ReplaceExpression || YieldedReads.SharesResult(leaf)
+        return !Operands.Selected(discarded).Any(leaf => leaf is ReplaceExpression || YieldedReads.SharesResult(flowGraphs, leaf)
             || (leaf is InvocationExpression { Method.DeclaringType: { } declaring }
                 && (declaring.FullyQualifiedName == WellKnownTypes.TaskGeneric.FullyQualifiedName || declaring.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName)));
     }
 
-    public static bool IsUnread(LocalDeclarationStatement declaration, IEnumerable<object> remainder)
+    public static bool IsUnread(FlowGraphs flowGraphs, LocalDeclarationStatement declaration, IEnumerable<object> remainder)
     {
-        return IsUnread(declaration.Local, declaration.Initializer, remainder);
+        return IsUnread(flowGraphs, declaration.Local, declaration.Initializer, remainder);
     }
 
-    public static bool IsUnread(LocalVariable local, Expression? initial, IEnumerable<object> remainder)
+    public static bool IsUnread(FlowGraphs flowGraphs, LocalVariable local, Expression? initial, IEnumerable<object> remainder)
     {
         if(local.IsRef || !TaskResult.IsTask(local.Type) || (initial is not null && !startsOwing(initial)))
         {
@@ -173,33 +173,33 @@ internal static class EndedValues
         var nodes = remainder.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         var stored = initial is null
             ? nodes.OfType<AssignmentExpression>().Where(assignment => !assignment.IsCoalescing && TaskHolders.Names(assignment.Target, local)).ToList() : [];
-        var ignored = nodes.SelectMany(PassedTasks.PassedBy).Count(passed => passed.Held is HeldTask.Unread && TaskHolders.Names(passed.Argument, local));
+        var ignored = nodes.SelectMany(node => PassedTasks.PassedBy(flowGraphs, node)).Count(passed => passed.Held is HeldTask.Unread && TaskHolders.Names(passed.Argument, local));
         return stored.TrueForAll(assignment => startsOwing(assignment.Value)) && nodes.Count(node => TaskHolders.Names(node, local)) == stored.Count + ignored;
 
-        static bool startsOwing(Expression started)
+        bool startsOwing(Expression started)
         {
-            return Operands.Unwrapped(started) is InvocationExpression or AsyncExpression or AsyncBlockExpression && OwesResult(started);
+            return Operands.Unwrapped(started) is InvocationExpression or AsyncExpression or AsyncBlockExpression && OwesResult(flowGraphs, started);
         }
     }
 
-    private static bool AwaitsSelection(Expression expression)
+    private static bool AwaitsSelection(FlowGraphs flowGraphs, Expression expression)
     {
-        return expression is CoalesceExpression && Operands.Selected(expression).Any(leaf => leaf is InvocationExpression { InAsyncContext: true } || YieldedReads.Yields(leaf));
+        return expression is CoalesceExpression && Operands.Selected(expression).Any(leaf => leaf is InvocationExpression { InAsyncContext: true } || YieldedReads.Yields(flowGraphs, leaf));
     }
 
-    private static bool StartsTask(Expression leaf)
+    private static bool StartsTask(FlowGraphs flowGraphs, Expression leaf)
     {
-        return leaf is AsyncExpression or AsyncBlockExpression || IsUnheld(leaf);
+        return leaf is AsyncExpression or AsyncBlockExpression || IsUnheld(flowGraphs, leaf);
     }
 
-    private static bool IsUnheld(Expression leaf)
+    private static bool IsUnheld(FlowGraphs flowGraphs, Expression leaf)
     {
-        return IsTemporary(leaf) || YieldedReads.Yields(leaf);
+        return IsTemporary(leaf) || YieldedReads.Yields(flowGraphs, leaf);
     }
 
-    internal static bool Owes(IMistType type)
+    internal static bool Owes(FlowGraphs flowGraphs, IMistType type)
     {
-        return TaskResult.Awaits(type) || EndsAtScopeExit(type);
+        return TaskResult.Awaits(type) || EndsAtScopeExit(flowGraphs, type);
     }
 
     public static bool IsTemporary(Expression value)
@@ -215,16 +215,16 @@ internal static class EndedValues
         return OptionalUnion.IsVoid(lambda.IsAsync ? TaskResult.Of(result) ?? result : result);
     }
 
-    private static bool EndsAtScopeExit(IMistType type)
+    private static bool EndsAtScopeExit(FlowGraphs flowGraphs, IMistType type)
     {
-        if(LocalLifetimes.IsTracked(type))
+        if(LocalLifetimes.IsTracked(flowGraphs, type))
         {
             return true;
         }
 
-        return UnionMembers.Of(type) is { } members ? members.Any(EndsAtScopeExit)
+        return UnionMembers.Of(type) is { } members ? members.Any(type => EndsAtScopeExit(flowGraphs, type))
             : (type is TypeParameter parameter && parameter.ConstraintsList.Exists(constraint =>
                 constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Relevant }))
-            || LocalLifetimes.EndsRelevant(type);
+            || LocalLifetimes.EndsRelevant(flowGraphs, type);
     }
 }

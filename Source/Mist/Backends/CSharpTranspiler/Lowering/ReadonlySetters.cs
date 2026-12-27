@@ -107,7 +107,7 @@ internal static class ReadonlySetters
             {
                 foreach(var slot in definition.PropertiesList.Where(slot => slot is { Modifiers.IsStatic: false, Setter.IsInit: false }))
                 {
-                    if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, type, closing)?.Member is { } answer)
+                    if(ConformanceAnswers.Property(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings, interner, type, closing)?.Member is { } answer)
                     {
                         yield return answer;
                     }

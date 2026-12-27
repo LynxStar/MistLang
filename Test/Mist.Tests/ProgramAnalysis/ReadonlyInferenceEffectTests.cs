@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -44,7 +45,7 @@ public sealed class ReadonlyInferenceEffectTests
             new LocalDeclarationStatement(tally, HandBuiltModel.Literal(integer, 0L)),
             Run(new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer, null, increment ? IncrementForm.Postfix : IncrementForm.None)));
 
-        Assert.Equal(toLocal, new ReadonlyInference().IsReadonly(bump));
+        Assert.Equal(toLocal, new ReadonlyInference(new FlowGraphs()).IsReadonly(bump));
     }
 
     [Theory]
@@ -75,7 +76,7 @@ public sealed class ReadonlyInferenceEffectTests
             Run(new CompoundAssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), sum),
                 BinaryOperatorKind.Add, Handed(), counter, plus, IncrementForm.None)));
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(combine));
+        Assert.Equal(expected, new ReadonlyInference(new FlowGraphs()).IsReadonly(combine));
     }
 
     [Theory]
@@ -100,7 +101,7 @@ public sealed class ReadonlyInferenceEffectTests
             new LocalDeclarationStatement(made, Fresh()),
             new LocalDeclarationStatement(new LocalVariable("kept", counter) { Ownership = OwnershipKind.Owned }, new CloneExpression(HandBuiltModel.Node(), copied)));
 
-        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([counter], [])).IsReadonly(keep));
+        Assert.Equal(expected, new ReadonlyInference(new FlowGraphs(), constructors: ConstructorSignatures.Publish(new FlowGraphs(), [counter], [])).IsReadonly(keep));
     }
 
     private Method Method(string name, params Statement[] statements)

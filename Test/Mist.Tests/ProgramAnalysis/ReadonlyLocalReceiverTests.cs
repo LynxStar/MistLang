@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -84,7 +85,7 @@ public sealed class ReadonlyLocalReceiverTests
         var target = Access(selected, Hold(f.Counter, "X", f.Int32));
 
         var hit = ReadonlyLocalReceivers.WriteOf(Assign(target));
-        var refusal = ReadonlyLocalReceivers.MutableCall(Call(selected), _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), Call(selected), _ => false);
 
         if(!isReadonly)
         {
@@ -112,7 +113,7 @@ public sealed class ReadonlyLocalReceiverTests
         });
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(receiver))));
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => false));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), Call(receiver), _ => false));
     }
 
     [Theory]
@@ -142,12 +143,12 @@ public sealed class ReadonlyLocalReceiverTests
         var receiver = ClassMember(form);
         var call = Call(Access(receiver, Hold(f.Counter, "Inner", plain)));
 
-        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false);
 
         _ = Assert.NotNull(refusal);
         Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
         Assert.Equal($"'{path}.Inner', reached through readonly local variable 'value'", refusal.Value.Receiver);
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => true));
     }
 
     [Theory]
@@ -170,13 +171,13 @@ public sealed class ReadonlyLocalReceiverTests
         };
         var call = Call(receiver);
 
-        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false);
 
         _ = Assert.NotNull(refusal);
         Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
         Assert.Equal(call.Method!.Name, refusal.Value.Member);
         Assert.Equal(expected, refusal.Value.Receiver);
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => true));
     }
 
     [Theory]
@@ -189,7 +190,7 @@ public sealed class ReadonlyLocalReceiverTests
         var field = Access(root, Hold(plain, "Action", type));
         var call = new InvocationExpression(field.Node, field, [], f.Void, null, []);
 
-        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false);
 
         if(isPure)
         {
@@ -246,7 +247,7 @@ public sealed class ReadonlyLocalReceiverTests
             _ => Property(root),
         };
 
-        var refusal = ReadonlyLocalReceivers.MutableGetter(access, AccessDirection.Read, _ => false, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableGetter(new FlowGraphs(), access, AccessDirection.Read, _ => false, _ => false);
 
         if(isReadonly)
         {
@@ -261,8 +262,8 @@ public sealed class ReadonlyLocalReceiverTests
             Assert.Null(refusal);
         }
 
-        Assert.Null(ReadonlyLocalReceivers.MutableGetter(access, AccessDirection.Read, _ => true, _ => true));
-        Assert.Null(ReadonlyLocalReceivers.MutableGetter(access, AccessDirection.Write, _ => false, _ => false));
+        Assert.Null(ReadonlyLocalReceivers.MutableGetter(new FlowGraphs(), access, AccessDirection.Read, _ => true, _ => true));
+        Assert.Null(ReadonlyLocalReceivers.MutableGetter(new FlowGraphs(), access, AccessDirection.Write, _ => false, _ => false));
     }
 
     [Theory]
@@ -287,12 +288,12 @@ public sealed class ReadonlyLocalReceiverTests
     {
         var call = Call(Ref(new LocalVariable("value", TypeParameterWith(constraint)) { IsReadonly = true }));
 
-        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false);
 
         _ = Assert.NotNull(refusal);
         Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
         Assert.Equal("readonly local variable 'value'", refusal.Value.Receiver);
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => true));
     }
 
     [Theory]
@@ -304,7 +305,7 @@ public sealed class ReadonlyLocalReceiverTests
         var receiver = Ref(new LocalVariable("value", TypeParameterWith(constraint)) { IsReadonly = isReadonly });
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(receiver))));
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => false));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), Call(receiver), _ => false));
     }
 
     [Theory]
@@ -333,12 +334,12 @@ public sealed class ReadonlyLocalReceiverTests
         Expression receiver = nested ? Access(root, Hold(plain, "Inner", plain)) : root;
         var call = Call(receiver);
 
-        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false);
 
         _ = Assert.NotNull(refusal);
         Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
         Assert.Equal(expected, refusal.Value.Receiver);
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => true));
     }
 
     [Theory]
@@ -380,12 +381,12 @@ public sealed class ReadonlyLocalReceiverTests
         var element = Indexed(form);
         var call = Call(Access(element, Hold(plain, "Inner", plain)));
 
-        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false);
 
         _ = Assert.NotNull(refusal);
         Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
         Assert.Equal("'value[].Inner', reached through readonly local variable 'value'", refusal.Value.Receiver);
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => true));
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Property(element)));
     }
 
@@ -395,7 +396,7 @@ public sealed class ReadonlyLocalReceiverTests
         var element = Indexed("writable span");
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(element))));
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(element), _ => false));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), Call(element), _ => false));
     }
 
     [Theory]
@@ -446,7 +447,7 @@ public sealed class ReadonlyLocalReceiverTests
     {
         var receiver = form is "class element" or "indexer by value" or "array" ? Indexed(form) : DerivedReceiver(form, isReadonly);
 
-        var refusal = ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => methodIsReadonly);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), Call(receiver), _ => methodIsReadonly);
 
         if(path is null)
         {

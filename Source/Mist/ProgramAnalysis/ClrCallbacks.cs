@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -44,7 +45,7 @@ internal static class ClrCallbacks
         return method is { Name: "ToString", Modifiers.IsStatic: false, ParametersList.Count: 0, TypeParametersList.Count: 0 };
     }
 
-    public static Method? FormattableImplementation(IMistType receiver)
+    public static Method? FormattableImplementation(CloneDerivation clones, IMistType receiver)
     {
         receiver = Ancestry.Unwrap(receiver);
         if(PurityJudge.DefinitionOf(receiver) is not ConcreteType concrete)
@@ -77,7 +78,7 @@ internal static class ClrCallbacks
             }
 
             var candidates = owner.MethodsList.Where(method => method.Name == slot.Name && !method.Modifiers.IsStatic
-                && SlotSignatures.Answers(slot, method, TypeSubstitution.Empty, closing, interner: null));
+                && SlotSignatures.Answers(clones, slot, method, TypeSubstitution.Empty, closing, interner: null));
             var qualified = candidates.FirstOrDefault(method => method.ImplementedClosing is { } named
                 && ReferenceEquals(PurityJudge.DefinitionOf(named), slot.DeclaringType));
             if((qualified ?? candidates.FirstOrDefault(method => method.ImplementedClosing is null

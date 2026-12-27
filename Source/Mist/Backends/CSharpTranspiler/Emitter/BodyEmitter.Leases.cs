@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -24,7 +23,7 @@ internal static partial class BodyEmitter
             var awaitFollows = AwaitFollows(loop, declaration, tiers);
             var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
-            var receivers = declaration.Initializer is { } initializer ? LentValues.InitializerReceivers(initializer).ToList() : [];
+            var receivers = declaration.Initializer is { } initializer ? LentValues.InitializerReceivers(EmissionFlow.Graphs, initializer).ToList() : [];
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows)
                 || LocalNames.RefReplays(declaration, after: false).Any() || LocalNames.RefReplays(declaration, after: true).Any()
                 || LocalNames.HasCell(declaration.Local) || HasSuspendedStorage(declaration.Local)
@@ -321,7 +320,7 @@ internal static partial class BodyEmitter
                 writer.Append($"new {storage}(");
             }
 
-            var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+            var clones = CloneDemand.Clones ?? EmissionFlow.Graphs.Clones;
             var track = CapturedReceivers.TracksAlias(local) || CapturedReceivers.CarriesReceiverStorage(local.Type);
             if(keyword.Length == 0 || !track || !EmitTrackedReceiverLocation(value, writer, diagnostics, readonlyReference))
             {
@@ -407,7 +406,7 @@ internal static partial class BodyEmitter
     {
         if(initializer is not null)
         {
-            EndLentValues(LentValues.InitializerReceivers(initializer).Concat(LentValues.ReadonlyArgumentTemporaries(initializer)), writer);
+            EndLentValues(LentValues.InitializerReceivers(EmissionFlow.Graphs, initializer).Concat(LentValues.ReadonlyArgumentTemporaries(EmissionFlow.Graphs, initializer)), writer);
         }
     }
 
@@ -415,7 +414,7 @@ internal static partial class BodyEmitter
     {
         if(initializer is not null)
         {
-            EndLentValues(LentValues.ReadonlyArgumentTemporaries(initializer).Concat(LentValues.Receivers(initializer)), writer);
+            EndLentValues(LentValues.ReadonlyArgumentTemporaries(EmissionFlow.Graphs, initializer).Concat(LentValues.Receivers(EmissionFlow.Graphs, initializer)), writer);
         }
     }
 
@@ -553,19 +552,19 @@ internal static partial class BodyEmitter
             LocalDeclarationStatement declaration when TaskResult.Awaits(declaration.Local.Type)
                 && statements.Skip(index + 1).OfType<Statement>().ToList() is var later
                 && LifetimeLowering.ReleaseOf(declaration, later) is var release
-                && (release is not LifetimeRelease.None || (awaitsCleanup && (ReplacedTasks.Owed(declaration, later, release).Count > 0 || ReplacedTasks.OwesLast(declaration.Local, declaration.Local.Type, later, release))))
+                && (release is not LifetimeRelease.None || (awaitsCleanup && (ReplacedTasks.Owed(EmissionFlow.Graphs, declaration, later, release).Count > 0 || ReplacedTasks.OwesLast(declaration.Local, declaration.Local.Type, later, release))))
                 => (true, declaration.Initializer),
             TupleDeconstructionStatement tuple when tuple.Targets.Any(target => TaskResult.Awaits(target.Type)
                 && (LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None
                     || (awaitsCleanup && statements.Skip(index + 1).OfType<Statement>().ToList() is var rest
-                        && (ReplacedTasks.Owed(target, [tuple, .. rest], LifetimeRelease.None, HeldTask.Unread).Count > 0
+                        && (ReplacedTasks.Owed(EmissionFlow.Graphs, target, [tuple, .. rest], LifetimeRelease.None, HeldTask.Unread).Count > 0
                             || ReplacedTasks.OwesLast(target, target.Type, rest, LifetimeRelease.None)))))
                 => (true, tuple.Initializer),
             _ => (false, null),
         };
         if(!awaits && awaitsCleanup && statements[index] is Statement starting)
         {
-            awaits = FreshReceivers.In(starting).Any(started => TaskResult.Awaits(started.Type));
+            awaits = FreshReceivers.In(EmissionFlow.Graphs, starting).Any(started => TaskResult.Awaits(started.Type));
         }
 
         return awaits;

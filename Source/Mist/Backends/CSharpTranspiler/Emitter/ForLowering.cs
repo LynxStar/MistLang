@@ -29,7 +29,7 @@ internal static class ForLowering
             || (loop.Iterator is { } step && LifetimeLowering.Active.Bound(step).Count > 0)
             || initializer
             || !UnitHoisting.Plan(loop.Condition).IsEmpty
-            || (loop.Condition is { } tested && FreshReceivers.Within(tested).Any())
+            || (loop.Condition is { } tested && FreshReceivers.Within(EmissionFlow.Graphs, tested).Any())
             || new[] { loop.Condition, loop.Iterator }.OfType<Expression>().Any(clause => LifetimeLowering.OwedApart(clause) is not null)
             || (loop.Iterator is { } iterator && BodyEmitter.NeedsStatements(iterator, discarded: true))
             || (!initialized && loop.Initializer is ExpressionStatement && BodyEmitter.OwnsCaptures(loop.Initializer))

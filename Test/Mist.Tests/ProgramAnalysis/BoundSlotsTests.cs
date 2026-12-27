@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -37,7 +38,7 @@ public sealed class BoundSlotsTests
         _ = Slot(right, defaults);
         var at = HandBuiltModel.Node(50);
 
-        var refused = QualifiedMemberAnalyzer.Ambiguity(slot, Bounded(left, right), at);
+        var refused = QualifiedMemberAnalyzer.Ambiguity(CloneDerivation.Empty, slot, Bounded(left, right), at);
 
         Assert.NotNull(refused);
         Assert.Same(at, refused.At);
@@ -53,8 +54,8 @@ public sealed class BoundSlotsTests
         var child = fragment.Abstract("IChild");
         child.BaseAbstractTypes.AddRange([left, right]);
 
-        Assert.Equal([left, right], BoundSlots.CompetingBounds(Bounded(Bounded(left, right)), slot));
-        Assert.Equal([left, right], BoundSlots.CompetingBounds(Bounded(child), slot));
+        Assert.Equal([left, right], BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(Bounded(left, right)), slot));
+        Assert.Equal([left, right], BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(child), slot));
     }
 
     [Theory]
@@ -70,7 +71,7 @@ public sealed class BoundSlotsTests
         var access = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(child), "Size", number);
 
         Assert.Equal(expected, Refusal(new InvocationExpression(HandBuiltModel.Node(40), access, [], number, called, [])));
-        Assert.Empty(BoundSlots.CompetingBounds(left, slot));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, left, slot));
     }
 
     [Fact]
@@ -81,7 +82,7 @@ public sealed class BoundSlotsTests
         var child = Generic(shape, "IChild");
         child.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
 
-        Assert.Equal([shape.OfInt, shape.OfText], BoundSlots.CompetingBounds(Closed(shape, child), name));
+        Assert.Equal([shape.OfInt, shape.OfText], BoundSlots.CompetingBounds(CloneDerivation.Empty, Closed(shape, child), name));
     }
 
     [Fact]
@@ -92,8 +93,8 @@ public sealed class BoundSlotsTests
         var read = DeclarationFragments.Method(shape.Contract, "Read", shape.Text, shape.Contract.TypeParametersList[0]);
         var receiver = Bounded(shape.OfInt, shape.OfText);
 
-        Assert.Equal([shape.OfInt, shape.OfText], BoundSlots.CompetingBounds(receiver, name));
-        Assert.Empty(BoundSlots.CompetingBounds(receiver, read));
+        Assert.Equal([shape.OfInt, shape.OfText], BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, name));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, read));
     }
 
     [Fact]
@@ -104,7 +105,7 @@ public sealed class BoundSlotsTests
         left.BaseAbstractTypes.Add(root);
         right.BaseAbstractTypes.Add(root);
 
-        Assert.Empty(BoundSlots.CompetingBounds(Bounded(left, right), slot));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(left, right), slot));
     }
 
     [Theory]
@@ -117,8 +118,8 @@ public sealed class BoundSlotsTests
         right.BaseAbstractTypes.Add(left);
         var receiver = ancestorFirst ? Bounded(left, right) : Bounded(right, left);
 
-        Assert.Empty(BoundSlots.CompetingBounds(receiver, inherited));
-        Assert.Empty(BoundSlots.CompetingBounds(receiver, nearer));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, inherited));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, nearer));
     }
 
     [Fact]
@@ -127,7 +128,7 @@ public sealed class BoundSlotsTests
         var slot = Slot(left);
         _ = DeclarationFragments.Method(right, "Size", number, number);
 
-        Assert.Empty(BoundSlots.CompetingBounds(Bounded(left, right), slot));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(left, right), slot));
     }
 
     [Theory]
@@ -144,7 +145,7 @@ public sealed class BoundSlotsTests
             _ = DeclarationFragments.Method(bound, "Size", number);
         }
 
-        Assert.Equal(answers ? 0 : 2, BoundSlots.CompetingBounds(Bounded(bound, left, right), slot).Count);
+        Assert.Equal(answers ? 0 : 2, BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(bound, left, right), slot).Count);
     }
 
     [Fact]
@@ -155,7 +156,7 @@ public sealed class BoundSlotsTests
         var bound = fragment.Class("Bound");
         bound.BaseAbstractTypes.Add(left);
 
-        Assert.Empty(BoundSlots.CompetingBounds(Bounded(bound, right), slot));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(bound, right), slot));
     }
 
     [Theory]
@@ -181,7 +182,7 @@ public sealed class BoundSlotsTests
             shape.Fragment.Built.Context(new QualifiedMemberAnalyzer(), new DiagnosticBag(), root: call), call);
 
         Assert.Equal(text ? null : "MIST0638", refused?.Descriptor.Number.Value);
-        Assert.Equal([shape.OfInt, rivalOfInt], BoundSlots.CompetingBounds(Bounded(shape.OfInt, rivalOfInt), read));
+        Assert.Equal([shape.OfInt, rivalOfInt], BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(shape.OfInt, rivalOfInt), read));
     }
 
     [Fact]
@@ -193,8 +194,8 @@ public sealed class BoundSlotsTests
         var closed = DeclarationFragments.Method(fixedBound, "Read", shape.Text, shape.Integer);
         var receiver = Bounded(shape.OfInt, fixedBound);
 
-        Assert.Empty(BoundSlots.CompetingBounds(receiver, closed));
-        Assert.Empty(BoundSlots.CompetingBounds(receiver, open));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, closed));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, open));
     }
 
     [Fact]
@@ -206,7 +207,7 @@ public sealed class BoundSlotsTests
         var nearer = DeclarationFragments.Method(child, "Read", shape.Text, child.TypeParametersList[0]);
         child.BaseAbstractTypes.Add(shape.Interner.GetOrCreateConstructedType(shape.Contract, [child.TypeParametersList[0]]));
 
-        Assert.Empty(BoundSlots.CompetingBounds(Bounded(shape.OfInt, Closed(shape, child)), nearer));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(shape.OfInt, Closed(shape, child)), nearer));
     }
 
     [Fact]
@@ -218,9 +219,9 @@ public sealed class BoundSlotsTests
         _ = DeclarationFragments.Method(right, "Read", number, array);
         var receiver = Bounded(left, right);
 
-        Assert.Empty(BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(number), HandBuiltModel.Literal(number)]));
-        Assert.Empty(BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(number)]));
-        Assert.Equal([left, right], BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(array)]));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, slot, arguments: [HandBuiltModel.Literal(number), HandBuiltModel.Literal(number)]));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, slot, arguments: [HandBuiltModel.Literal(number)]));
+        Assert.Equal([left, right], BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, slot, arguments: [HandBuiltModel.Literal(array)]));
     }
 
     [Theory]
@@ -247,7 +248,7 @@ public sealed class BoundSlotsTests
         var slot = Constrained(left, TypeParameterConstraintKind.Struct);
         _ = Constrained(right, TypeParameterConstraintKind.Class);
 
-        Assert.Empty(BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [fragment.Class("Word")]));
+        Assert.Empty(BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(left, right), slot, typeArguments: [fragment.Class("Word")]));
     }
 
     [Theory]
@@ -263,7 +264,7 @@ public sealed class BoundSlotsTests
         var receiver = Bounded(
             shape.Interner.GetOrCreateConstructedType(shape.Contract, [word]), shape.Interner.GetOrCreateConstructedType(rival, [word]));
 
-        Assert.Equal(competing, BoundSlots.CompetingBounds(receiver, slot).Count);
+        Assert.Equal(competing, BoundSlots.CompetingBounds(CloneDerivation.Empty, receiver, slot).Count);
     }
 
     [Theory]
@@ -276,7 +277,7 @@ public sealed class BoundSlotsTests
         _ = Constrained(right, rival, isPack: true);
         var pack = new LiftedType(word, new TypePackValue([word, word]));
 
-        Assert.Equal(competing, BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [pack]).Count);
+        Assert.Equal(competing, BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(left, right), slot, typeArguments: [pack]).Count);
     }
 
     [Theory]
@@ -293,7 +294,7 @@ public sealed class BoundSlotsTests
         Constrained(right, TypeParameterConstraintKind.Class, isPack: true).TypeParametersList[0].PackLength = rival;
         var pack = new LiftedType(word, new TypePackValue([word, word]));
 
-        Assert.Equal(competing, BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [pack]).Count);
+        Assert.Equal(competing, BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(left, right), slot, typeArguments: [pack]).Count);
     }
 
     [Theory]
@@ -307,7 +308,7 @@ public sealed class BoundSlotsTests
         var slot = Creatable(left, selected);
         _ = Creatable(right, rival);
 
-        Assert.Equal([left, right], BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [point]));
+        Assert.Equal([left, right], BoundSlots.CompetingBounds(CloneDerivation.Empty, Bounded(left, right), slot, typeArguments: [point]));
     }
 
     private string? Refusal(Expression node)

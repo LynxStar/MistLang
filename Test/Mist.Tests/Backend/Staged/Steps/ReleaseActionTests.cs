@@ -35,7 +35,7 @@ public sealed class ReleaseActionTests
     private Release Ending(ClassType type)
     {
         var declaration = LifetimeFragments.Declare(f.Local("held", type), f.New(1, type));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [declaration.Local] = declaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [declaration.Local] = declaration });
         plan.Owe(declaration.Local);
         var steps = Lower(f.Function("Hold", Block(declaration)), plan).Block.Statements;
         var held = Assert.IsType<OnExit>(steps[1]);
@@ -73,7 +73,7 @@ public sealed class ReleaseActionTests
 
         var routine = Assert.IsType<Call>(Assert.IsType<Evaluate>(Assert.Single(release.Action.Statements)).Operation).Target;
         Assert.True(routine.Declaration is MemberBody { Origin: var origin } && ReferenceEquals(origin, count));
-        var steps = Lower(routine.Declaration, new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>())).Block.Statements;
+        var steps = Lower(routine.Declaration, new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>())).Block.Statements;
         var yielded = Assert.IsType<Declare>(steps[0]);
         var whole = Assert.IsType<Release>(steps[1]);
         Assert.True(steps.Count == 2 && yielded.Initial is Call { Target.Declaration.Name: "Drop", Receiver: LocalValue { Local.Kind: LoweredLocalKind.Self } }

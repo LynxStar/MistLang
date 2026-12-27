@@ -30,13 +30,13 @@ internal sealed partial class FactFlow
             Index(root);
         }
 
-        public (Dictionary<object, HashSet<Expression>> Clearing, Dictionary<object, HashSet<Expression>> Filling) OptionalWrites()
+        public (Dictionary<object, HashSet<Expression>> Clearing, Dictionary<object, HashSet<Expression>> Filling) OptionalWrites(FlowGraphs flowGraphs)
         {
             var clearing = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
             var filling = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
-            foreach(var body in ReachableClosures(root).Select(closure => nested[closure]))
+            foreach(var body in ReachableClosures(flowGraphs, root).Select(closure => nested[closure]))
             {
-                var effects = Reached(body);
+                var effects = Reached(flowGraphs, body);
                 foreach(var (node, targets) in effects.ClearingWrites)
                 {
                     clearing[node] = targets;
@@ -51,7 +51,7 @@ internal sealed partial class FactFlow
             return (clearing, filling);
         }
 
-        public Dictionary<object, List<object>> ClosureSites(FlowGraph graph, Dictionary<object, HashSet<LocalVariable>> captures)
+        public Dictionary<object, List<object>> ClosureSites(FlowGraphs flowGraphs, FlowGraph graph, Dictionary<object, HashSet<LocalVariable>> captures)
         {
             var sites = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
             var hasFunctions = captures.Keys.Any(closure => closure is LocalFunctionStatement);
@@ -69,7 +69,7 @@ internal sealed partial class FactFlow
                     if(hasFunctions)
                     {
                         // An enclosing capture can become callable as soon as a closure that references it becomes reachable.
-                        active.AddRange(ReachableClosures(body).OfType<LocalFunctionStatement>()
+                        active.AddRange(ReachableClosures(flowGraphs, body).OfType<LocalFunctionStatement>()
                             .Where(function => !ReferenceEquals(function, closure) && captures.ContainsKey(function)));
                     }
 
@@ -106,14 +106,14 @@ internal sealed partial class FactFlow
                 : nested.ContainsKey(node) ? node : null;
         }
 
-        private IEnumerable<object> ReachableClosures(FlowGraph graph)
+        private IEnumerable<object> ReachableClosures(FlowGraphs flowGraphs, FlowGraph graph)
         {
             var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
             var pending = new Stack<FlowGraph>();
             pending.Push(graph);
             while(pending.TryPop(out var body))
             {
-                foreach(var closure in Reached(body).Closures.Where(seen.Add))
+                foreach(var closure in Reached(flowGraphs, body).Closures.Where(seen.Add))
                 {
                     yield return closure;
                     pending.Push(nested[closure]);
@@ -121,7 +121,7 @@ internal sealed partial class FactFlow
             }
         }
 
-        private BodyEffects Reached(FlowGraph graph)
+        private BodyEffects Reached(FlowGraphs flowGraphs, FlowGraph graph)
         {
             if(reached.TryGetValue(graph, out var found))
             {
@@ -131,7 +131,7 @@ internal sealed partial class FactFlow
             var closures = new HashSet<object>(ReferenceEqualityComparer.Instance);
             var clearing = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
             var filling = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
-            new FactFlow(holders, lifted, effects, graph).Solve(graph, Nothing, ReferenceEquals(graph, root) ? parameters : []).Replay((state, step) =>
+            new FactFlow(flowGraphs, holders, lifted, effects, graph).Solve(graph, Nothing, ReferenceEquals(graph, root) ? parameters : []).Replay((state, step) =>
             {
                 if(state.Bag.Unreachable || (step.Kind is not (FlowStepKind.Evaluate or FlowStepKind.Declare)
                     && step is not { Kind: FlowStepKind.Run, Node: NewExpression }))

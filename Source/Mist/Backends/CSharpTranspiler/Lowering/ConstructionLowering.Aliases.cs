@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -183,7 +182,7 @@ internal static partial class ConstructionLowering
     private static void DiscoverLentIndexes(IReadOnlyList<object> nodes)
     {
         var queried = queriedLambdas!.SelectMany(BodyWalker.DescendantsAndSelf).OfType<IndexExpression>().Where(LendsQueryInput);
-        foreach(var lent in nodes.Select(IndexHandoffs.Repeated).OfType<IndexExpression>().Concat(queried))
+        foreach(var lent in nodes.Select(node => IndexHandoffs.Repeated(EmissionFlow.Graphs, node)).OfType<IndexExpression>().Concat(queried))
         {
             aliasedTypes!.UnionWith(IndexedByValue(lent).SelectMany(index => AliasKeys(index.Declared).Concat(AliasKeys(index.Closed))));
         }
@@ -273,7 +272,7 @@ internal static partial class ConstructionLowering
     private static bool HoldsReference(IMistType type)
     {
         var closed = TypeNameEmitter.Closed(type);
-        return LocalLifetimes.EntersRelevant(closed) && AliasKeys(closed).Any();
+        return LocalLifetimes.EntersRelevant(EmissionFlow.Graphs, closed) && AliasKeys(closed).Any();
     }
 
     private static IEnumerable<object> AliasKeys(IMistType type)

@@ -41,7 +41,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitScopedLift(AsyncExpression lift, bool constructs, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!FreshReceivers.Within(lift.Operand).Any())
+        if(!FreshReceivers.Within(EmissionFlow.Graphs, lift.Operand).Any())
         {
             return false;
         }

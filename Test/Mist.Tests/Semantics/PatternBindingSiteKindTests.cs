@@ -128,7 +128,7 @@ public sealed class PatternBindingSiteKindTests
 
     private PatternBindings Bindings(bool guardCanFail)
     {
-        return new PatternBindings(_ => guardCanFail, type => ReferenceEquals(type, f.Token), _ => null);
+        return new PatternBindings(new FlowGraphs(), _ => guardCanFail, type => ReferenceEquals(type, f.Token), _ => null);
     }
 
     private IsPatternExpression Moving(string name)

@@ -79,7 +79,7 @@ public sealed class QueriedLambdaLifetimeTests
 
     private string Release(Expression call)
     {
-        return LocalLifetimes.Plan(HandBuiltModel.Block(Run(call))).ReleaseOf(item).ToString();
+        return LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(call))).ReleaseOf(item).ToString();
     }
 
     private LambdaExpression Lambda(LocalVariable parameter, Expression? result = null)

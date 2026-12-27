@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
@@ -101,7 +100,7 @@ internal static class AsyncSlotReceiver
         {
             foreach(var slot in definition.MethodsList.Where(method => Slot(method) is not null))
             {
-                var answer = ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner);
+                var answer = ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner);
                 var runsDefault = answer?.Member is null or { DeclaringType: AbstractType };
                 var restated = runsDefault ? defaults.Find(entry => ReferenceEquals(entry.Method, slot) && ContextKeys.Same(entry.Closing, closing)) : null;
                 var stored = runsDefault && restated is null ? StoredDefaults.Restated(slot, owner, closing) : null;

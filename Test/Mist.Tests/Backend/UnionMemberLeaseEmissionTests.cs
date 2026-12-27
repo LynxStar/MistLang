@@ -183,7 +183,7 @@ public sealed class UnionMemberLeaseEmissionTests
         var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
         var branch = new IfStatement(Is(Ref(lent), binding, gauge), HandBuiltModel.Block(Return(Ref(binding))), null);
         var method = f.Function("Spin", HandBuiltModel.Block(branch), parameter);
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = EmittedMethod(method);
 
@@ -202,7 +202,7 @@ public sealed class UnionMemberLeaseEmissionTests
         var call = new InvocationExpression(HandBuiltModel.Node(), Member(binding, "Bump", f.Int32), [awaited], f.Int32, null, [f.Int32]);
         var branch = new IfStatement(Is(Ref(source), binding, gauge), HandBuiltModel.Block(Return(call)), null);
         var method = f.Function("Work", HandBuiltModel.Block(branch), parameter);
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = EmittedMethod(method);
 
@@ -487,7 +487,7 @@ public sealed class UnionMemberLeaseEmissionTests
 
     private static string EmittedIn(Block body)
     {
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
         return Emitted(body);
     }
 }

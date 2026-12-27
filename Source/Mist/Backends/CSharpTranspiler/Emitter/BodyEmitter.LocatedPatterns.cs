@@ -1,9 +1,7 @@
 using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -31,7 +29,7 @@ internal static partial class BodyEmitter
 
     private static bool WritesPatternReceiver(Pattern pattern)
     {
-        return FlowGraphs.Shared.Check() is { } ownership
+        return EmissionFlow.Graphs.Check() is { } ownership
             && BodyWalker.DescendantsAndSelf(pattern).Any(node => ownership.WritablePatternReceiverOf(node) is not null);
     }
 

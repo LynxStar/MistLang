@@ -128,10 +128,10 @@ internal sealed partial class ChainGuards
         }
 
         var arguments = constructor.ChainArgumentsList;
-        var last = arguments.FindLastIndex(argument => LocalLifetimes.ArgumentMayThrow(argument) && !IsConstant(argument));
+        var last = arguments.FindLastIndex(argument => LocalLifetimes.ArgumentMayThrow(EmissionFlow.Graphs, argument) && !IsConstant(argument));
         if(last < 0)
         {
-            return ChainLifetimes.Of(constructor)?.AtBody.Values.All(holding => holding is Holding.Owned) != false ? Bare : null;
+            return ChainLifetimes.Of(EmissionFlow.Graphs, constructor)?.AtBody.Values.All(holding => holding is Holding.Owned) != false ? Bare : null;
         }
 
         return constructor.ChainedConstructor is { } chained && ChainOperands.ParameterAt(chained, arguments.Count, last) is { Modifier.IsRef: false } taking

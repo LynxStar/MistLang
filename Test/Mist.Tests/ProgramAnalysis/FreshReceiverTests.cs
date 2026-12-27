@@ -48,7 +48,7 @@ public sealed class FreshReceiverTests
             _ => fresh,
         };
 
-        var found = FreshReceivers.In(Run(Count(receiver)));
+        var found = FreshReceivers.In(new FlowGraphs(), Run(Count(receiver)));
 
         Assert.Equal(!owed ? [] : made == "viewed as an interface" ? [fresh] : [receiver], found);
     }
@@ -62,9 +62,9 @@ public sealed class FreshReceiverTests
         var nested = f.New(4, f.Shared);
         var sum = new BinaryExpression(HandBuiltModel.Node(), Count(first, Count(second)), BinaryOperatorKind.Add, HandBuiltModel.Literal(f.Int32, 1), f.Int32);
 
-        Assert.Equal([first, second], FreshReceivers.In(Run(sum)));
-        Assert.Empty(FreshReceivers.In(Run(f.Lambda(HandBuiltModel.Block(Run(Count(deferred)))))));
-        Assert.Equal([first], FreshReceivers.In(new IfStatement(Count(first), HandBuiltModel.Block(Run(Count(nested))), null)));
+        Assert.Equal([first, second], FreshReceivers.In(new FlowGraphs(), Run(sum)));
+        Assert.Empty(FreshReceivers.In(new FlowGraphs(), Run(f.Lambda(HandBuiltModel.Block(Run(Count(deferred)))))));
+        Assert.Equal([first], FreshReceivers.In(new FlowGraphs(), new IfStatement(Count(first), HandBuiltModel.Block(Run(Count(nested))), null)));
     }
 
     [Fact]
@@ -76,8 +76,8 @@ public sealed class FreshReceiverTests
         var outer = f.New(3, f.Shared);
         var last = f.New(4, f.Shared);
 
-        Assert.Equal([inner, receiver, argument], FreshReceivers.In(Run(At(receiver, Count(argument)))));
-        Assert.Equal([outer, inner, last], FreshReceivers.In(Run(At(outer, At(inner, Count(last))))));
+        Assert.Equal([inner, receiver, argument], FreshReceivers.In(new FlowGraphs(), Run(At(receiver, Count(argument)))));
+        Assert.Equal([outer, inner, last], FreshReceivers.In(new FlowGraphs(), Run(At(outer, At(inner, Count(last))))));
     }
 
     [Theory]
@@ -115,8 +115,8 @@ public sealed class FreshReceiverTests
         var property = ResultTypes.Of(type)!.ValueProperty;
         var matched = new MemberAccessExpression(made.Node, made, property.Name, f.Shared, member: new PropertyResult(property, type, []));
 
-        Assert.Empty(FreshReceivers.At(matched));
-        Assert.Equal(LocalLifetimes.IsRelevant(type) ? [made] : [], FreshReceivers.At(shapes.Value(made)));
+        Assert.Empty(FreshReceivers.At(new FlowGraphs(), matched));
+        Assert.Equal(LocalLifetimes.IsRelevant(new FlowGraphs(), type) ? [made] : [], FreshReceivers.At(new FlowGraphs(), shapes.Value(made)));
     }
 
     [Theory]
@@ -240,11 +240,11 @@ public sealed class FreshReceiverTests
     {
         var made = f.New(1, f.Shared);
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(Run(Count(made))), member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(Run(Count(made))), member: null));
 
         Assert.Same(f.Shared.MethodsList.Single(method => method.Name == "Drop"), exit.Drop);
         Assert.Same(made.Node, exit.At);
-        Assert.Empty(PurityJudge.ExitDrops(HandBuiltModel.Block(Run(Count(Ref(f.Local("shared", f.Shared))))), member: null));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(Run(Count(Ref(f.Local("shared", f.Shared))))), member: null));
     }
 
     [Theory]
@@ -257,8 +257,8 @@ public sealed class FreshReceiverTests
         var property = new Property("Length", f.Int32, default) { Getter = new PropertyAccessor() };
         var length = new MemberAccessExpression(HandBuiltModel.Node(), array, property.Name, f.Int32, member: new PropertyResult(property, type, []));
 
-        Assert.Equal(fresh ? [array] : [], LentValues.HeldReceiver(length));
-        Assert.Empty(FreshReceivers.At(length));
+        Assert.Equal(fresh ? [array] : [], LentValues.HeldReceiver(new FlowGraphs(), length));
+        Assert.Empty(FreshReceivers.At(new FlowGraphs(), length));
         if(fresh)
         {
             var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("n", f.Int32), length), Run(f.Call(f.Risky))));
@@ -286,7 +286,7 @@ public sealed class FreshReceiverTests
 
     private static string Emitted(Block body)
     {
-        using var lifetimes = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var lifetimes = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
         return LifetimeFragments.Emitted(body);
     }
 }

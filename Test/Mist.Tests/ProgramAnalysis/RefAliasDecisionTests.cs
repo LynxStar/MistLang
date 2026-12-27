@@ -24,7 +24,7 @@ public sealed class RefAliasDecisionTests
         var source = Location(shape);
         var alias = new LocalVariable("alias", source.Type) { IsRef = true, IsReadonly = readonlyRef };
         var declared = new LocalDeclarationStatement(alias, source);
-        var view = new BodyView(_ => Holder.Owner, Holder.Borrowed, _ => null, Signatures.Empty, f.F.Clones());
+        var view = new BodyView(new FlowGraphs(), _ => Holder.Owner, Holder.Borrowed, _ => null, Signatures.Empty, f.F.Clones());
 
         var calls = UsesTable.Of(new FlowStep(FlowStepKind.Declare, declared), view);
 
@@ -39,7 +39,7 @@ public sealed class RefAliasDecisionTests
     {
         var source = Location(shape);
         var returned = new ReturnStatement(source, source.Type, isRef: true);
-        var view = new BodyView(_ => Holder.Owner, Holder.Borrowed, _ => null, Signatures.Empty, f.F.Clones());
+        var view = new BodyView(new FlowGraphs(), _ => Holder.Owner, Holder.Borrowed, _ => null, Signatures.Empty, f.F.Clones());
 
         var calls = UsesTable.Of(new FlowStep(FlowStepKind.Run, returned), view);
 

@@ -23,51 +23,51 @@ internal sealed class YieldedReads
     {
     }
 
-    public static bool Yields(Expression read)
+    public static bool Yields(FlowGraphs flowGraphs, Expression read)
     {
-        return new YieldedReads().OfRead(read, result: false) == true;
+        return new YieldedReads().OfRead(flowGraphs, read, result: false) == true;
     }
 
-    public static bool SharesResult(Expression read)
+    public static bool SharesResult(FlowGraphs flowGraphs, Expression read)
     {
-        return TaskResult.Awaits(read.Type) && new YieldedReads().OfRead(read, result: true) == false;
+        return TaskResult.Awaits(read.Type) && new YieldedReads().OfRead(flowGraphs, read, result: true) == false;
     }
 
-    private bool? OfRead(Expression read, bool result)
+    private bool? OfRead(FlowGraphs flowGraphs, Expression read, bool result)
     {
         return read switch
         {
-            ArrayLiteralExpression array => !result && Elements(array),
-            BinaryExpression { Operator: { } called } => Makes(called, result),
-            UnaryExpression { Operator: { } called } => Makes(called, result),
-            IndexExpression { Slice.Method: { } sliced } => Makes(sliced, result),
+            ArrayLiteralExpression array => !result && Elements(flowGraphs, array),
+            BinaryExpression { Operator: { } called } => Makes(flowGraphs, called, result),
+            UnaryExpression { Operator: { } called } => Makes(flowGraphs, called, result),
+            IndexExpression { Slice.Method: { } sliced } => Makes(flowGraphs, sliced, result),
             IndexExpression index when(index.Slice?.Indexer ?? index.Indexer ?? index.FromEnd?.Indexer) is { } indexer
-                => Makes(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, result),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Makes(property.Getter, property.Modifiers, property.DeclaringType, result),
-            PropertyReferenceExpression { Property: var property } => Makes(property.Getter, property.Modifiers, property.DeclaringType, result),
-            ExtensionPropertyAccessExpression { Property: var property } => Makes(property.Getter, property.Modifiers, property.DeclaringType, result),
+                => Makes(flowGraphs, indexer.Getter, indexer.Modifiers, indexer.DeclaringType, result),
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Makes(flowGraphs, property.Getter, property.Modifiers, property.DeclaringType, result),
+            PropertyReferenceExpression { Property: var property } => Makes(flowGraphs, property.Getter, property.Modifiers, property.DeclaringType, result),
+            ExtensionPropertyAccessExpression { Property: var property } => Makes(flowGraphs, property.Getter, property.Modifiers, property.DeclaringType, result),
             _ => null,
         };
     }
 
-    private bool Elements(ArrayLiteralExpression array)
+    private bool Elements(FlowGraphs flowGraphs, ArrayLiteralExpression array)
     {
-        return array.Elements.All(element => !TaskResult.Awaits(element.Type) || IsMade(element, null, result: false));
+        return array.Elements.All(element => !TaskResult.Awaits(element.Type) || IsMade(flowGraphs, element, null, result: false));
     }
 
-    private bool Makes(PropertyAccessor? getter, MemberModifiers modifiers, IMistType? declaring, bool result)
+    private bool Makes(FlowGraphs flowGraphs, PropertyAccessor? getter, MemberModifiers modifiers, IMistType? declaring, bool result)
     {
         return getter is { IsAuto: false } && IsRead(modifiers, declaring) && Settled(getter, result, () => getter.ExpressionBody is { } body
-            ? IsMade(body, null, result)
-            : getter.Body is { } block && Returns(block, block, result));
+            ? IsMade(flowGraphs, body, null, result)
+            : getter.Body is { } block && Returns(flowGraphs, block, block, result));
     }
 
-    private bool Makes(Method called, bool result)
+    private bool Makes(FlowGraphs flowGraphs, Method called, bool result)
     {
         var method = called.SourceDeclaration ?? called;
         return method.Body is { } body && IsRead(method.Modifiers, method.DeclaringType)
-            && (method.Modifiers.IsAsync ? !result || Settled(method, result, () => Returns(body, body, result: false))
-                : Settled(method, result, () => Returns(body, body, result)));
+            && (method.Modifiers.IsAsync ? !result || Settled(method, result, () => Returns(flowGraphs, body, body, result: false))
+                : Settled(method, result, () => Returns(flowGraphs, body, body, result)));
     }
 
     private static bool IsRead(MemberModifiers modifiers, IMistType? declaring)
@@ -86,38 +86,38 @@ internal sealed class YieldedReads
         return answers[(member, result)] = answer();
     }
 
-    private bool Returns(Block block, Block root, bool result)
+    private bool Returns(FlowGraphs flowGraphs, Block block, Block root, bool result)
     {
         var returned = BodyWalker.Returned(block, byReference: false).ToList();
-        return returned.Count > 0 && returned.TrueForAll(value => IsMade(value, root, result));
+        return returned.Count > 0 && returned.TrueForAll(value => IsMade(flowGraphs, value, root, result));
     }
 
-    private bool IsMade(Expression value, Block? root, bool result)
+    private bool IsMade(FlowGraphs flowGraphs, Expression value, Block? root, bool result)
     {
         return Operands.Selected(value).All(leaf => leaf switch
         {
             VoidLiteralExpression => true,
-            AsyncExpression { IsLift: true } lifted => !result || IsMade(lifted.Operand, root, result: false),
-            AsyncExpression spawned => IsMade(spawned.Operand, root, result),
-            AsyncBlockExpression block => !result || (root is not null && Returns(block.Body, root, result: false)),
-            NewExpression created => !result && !TaskResult.IsTask(created.Type) && Builds(created, root),
-            InvocationExpression { Method: { } called } => Makes(called, result),
-            LocalReferenceExpression { Local: var local } => root is not null && IsMade(local, root, result),
-            _ => OfRead(leaf, result) == true,
+            AsyncExpression { IsLift: true } lifted => !result || IsMade(flowGraphs, lifted.Operand, root, result: false),
+            AsyncExpression spawned => IsMade(flowGraphs, spawned.Operand, root, result),
+            AsyncBlockExpression block => !result || (root is not null && Returns(flowGraphs, block.Body, root, result: false)),
+            NewExpression created => !result && !TaskResult.IsTask(created.Type) && Builds(flowGraphs, created, root),
+            InvocationExpression { Method: { } called } => Makes(flowGraphs, called, result),
+            LocalReferenceExpression { Local: var local } => root is not null && IsMade(flowGraphs, local, root, result),
+            _ => OfRead(flowGraphs, leaf, result) == true,
         });
     }
 
-    private bool Builds(NewExpression created, Block? root)
+    private bool Builds(FlowGraphs flowGraphs, NewExpression created, Block? root)
     {
         return (created.Constructor is not { } constructor || !ThisEscapes.Leaks(constructor))
-            && created.Arguments.Concat(created.Initializer.Select(entry => entry.Value)).All(part => !EndedValues.Owes(part.Type) || IsMade(part, root, result: false));
+            && created.Arguments.Concat(created.Initializer.Select(entry => entry.Value)).All(part => !EndedValues.Owes(flowGraphs, part.Type) || IsMade(flowGraphs, part, root, result: false));
     }
 
-    private bool IsMade(LocalVariable local, Block root, bool result)
+    private bool IsMade(FlowGraphs flowGraphs, LocalVariable local, Block root, bool result)
     {
-        var survey = FlowGraphs.Shared.SurveyOf(root, isClosure: false);
-        return !local.IsRef && !LocalLifetimes.IsRelevant(local.Type) && !survey.Aliased.Contains(local) && !survey.Escaped.Contains(local)
+        var survey = flowGraphs.SurveyOf(root, isClosure: false);
+        return !local.IsRef && !LocalLifetimes.IsRelevant(flowGraphs, local.Type) && !survey.Aliased.Contains(local) && !survey.Escaped.Contains(local)
             && survey.Values.TryGetValue(local, out var values) && values.Count > 0
-            && Settled(local, result, () => values.TrueForAll(value => IsMade(value, root, result)));
+            && Settled(local, result, () => values.TrueForAll(value => IsMade(flowGraphs, value, root, result)));
     }
 }

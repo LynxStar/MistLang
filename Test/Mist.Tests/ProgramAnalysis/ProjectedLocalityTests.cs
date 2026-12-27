@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -50,7 +51,7 @@ public sealed class ProjectedLocalityTests
         };
         owner.MethodsList.Add(method);
         var roots = new[] { new SourceRoot(body, owner, MistAssembly.Synthetic, method) };
-        var inference = new PurityInference(new AnalysisScope([owner], roots, [], []), model.Interner);
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope([owner], roots, [], []), model.Interner);
 
         var actual = inference.Of(method);
 

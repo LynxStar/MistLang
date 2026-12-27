@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -70,7 +71,7 @@ public sealed class MemberInheritanceTests
         leaf.ConformancesList.Add(new ConformanceDeclaration(leaf, child, "Probe",
             [new MethodMapping(method, read, contract), new PropertyMapping(property, item, contract)], [], Node()));
 
-        var answers = MemberInheritance.Answers(leaf, [contract]);
+        var answers = MemberInheritance.Answers(CloneDerivation.Empty, leaf, [contract]);
 
         Assert.Collection(answers, answer => Assert.Same(method, answer.Target), answer => Assert.Same(property, answer.Target));
     }
@@ -87,8 +88,8 @@ public sealed class MemberInheritanceTests
         var filler = new Method("Read", number, [new Parameter("n", parameter)], default) { DeclaringType = root };
         root.MethodsList.Add(filler);
 
-        var first = MemberInheritance.Answers(new ConstructedType(root, [number]), [contract]);
-        var other = MemberInheritance.Answers(new ConstructedType(root, [leaf]), [contract]);
+        var first = MemberInheritance.Answers(CloneDerivation.Empty, new ConstructedType(root, [number]), [contract]);
+        var other = MemberInheritance.Answers(CloneDerivation.Empty, new ConstructedType(root, [leaf]), [contract]);
 
         Assert.Same(filler, first.First().Target);
         Assert.Collection(other, answer => Assert.Same(slot, answer.Target), answer => Assert.Null(answer.Target));

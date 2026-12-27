@@ -20,8 +20,8 @@ internal sealed partial class ReadonlyInference
             }
         }
 
-        return FormattingCallbacks.Sites(node).Any(formatted => FormatWrites(formatting.Reach(formatted.Type), callees))
-            || FormattingCallbacks.Uses(node, ScopeTypeOf(member)).Any(use => FormatWrites(formatting.Through(use), callees));
+        return FormattingCallbacks.Sites(node).Any(formatted => FormatWrites(formatting.Reach(flowGraphs.Clones, formatted.Type), callees))
+            || FormattingCallbacks.Uses(node, ScopeTypeOf(member)).Any(use => FormatWrites(formatting.Through(flowGraphs.Clones, use), callees));
     }
 
     private bool FormatWrites(IEnumerable<FormatStep> steps, List<object> callees)

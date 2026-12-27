@@ -194,7 +194,7 @@ public sealed class StampableConstraintTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         var errors = findings.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
         Assert.Equal(accepted ? 0 : 1, errors.Length);
@@ -276,7 +276,7 @@ public sealed class StampableConstraintTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         var errors = findings.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
         Assert.Equal(accepted ? 0 : pack ? 2 : 1, errors.Length);
         Assert.All(errors, error =>
@@ -292,7 +292,7 @@ public sealed class StampableConstraintTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return findings.ToImmutableArray().Where(diagnostic => diagnostic.Number.Value == "MIST0178").ToList();
     }

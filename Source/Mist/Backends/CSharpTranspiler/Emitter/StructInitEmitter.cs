@@ -223,7 +223,7 @@ internal static class StructInitEmitter
     private static void EmitHolding(Constructor constructor, NewExpression call, CSharpWriter writer, DiagnosticBag diagnostics, Action emitCall,
         IReadOnlyList<ChainOperands.Captured> receivers)
     {
-        var plan = ChainLifetimes.Of(constructor)?.OfCall(call);
+        var plan = ChainLifetimes.Of(EmissionFlow.Graphs, constructor)?.OfCall(EmissionFlow.Graphs, call);
         var released = ChainOperands.Released(constructor, plan, mayThrow: true).ToList();
         if(released.Count == 0 || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty))
         {
@@ -231,7 +231,7 @@ internal static class StructInitEmitter
             return;
         }
 
-        using var lifetimes = LifetimeLowering.Enter(plan ?? LocalLifetimes.Plan(call, handsOn: true));
+        using var lifetimes = LifetimeLowering.Enter(plan ?? LocalLifetimes.Plan(EmissionFlow.Graphs, call, handsOn: true));
         StatementHost.Adopt(receivers);
         var owed = new List<ChainOperands.Owed>();
         foreach(var (parameter, release) in released)

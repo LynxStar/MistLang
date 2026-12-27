@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -38,7 +39,7 @@ public sealed class AddedOverloadTests
     {
         var type = Derived(structure, stronger);
 
-        Assert.Null(ConformanceAnswers.Method(slot, TypeSubstitution.Empty, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type));
+        Assert.Null(ConformanceAnswers.Method(CloneDerivation.Empty, slot, TypeSubstitution.Empty, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type));
         Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
     }
 
@@ -49,7 +50,7 @@ public sealed class AddedOverloadTests
     {
         var type = Derived(structure, promised);
 
-        Assert.NotNull(ConformanceAnswers.Method(slot, TypeSubstitution.Empty, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type));
+        Assert.NotNull(ConformanceAnswers.Method(CloneDerivation.Empty, slot, TypeSubstitution.Empty, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type));
     }
 
     [Theory]

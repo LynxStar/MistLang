@@ -65,7 +65,7 @@ public sealed class PassedTaskTests
             _ => Array.Empty<Statement>(),
         });
 
-        Assert.Equal(expected, PassedTasks.Of(f.Call(method, Ref(held)), 0).ToString());
+        Assert.Equal(expected, PassedTasks.Of(new FlowGraphs(), f.Call(method, Ref(held)), 0).ToString());
     }
 
     [Theory]
@@ -92,7 +92,7 @@ public sealed class PassedTaskTests
             _ => f.Call(Taking(new Parameter("n", f.Int32)), HandBuiltModel.Literal(f.Int32, 1)),
         };
 
-        Assert.Equal(expected, PassedTasks.Of(call, 0).ToString());
+        Assert.Equal(expected, PassedTasks.Of(new FlowGraphs(), call, 0).ToString());
     }
 
     [Theory]
@@ -159,10 +159,10 @@ public sealed class PassedTaskTests
         var body = HandBuiltModel.Block(statements);
         var method = f.Function("Keep", body, linear);
 
-        var released = DropInsertion.ReleasedParameters(method, body, LocalLifetimes.Plan(body, method));
+        var released = DropInsertion.ReleasedParameters(method, body, LocalLifetimes.Plan(new FlowGraphs(), body, method));
 
         Assert.Equal(expected, released.Count == 0 ? "None" : Assert.Single(released).Release.ToString());
-        Assert.Equal(expected != "None", PurityJudge.ExitDrops(body, method).Any(exit => exit is { Name: "p", IsAwait: true }));
+        Assert.Equal(expected != "None", PurityJudge.ExitDrops(new FlowGraphs(), body, method).Any(exit => exit is { Name: "p", IsAwait: true }));
     }
 
     [Theory]
@@ -180,7 +180,7 @@ public sealed class PassedTaskTests
             constructor.ChainArgumentsList.Add(Ref(linear));
         }
 
-        Assert.Equal(completes, LocalLifetimes.Plan(body, constructor).ReleaseOf(linear) is not LifetimeRelease.None);
+        Assert.Equal(completes, LocalLifetimes.Plan(new FlowGraphs(), body, constructor).ReleaseOf(linear) is not LifetimeRelease.None);
     }
 
     private static void AssertInOrder(string emitted, params string[] parts)
@@ -198,7 +198,7 @@ public sealed class PassedTaskTests
     {
         var emitted = "";
         var body = HandBuiltModel.Block(statements);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
         BodyEmitter.WithCleanupAwaits(asynchronous: true, body: null, () => emitted = Emitted(body));
         return emitted;
     }

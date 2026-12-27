@@ -44,29 +44,29 @@ internal static class SlotSignatures
         return Agree(slot, filler, TypeComparison.ClrDispatch);
     }
 
-    public static bool Answers(Method slot, Method filler, TypeSubstitution substitution, TypeInterner interner)
+    public static bool Answers(CloneDerivation clones, Method slot, Method filler, TypeSubstitution substitution, TypeInterner interner)
     {
-        return Answers(slot, filler, substitution, TypeSubstitution.Empty, interner);
+        return Answers(clones, slot, filler, substitution, TypeSubstitution.Empty, interner);
     }
 
-    public static bool Answers(
+    public static bool Answers(CloneDerivation clones,
         Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner)
     {
-        return Answers(slot, filler, slotSubstitution, fillerSubstitution, interner, TypeComparison.Structural);
+        return Answers(clones, slot, filler, slotSubstitution, fillerSubstitution, interner, TypeComparison.Structural);
     }
 
-    public static bool AnswersForClrDispatch(
+    public static bool AnswersForClrDispatch(CloneDerivation clones,
         Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner interner)
     {
-        return Answers(slot, filler, slotSubstitution, fillerSubstitution, interner, TypeComparison.ClrDispatch);
+        return Answers(clones, slot, filler, slotSubstitution, fillerSubstitution, interner, TypeComparison.ClrDispatch);
     }
 
-    private static bool Answers(
+    private static bool Answers(CloneDerivation clones,
         Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner,
         TypeComparison comparison)
     {
         if(slot.TypeParametersList.Count != filler.TypeParametersList.Count || !SameReturnPassing(slot.Modifiers, filler.Modifiers)
-            || !AdmitsSlotConditions(slot, filler, slotSubstitution, fillerSubstitution, interner)
+            || !AdmitsSlotConditions(clones, slot, filler, slotSubstitution, fillerSubstitution, interner)
             || filler.ReturnedLoanParameter != slot.ReturnedLoanParameter
             || filler.EmptyStorageConditions.Except(slot.EmptyStorageConditions).Any())
         {
@@ -80,7 +80,7 @@ internal static class SlotSignatures
                 ValuePack.Expand(slot.ParametersList, closing, interner), TypeSubstitution.Empty, filler.ParametersList, fillerSubstitution, interner, comparison);
     }
 
-    private static bool AdmitsSlotConditions(Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner)
+    private static bool AdmitsSlotConditions(CloneDerivation clones, Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner)
     {
         if(filler.EnclosingConditions.Count == 0)
         {
@@ -100,7 +100,7 @@ internal static class SlotSignatures
         // A slot of an abstract the class conforms to only where it can copy its element asks for nothing the conformance has not proven.
         var proven = slot.DeclaringType is AbstractType { TypeParametersList: var closed } && filler.DeclaringType is ClassType { CopiedSlot: { } copied }
             && closed.Exists(parameter => TypeParameterOccurrences.Mentions(slotSubstitution.Apply(parameter, types), copied)) ? copied : null;
-        return filler.EnclosingConditions.All(condition => ReferenceEquals(condition, proven) || OverloadResolution.AdmitsCondition(condition, evidence, types));
+        return filler.EnclosingConditions.All(condition => ReferenceEquals(condition, proven) || OverloadResolution.AdmitsCondition(condition, evidence, types, clones: clones));
     }
 
     public static bool Answers(

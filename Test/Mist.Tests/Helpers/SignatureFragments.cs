@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -167,7 +168,7 @@ internal sealed class SignatureFragments
 
     public SignaturePass Solve()
     {
-        return SignaturePass.Solve(new AnalysisScope(types, bodies, [], []), U.F.Model.Interner, Clones(), member => promised.GetValueOrDefault(member));
+        return SignaturePass.Solve(new FlowGraphs(), new AnalysisScope(types, bodies, [], []), U.F.Model.Interner, Clones(), member => promised.GetValueOrDefault(member));
     }
 
     public IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer)

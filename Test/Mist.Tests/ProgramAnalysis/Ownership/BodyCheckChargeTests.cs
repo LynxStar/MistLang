@@ -112,9 +112,9 @@ public sealed class BodyCheckChargeTests
         var view = n.View(body);
         var member = new CheckedBody(fetch, [body], Holder.Borrowed) { Body = body };
 
-        var found = BodyCheck.Check(member, view.Signatures, view.Clones);
-        var handed = BodyCheck.Check(member with { Reads = [new ContextRead(n.Conn, Holder.Frozen)] }, view.Signatures, view.Clones);
-        var settled = BodyCheck.Check(member with { Reads = found.Proved.Reads }, view.Signatures, view.Clones);
+        var found = BodyCheck.Check(new FlowGraphs(), member, view.Signatures, view.Clones);
+        var handed = BodyCheck.Check(new FlowGraphs(), member with { Reads = [new ContextRead(n.Conn, Holder.Frozen)] }, view.Signatures, view.Clones);
+        var settled = BodyCheck.Check(new FlowGraphs(), member with { Reads = found.Proved.Reads }, view.Signatures, view.Clones);
 
         Assert.Empty(found.Uses);
         Assert.Equal<ContextRead>([new ContextRead(n.Conn, Holder.Borrowed)], found.Proved.Reads);

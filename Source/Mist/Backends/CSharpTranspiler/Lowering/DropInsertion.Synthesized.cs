@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -16,7 +15,7 @@ internal static partial class DropInsertion
     public static bool SynthesizesDrop(IMistType type)
     {
         return !Declares(type) && Definition(type) is ConcreteType { IsTargetStored: false } concrete
-            && (DropSynthesis.Synthesizes(concrete) || SynthesizesStoredDrop(concrete));
+            && (DropSynthesis.Synthesizes(EmissionFlow.Graphs.Clones, concrete) || SynthesizesStoredDrop(concrete));
     }
 
     private static bool SynthesizesStoredDrop(ConcreteType type)

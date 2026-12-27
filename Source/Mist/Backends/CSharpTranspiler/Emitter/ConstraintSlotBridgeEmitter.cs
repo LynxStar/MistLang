@@ -43,7 +43,7 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                var filler = ConformanceAnswers.Forwarded(slot, substitution, fillers);
+                var filler = ConformanceAnswers.Forwarded(EmissionFlow.Graphs.Clones, slot, substitution, fillers);
 
                 if(filler?.Method is not { } source)
                 {
@@ -52,7 +52,7 @@ internal static class ConstraintSlotBridgeEmitter
 
                 var hidden = HiddenBelow(slot, source, substitution, fillers);
                 if(type is ClassType && hidden
-                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is { } qualified && !ReferenceEquals(qualified.DeclaringType, type))
+                    && QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, type, reached, slot, substitution, interner: null) is { } qualified && !ReferenceEquals(qualified.DeclaringType, type))
                 {
                     foreach(var arguments in UnionSpecialization.CopiesOf(slot, qualified))
                     {
@@ -74,7 +74,7 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                if(AsyncPromotion.IsPromoted(source) || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null)
+                if(AsyncPromotion.IsPromoted(source) || QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, type, reached, slot, substitution, interner: null) is not null)
                 {
                     continue;
                 }
@@ -86,7 +86,7 @@ internal static class ConstraintSlotBridgeEmitter
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
                 var kept = relisted.Exists(entry => ReferenceEquals(entry.Type, reached)) && !(retupled && ReferenceEquals(source.DeclaringType, type));
                 if(same && (!renamed || kept) && (SamePassing(slot, source)
-                    || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
+                    || QualifiedAnswers.At(EmissionFlow.Graphs.Clones, type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;
                 }
@@ -123,7 +123,7 @@ internal static class ConstraintSlotBridgeEmitter
     {
         return fillers.TakeWhile(nearer => !ReferenceEquals(nearer.Method, source)).Any(nearer => nearer.Method is { } method && method.Name == source.Name
                 && InheritedConditions.SetApart(method, source)
-                && SlotSignatures.Answers(slot, method, substitution, nearer.Substitution, interner: null));
+                && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, slot, method, substitution, nearer.Substitution, interner: null));
     }
 
     /// <summary>Whether a forwarder answers the slot, other than one <see cref="ReplacesDefault"/> writes only because the abstract has no copy.</summary>

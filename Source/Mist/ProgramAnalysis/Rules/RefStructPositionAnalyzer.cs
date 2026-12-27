@@ -132,7 +132,7 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
     {
         var held = Held(context, use, receiver);
 
-        if(RefStructDefaults.BoxedBy(selected, held, closing) is { } boxed)
+        if(RefStructDefaults.BoxedBy(context.Graphs.Clones, selected, held, closing) is { } boxed)
         {
             ReportBoxed(context, use.Node, receiver, held!, boxed);
         }
@@ -150,8 +150,8 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
         foreach(var type in context.Types.OfType<StructType>().Where(RefStructMembers.HasBase))
         {
             var unnamed = ConformanceAnalyzer.ReceiverChain(type).SelectMany(link => link.Type.MethodsList)
-                .Where(method => method is { Name: "Drop" or "Clone", ParametersList.Count: 0 }).Select(method => RefStructMembers.Boxed(type, method));
-            foreach(var boxed in unnamed.Append(type.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) ? null : RefStructMembers.Chained(type, type)))
+                .Where(method => method is { Name: "Drop" or "Clone", ParametersList.Count: 0 }).Select(method => RefStructMembers.Boxed(context.Graphs.Clones, type, method));
+            foreach(var boxed in unnamed.Append(type.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) ? null : RefStructMembers.Chained(context.Graphs.Clones, type, type)))
             {
                 if(boxed is not null && type.DeclarationNode is { } at)
                 {
@@ -161,7 +161,7 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
             foreach(var constructor in type.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic))
             {
-                if(RefStructMembers.Chained(type, constructor) is { } boxed && (constructor.DeclarationNode ?? type.DeclarationNode) is { } at)
+                if(RefStructMembers.Chained(context.Graphs.Clones, type, constructor) is { } boxed && (constructor.DeclarationNode ?? type.DeclarationNode) is { } at)
                 {
                     ReportBoxed(context, at, null, type, boxed);
                 }
@@ -172,12 +172,12 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
         {
             var held = use.On ?? (use.Receiver is null or ThisExpression ? context.OwnerOf(use.Node) ?? use.Receiver?.Type : use.Receiver.Type);
             if(held is null || !RefStructMembers.HasBase(held)
-                || (use.Node is InvocationExpression call && RefStructDefaults.BoxedBy(call.Method, held, call.DefaultClosing) is not null))
+                || (use.Node is InvocationExpression call && RefStructDefaults.BoxedBy(context.Graphs.Clones, call.Method, held, call.DefaultClosing) is not null))
             {
                 continue;
             }
 
-            if((RefStructMembers.Boxed(held, use.Member, use.Accessor) ?? RefStructMembers.Answered(held, use)) is { } boxed)
+            if((RefStructMembers.Boxed(context.Graphs.Clones, held, use.Member, use.Accessor) ?? RefStructMembers.Answered(context.Graphs.Clones, held, use)) is { } boxed)
             {
                 ReportBoxed(context, use.At, use.Receiver, held, boxed);
             }
@@ -209,7 +209,7 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeExtension(AnalysisContext context, InvocationExpression call, Expression? receiver)
     {
-        if(receiver is not null && RefStructDefaults.RunsObjectMember(call, receiver.Type))
+        if(receiver is not null && RefStructDefaults.RunsObjectMember(context.Graphs.Clones, call, receiver.Type))
         {
             context.Report(ProgramAnalysisDiagnostics.RefStructBoxed, call.Node, [receiver],
                 DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(UnknownType.Instance));

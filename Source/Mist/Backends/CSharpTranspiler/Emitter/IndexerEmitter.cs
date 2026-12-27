@@ -1,7 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -42,7 +40,7 @@ internal static class IndexerEmitter
             return;
         }
 
-        var fillsNativeSlot = NativeSlotFills.Fills(indexer);
+        var fillsNativeSlot = EmissionNativeSlots.Fills(indexer);
         var asyncGetter = AsyncPromotion.IsPromoted(indexer.Getter);
         var asyncSetter = AsyncPromotion.IsPromoted(indexer.Setter);
         if(asyncGetter || asyncSetter)

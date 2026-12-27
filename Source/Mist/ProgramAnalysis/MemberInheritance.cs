@@ -63,7 +63,7 @@ internal static class MemberInheritance
         return reached.Distinct(Defaultability.ClosingComparer).Take(2).ToArray() is [var only] ? only : null;
     }
 
-    public static object? Accessor(IMistType receiver, object member)
+    public static object? Accessor(CloneDerivation clones, IMistType receiver, object member)
     {
         var owner = member is Property property ? property.DeclaringType : ((Indexer)member).DeclaringType;
         if(owner is not AbstractType contract)
@@ -72,11 +72,11 @@ internal static class MemberInheritance
         }
 
         var closing = ContractOf(receiver, contract, null);
-        return closing is null ? null : Answers(receiver, [closing])
+        return closing is null ? null : Answers(clones, receiver, [closing])
             .FirstOrDefault(answer => answer.Slot == member && Defaultability.ClosingComparer.Equals(answer.Closing, closing)).Target;
     }
 
-    public static IEnumerable<(IMistType Closing, object Slot, object? Target)> Answers(IMistType receiver, IEnumerable<IMistType> inherited,
+    public static IEnumerable<(IMistType Closing, object Slot, object? Target)> Answers(CloneDerivation clones, IMistType receiver, IEnumerable<IMistType> inherited,
         Func<IMistType, IEnumerable<IMistType>>? contracts = null)
     {
         contracts ??= Contracts;
@@ -109,13 +109,13 @@ internal static class MemberInheritance
             var substitution = TypeSubstitution.ForReceiver(closing as ConstructedType);
             foreach(var slot in contract.MethodsList.Where(method => !method.Modifiers.IsStatic))
             {
-                var answer = ConformanceAnswers.Method(slot, substitution, fillers, mapping, interner: null, receiver, closing);
+                var answer = ConformanceAnswers.Method(clones, slot, substitution, fillers, mapping, interner: null, receiver, closing);
                 yield return (closing, slot, answer?.Member ?? (slot.Body is not null ? slot : null));
             }
 
             foreach(var slot in contract.PropertiesList.Where(property => !property.Modifiers.IsStatic))
             {
-                var answer = ConformanceAnswers.Property(slot, substitution, fillers, mapping, interner: null, receiver: receiver, closing: closing);
+                var answer = ConformanceAnswers.Property(clones, slot, substitution, fillers, mapping, interner: null, receiver: receiver, closing: closing);
                 yield return (closing, slot, answer?.Member ?? slot);
             }
 

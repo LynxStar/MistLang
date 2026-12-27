@@ -126,7 +126,7 @@ public sealed class LentTaskEmissionTests
         var local = f.Local("v", f.ValueTask);
         var lending = Lending(Ref(local), Started("Second"));
 
-        Assert.Empty(ReplacedTasks.Owed(Declare(local, Started("First", f.ValueTask)), [Run(lending)], LifetimeRelease.AtExit));
+        Assert.Empty(ReplacedTasks.Owed(new FlowGraphs(), Declare(local, Started("First", f.ValueTask)), [Run(lending)], LifetimeRelease.AtExit));
         Assert.False(ReplacedTasks.OwesLast(local, local.Type, [Run(lending)], LifetimeRelease.None));
     }
 
@@ -135,7 +135,7 @@ public sealed class LentTaskEmissionTests
     {
         var parameter = new Parameter("p", f.Task);
         var body = HandBuiltModel.Block(Run(Store(parameter, Started("First"))));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(new LocalFunctionStatement(f.Function("Keep", body, parameter), [new LocalVariable("p", f.Task) { Parameter = parameter }])));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(new LocalFunctionStatement(f.Function("Keep", body, parameter), [new LocalVariable("p", f.Task) { Parameter = parameter }])));
 
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));
         Assert.Equal(Holding.Unowned, plan.EntryOf(parameter));
@@ -166,7 +166,7 @@ public sealed class LentTaskEmissionTests
     {
         var emitted = "";
         var body = HandBuiltModel.Block(statements);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
         BodyEmitter.WithCleanupAwaits(asynchronous: true, body: null, () => emitted = Emitted(body));
         return emitted;
     }

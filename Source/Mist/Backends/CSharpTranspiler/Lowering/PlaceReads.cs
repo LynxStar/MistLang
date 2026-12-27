@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -65,13 +64,13 @@ internal static class PlaceReads
                         return true;
                     }
 
-                    foreach(var run in Run(node).Concat(FormattingCallbacks.Sites(node).SelectMany(site => formatting.Reach(site.Type)).Select(step => step.Formatter)).OfType<object>())
+                    foreach(var run in Run(node).Concat(FormattingCallbacks.Sites(node).SelectMany(site => formatting.Reach(EmissionFlow.Graphs.Clones, site.Type)).Select(step => step.Formatter)).OfType<object>())
                     {
                         pending.Push(run);
                     }
                 }
 
-                foreach(var exit in PurityJudge.ExitDropEffects(root, member))
+                foreach(var exit in PurityJudge.ExitDropEffects(EmissionFlow.Graphs, root, member))
                 {
                     pending.Push(exit.Drop);
                 }
@@ -168,12 +167,12 @@ internal static class PlaceReads
 
     private static IEnumerable<object> Members()
     {
-        return FlowGraphs.Shared.Bodies.Select(body => body.Member).OfType<object>().Distinct();
+        return EmissionFlow.Graphs.Bodies.Select(body => body.Member).OfType<object>().Distinct();
     }
 
     private static IEnumerable<object> FunctionValues()
     {
-        return FlowGraphs.Shared.Bodies.SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root)).SelectMany(node => node switch
+        return EmissionFlow.Graphs.Bodies.SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root)).SelectMany(node => node switch
         {
             LambdaExpression lambda => [lambda],
             FunctionReferenceExpression function => Answers(function.Method),

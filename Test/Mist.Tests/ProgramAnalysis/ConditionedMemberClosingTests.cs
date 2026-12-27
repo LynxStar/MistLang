@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -104,7 +105,7 @@ public sealed class ConditionedMemberClosingTests
 
     private List<IMistType> Reach(IEnumerable<ConstructedType> seeds, Scope? boundIn)
     {
-        return [.. new DeclarationClosings(new ClosingDependencies(uses), interner)
+        return [.. new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), interner)
             .Reach(seeds.Select((seed, index) => new TypeUse(seed, HandBuiltModel.Node(index), boundIn))).Select(use => use.Type)];
     }
 

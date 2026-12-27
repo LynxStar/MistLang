@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -16,7 +15,7 @@ namespace Mist.ProgramAnalysis;
 
 internal static partial class PurityJudge
 {
-    public static Finding? JudgeChain(object constructor, ScopeKind kind, ScopeDescription scope, Func<object, Promise> promiseOf)
+    public static Finding? JudgeChain(CloneDerivation clones, object constructor, ScopeKind kind, ScopeDescription scope, Func<object, Promise> promiseOf)
     {
         var chained = ChainedOf(constructor);
         var undeclared = chained is Constructor called
@@ -50,7 +49,7 @@ internal static partial class PurityJudge
         return undeclared is null || !Admits(kind, promiseOf(chained), Origin.Own)
             ? new Finding(
                 ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, [],
-                [new NameValue($"chain to the constructor of '{built}'"), new NameValue(scope.Text), new EnumValue(promiseOf(chained).Display), new EnumValue(Needed(kind, promiseOf(chained)))])
+                [new NameValue($"chain to the constructor of '{built}'"), new NameValue(scope.Text), new EnumValue(promiseOf(chained).Display), new EnumValue(Needed(clones, kind, promiseOf(chained)))])
             : new Finding(
                 ProgramAnalysisDiagnostics.PureScopeReadsMutable, at, [],
                 [new NameValue($"the ambient '{undeclared}' through the constructor of '{built}'"), new NameValue(scope.Text),
@@ -72,9 +71,9 @@ internal static partial class PurityJudge
         return promise.Local && receiver is Origin.Own && kind is not ScopeKind.LocalReadonly;
     }
 
-    private static string Needed(ScopeKind kind, Promise promise, IMistType? receiverType = null)
+    private static string Needed(CloneDerivation clones, ScopeKind kind, Promise promise, IMistType? receiverType = null)
     {
-        var created = receiverType is not null && !OwnedTypes.IsOwnedType(receiverType, OwnedSlots.Clones)
+        var created = receiverType is not null && !OwnedTypes.IsOwnedType(receiverType, clones)
             ? "a receiver the scope creates itself (a value of an ordinary type is never lent owned or frozen)"
             : null;
 
@@ -190,7 +189,7 @@ internal static partial class PurityJudge
 
             var receiver = ReceiverOrigin(invocation, method);
             var promise = JudgeCall(method, receiver, $"call '{method.Name}'", invocation.Node, [invocation]);
-            foreach(var (name, drop) in InheritedDropReleases(invocation))
+            foreach(var (name, drop) in InheritedDropReleases(origins.Graphs.Clones, invocation))
             {
                 _ = JudgeCall(drop, Origin.Own, $"drop '{name}' in inherited 'Drop'", invocation.Node, [invocation]);
             }
@@ -247,7 +246,7 @@ internal static partial class PurityJudge
             if(method is not { Modifiers.IsStatic: false, DeclaringType: { } declaring } || origins.LevelOf(method) != ThisTier.Frozen
                 || (method.DeclaredThisTier is null && !promise.RequiresFrozenReceiver)
                 || silenced.Contains(invocation)
-                || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones)
+                || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, origins.Graphs.Clones)
                 || OwnedTypes.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring))
             {
                 return;
@@ -364,7 +363,7 @@ internal static partial class PurityJudge
 
             if(clone.CopiesOwnedFields)
             {
-                foreach(var (type, fieldClone) in CloneCalls.ForOwnedFields(clone, FlowGraphs.Shared.Clones))
+                foreach(var (type, fieldClone) in CloneCalls.ForOwnedFields(origins.Graphs, clone, origins.Graphs.Clones))
                 {
                     _ = JudgeCall(fieldClone, source, $"call 'Clone' on a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}", clone.Node, [clone]);
                 }
@@ -437,7 +436,7 @@ internal static partial class PurityJudge
                 var reason = callee is Method method && refusingImplementation?.Invoke(method, kind, receiver) is { } filler
                     ? $"{promise.Display} through {filler.Describe()}"
                     : promise.Display;
-                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(reason), new EnumValue(Needed(kind, promise, ReceiverType(about))));
+                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(reason), new EnumValue(Needed(origins.Graphs.Clones, kind, promise, ReceiverType(about))));
             }
 
             return promise;

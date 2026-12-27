@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -182,7 +183,7 @@ public sealed class RefStructMembersTests
                 var inherited = Inherit($"M{root.MethodsList.Count}", Matching(matched, tested, isSwitch));
 
                 AssertRefused(Call(inherited), refused);
-                Assert.Equal(refused, RefStructMembers.Boxed(leaf, inherited) is not null);
+                Assert.Equal(refused, RefStructMembers.Boxed(CloneDerivation.Empty, leaf, inherited) is not null);
             }
         }
     }

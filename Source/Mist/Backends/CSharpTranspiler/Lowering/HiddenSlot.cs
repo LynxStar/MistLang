@@ -82,7 +82,7 @@ internal static class HiddenSlot
             return false;
         }
 
-        if(!selected.Modifiers.IsClrProjected && !NativeSlotFills.Fills(selected))
+        if(!selected.Modifiers.IsClrProjected && !EmissionNativeSlots.Fills(selected))
         {
             return !selected.Modifiers.IsStatic && HiddenBaseCall.ReceiverType(receiver, selected) is not null;
         }
@@ -95,7 +95,7 @@ internal static class HiddenSlot
             }
 
             if(candidate.MethodsList.Exists(nearer => nearer.Name == selected.Name && !ReferenceEquals(nearer, selected)
-                && !NativeSlotFills.Fills(nearer) && Takes(nearer.ParametersList, arguments, substitution)))
+                && !EmissionNativeSlots.Fills(nearer) && Takes(nearer.ParametersList, arguments, substitution)))
             {
                 return true;
             }
@@ -184,7 +184,7 @@ internal static class HiddenSlot
         var fillers = ConformanceAnalyzer.Fillers(closed).ToList();
         return selected is Indexer slot
             ? fillers.Find(filler => filler.Indexer is { } own && SlotSignatures.Answers(slot, own, substitution, filler.Substitution, interner: null))?.Indexer
-            : ConformanceAnswers.Method(((Method)selected).SourceDeclaration ?? (Method)selected, substitution, fillers, mappings: null, interner: null)?.Member;
+            : ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, ((Method)selected).SourceDeclaration ?? (Method)selected, substitution, fillers, mappings: null, interner: null)?.Member;
     }
 
     private static string Spelled(Method method)

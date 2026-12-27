@@ -42,11 +42,11 @@ public sealed class InitializerExitLifetimeTests
     {
         var fresh = f.New(1);
         var body = HandBuiltModel.Block(Declare(f.Local("made", crate), Create(fresh, (number, leaves ? Propagated() : f.Call(f.Risky)))));
-        var plan = LocalLifetimes.Plan(body);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 
         Assert.Equal(leaves, plan.HoldsOperand(fresh));
         Assert.Equal(leaves ? [new LifetimeMark(fresh, Owned: false, AtArgument: true)] : [], plan.MarksAfter(fresh, atArgument: true));
-        Assert.Equal(leaves, PurityJudge.ExitDrops(body, member: null).Any(exit => exit.Name == "held operand"));
+        Assert.Equal(leaves, PurityJudge.ExitDrops(new FlowGraphs(), body, member: null).Any(exit => exit.Name == "held operand"));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class InitializerExitLifetimeTests
     {
         var t = f.Local("t");
         var argument = Ref(t);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(t, f.New(1)), Declare(f.Local("made", crate), Create(argument, (number, Propagated())))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(t, f.New(1)), Declare(f.Local("made", crate), Create(argument, (number, Propagated())))));
 
         Assert.Empty(plan.MarksAfter(argument));
         Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(argument, atArgument: true));
@@ -67,7 +67,7 @@ public sealed class InitializerExitLifetimeTests
     {
         var fresh = f.New(1);
         (Field, Expression)[] entries = leavesLater ? [(spare, fresh), (number, Propagated())] : [(number, Propagated()), (spare, fresh)];
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("made", crate), Create(f.New(2), entries))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(f.Local("made", crate), Create(f.New(2), entries))));
 
         Assert.Equal(leavesLater, plan.HoldsOperand(fresh));
     }
@@ -78,7 +78,7 @@ public sealed class InitializerExitLifetimeTests
         var t = f.Local("t");
         var leaf = Ref(t);
         var argument = f.Selected("switch", leaf, f.New(2));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(t, f.New(1)), Declare(f.Local("made", crate), Create(argument, (number, Propagated())))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(t, f.New(1)), Declare(f.Local("made", crate), Create(argument, (number, Propagated())))));
 
         Assert.Empty(plan.MarksAfter(leaf));
         Assert.Contains(plan.MarksAfter(argument, atArgument: true), mark => ReferenceEquals(mark.Owner, t) && mark.Choice is not null);
@@ -89,7 +89,7 @@ public sealed class InitializerExitLifetimeTests
     {
         var t = f.Local("t");
         var body = HandBuiltModel.Block(Declare(t, f.New(1)), Declare(f.Local("made", crate), Create(f.New(2), (spare, Ref(t)), (number, Propagated()))));
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
 
         var emitted = Emitted(body);
 
@@ -136,7 +136,7 @@ public sealed class InitializerExitLifetimeTests
     private static string EmittedAsync(LocalDeclarationStatement declaration)
     {
         var body = HandBuiltModel.Block(declaration);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
         var emitted = "";
         BodyEmitter.WithCleanupAwaits(asynchronous: true, body, () => emitted = Emitted(body));
         return emitted;

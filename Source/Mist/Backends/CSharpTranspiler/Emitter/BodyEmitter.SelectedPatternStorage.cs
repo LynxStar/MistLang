@@ -1,9 +1,7 @@
 using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -48,7 +46,7 @@ internal static partial class BodyEmitter
         }
 
         if(source is CoalesceExpression coalesce && later is not null
-            && StructLeases.ResumableLender(LocationOperand(coalesce.Left), LocalTiers.Current) is { } optional
+            && StructLeases.ResumableLender(LocationOperand(coalesce.Left), EmissionFlow.Graphs.Tiers) is { } optional
             && !UnitHoisting.MayExposeLocation(optional, later) && ReplayableLocal(coalesce.Right)
             && OptionalUnion.InnerType(Requirement.Unrefined(coalesce.Left.Type)) is { } payload
             && TypeNameEmitter.IsValueKind(payload) && SameLocationType(payload, coalesce.Type)
@@ -67,7 +65,7 @@ internal static partial class BodyEmitter
 
     private static bool ReplayableLocal(Expression source)
     {
-        return StructLeases.ResumableLender(LocationOperand(source), LocalTiers.Current) is not null;
+        return StructLeases.ResumableLender(LocationOperand(source), EmissionFlow.Graphs.Tiers) is not null;
     }
 
     private static PatternStorage? SelectedPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics, bool needsCell)

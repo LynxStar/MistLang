@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -138,7 +137,7 @@ internal static partial class UnitHoisting
             && ((operand.Reading == Reading.Value
                     && expression is LocalReferenceExpression or FieldReferenceExpression or BackingFieldReferenceExpression
                         or MemberAccessExpression { Member: FieldResult } or IndexExpression
-                    && OwnedTypes.IsCopyable(expression.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones))
+                    && OwnedTypes.IsCopyable(expression.Type, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones))
                 || Operands(expression, operand.Reading).Exists(ReadsCopyableValue));
     }
 

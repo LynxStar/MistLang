@@ -1,7 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -65,7 +63,7 @@ internal static class StoredLocations
 
     public static bool StoresInline(UnionType union)
     {
-        return union.Constituents.Any(InCarrier) && !OwnedTypes.IsOwnedValue(union, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
+        return union.Constituents.Any(InCarrier) && !OwnedTypes.IsOwnedValue(union, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones);
     }
 
     public static bool SharedByCopy(IMistType type)

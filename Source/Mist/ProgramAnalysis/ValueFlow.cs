@@ -16,6 +16,8 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
 {
+    private readonly FlowGraphs flowGraphs;
+
     private static readonly object Running = new();
 
     private readonly ValueNames names;
@@ -34,8 +36,9 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
     private bool grew;
     private bool isSettled;
 
-    public ValueFlow(ValueNames names, ValueBody body)
+    public ValueFlow(FlowGraphs flowGraphs, ValueNames names, ValueBody body)
     {
+        this.flowGraphs = flowGraphs;
         this.names = names;
         this.body = body;
         running = body.Root;
@@ -68,7 +71,7 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
     {
         var entry = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
         entry = body.Value is Parameter or LocalVariable ? entry.Add(ValueNames.KeyOf(body.Value)) : entry;
-        var graph = FlowGraphs.Shared.GraphOf(body.Root);
+        var graph = flowGraphs.GraphOf(body.Root);
         introducers[graph] = body.Root;
 
         while(true)

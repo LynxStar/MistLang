@@ -52,8 +52,8 @@ public sealed class TaskHandoverTests
     {
         var call = f.Call(Callee(use), Ref(held));
 
-        Assert.Equal(expected, PassedTasks.Of(call, 0).ToString());
-        Assert.Equal(mayHandOn, PassedTasks.MayHandOn(call, 0));
+        Assert.Equal(expected, PassedTasks.Of(new FlowGraphs(), call, 0).ToString());
+        Assert.Equal(mayHandOn, PassedTasks.MayHandOn(new FlowGraphs(), call, 0));
     }
 
     [Theory]
@@ -68,7 +68,7 @@ public sealed class TaskHandoverTests
     [InlineData("passed beside a failure that returns early", "")]
     public void ACalleeRecordsEachHandoverItsCallerCannotAssume(string use, string expected)
     {
-        Assert.Equal(expected, string.Join(", ", TaskHandovers.RecordedIn(Callee(use)).Select(place => place.Value)));
+        Assert.Equal(expected, string.Join(", ", TaskHandovers.RecordedIn(new FlowGraphs(), Callee(use)).Select(place => place.Value)));
     }
 
     [Theory]
@@ -109,10 +109,10 @@ public sealed class TaskHandoverTests
         var callee = new Method("Both", returns ? f.Task : f.Void, [pending], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = body };
         var call = f.Call(callee, Ref(held));
 
-        Assert.Equal(HeldTask.HandedOn, PassedTasks.Of(call, 0));
-        Assert.True(PassedTasks.MayHandOn(call, 0));
-        Assert.False(PassedTasks.Keeps(call, 0));
-        Assert.Empty(TaskHandovers.RecordedIn(callee));
+        Assert.Equal(HeldTask.HandedOn, PassedTasks.Of(new FlowGraphs(), call, 0));
+        Assert.True(PassedTasks.MayHandOn(new FlowGraphs(), call, 0));
+        Assert.False(PassedTasks.Keeps(new FlowGraphs(), call, 0));
+        Assert.Empty(TaskHandovers.RecordedIn(new FlowGraphs(), callee));
         Assert.DoesNotContain("await", EmitSuspending(returns ? Return(f.Call(callee, Started())) : Run(f.Call(callee, Started()))), StringComparison.Ordinal);
         Assert.DoesNotContain("await", EmitSuspending(Declare(held, Started()), returns ? Return(call) : Run(call)), StringComparison.Ordinal);
     }
@@ -132,8 +132,8 @@ public sealed class TaskHandoverTests
         var returning = Returning(new Parameter("r", f.Task));
         statements.AddRange([Run(f.Call(recursive, Ref(pending))), Return(f.Call(returning, Ref(pending)))]);
 
-        Assert.Equal(HeldTask.HandedOn, PassedTasks.Of(f.Call(callee, Ref(held)), 0));
-        Assert.Empty(TaskHandovers.RecordedIn(callee));
+        Assert.Equal(HeldTask.HandedOn, PassedTasks.Of(new FlowGraphs(), f.Call(callee, Ref(held)), 0));
+        Assert.Empty(TaskHandovers.RecordedIn(new FlowGraphs(), callee));
     }
 
     [Theory]
@@ -159,8 +159,8 @@ public sealed class TaskHandoverTests
 
         var call = f.Call(callees[0], Ref(held));
 
-        Assert.Equal(mutual ? HeldTask.Unread : HeldTask.HandedOn, PassedTasks.Of(call, 0));
-        Assert.True(PassedTasks.MayHandOn(call, 0));
+        Assert.Equal(mutual ? HeldTask.Unread : HeldTask.HandedOn, PassedTasks.Of(new FlowGraphs(), call, 0));
+        Assert.True(PassedTasks.MayHandOn(new FlowGraphs(), call, 0));
         Assert.All(bodies, body => Assert.InRange(body.Reads, 1, 20));
     }
 
@@ -202,7 +202,7 @@ public sealed class TaskHandoverTests
     {
         var emitted = "";
         var body = HandBuiltModel.Block(statements);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
         BodyEmitter.WithCleanupAwaits(asynchronous: true, body: null, () => emitted = Emitted(body));
         return emitted;
     }

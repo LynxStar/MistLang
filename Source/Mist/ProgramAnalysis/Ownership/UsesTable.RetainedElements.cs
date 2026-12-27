@@ -117,8 +117,8 @@ internal static partial class UsesTable
     private static bool UntrackedConstituent(IMistType active, BodyView view)
     {
         return (OwnedTypes.IsCopyable(active, view.Clones) || OwnedTypes.Unwrapped(active) is ConcreteType)
-            && BorrowedElements.Lease(active) is null && !view.IsOwnedValue(active) && !TaskResult.Awaits(active) && !LocalLifetimes.IsTracked(active)
-            && !LocalLifetimes.RunsKnownRelevantDrop(active) && !LocalLifetimes.IsScoped(active) && !PurityJudge.Drops(active, awaitable: false).Any();
+            && BorrowedElements.Lease(active) is null && !view.IsOwnedValue(active) && !TaskResult.Awaits(active) && !LocalLifetimes.IsTracked(view.Graphs, active)
+            && !LocalLifetimes.RunsKnownRelevantDrop(view.Graphs, active) && !LocalLifetimes.IsScoped(view.Graphs, active) && !PurityJudge.Drops(view.Graphs.Clones, active, awaitable: false).Any();
     }
 
     private static bool InvalidatesSlotFacts(FlowStep step, BodyView view)

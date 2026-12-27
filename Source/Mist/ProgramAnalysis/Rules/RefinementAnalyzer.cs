@@ -28,8 +28,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
     public void Analyze(AnalysisContext context)
     {
-        var lifted = new LiftedReturns(context.GraphOf);
-        var effects = new FieldEffects();
+        var lifted = new LiftedReturns(context.Graphs, context.GraphOf);
+        var effects = new FieldEffects(context.Graphs);
         var tupleSites = TupleRefinementSites.Of(context);
         var sites = ClosingSites.Of(context);
         var registry = context.Model.ConstructorConstraintClosures;

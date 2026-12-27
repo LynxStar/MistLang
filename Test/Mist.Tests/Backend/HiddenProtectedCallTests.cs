@@ -2,7 +2,6 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -50,9 +49,9 @@ public sealed class HiddenProtectedCallTests
         var slot = Method(native, "Int32", Inherited with { IsClrProjected = true }, NativeSlotKind.Defaulted);
         var selected = Method(bag, "Int32", Inherited);
         _ = Method(bag, "Int64", new MemberModifiers());
-        using var filling = NativeSlotFills.Enter([native, bag], built.Interner);
+        using var filling = EmissionNativeSlots.Enter([native, bag], built.Interner);
 
-        Assert.True(NativeSlotFills.Fills(selected));
+        Assert.True(EmissionNativeSlots.Fills(selected));
         Assert.True(HiddenSlot.IsProtected(bag, selected, [new HiddenSlot.Argument(built.Type("Int32"), MayNarrow: false)]));
         Assert.False(HiddenSlot.IsProtected(native, slot, [new HiddenSlot.Argument(built.Type("Int32"), MayNarrow: false)]));
     }

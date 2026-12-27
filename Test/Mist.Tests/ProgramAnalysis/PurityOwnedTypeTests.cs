@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
@@ -113,7 +114,7 @@ public sealed class PurityOwnedTypeTests
             [method] = MemberSignature.Nothing with { Level = frozen ? ThisTier.Frozen : ThisTier.ReadonlyRef },
             [peek] = MemberSignature.Nothing with { Level = ThisTier.Frozen },
         }, new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
-        var origins = new Origins(method.Body, method, ScopeKind.Pure, signatures: signatures);
+        var origins = new Origins(new FlowGraphs(), method.Body, method, ScopeKind.Pure, signatures: signatures);
         var findings = PurityJudge.Judge(method.Body, ScopeKind.Pure, ScopeDescription.Of(ScopeKind.Pure, method), origins,
             _ => new Promise(Readonly: true, Local: true, Pure: false)).ToList();
 
@@ -145,14 +146,14 @@ public sealed class PurityOwnedTypeTests
             [peek] = MemberSignature.Nothing with { Level = ThisTier.Frozen },
             [twice] = MemberSignature.Nothing with { Level = ThisTier.Frozen },
         }, new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
-        var inference = new PurityInference(new AnalysisScope([hoard],
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope([hoard],
             [new SourceRoot(peek.Body, hoard, MistAssembly.Synthetic, peek), new SourceRoot(twice.Body, hoard, MistAssembly.Synthetic, twice)], [], []),
             model.Interner, signatures: signatures);
         var borrowed = Input("borrowed", hoard, OwnershipKind.Borrowed);
         var access = new MemberAccessExpression(HandBuiltModel.Node(), Ref(borrowed), twice.Name, integer);
         var call = new InvocationExpression(HandBuiltModel.Node(), access, [], integer, twice, []);
         var caller = HandBuiltModel.Block(new ReturnStatement(call, integer));
-        var origins = new Origins(caller, null, ScopeKind.Pure, signatures: signatures);
+        var origins = new Origins(new FlowGraphs(), caller, null, ScopeKind.Pure, signatures: signatures);
         var findings = PurityJudge.Judge(caller, ScopeKind.Pure, ScopeDescription.Of(ScopeKind.Pure, twice), origins, inference.Of).ToList();
 
         Assert.Equal(expected, findings.Count == 0 ? null : Assert.Single(findings).Descriptor.Number.Value);

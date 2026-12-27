@@ -36,7 +36,7 @@ internal static class AccessorEmitter
         };
         var receiving = structure is null ? null : FieldReceiver.Emitting as StructType ?? structure;
 
-        if(receiving is not null && RefStructMembers.Boxed(receiving, owner, accessor) is not null)
+        if(receiving is not null && RefStructMembers.Boxed(EmissionFlow.Graphs.Clones, receiving, owner, accessor) is not null)
         {
             writer.WriteLine($"{header} => {BodyEmitter.UnreachedBody()};");
             return;

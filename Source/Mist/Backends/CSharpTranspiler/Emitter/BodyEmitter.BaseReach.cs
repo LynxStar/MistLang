@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -187,7 +186,7 @@ internal static partial class BodyEmitter
 
         // A value type's setter has to reach the receiver's own storage, which a captured copy is not.
         if(constrained && IsReceiverLocation(receiver)
-            && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null)
+            && ReadonlyStorage.Of(receiver, member: null, EmissionFlow.Graphs.Clones) is null)
         {
             var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(receiver.Type));
             writer.Append($"{carrier}.Reference(new {carrier}(ref {RenderLocation(receiver, diagnostics)}) is var {captured} ? {captured} : default)");

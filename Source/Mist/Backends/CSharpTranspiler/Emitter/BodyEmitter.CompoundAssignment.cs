@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -68,7 +67,7 @@ internal static partial class BodyEmitter
     internal static bool SavesHeldCompoundTarget(Expression expression)
     {
         return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && PackedComponents.Written(compound.Target, ImplicitReceiver) is null && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
-            && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
+            && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones)
             && ContainsAwait(compound.Value);
     }
 

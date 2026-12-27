@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
@@ -120,7 +119,7 @@ internal static class AsyncReceiverLoans
             AssignmentExpression assignment => SettlesStore(assignment.Target, assignment.Value),
             IndexExpression index => IsOwnMember(index) && Suspends(index.Index),
             CompoundAssignmentExpression compound => SettlesStore(compound.Target, compound.Value)
-                && !AsyncOperators.Applies(AsyncOperators.Called(compound)) && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones),
+                && !AsyncOperators.Applies(AsyncOperators.Called(compound)) && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones),
             SwapExpression or ReplaceExpression => Suspends(expression) && Exchanges.Written(expression).Where(OnReceiver) is var written && written.Any() && written.All(IsOwnMember),
             InvocationExpression call => CallsOnReceiver(call, owner) && call.Arguments.Any(Suspends) && UnitHoisting.LendsOnlyOutside(call, ReachesReceiver),
             _ => false,

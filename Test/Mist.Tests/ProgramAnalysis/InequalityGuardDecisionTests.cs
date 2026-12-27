@@ -83,7 +83,7 @@ public sealed class InequalityGuardDecisionTests : ProgramModelProbe
         Assert.DoesNotContain(nodes.OfType<Expression>(), expression => expression.Type is ErrorType);
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         return findings.ToImmutableArray();
     }
 }

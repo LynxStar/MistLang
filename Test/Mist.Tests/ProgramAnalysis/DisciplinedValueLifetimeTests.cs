@@ -37,7 +37,7 @@ public sealed class DisciplinedValueLifetimeTests
         var array = new ConstructedType(f.Model.Type("Array<,>"), [f.Token, new LiftedType(f.Int32, 1L)]);
         var destination = f.Local("destination", array);
         var literal = new ArrayLiteralExpression(HandBuiltModel.Node(), f.Token, [Ref(source)], array);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, Fresh(f.Token)), Declare(destination, literal)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(source, Fresh(f.Token)), Declare(destination, literal)));
 
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(source));
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(destination));
@@ -54,7 +54,7 @@ public sealed class DisciplinedValueLifetimeTests
         var body = operation == "assign"
             ? HandBuiltModel.Block(Declare(source, Fresh(type)), Declare(destination, null), f.MoveValue(operation, source, destination))
             : HandBuiltModel.Block(Declare(source, Fresh(type)), f.MoveValue(operation, source, destination));
-        var plan = LocalLifetimes.Plan(body);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(source));
         var expected = operation switch
@@ -75,7 +75,7 @@ public sealed class DisciplinedValueLifetimeTests
     {
         var f = new LifetimeFragments();
         var source = f.Local("source", f.DisciplinedValue(shape, SubstructuralDiscipline.Linear));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, Fresh(source.Type))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(source, Fresh(source.Type))));
 
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(source));
     }
@@ -93,7 +93,7 @@ public sealed class DisciplinedValueLifetimeTests
         var passed = Ref(source);
         var keep = new Method("Keep", f.Void, [Owned("value", type, OwnershipKind.Frozen)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var scope = With(Ref(source), HandBuiltModel.Block(Run(f.Call(keep, passed))));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, Fresh(type)), scope));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(source, Fresh(type)), scope));
 
         Assert.Null(plan.ReleaseAt(scope));
         Assert.Empty(plan.MarksAfter(passed));
@@ -111,7 +111,7 @@ public sealed class DisciplinedValueLifetimeTests
         var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Affine);
         var bound = new LocalVariable("bound", type) { IsContextBound = true };
         var scope = With(Fresh(type), HandBuiltModel.Block(), bound);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(scope));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(scope));
 
         Assert.Equal<(object, LifetimeRelease)?>((bound, LifetimeRelease.AtExit), plan.ReleaseAt(scope));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(bound));

@@ -3,6 +3,7 @@
 // its scope still owning the value, which is when the lowered release can run.
 
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -28,7 +29,7 @@ public sealed class ExitDropReachabilityTests
         var r = f.Local("r", f.Shared);
         var declaration = Declare(r, f.New(1, f.Shared));
         var body = HandBuiltModel.Block(declaration, With(Ref(r), HandBuiltModel.Block(Run(Drop(r)), Run(f.Call(f.Risky)))));
-        var exit = Assert.Single(PurityJudge.ExitDrops(body, member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), body, member: null));
 
         Assert.Equal("r", exit.Name);
         Assert.Same(declaration, exit.Declaration);
@@ -46,7 +47,7 @@ public sealed class ExitDropReachabilityTests
     public void ADropOnOneBranchLeavesTheOtherBranchsExitDrop()
     {
         var t = f.Local("t");
-        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(Declare(t, f.New(1)), f.If(HandBuiltModel.Block(Run(Drop(t))))), member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(Declare(t, f.New(1)), f.If(HandBuiltModel.Block(Run(Drop(t))))), member: null));
 
         Assert.Equal("t", exit.Name);
         Assert.Same(f.Token.MethodsList.Single(method => method.Name == "Drop"), exit.Drop);
@@ -75,8 +76,8 @@ public sealed class ExitDropReachabilityTests
         var t = f.Local("t");
         var body = HandBuiltModel.Block(Declare(t, f.New(1)), new IfStatement(Condition(condition), HandBuiltModel.Block(Return(Ref(t))), null), Return(Ref(t)));
 
-        Assert.Equal(reached ? ["t"] : [], PurityJudge.ExitDropEffects(body, member: null).Select(exit => exit.Name));
-        Assert.Equal(["t"], PurityJudge.ExitDrops(body, member: null).Select(exit => exit.Name));
+        Assert.Equal(reached ? ["t"] : [], PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null).Select(exit => exit.Name));
+        Assert.Equal(["t"], PurityJudge.ExitDrops(new FlowGraphs(), body, member: null).Select(exit => exit.Name));
     }
 
     [Theory]
@@ -87,7 +88,7 @@ public sealed class ExitDropReachabilityTests
         var taken = Owned("t", f.Token);
         var pass = f.Function("Pass", HandBuiltModel.Block(new IfStatement(Condition(condition), HandBuiltModel.Block(Return(Ref(taken))), null), Return(Ref(taken))), taken);
 
-        Assert.Equal(reached ? ["t"] : [], PurityJudge.ExitDropEffects(pass.Body!, pass).Select(exit => exit.Name));
+        Assert.Equal(reached ? ["t"] : [], PurityJudge.ExitDropEffects(new FlowGraphs(), pass.Body!, pass).Select(exit => exit.Name));
     }
 
     [Fact]
@@ -96,7 +97,7 @@ public sealed class ExitDropReachabilityTests
         var t = f.Local("t");
         var body = HandBuiltModel.Block(Declare(t, f.New(1)), new IfStatement(Condition("an intrinsic comparison"), HandBuiltModel.Block(new ReturnStatement(null, null)), null), Return(Ref(t)));
 
-        Assert.Equal(["t"], PurityJudge.ExitDropEffects(body, member: null).Select(exit => exit.Name));
+        Assert.Equal(["t"], PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null).Select(exit => exit.Name));
     }
 
     [Fact]
@@ -130,7 +131,7 @@ public sealed class ExitDropReachabilityTests
     {
         var r = f.Local("r");
         var assignment = Assign(r, f.New(1));
-        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(Declare(r, null), Run(assignment)), member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(Declare(r, null), Run(assignment)), member: null));
 
         Assert.Equal("r", exit.Name);
         Assert.Same(assignment.Node, exit.At);
@@ -155,9 +156,9 @@ public sealed class ExitDropReachabilityTests
         var passing = f.Function("Pass", HandBuiltModel.Block(Run(f.Call(f.Take, Ref(handed)))), handed);
         var looking = f.Function("Look", HandBuiltModel.Block(Run(f.Call(f.Risky))), lent);
 
-        Assert.Equal(["t"], PurityJudge.ExitDrops(dropping.Body!, dropping).Select(exit => exit.Name));
-        Assert.Empty(PurityJudge.ExitDrops(passing.Body!, passing));
-        Assert.Empty(PurityJudge.ExitDrops(looking.Body!, looking));
+        Assert.Equal(["t"], PurityJudge.ExitDrops(new FlowGraphs(), dropping.Body!, dropping).Select(exit => exit.Name));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), passing.Body!, passing));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), looking.Body!, looking));
     }
 
     [Fact]
@@ -165,7 +166,7 @@ public sealed class ExitDropReachabilityTests
     {
         var drop = f.HolderDrop(HandBuiltModel.Block(Run(DropOf(Ref(f.First)))));
 
-        Assert.Equal(["Second"], PurityJudge.ExitDrops(drop.Body!, drop).Select(exit => exit.Name));
+        Assert.Equal(["Second"], PurityJudge.ExitDrops(new FlowGraphs(), drop.Body!, drop).Select(exit => exit.Name));
     }
 
     [Fact]
@@ -192,7 +193,7 @@ public sealed class ExitDropReachabilityTests
         var made = f.Local("made", outer);
         var body = HandBuiltModel.Block(Declare(made, Made(outer)));
 
-        Assert.Equal(ends ? [("made", f.Token.MethodsList[0])] : [], PurityJudge.ExitDrops(body, member: null).Select(exit => (exit.Name, exit.Drop)));
+        Assert.Equal(ends ? [("made", f.Token.MethodsList[0])] : [], PurityJudge.ExitDrops(new FlowGraphs(), body, member: null).Select(exit => (exit.Name, exit.Drop)));
     }
 
     [Fact]
@@ -202,7 +203,7 @@ public sealed class ExitDropReachabilityTests
         var drop = new Method("Drop", f.Void, [], default) { DeclaringType = holder, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
         holder.MethodsList.Add(drop);
 
-        Assert.Equal([("held", f.Token.MethodsList[0])], PurityJudge.ExitDrops(drop.Body, drop).Select(exit => (exit.Name, exit.Drop)));
+        Assert.Equal([("held", f.Token.MethodsList[0])], PurityJudge.ExitDrops(new FlowGraphs(), drop.Body, drop).Select(exit => (exit.Name, exit.Drop)));
     }
 
     private Expression Condition(string condition)
@@ -252,6 +253,6 @@ public sealed class ExitDropReachabilityTests
 
     private static IEnumerable<string> Dropped(params Statement[] statements)
     {
-        return PurityJudge.ExitDrops(HandBuiltModel.Block(statements), member: null).Select(exit => exit.Name);
+        return PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(statements), member: null).Select(exit => exit.Name);
     }
 }

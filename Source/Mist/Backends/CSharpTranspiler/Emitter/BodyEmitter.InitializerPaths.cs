@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
@@ -158,7 +157,7 @@ internal static partial class BodyEmitter
             using var arguments = EmitHoisted(UnitHoisting.Plan(creation.Arguments, creation.Constructor?.ParametersList, creation.EmptySpreads), writer, diagnostics);
             var construction = BeginSequencedInitializer(creation, target, writer, diagnostics, useInitializerAccessor: false);
             var ends = pending.Contains(creation);
-            var flag = LocalLifetimes.IsTracked(creation.Type) && InitializerExits.FollowArguments(creation) ? TemporaryName() : null;
+            var flag = LocalLifetimes.IsTracked(EmissionFlow.Graphs, creation.Type) && InitializerExits.FollowArguments(creation) ? TemporaryName() : null;
             if(flag is not null)
             {
                 writer.WriteLine($"var {flag} = true;");

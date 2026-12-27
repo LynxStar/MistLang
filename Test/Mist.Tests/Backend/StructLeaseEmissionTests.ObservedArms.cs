@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
@@ -240,7 +241,7 @@ public sealed partial class StructLeaseEmissionTests
         unit.Types.AddRange([.. structures, holder]);
         holder.MethodsList.Add(new Method("Run", model.Type("Void"), [lender.Parameter], Public with { IsStatic = true }) { DeclaringType = holder, Body = body });
 
-        using var graphs = FlowGraphs.Enter(model.Model);
+        using var graphs = EmissionFlow.Enter(new FlowGraphs(model.Model));
         var (code, diagnostics) = Emit(body, LocalTiers.Declared);
         Assert.Empty(diagnostics);
         return code;

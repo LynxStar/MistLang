@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -50,7 +49,7 @@ internal static class StoredLists
     public static IMistType? LentCallbackElement(Method? method, IMistType? callback)
     {
         return IsMember(method) && method is { Name: "FindAll" or "ForEach" }
-            && callback is not null && DelegateShape.Of(callback)?.ParameterTypes is [var element] && LocalLifetimes.IsRelevant(element)
+            && callback is not null && DelegateShape.Of(callback)?.ParameterTypes is [var element] && LocalLifetimes.IsRelevant(EmissionFlow.Graphs, element)
             ? element : null;
     }
 
@@ -98,7 +97,7 @@ internal static class StoredLists
 
     private static string? Release(IMistType list)
     {
-        if(OwnedElement(list) is not { } element || (!EndedValues.Owes(element) && !(Is(element) && DropInsertion.Releases(element))))
+        if(OwnedElement(list) is not { } element || (!EndedValues.Owes(EmissionFlow.Graphs, element) && !(Is(element) && DropInsertion.Releases(element))))
         {
             return null;
         }

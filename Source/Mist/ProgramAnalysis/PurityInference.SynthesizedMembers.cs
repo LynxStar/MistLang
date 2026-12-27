@@ -66,7 +66,7 @@ internal sealed partial class PurityInference
 
     private Promise Release(Method slot, IMistType held, List<ReleaseVisit> releasing, ReleaseOrigin? origin)
     {
-        if(!DropSynthesis.Droppable(held))
+        if(!DropSynthesis.Droppable(flowGraphs.Clones, held))
         {
             return Promise.All;
         }
@@ -142,7 +142,7 @@ internal sealed partial class PurityInference
         {
             if(owner.IsDisposableDrop)
             {
-                return PurityJudge.Drops(owner, awaitable: false).FirstOrDefault().Drop is { } dispose ? Through(slot, dispose) : Promise.None;
+                return PurityJudge.Drops(flowGraphs.Clones, owner, awaitable: false).FirstOrDefault().Drop is { } dispose ? Through(slot, dispose) : Promise.None;
             }
 
             var promise = Promise.All;
@@ -151,7 +151,7 @@ internal sealed partial class PurityInference
             {
                 promise = Through(slot, drop).Meet(ReleaseWritten(slot, drop.ReturnType, closing, releasing));
             }
-            else if(DropSynthesis.Synthesizes(owner) || owner is StructType)
+            else if(DropSynthesis.Synthesizes(flowGraphs.Clones, owner) || owner is StructType)
             {
                 foreach(var stored in InstanceStorage.Of(owner))
                 {

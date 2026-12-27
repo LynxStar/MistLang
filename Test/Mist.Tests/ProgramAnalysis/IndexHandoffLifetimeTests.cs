@@ -23,7 +23,7 @@ public sealed class IndexHandoffLifetimeTests
         var fresh = f.New(1, f.Shared);
         Expression value = mayThrow ? f.Call(f.Risky) : HandBuiltModel.Literal(f.Int32, 2);
         var store = new AssignmentExpression(HandBuiltModel.Node(), Access(fresh), value, f.Int32);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(store)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(store)));
 
         Assert.Equal(mayThrow, plan.HoldsOperand(fresh));
         Assert.Equal(mayThrow ? [new LifetimeMark(fresh, Owned: false)] : [], plan.MarksAfter(value));
@@ -33,7 +33,7 @@ public sealed class IndexHandoffLifetimeTests
     public void AReadHandsItsFreshIndexStraightToTheGetter()
     {
         var fresh = f.New(1, f.Shared);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("found", f.Int32), Access(fresh))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(f.Local("found", f.Int32), Access(fresh))));
 
         Assert.False(plan.HoldsOperand(fresh));
     }
@@ -45,7 +45,7 @@ public sealed class IndexHandoffLifetimeTests
     {
         var fresh = f.New(1, f.Shared);
         var access = Access(fresh);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(Update(access, coalescing))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(Update(access, coalescing))));
 
         Assert.True(plan.IsRepeated(access));
         Assert.True(plan.HoldsOperand(fresh));
@@ -59,7 +59,7 @@ public sealed class IndexHandoffLifetimeTests
     public void AReadModifyWriteHoldsNothingForAStructEachAccessorGetsItsOwnCopyOf(bool optional, bool coalescing)
     {
         var given = Given(optional ? f.Optional(f.Coin()) : f.Coin());
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(Update(Access(given), coalescing))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(Update(Access(given), coalescing))));
 
         Assert.False(plan.HoldsOperand(given));
     }
@@ -70,7 +70,7 @@ public sealed class IndexHandoffLifetimeTests
     public void AReadModifyWriteHoldsAnIndexThatMayBeAReference(bool open)
     {
         var given = Given(open ? f.Open() : f.Model.Interner.GetOrCreateUnionType([f.Shared, f.Coin(), f.Void]));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(Update(Access(given), coalescing: false))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(Update(Access(given), coalescing: false))));
 
         Assert.True(plan.HoldsOperand(given));
         Assert.True(plan.HoldsForAccessors(given));
@@ -84,7 +84,7 @@ public sealed class IndexHandoffLifetimeTests
     {
         var indexer = Taking(Owned("key", f.Shared, ownership), HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Int32, 1))));
 
-        Assert.Equal(ends ? ["key"] : [], PurityJudge.ExitDrops(indexer.Getter!.Body!, indexer).Select(exit => exit.Name));
+        Assert.Equal(ends ? ["key"] : [], PurityJudge.ExitDrops(new FlowGraphs(), indexer.Getter!.Body!, indexer).Select(exit => exit.Name));
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class IndexHandoffLifetimeTests
         var take = new Method("Keep", f.Void, [new Parameter("value", f.Shared)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var indexer = Taking(parameter, HandBuiltModel.Block(Run(f.Call(take, Ref(parameter))), Return(HandBuiltModel.Literal(f.Int32, 1))));
 
-        Assert.Empty(PurityJudge.ExitDrops(indexer.Getter!.Body!, indexer));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), indexer.Getter!.Body!, indexer));
     }
 
     private Expression Update(IndexExpression access, bool coalescing)

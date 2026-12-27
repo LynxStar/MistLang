@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -19,6 +20,8 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal sealed class ValueNames
 {
+    private readonly FlowGraphs flowGraphs;
+
     private readonly ValueBody body;
     private readonly ReturnedNames returned;
     private readonly Dictionary<object, object> owners = new(ReferenceEqualityComparer.Instance);
@@ -28,8 +31,9 @@ internal sealed class ValueNames
     private readonly ValueFlow? flow;
     private Func<LocalReferenceExpression, bool> holds = static _ => true;
 
-    public ValueNames(ValueBody body, ReturnedNames? returned = null)
+    public ValueNames(FlowGraphs flowGraphs, ValueBody body, ReturnedNames? returned = null)
     {
+        this.flowGraphs = flowGraphs;
         this.body = body;
         this.returned = returned ?? new ReturnedNames();
         Nodes = [.. BodyWalker.DescendantsAndSelf(body.Root)];
@@ -58,7 +62,7 @@ internal sealed class ValueNames
 
         if(owners.Count > 0 && Nodes.Any(node => Given(node).Any(given => IsTracked(given.Local) && (given.Owner is null || node is not (LocalDeclarationStatement or IsPatternExpression)))))
         {
-            flow = new ValueFlow(this, body);
+            flow = new ValueFlow(flowGraphs, this, body);
             flow.Solve();
             holds = flow.Holds;
         }
@@ -148,13 +152,13 @@ internal sealed class ValueNames
                 return captured;
             }
         }
-        else if(entered is { } run && !modifiers.IsStatic && ValueOf(receiver) is { } owner && returned.OwnerIn(run, byReference) is not null)
+        else if(entered is { } run && !modifiers.IsStatic && ValueOf(receiver) is { } owner && returned.OwnerIn(flowGraphs, run, byReference) is not null)
         {
             return owner;
         }
 
-        return Handed(access).FirstOrDefault(lent => lent.Body is { } given && returned.OwnerIn(given, byReference) is not null).Owner
-            ?? (constrained && entered is { Root: var root } ? returned.OwnerIn(new ValueBody(root, ValueBody.Constrained, false), byReference) : null);
+        return Handed(access).FirstOrDefault(lent => lent.Body is { } given && returned.OwnerIn(flowGraphs, given, byReference) is not null).Owner
+            ?? (constrained && entered is { Root: var root } ? returned.OwnerIn(flowGraphs, new ValueBody(root, ValueBody.Constrained, false), byReference) : null);
     }
 
     public IEnumerable<(ValueBody? Body, object Owner, bool IsPlace)> Handed(object node)

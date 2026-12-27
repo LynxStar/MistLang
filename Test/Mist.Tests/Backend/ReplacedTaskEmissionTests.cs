@@ -99,7 +99,7 @@ public sealed class ReplacedTaskEmissionTests
             _ => Run(f.Call(f.Risky)),
         };
 
-        var owed = ReplacedTasks.Owed(declaration, [middle, Run(replacement)], LifetimeRelease.AtExit);
+        var owed = ReplacedTasks.Owed(new FlowGraphs(), declaration, [middle, Run(replacement)], LifetimeRelease.AtExit);
 
         Assert.Equal(expected, owed.TryGetValue(replacement, out var state) ? state : null);
     }
@@ -118,7 +118,7 @@ public sealed class ReplacedTaskEmissionTests
             _ => Run(f.Call(f.Risky)),
         };
 
-        var owed = ReplacedTasks.Owed(Declare(held, Started("First")), [Run(f.Lambda(HandBuiltModel.Block(Run(replacement)))), last], LifetimeRelease.AtExit);
+        var owed = ReplacedTasks.Owed(new FlowGraphs(), Declare(held, Started("First")), [Run(f.Lambda(HandBuiltModel.Block(Run(replacement)))), last], LifetimeRelease.AtExit);
 
         Assert.Equal(owes, owed.ContainsKey(replacement));
     }
@@ -138,7 +138,7 @@ public sealed class ReplacedTaskEmissionTests
     {
         var emitted = "";
         var body = HandBuiltModel.Block(statements);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
         BodyEmitter.WithCleanupAwaits(asynchronous: true, body: null, () => emitted = Emitted(body));
         return emitted;
     }

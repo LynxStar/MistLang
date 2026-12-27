@@ -1,4 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 
@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class RegexLowering
 {
-    public static string ClrType => ClrSpelling.Spelling(WellKnownTypes.Regex)!;
+    public static string ClrType => ClrSpelling.Spelling(WellKnownTypes.Regex, TypeNames.Of)!;
 
     public static bool Is(IMistType? type)
     {

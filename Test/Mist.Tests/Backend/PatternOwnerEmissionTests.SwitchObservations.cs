@@ -29,7 +29,7 @@ public sealed partial class PatternOwnerEmissionTests
         var named = new TypeTestPattern(node, resource, f.Local("resource", resource));
         var first = new SwitchArm(node, named, f.Condition(), HandBuiltModel.Literal(f.Int32, 0));
         var choice = new SwitchExpression(node, subject, [first, compare(8), compare(7)], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(named, named.Binding!, subject, first, first)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -83,7 +83,7 @@ public sealed partial class PatternOwnerEmissionTests
         var last = new SwitchArm(node, observe(7, nested: true, bindsUnused: bindContinuationReceiver), null, number(7));
         var fallback = new SwitchArm(node, new CatchAllPattern(node, resource, null), null, number(0));
         var choice = new SwitchExpression(node, subject, [first, middle, last, fallback], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(named, binding, call, matched, middle)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -169,7 +169,7 @@ public sealed partial class PatternOwnerEmissionTests
         var first = new SwitchArm(node, new CatchAllPattern(node, resource, null), guard, HandBuiltModel.Literal(f.Int32, 1));
         var fallback = new SwitchArm(node, new CatchAllPattern(node, resource, f.Local("unused", resource)), null, HandBuiltModel.Literal(f.Int32, 7));
         var choice = new SwitchExpression(node, subject, [first, fallback], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(named, taskBinding, call, matched, first)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -242,7 +242,7 @@ public sealed partial class PatternOwnerEmissionTests
         var choice = new SwitchExpression(node, subject, readBeforeGuard ? [first, before, middle, later, fallback]
             : [first, middle, later, fallback], f.Int32);
 
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(named, binding, subject, first, first)));
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(Return(choice)));

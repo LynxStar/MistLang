@@ -28,6 +28,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal sealed partial class SignaturePass
 {
+    private readonly FlowGraphs flowGraphs;
+
     private readonly Dictionary<object, MemberSignature> members = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, MemberSignature> getters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, MemberSignature> setters = new(ReferenceEqualityComparer.Instance);
@@ -39,15 +41,16 @@ internal sealed partial class SignaturePass
     private readonly Func<object, Promise> promises;
     private Method? cloneSlot;
 
-    private SignaturePass(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
+    private SignaturePass(FlowGraphs flowGraphs, AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
     {
+        this.flowGraphs = flowGraphs;
         this.clones = clones;
         this.promises = promises;
         Signatures = new Signatures(members, getters, setters, initializers);
 
         foreach(var root in program.Bodies)
         {
-            FlowGraphs.Shared.Register(root.Root);
+            flowGraphs.Register(root.Root);
         }
 
         foreach(var type in program.Types.OfType<MemberType>())
@@ -91,21 +94,21 @@ internal sealed partial class SignaturePass
 
     public IEnumerable<(object Root, BodyFindings Found, CheckedBody Body)> Final => bodies.Select(body => (body.Root, Refreshed(Current(body)), body.Shape));
 
-    public static Signatures Build(ProgramModelClass model, CloneDerivation clones, Func<object, Promise> promises)
+    public static Signatures Build(FlowGraphs flowGraphs, ProgramModelClass model, CloneDerivation clones, Func<object, Promise> promises)
     {
         var whole = new AnalysisScope([.. SourceTypes.Of(model)], [.. SourceBodies.Of(model)], [.. SourceTypes.ExtensionsOf(model)], []);
 
-        return Build(whole, model.TypeInterner, clones, promises);
+        return Build(flowGraphs, whole, model.TypeInterner, clones, promises);
     }
 
-    public static Signatures Build(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
+    public static Signatures Build(FlowGraphs flowGraphs, AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
     {
-        return Solve(program, interner, clones, promises).Signatures;
+        return Solve(flowGraphs, program, interner, clones, promises).Signatures;
     }
 
-    internal static SignaturePass Solve(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
+    internal static SignaturePass Solve(FlowGraphs flowGraphs, AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
     {
-        return new SignaturePass(program, interner, clones, promises);
+        return new SignaturePass(flowGraphs, program, interner, clones, promises);
     }
 
     private void Rise()
@@ -161,7 +164,7 @@ internal sealed partial class SignaturePass
     private BodyFindings Check(Checked body)
     {
         var tried = Table(body.Slot)[body.Key];
-        var (found, asked) = Signatures.Recording(() => BodyCheck.Check(BodyOf(body, tried), Signatures, clones));
+        var (found, asked) = Signatures.Recording(() => BodyCheck.Check(flowGraphs, BodyOf(body, tried), Signatures, clones));
         body.Last = new LastCheck(tried, asked, found);
         Checks++;
 

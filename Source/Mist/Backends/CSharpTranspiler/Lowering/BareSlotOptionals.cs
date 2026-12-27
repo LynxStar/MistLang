@@ -33,7 +33,7 @@ internal sealed class BareSlotOptionals(ProgramModelClass model, HashSet<TypeSlo
         IReadOnlyList<IMistType> closings = UnionSpecialization.Specializes(conformer) ? UnionSpecialization.InstancesOf(conformer) : [conformer];
         return closings.Any(closing => valued.Any(slot => Differs(slot, closing))
             && (AbstractInheritance.Reached(SlotLift.Reached(conformer), interner: null).Any(reached => HasStatedSlot(reached.Definition, slot => Differs(slot, closing)))
-                || SlotFillers.Answers(conformer, method => method.Body is not null && Names(method, slot => Differs(slot, closing))).Any()
+                || SlotFillers.Answers(EmissionFlow.Graphs.Clones, conformer, method => method.Body is not null && Names(method, slot => Differs(slot, closing))).Any()
                 || DefaultMemberDuplication.For(conformer, conformer.MethodsList).Exists(entry =>
                     (AnswersInterface(entry, conformer) && Names(entry.Method, slot => Differs(slot, closing))) || CrossesInCopy(entry, conformer, closing as ConstructedType))));
     }

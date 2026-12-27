@@ -1,5 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Naming;
-using Mist.ProgramAnalysis;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -45,7 +44,7 @@ internal static class GenericReadonlyLoan
 
     private static bool CanUseLoanSignature(Method method)
     {
-        return method is { Modifiers.IsClrProjected: false, IsSupplied: false } && !NativeSlotFills.Fills(method);
+        return method is { Modifiers.IsClrProjected: false, IsSupplied: false } && !EmissionNativeSlots.Fills(method);
     }
 
     public static string RefPrefix(Method method)

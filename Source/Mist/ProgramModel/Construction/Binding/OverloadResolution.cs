@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -235,9 +234,9 @@ internal static partial class OverloadResolution
     }
 
     internal static bool AdmitsConstraintOverload(
-        Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
+        Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null, CloneDerivation? clones = null)
     {
-        return (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || AdmitsConstraints(method, substitution, interner, callerConditions);
+        return (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || AdmitsConstraints(method, substitution, interner, callerConditions, clones);
     }
 
     internal static bool BreaksOverload(
@@ -251,14 +250,14 @@ internal static partial class OverloadResolution
     }
 
     private static bool AdmitsConstraints(
-        Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
+        Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null, CloneDerivation? clones = null)
     {
         return method.DeclarationNode is null
-            || method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(parameter, substitution, interner, callerConditions));
+            || method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(parameter, substitution, interner, callerConditions, clones));
     }
 
     internal static bool AdmitsCondition(
-        TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
+        TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null, CloneDerivation? clones = null)
     {
         if(parameter is { EnclosingParameter.ProjectedOwnership: OwnershipKind.Owned, ConstraintsList: [{ Kind: TypeParameterConstraintKind.Owned }] })
         {
@@ -268,9 +267,10 @@ internal static partial class OverloadResolution
         var argument = substitution.Apply(parameter.EnclosingParameter ?? parameter, interner);
         argument = callerConditions?.FirstOrDefault(condition => ReferenceEquals(condition.EnclosingParameter, argument)) ?? argument;
         var closing = new TypeArgumentClosing(parameter, argument, null!, substitution);
+        var derivation = clones ?? CloneDerivation.Empty;
         return parameter.ConstraintsList.All(constraint => (argument is TypeParameter
-            ? ConstraintEntailment.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)
-            : ConstraintAnalyzer.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)) is null);
+            ? ConstraintEntailment.Decide(closing, constraint, interner, derivation)
+            : ConstraintAnalyzer.Decide(closing, constraint, interner, derivation)) is null);
     }
 
     private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false, bool RetypesArrays = false, bool ReadsEnums = false)
@@ -377,7 +377,7 @@ internal static partial class OverloadResolution
     private static bool MeetsConstraints(Method method, TypeSubstitution substitution, TypeInterner interner)
     {
         return method.DeclarationNode is not { } node || method.TypeParametersList.TrueForAll(parameter => ConstraintAnalyzer.Admits(
-            new TypeArgumentClosing(parameter, substitution.Apply(parameter, interner), node, substitution), interner, FlowGraphs.Shared.Clones));
+            new TypeArgumentClosing(parameter, substitution.Apply(parameter, interner), node, substitution), interner, CloneDerivation.Empty));
     }
 
     private static bool AreSeparateSlots(Method left, Method right)

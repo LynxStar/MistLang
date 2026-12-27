@@ -34,7 +34,7 @@ public sealed class MixedSelectionLeafTests
     public void ASwitchHoldsOnlyTheTemporaryLeavesOfAMixedSelection(string selection, string arm, int held)
     {
         var (choice, fresh, _, _) = Selecting(selection, arm);
-        var bindings = new PatternBindings(_ => true, type => ReferenceEquals(type, f.Token), _ => null);
+        var bindings = new PatternBindings(new FlowGraphs(), _ => true, type => ReferenceEquals(type, f.Token), _ => null);
 
         var leaves = bindings.HeldLeaves(choice);
 
@@ -51,7 +51,7 @@ public sealed class MixedSelectionLeafTests
     {
         var (choice, fresh, local, body) = Selecting(selection, arm);
 
-        var plan = LocalLifetimes.Plan(body);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 
         Assert.Same(fresh[0], Assert.Single(plan.HeldLeaves(choice)));
         Assert.False(plan.HoldsScrutinee(choice));
@@ -96,7 +96,7 @@ public sealed class MixedSelectionLeafTests
     {
         var (_, fresh, _, body) = Selecting("fresh-and-local", "plain");
 
-        var exits = PurityJudge.ExitDropEffects(body, member: null).ToList();
+        var exits = PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null).ToList();
 
         var exit = Assert.Single(exits, exit => exit.Name == "matched temporary");
         Assert.Same(fresh[0].Node, exit.At);

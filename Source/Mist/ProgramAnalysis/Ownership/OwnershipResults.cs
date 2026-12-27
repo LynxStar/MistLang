@@ -98,24 +98,24 @@ internal sealed class OwnershipResults
 
     public static OwnershipResults Of(AnalysisContext context)
     {
-        return Of(context.Program, context.Model.TypeInterner, context.Model.Clones);
+        return Of(context.Graphs, context.Program, context.Model.TypeInterner, context.Model.Clones);
     }
 
-    public static OwnershipResults Of(ProgramModelClass model)
+    public static OwnershipResults Of(FlowGraphs flowGraphs, ProgramModelClass model)
     {
         var bodies = SourceBodies.Of(model).ToList();
         var types = SourceTypes.Of(model).ToArray();
         var program = new AnalysisScope(types, bodies, [.. SourceTypes.ExtensionsOf(model)], [])
         {
-            DerivedCloneDispatch = new(() => CloneDispatch.OfBodies(
+            DerivedCloneDispatch = new(() => CloneDispatch.OfBodies(flowGraphs,
                 bodies, body => body.ScopedNodes(), model.ConstructorConstraintClosures.MemberClosings, types.OfType<ConcreteType>())),
         };
-        return Of(program, model.TypeInterner, model.Clones);
+        return Of(flowGraphs, program, model.TypeInterner, model.Clones);
     }
 
-    public static OwnershipResults Of(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise>? promises = null)
+    public static OwnershipResults Of(FlowGraphs flowGraphs, AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise>? promises = null)
     {
-        return FlowGraphs.Shared.Checked(() => new OwnershipResults(SignaturePass.Solve(program, interner, clones, promises ?? new PurityInference(program, interner).Of), clones));
+        return flowGraphs.Checked(() => new OwnershipResults(SignaturePass.Solve(flowGraphs, program, interner, clones, promises ?? new PurityInference(flowGraphs, program, interner).Of), clones));
     }
 
     public Holder? TierOf(LocalVariable local)

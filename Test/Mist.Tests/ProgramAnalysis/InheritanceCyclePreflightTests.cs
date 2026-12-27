@@ -21,7 +21,7 @@ public sealed class InheritanceCyclePreflightTests
         var diagnostics = new DiagnosticBag();
         var timings = new AnalysisTimings();
 
-        ProgramAnalysisRunner.Run(model, diagnostics, timings);
+        _ = ProgramAnalysisRunner.Run(model, diagnostics, timings);
 
         var findings = diagnostics.ToImmutableArray();
         Assert.Equal(["MIST0108", "MIST0163"], findings.Select(diagnostic => diagnostic.Number.Value));
@@ -51,7 +51,7 @@ public sealed class InheritanceCyclePreflightTests
         diagnostics.Add(binding);
         var timings = new AnalysisTimings();
 
-        ProgramAnalysisRunner.Run(model, diagnostics, timings);
+        _ = ProgramAnalysisRunner.Run(model, diagnostics, timings);
 
         Assert.Contains(binding, diagnostics.ToImmutableArray());
         Assert.Contains(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number.Value == "MIST0162");

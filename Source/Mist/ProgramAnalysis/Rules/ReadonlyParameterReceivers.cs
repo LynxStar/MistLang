@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -42,7 +43,7 @@ internal static class ReadonlyParameterReceivers
         return root.Parameter is { Modifier.IsRef: true } && OwnedTypes.IsOwnedType(root.Type, clones);
     }
 
-    public static ReadonlyParameterWrite? WriteThrough(Expression target, CloneDerivation clones, bool writableReference = false)
+    public static ReadonlyParameterWrite? WriteThrough(FlowGraphs flowGraphs, Expression target, CloneDerivation clones, bool writableReference = false)
     {
         var location = Operands.Unwrapped(target);
         var name = location switch
@@ -63,8 +64,8 @@ internal static class ReadonlyParameterReceivers
         var receiver = ReadonlyReceiverPath.ReceiverOf(location);
         var path = PathOf(receiver);
         var constrained = ReadonlyReceiverPath.IsReference(location)
-            ? ReadonlyConstrainedReceivers.LentBy(location)
-            : ReadonlyConstrainedReceivers.ParameterOf(receiver);
+            ? ReadonlyConstrainedReceivers.LentBy(flowGraphs, location)
+            : ReadonlyConstrainedReceivers.ParameterOf(flowGraphs, receiver);
         if(path is null && constrained is null)
         {
             return null;

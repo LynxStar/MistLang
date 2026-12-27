@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -30,7 +31,7 @@ public sealed class ReadonlyHeldScrutineeExitTests
     {
         var choice = Choose(scrutinee, arm);
 
-        var exit = Assert.Single(PurityJudge.ExitDropEffects(HandBuiltModel.Block(Return(choice)), member: null));
+        var exit = Assert.Single(PurityJudge.ExitDropEffects(new FlowGraphs(), HandBuiltModel.Block(Return(choice)), member: null));
 
         Assert.Equal("matched temporary", exit.Name);
         Assert.Same(choice.Scrutinee.Node, exit.At);
@@ -43,7 +44,7 @@ public sealed class ReadonlyHeldScrutineeExitTests
     {
         var choice = Choose(scrutinee, arm);
 
-        var exits = PurityJudge.ExitDropEffects(HandBuiltModel.Block(Return(choice)), member: null);
+        var exits = PurityJudge.ExitDropEffects(new FlowGraphs(), HandBuiltModel.Block(Return(choice)), member: null);
 
         Assert.DoesNotContain(exits, exit => ReferenceEquals(exit.At, choice.Scrutinee.Node));
     }
@@ -66,7 +67,7 @@ public sealed class ReadonlyHeldScrutineeExitTests
     {
         var test = Test(scrutinee, pattern);
 
-        var exits = PurityJudge.ExitDropEffects(HandBuiltModel.Block(Return(test)), member: null);
+        var exits = PurityJudge.ExitDropEffects(new FlowGraphs(), HandBuiltModel.Block(Return(test)), member: null);
 
         Assert.Equal(ends ? ["matched temporary"] : [], exits.Where(exit => ReferenceEquals(exit.At, test.Scrutinee.Node)).Select(exit => exit.Name));
     }
@@ -97,7 +98,7 @@ public sealed class ReadonlyHeldScrutineeExitTests
         var test = Test("call", pattern);
         var body = HandBuiltModel.Block(Loop(loop, test));
 
-        var ended = Assert.Single(PurityJudge.ExitDropEffects(body, member: null).Select(exit => exit.At).Distinct());
+        var ended = Assert.Single(PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null).Select(exit => exit.At).Distinct());
 
         Assert.Same(atScrutinee ? test.Scrutinee.Node : test.Pattern.Node, ended);
         Assert.Equal([Refused], Reported(body, isReadonly: true));
@@ -116,7 +117,7 @@ public sealed class ReadonlyHeldScrutineeExitTests
             : Ref(new LocalVariable("r", carrying));
         var test = new IsPatternExpression(HandBuiltModel.Node(), shapes.Propagate(result, shapes.Result(shapes.Integer, shapes.Text)), Written("type-test"), f.Boolean);
 
-        var exits = PurityJudge.ExitDropEffects(HandBuiltModel.Block(Return(test)), member: null);
+        var exits = PurityJudge.ExitDropEffects(new FlowGraphs(), HandBuiltModel.Block(Return(test)), member: null);
 
         Assert.Equal(isTemporary ? ["propagated result"] : [], exits.Select(exit => exit.Name));
     }

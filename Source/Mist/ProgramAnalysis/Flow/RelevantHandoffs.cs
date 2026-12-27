@@ -15,14 +15,14 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal static class RelevantHandoffs
 {
-    public static bool Follows(Parameter parameter, object body)
+    public static bool Follows(FlowGraphs flowGraphs, Parameter parameter, object body)
     {
         return parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
-            && LocalLifetimes.EntersRelevant(parameter.Type)
-            && PurityJudge.ScopeNodes(body).SelectMany(Of).Any(handoff => ReferenceEquals(ParameterAt(handoff.Operands[handoff.Index]), parameter));
+            && LocalLifetimes.EntersRelevant(flowGraphs, parameter.Type)
+            && PurityJudge.ScopeNodes(body).SelectMany(node => Of(flowGraphs, node)).Any(handoff => ReferenceEquals(ParameterAt(handoff.Operands[handoff.Index]), parameter));
     }
 
-    public static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> Of(object node)
+    public static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> Of(FlowGraphs flowGraphs, object node)
     {
         switch(node)
         {
@@ -33,7 +33,7 @@ internal static class RelevantHandoffs
             case NewExpression creation:
                 for(var i = 0; i < creation.Arguments.Count; i++)
                 {
-                    if(!PassedTasks.Keeps(creation, i))
+                    if(!PassedTasks.Keeps(flowGraphs, creation, i))
                     {
                         yield return (creation.Arguments, i);
                     }
@@ -44,7 +44,7 @@ internal static class RelevantHandoffs
             case InvocationExpression call:
                 for(var i = 0; i < call.Arguments.Count; i++)
                 {
-                    if((call.Parameters is not { } parameters || i >= parameters.Count || !parameters[i].Modifier.IsRef) && !PassedTasks.Keeps(call, i))
+                    if((call.Parameters is not { } parameters || i >= parameters.Count || !parameters[i].Modifier.IsRef) && !PassedTasks.Keeps(flowGraphs, call, i))
                     {
                         yield return (call.Arguments, i);
                     }

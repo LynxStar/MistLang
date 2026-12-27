@@ -13,10 +13,10 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal static class HeldOperands
 {
-    public static IEnumerable<Expression> Of(object node)
+    public static IEnumerable<Expression> Of(FlowGraphs flowGraphs, object node)
     {
-        var held = Taken(node).SelectMany(taken => At(taken.Operands, taken.Index, taken.ExitFollows, tuple: node is TupleDeconstructionStatement));
-        return IndexHandoffs.Repeated(node) is null ? held : held.Where(operand => !IndexHandoffs.IsCopied(operand.Type));
+        var held = Taken(flowGraphs, node).SelectMany(taken => At(flowGraphs, taken.Operands, taken.Index, taken.ExitFollows, tuple: node is TupleDeconstructionStatement));
+        return IndexHandoffs.Repeated(flowGraphs, node) is null ? held : held.Where(operand => !IndexHandoffs.IsCopied(operand.Type));
     }
 
     /// <summary>
@@ -25,9 +25,9 @@ internal static class HeldOperands
     /// pure method that writes only them after a propagated payload never drops it. An initializer entry leaves an
     /// earlier operand behind only by propagating: that is tested before the object is built, and a throw comes after.
     /// </summary>
-    public static IEnumerable<Expression> Exposed(object node, ProvenOffsets offsets)
+    public static IEnumerable<Expression> Exposed(FlowGraphs flowGraphs, object node, ProvenOffsets offsets)
     {
-        var exposed = Taken(node).Where(taken => taken.ExitFollows || taken.Operands.Skip(taken.Index + 1).Any(later => StatementExits.CanLeave(later, offsets)))
+        var exposed = Taken(flowGraphs, node).Where(taken => taken.ExitFollows || taken.Operands.Skip(taken.Index + 1).Any(later => StatementExits.CanLeave(flowGraphs, later, offsets)))
             .Select(taken => taken.Operands[taken.Index]);
 
         return node is NewExpression { Initializer: { Count: > 0 } entries }
@@ -36,100 +36,100 @@ internal static class HeldOperands
             : exposed;
     }
 
-    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> Taken(object node)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> Taken(FlowGraphs flowGraphs, object node)
     {
         return node switch
         {
-            InvocationExpression invocation => OfCall(invocation),
+            InvocationExpression invocation => OfCall(flowGraphs, invocation),
             NewExpression creation
-                => Held(creation.Arguments, i => LocalLifetimes.Hands(creation.Arguments, creation.Constructor?.ParametersList, i), InitializerExits.FollowArguments(creation))
-                    .Concat(OfEntries(creation)),
+                => Held(creation.Arguments, i => LocalLifetimes.Hands(flowGraphs, creation.Arguments, creation.Constructor?.ParametersList, i), InitializerExits.FollowArguments(creation))
+                    .Concat(OfEntries(flowGraphs, creation)),
             ArrayLiteralExpression literal
                 => Held(literal.Elements, i => BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null),
             TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction when tuple.Elements.Count == deconstruction.Targets.Count
-                => Held(tuple.Elements, i => TakesElement(deconstruction.Targets[i], tuple.Elements[i])),
-            _ when IndexHandoffs.Repeated(node) is { } repeated => IndexHandoffs.IsCopied(repeated.Index.Type) ? [] : [([repeated.Index], 0, true)],
+                => Held(tuple.Elements, i => TakesElement(flowGraphs, deconstruction.Targets[i], tuple.Elements[i])),
+            _ when IndexHandoffs.Repeated(flowGraphs, node) is { } repeated => IndexHandoffs.IsCopied(repeated.Index.Type) ? [] : [([repeated.Index], 0, true)],
             _ => Held(IndexHandoffs.OperandsOf(node), i => i == 0),
         };
     }
 
-    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> OfCall(InvocationExpression call)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> OfCall(FlowGraphs flowGraphs, InvocationExpression call)
     {
-        var operands = OwnedReceivers.OperandsOf(call);
+        var operands = OwnedReceivers.OperandsOf(flowGraphs, call);
         var taken = operands.Count - call.Arguments.Count;
-        return Held(operands, i => i < taken || LocalLifetimes.Hands(call.Arguments, call.Parameters, i - taken));
+        return Held(operands, i => i < taken || LocalLifetimes.Hands(flowGraphs, call.Arguments, call.Parameters, i - taken));
     }
 
-    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> OfEntries(NewExpression creation)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> OfEntries(FlowGraphs flowGraphs, NewExpression creation)
     {
-        return creation.Initializer.Where(LocalLifetimes.Stores)
+        return creation.Initializer.Where(entry => LocalLifetimes.Stores(flowGraphs, entry))
             .Select(entry => ((IReadOnlyList<Expression>)[entry.Value], 0, InitializerExits.Follow(creation, entry)));
     }
 
-    public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index, bool exitFollows = false, bool tuple = false)
+    public static IEnumerable<Expression> At(FlowGraphs flowGraphs, IReadOnlyList<Expression> operands, int index, bool exitFollows = false, bool tuple = false)
     {
-        if(!exitFollows && LocalLifetimes.Settled(operands, index) == index)
+        if(!exitFollows && LocalLifetimes.Settled(flowGraphs, operands, index) == index)
         {
             return [];
         }
 
-        return tuple && LocalLifetimes.IsRelevant(operands[index].Type)
-            ? ElementLeaves(operands[index]).Where(IsFreshElement)
-            : HeldValue(Operands.Unwrapped(CloneCalls.Taken(operands[index])));
+        return tuple && LocalLifetimes.IsRelevant(flowGraphs, operands[index].Type)
+            ? ElementLeaves(flowGraphs, operands[index]).Where(leaf => IsFreshElement(flowGraphs, leaf))
+            : HeldValue(flowGraphs, Operands.Unwrapped(CloneCalls.Taken(flowGraphs, operands[index])));
     }
 
-    private static IEnumerable<Expression> HeldValue(Expression value, Expression? selection = null)
+    private static IEnumerable<Expression> HeldValue(FlowGraphs flowGraphs, Expression value, Expression? selection = null)
     {
         return value switch
         {
-            ResultConstructionExpression or ResultIdentityExpression when LocalLifetimes.IsTracked(value.Type) || LocalLifetimes.IsRelevant(value.Type)
-                => HeldValue(LocalLifetimes.Peeled(value), selection),
-            SwitchExpression or CoalesceExpression => Operands.Selected(value).SelectMany(leaf => HeldValue(leaf, value)),
-            _ when selection is not null => HeldLeaf(selection, value),
-            var whole => (LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression or ArrayLiteralExpression
-                or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } }) || IsFreshRelevant(whole) ? [whole] : [],
+            ResultConstructionExpression or ResultIdentityExpression when LocalLifetimes.IsTracked(flowGraphs, value.Type) || LocalLifetimes.IsRelevant(flowGraphs, value.Type)
+                => HeldValue(flowGraphs, LocalLifetimes.Peeled(flowGraphs, value), selection),
+            SwitchExpression or CoalesceExpression => Operands.Selected(value).SelectMany(leaf => HeldValue(flowGraphs, leaf, value)),
+            _ when selection is not null => HeldLeaf(flowGraphs, selection, value),
+            var whole => (LocalLifetimes.IsTracked(flowGraphs, whole.Type) && whole is NewExpression or CloneExpression or ArrayLiteralExpression
+                or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } }) || IsFreshRelevant(flowGraphs, whole) ? [whole] : [],
         };
     }
 
-    public static bool TakesElement(LocalVariable target, Expression element)
+    public static bool TakesElement(FlowGraphs flowGraphs, LocalVariable target, Expression element)
     {
-        return LifetimeOwners.Owns(target.Type, target.IsRef, target.Ownership)
+        return LifetimeOwners.Owns(flowGraphs, target.Type, target.IsRef, target.Ownership)
             || (!target.IsRef && target.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
-                && LocalLifetimes.IsRelevant(target.Type) && ElementLeaves(element).Any(IsFreshElement));
+                && LocalLifetimes.IsRelevant(flowGraphs, target.Type) && ElementLeaves(flowGraphs, element).Any(leaf => IsFreshElement(flowGraphs, leaf)));
     }
 
-    internal static IEnumerable<Expression> ElementLeaves(Expression element)
+    internal static IEnumerable<Expression> ElementLeaves(FlowGraphs flowGraphs, Expression element)
     {
-        var value = LocalLifetimes.Peeled(element);
+        var value = LocalLifetimes.Peeled(flowGraphs, element);
         return value switch
         {
-            SwitchExpression or CoalesceExpression => Operands.Selected(value).SelectMany(ElementLeaves),
-            ResultPropagationExpression propagation when LocalLifetimes.Peeled(propagation.Operand) is SwitchExpression or CoalesceExpression
-                => ElementLeaves(propagation.Operand),
+            SwitchExpression or CoalesceExpression => Operands.Selected(value).SelectMany(element => ElementLeaves(flowGraphs, element)),
+            ResultPropagationExpression propagation when LocalLifetimes.Peeled(flowGraphs, propagation.Operand) is SwitchExpression or CoalesceExpression
+                => ElementLeaves(flowGraphs, propagation.Operand),
             var leaf => [leaf],
         };
     }
 
-    internal static bool IsFreshElement(Expression leaf)
+    internal static bool IsFreshElement(FlowGraphs flowGraphs, Expression leaf)
     {
         return leaf is ResultPropagationExpression propagation
-            ? IsFreshElement(LocalLifetimes.Peeled(propagation.Operand))
-            : IsFreshRelevant(leaf);
+            ? IsFreshElement(flowGraphs, LocalLifetimes.Peeled(flowGraphs, propagation.Operand))
+            : IsFreshRelevant(flowGraphs, leaf);
     }
 
-    private static bool IsFreshRelevant(Expression operand)
+    private static bool IsFreshRelevant(FlowGraphs flowGraphs, Expression operand)
     {
-        return LocalLifetimes.EntersRelevant(operand.Type) && (EndedValues.IsTemporary(operand) || operand is ArrayLiteralExpression or DefaultExpression);
+        return LocalLifetimes.EntersRelevant(flowGraphs, operand.Type) && (EndedValues.IsTemporary(operand) || operand is ArrayLiteralExpression or DefaultExpression);
     }
 
-    private static IEnumerable<Expression> HeldLeaf(Expression selection, Expression leaf)
+    private static IEnumerable<Expression> HeldLeaf(FlowGraphs flowGraphs, Expression selection, Expression leaf)
     {
-        if(PatternBindings.Temporary(leaf) || (leaf is ArrayLiteralExpression && LocalLifetimes.IsTracked(leaf.Type)) || IsFreshRelevant(leaf))
+        if(PatternBindings.Temporary(flowGraphs, leaf) || (leaf is ArrayLiteralExpression && LocalLifetimes.IsTracked(flowGraphs, leaf.Type)) || IsFreshRelevant(flowGraphs, leaf))
         {
             return [leaf];
         }
 
-        return leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(selection, leaf) : [];
+        return leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(flowGraphs, selection, leaf) : [];
     }
 
     private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> Held(

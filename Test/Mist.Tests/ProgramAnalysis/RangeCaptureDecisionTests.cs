@@ -95,7 +95,7 @@ public sealed class RangeCaptureDecisionTests
             Give(end, r.CallWithReturns("End", 4, 5)), Give(r.Window, range), Set(start, r.Number(4)), Set(end, r.Number(0)),
             Give(r.Slice, r.SliceOf(r.Window)), Evaluate(h.At(r.Slice, r.Number(last))));
         var graph = FlowGraphBuilder.Build(body);
-        var solution = FlowSolution<FactState>.Solve(graph, new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+        var solution = FlowSolution<FactState>.Solve(graph, new FactFlow(new FlowGraphs(), BodyHolders.Of(body), new LiftedReturns(new FlowGraphs())), FactFlow.Nothing);
         var captured = FactState.Empty;
         solution.Replay((state, step) =>
         {

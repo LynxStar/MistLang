@@ -31,8 +31,8 @@ public sealed class SelectedReceiverTests
         var made = f.New(1);
         var call = f.CallOn(f.Selected(shape, made, Ref(f.Local("kept", f.Token, OwnershipKind.Owned))), conditional: false);
 
-        Assert.Same(made, Assert.Single(LentValues.HeldReceiver(call)));
-        Assert.Same(made, Assert.Single(LentValues.HeldReceivers(Run(call))));
+        Assert.Same(made, Assert.Single(LentValues.HeldReceiver(new FlowGraphs(), call)));
+        Assert.Same(made, Assert.Single(LentValues.HeldReceivers(new FlowGraphs(), Run(call))));
     }
 
     [Theory]
@@ -45,8 +45,8 @@ public sealed class SelectedReceiverTests
         var propagated = shapes.Propagate(carrier, null);
         var call = f.CallOn(selected ? f.Selected("switch", f.New(1), propagated) : propagated, conditional: false);
 
-        var held = LentValues.Once(Run(call));
-        var handed = Assert.Single(LocalLifetimes.Plan(HandBuiltModel.Block([Run(call)])).MarksAfter(propagated));
+        var held = LentValues.Once(new FlowGraphs(), Run(call));
+        var handed = Assert.Single(LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block([Run(call)])).MarksAfter(propagated));
 
         Assert.Contains(propagated, held);
         Assert.Contains(carrier, held);
@@ -60,7 +60,7 @@ public sealed class SelectedReceiverTests
     {
         var place = Ref(f.Local("result", shapes.Result(f.Token, f.Int32), OwnershipKind.Owned));
 
-        Assert.Empty(LentValues.HeldReceiver(f.CallOn(shapes.Propagate(place, null), conditional: false)));
+        Assert.Empty(LentValues.HeldReceiver(new FlowGraphs(), f.CallOn(shapes.Propagate(place, null), conditional: false)));
     }
 
     [Theory]
@@ -106,7 +106,7 @@ public sealed class SelectedReceiverTests
     {
         var (choice, yielded, _) = Yielding(f.Token, fresh ? f.New(1) : Ref(f.Local("kept", f.Token, OwnershipKind.Owned)));
 
-        Assert.Equal(fresh, LentValues.HeldReceiver(f.CallOn(choice, conditional: false)).Contains(yielded));
+        Assert.Equal(fresh, LentValues.HeldReceiver(new FlowGraphs(), f.CallOn(choice, conditional: false)).Contains(yielded));
     }
 
     [Theory]
@@ -119,7 +119,7 @@ public sealed class SelectedReceiverTests
         var (choice, _, binding) = Yielding(type, Fresh(type));
         var body = HandBuiltModel.Block([Run(Bump(choice))]);
 
-        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(body).ReleaseOf(binding));
+        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(new FlowGraphs(), body).ReleaseOf(binding));
 
         var emitted = Emitted(body);
         var held = emitted.IndexOf(hold, StringComparison.Ordinal);
@@ -145,7 +145,7 @@ public sealed class SelectedReceiverTests
         var (choice, _, _) = binds ? Yielding(f.Token, propagated) : (Discarding(propagated, f.New(1)), null!, null!);
         var call = Run(f.CallOn(choice, conditional: false));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(freshResult ? [call] : [Declare(result, get), call]));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(freshResult ? [call] : [Declare(result, get), call]));
 
         Assert.Equal(freshResult ? [carrier] : [], plan.MarksAfter(propagated).Where(mark => !mark.Owned).Select(mark => mark.Owner));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(result));
@@ -165,8 +165,8 @@ public sealed class SelectedReceiverTests
         f.Holder.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = f.Holder });
         var (choice, yielded, _) = Yielding(f.Holder, scrutinee, First);
 
-        var held = position == "argument" ? LentValues.Of(f.Call(f.Peek, choice)).Select(lent => lent.Value)
-            : LentValues.HeldReceiver(f.CallOn(choice, conditional: false));
+        var held = position == "argument" ? LentValues.Of(new FlowGraphs(), f.Call(f.Peek, choice)).Select(lent => lent.Value)
+            : LentValues.HeldReceiver(new FlowGraphs(), f.CallOn(choice, conditional: false));
 
         Assert.Equal(fresh ? [yielded] : [], held);
     }
@@ -182,7 +182,7 @@ public sealed class SelectedReceiverTests
         var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Holder, outer), null, inner);
         var choice = new SwitchExpression(HandBuiltModel.Node(), Fresh(f.Holder), [arm], f.Token);
 
-        Assert.Same(owner, Assert.Single(LentValues.Of(f.Call(f.Peek, choice))).Value);
+        Assert.Same(owner, Assert.Single(LentValues.Of(new FlowGraphs(), f.Call(f.Peek, choice))).Value);
     }
 
     [Fact]
@@ -209,8 +209,8 @@ public sealed class SelectedReceiverTests
         var (field, owner, _) = Yielding(f.Holder, Fresh(f.Holder), First);
         var (whole, _, _) = Yielding(f.Token, f.New(1));
 
-        Assert.Same(owner, Assert.Single(LentValues.InitializerReceivers(f.Call(f.Peek, field))));
-        Assert.Empty(LentValues.InitializerReceivers(f.Call(f.Peek, whole)));
+        Assert.Same(owner, Assert.Single(LentValues.InitializerReceivers(new FlowGraphs(), f.Call(f.Peek, field))));
+        Assert.Empty(LentValues.InitializerReceivers(new FlowGraphs(), f.Call(f.Peek, whole)));
     }
 
     private Method GetsResult(IMistType success)

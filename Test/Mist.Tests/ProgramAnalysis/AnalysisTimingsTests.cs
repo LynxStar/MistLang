@@ -91,7 +91,7 @@ public sealed class AnalysisTimingsTests
         _ = model.RegisterType(clone);
         var timings = new AnalysisTimings();
 
-        ProgramAnalysisRunner.Run(model, new DiagnosticBag(), timings);
+        _ = ProgramAnalysisRunner.Run(model, new DiagnosticBag(), timings);
 
         Assert.Equal((1, 1, 1), (timings.ProgramScopes, timings.CloneConversionScopes, timings.ClonedTypeScopes));
         Assert.Equal(timings.Analyzers.Count, timings.Analyzers.Select(analyzer => analyzer.Name).Distinct().Count());

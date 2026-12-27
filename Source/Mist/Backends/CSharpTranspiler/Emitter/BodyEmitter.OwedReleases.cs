@@ -1,10 +1,8 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -238,7 +236,7 @@ internal static partial class BodyEmitter
 
     private static bool IsLocation(LocalVariable local)
     {
-        var tiers = LocalTiers.Current;
+        var tiers = EmissionFlow.Graphs.Tiers;
         return local.IsRef || RefStructs.Is(local.Type)
             || StructLeases.Of(local, tiers, addressable: true, asynchronous: false) is StructLease.Location or StructLease.ReadonlyLocation
             || StructLeases.PatternUsesLocation(local, tiers, switchHoldsValue: false);
@@ -246,7 +244,7 @@ internal static partial class BodyEmitter
 
     private static bool AwaitsEndingValue(Expression expression)
     {
-        return AwaitsValues && LifetimeLowering.Active.EndsAtStatement(expression) && DropInsertion.AwaitsDrop(EndedValues.Owed(expression).Type);
+        return AwaitsValues && LifetimeLowering.Active.EndsAtStatement(expression) && DropInsertion.AwaitsDrop(EndedValues.Owed(EmissionFlow.Graphs, expression).Type);
     }
 
     private static bool AwaitsPatternDrop(object test)

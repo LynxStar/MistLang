@@ -36,14 +36,11 @@ public sealed class AnalysisRunnerGraphTests
         assembly.CompilationUnits.Add(unit);
         _ = model.RegisterType(type);
 
-        ProgramAnalysisRunner.Run(model, new DiagnosticBag());
+        var graphs = ProgramAnalysisRunner.Run(model, new DiagnosticBag());
 
-        using(FlowGraphs.Enter(model))
-        {
-            var nested = FlowGraphs.Shared.GraphOf(functionBody);
+        var nested = graphs.GraphOf(functionBody);
 
-            Assert.Contains(nested.Entry.Steps, step => step.Kind == FlowStepKind.Introduce && ReferenceEquals(step.Variable, parameter));
-            Assert.Same(nested, FlowGraphs.Shared.GraphOf(body).Nested[function]);
-        }
+        Assert.Contains(nested.Entry.Steps, step => step.Kind == FlowStepKind.Introduce && ReferenceEquals(step.Variable, parameter));
+        Assert.Same(nested, graphs.GraphOf(body).Nested[function]);
     }
 }

@@ -3,6 +3,7 @@
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -58,7 +59,7 @@ public sealed class PurityTupleStorageTests
     {
         var bags = model.Interner.GetOrCreateTupleType([bag, integer]);
         var (tuple, body) = Held(held, bags);
-        var origins = new Origins(body, null, ScopeKind.Pure);
+        var origins = new Origins(new FlowGraphs(), body, null, ScopeKind.Pure);
 
         Assert.Equal(Enum.Parse<Origin>(storage), origins.OfStorage(tuple));
         Assert.Equal(Enum.Parse<Origin>(value), origins.Of(tuple));
@@ -72,7 +73,7 @@ public sealed class PurityTupleStorageTests
         var field = Declare(host, "Held", model.Interner.GetOrCreateTupleType([integer, integer]));
         var read = new FieldReferenceExpression(HandBuiltModel.Node(), field);
 
-        Assert.Equal(Enum.Parse<Origin>(expected), new Origins(HandBuiltModel.Block(new ExpressionStatement(read)), null, Enum.Parse<ScopeKind>(scope)).OfStorage(read));
+        Assert.Equal(Enum.Parse<Origin>(expected), new Origins(new FlowGraphs(), HandBuiltModel.Block(new ExpressionStatement(read)), null, Enum.Parse<ScopeKind>(scope)).OfStorage(read));
     }
 
     [Theory]
@@ -89,8 +90,8 @@ public sealed class PurityTupleStorageTests
             statements.Add(new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), Element(Read(held), 0), HandBuiltModel.Literal(integer, 4L), integer)));
         }
 
-        var enclosing = new Origins(HandBuiltModel.Block([.. statements]), null, ScopeKind.Pure);
-        var closure = new Origins(lambda, lambda, ScopeKind.Pure, enclosing, capturesAreInputs: true);
+        var enclosing = new Origins(new FlowGraphs(), HandBuiltModel.Block([.. statements]), null, ScopeKind.Pure);
+        var closure = new Origins(new FlowGraphs(), lambda, lambda, ScopeKind.Pure, enclosing, capturesAreInputs: true);
 
         Assert.Equal(Enum.Parse<Origin>(expected), closure.OfStorage(Read(held)));
     }

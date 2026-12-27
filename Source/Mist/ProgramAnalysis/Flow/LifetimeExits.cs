@@ -60,8 +60,8 @@ internal sealed partial class LifetimePlan
 {
     public LifetimeExits? Exits { get; init; }
 
-    public bool CanFail(Expression site)
+    public bool CanFail(FlowGraphs flowGraphs, Expression site)
     {
-        return Exits?.Failure(site) is not null || LocalLifetimes.MayThrow(site);
+        return Exits?.Failure(site) is not null || LocalLifetimes.MayThrow(flowGraphs, site);
     }
 }

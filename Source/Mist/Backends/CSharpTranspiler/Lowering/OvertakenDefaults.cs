@@ -36,7 +36,7 @@ internal static class OvertakenDefaults
     {
         return receiver is not null && selected is Method method && Keeps(method)
             && DefaultSlots.ConcreteReceiver(receiver) is ClassType or ConstructedType { Definition: ClassType }
-            && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, method) is { Qualified: false, Mapping: null }
+            && QualifiedAnswers.At(EmissionFlow.Graphs.Clones, DefaultSlots.ConcreteReceiver(receiver), closing, method) is { Qualified: false, Mapping: null }
             && !BodyEmitter.NeedsClosedConstruction(method, TypeSubstitution.ForReceiver(closing as ConstructedType))
             ? AbstractDispatch.DefaultName(method) : null;
     }

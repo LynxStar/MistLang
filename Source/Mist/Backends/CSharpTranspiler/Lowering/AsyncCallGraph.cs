@@ -96,7 +96,7 @@ internal sealed class AsyncCallGraph
         {
             foreach(var type in EmittedSources.Types(model).OfType<ConcreteType>())
             {
-                AccessorContracts.UnionWith(ContextCalls.PropertyAnswers(type, model.TypeInterner).Select(answer => answer.Member.Member));
+                AccessorContracts.UnionWith(ContextCalls.PropertyAnswers(EmissionFlow.Graphs.Clones, type, model.TypeInterner).Select(answer => answer.Member.Member));
             }
         }
     }
@@ -126,7 +126,7 @@ internal sealed class AsyncCallGraph
     // a caller that cannot await, such as a synchronous delegate or a static initializer, may reach it.
     private static bool ReleasesTask(Block body, bool suspendsForHolders = false)
     {
-        var lifetimes = LocalLifetimes.Plan(body);
+        var lifetimes = LocalLifetimes.Plan(EmissionFlow.Graphs, body);
         return DropInsertion.ReleasedBindings(body, lifetimes).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type)
                 && (suspendsForHolders || lifetimes.TaskOf(binding.Local) is null))
             || OwnNodes(body).Any(node => node is ExpressionStatement { Expression: not InvocationExpression { InAsyncContext: false } and var discarded }
@@ -216,7 +216,7 @@ internal sealed class AsyncCallGraph
         {
             return AsyncPromotion.CanPromote(caller)
                 && BodyWalker.DescendantsAndSelf(pattern).Any(node => node is Pattern { Binding: { } binding } && TaskResult.Awaits(binding.Type))
-                && (lifetimes ??= LocalLifetimes.Plan(root, member: caller)).AwaitsPatternExit(test);
+                && (lifetimes ??= LocalLifetimes.Plan(EmissionFlow.Graphs, root, member: caller)).AwaitsPatternExit(test);
         }
     }
 

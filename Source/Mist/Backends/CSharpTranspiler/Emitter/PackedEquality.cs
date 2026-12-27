@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;

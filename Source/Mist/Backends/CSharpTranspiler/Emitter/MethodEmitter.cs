@@ -28,7 +28,7 @@ internal static class MethodEmitter
             return;
         }
 
-        var fills = NativeSlotFills.Fills(method);
+        var fills = EmissionNativeSlots.Fills(method);
         var drop = OwnDrop(method, owner);
         var self = owner ?? method.DeclaringType;
         if(AsyncStructReceiver.DeclarationRefusal(method, self) is { } reason)
@@ -184,7 +184,7 @@ internal static class MethodEmitter
 
         var substitution = TupleNameBridgeEmitter.Closing(method.DeclaringType!, definition, TypeSubstitution.ForReceiver(closing as ConstructedType));
         return definition.MethodsList.Find(slot => slot.Name == method.Name && slot.Modifiers is { IsStatic: false, IsAsync: false }
-            && SlotSignatures.Answers(slot, method, substitution, TypeSubstitution.Empty, interner: null)) is { } answered
+            && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, slot, method, substitution, TypeSubstitution.Empty, interner: null)) is { } answered
             ? (answered, substitution) : null;
     }
 
@@ -494,7 +494,7 @@ internal static class MethodEmitter
         {
             var substitution = TypeSubstitution.ForReceiver(closing);
             var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
-                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null)
+                && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, candidate, member, substitution, TypeSubstitution.Empty, interner: null)
                 && (candidate.ParametersList.Exists(parameter => LendingConvention.BorrowsTypeParameter(parameter)
                     || GenericReadonlyLoan.Applies(parameter, candidate))
                     || PackSlotBridgeEmitter.Arguments(candidate, substitution) is not null

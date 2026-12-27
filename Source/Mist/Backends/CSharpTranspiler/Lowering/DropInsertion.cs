@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -65,7 +64,7 @@ internal static partial class DropInsertion
 
     private static IMistType? ArrayPayload(IMistType type)
     {
-        return OwnedTypes.DroppableArrayElement(type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
+        return OwnedTypes.DroppableArrayElement(type, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones);
     }
 
     public static bool ReleasesInstalled(IMistType type)
@@ -301,7 +300,7 @@ internal static partial class DropInsertion
 
         foreach(var field in DroppableFields(type))
         {
-            var release = lifetimes.Covers(field) || LocalLifetimes.IsTracked(field.Type)
+            var release = lifetimes.Covers(field) || LocalLifetimes.IsTracked(EmissionFlow.Graphs, field.Type)
                 ? lifetimes.ReleaseOf(field)
                 : body.Statements.Any(statement => Moves(statement, Field(field))) ? LifetimeRelease.None : LifetimeRelease.AtExit;
 
@@ -336,7 +335,7 @@ internal static partial class DropInsertion
     public static List<InstanceStorage> StorageOwedBy(Method drop, ConcreteType type)
     {
         return drop is { Name: "Drop", ParametersList.Count: 0, Body: { } body }
-            ? [.. ReleasedStorage(drop, type, LocalLifetimes.Plan(body, drop, type)).Select(released => released.Slot)]
+            ? [.. ReleasedStorage(drop, type, LocalLifetimes.Plan(EmissionFlow.Graphs, body, drop, type)).Select(released => released.Slot)]
             : [];
     }
 
@@ -350,7 +349,7 @@ internal static partial class DropInsertion
         foreach(var slot in DroppableStorage(type).Where(slot => slot.Property is not null))
         {
             var release = lifetimes.Covers(slot.Member) ? lifetimes.ReleaseOf(slot.Member)
-                : HandedThroughout.HandsOn(body, slot.Property!) ? LifetimeRelease.None : LifetimeRelease.AtExit;
+                : HandedThroughout.HandsOn(EmissionFlow.Graphs, body, slot.Property!) ? LifetimeRelease.None : LifetimeRelease.AtExit;
             if(release is not LifetimeRelease.None)
             {
                 yield return (slot, release);
@@ -381,7 +380,7 @@ internal static partial class DropInsertion
             return LifetimeRelease.None;
         }
 
-        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        var clones = CloneDemand.Clones ?? EmissionFlow.Graphs.Clones;
         if((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, remainder))
             || HoldsLeaseCopy(declaration, lifetimes, lent: StructLeases.Held(declaration, lifetimes.Tiers, clones, awaitFollows).Any()))
         {
@@ -406,14 +405,14 @@ internal static partial class DropInsertion
             return LifetimeRelease.None;
         }
 
-        var lent = StructLeases.Held(declaration, lifetimes.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows).Any();
+        var lent = StructLeases.Held(declaration, lifetimes.Tiers, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones, awaitFollows).Any();
         return Releases(declaration.Local.Type) && ((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, null))
             || HoldsLeaseCopy(declaration, lifetimes, lent)) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);
     }
 
     private static bool HoldsLeaseCopy(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool lent)
     {
-        return StructLeases.HoldsCopy(declaration, lifetimes.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, lent);
+        return StructLeases.HoldsCopy(declaration, lifetimes.Tiers, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones, lent);
     }
 
     /// <summary>
@@ -434,7 +433,7 @@ internal static partial class DropInsertion
     /// </summary>
     public static bool IsDiscardedTask(Expression expression)
     {
-        return !CompletesConditionalTaskImmediately(expression) && EndedValues.AwaitedAtExit(expression).Any();
+        return !CompletesConditionalTaskImmediately(expression) && EndedValues.AwaitedAtExit(EmissionFlow.Graphs, expression).Any();
     }
 
     public static bool CompletesConditionalTaskImmediately(Expression expression)
@@ -464,7 +463,7 @@ internal static partial class DropInsertion
     {
         var released = new List<LocalDeclarationStatement>();
 
-        Collect(body.Statements, lifetimes ?? LocalLifetimes.Plan(body), released);
+        Collect(body.Statements, lifetimes ?? LocalLifetimes.Plan(EmissionFlow.Graphs, body), released);
 
         return released;
     }
@@ -537,7 +536,7 @@ internal static partial class DropInsertion
 
         foreach(var parameter in parameters)
         {
-            var release = LocalLifetimes.IsTracked(parameter.Type) || lifetimes.TaskOf(parameter) is not null
+            var release = LocalLifetimes.IsTracked(EmissionFlow.Graphs, parameter.Type) || lifetimes.TaskOf(parameter) is not null
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && (LocalLifetimes.EntersOpen(parameter.Type) ? ReleasesInstalled(parameter.Type)
@@ -558,13 +557,13 @@ internal static partial class DropInsertion
     public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedAheadOf(Constructor constructor, LifetimePlan lifetimes)
     {
         var released = ReleasedParameters(constructor, constructor.Body, lifetimes);
-        if(constructor.Body is not { } body || !constructor.ParametersList.Exists(parameter => RelevantHandoffs.Follows(parameter, body)))
+        if(constructor.Body is not { } body || !constructor.ParametersList.Exists(parameter => RelevantHandoffs.Follows(EmissionFlow.Graphs, parameter, body)))
         {
             return released;
         }
 
-        var kept = ReleasedParameters(constructor, body, LocalLifetimes.Plan(body, constructor))
-            .Where(owed => RelevantHandoffs.Follows(owed.Parameter, body)).Select(owed => (owed.Parameter, LifetimeRelease.AtExit));
+        var kept = ReleasedParameters(constructor, body, LocalLifetimes.Plan(EmissionFlow.Graphs, body, constructor))
+            .Where(owed => RelevantHandoffs.Follows(EmissionFlow.Graphs, owed.Parameter, body)).Select(owed => (owed.Parameter, LifetimeRelease.AtExit));
         return [.. released.Concat(kept).OrderBy(owed => constructor.ParametersList.IndexOf(owed.Parameter))];
     }
 
@@ -638,7 +637,7 @@ internal static partial class DropInsertion
             {
                 ReturnStatement { Value: { } returned } => IsReference(returned, isTarget),
                 InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-                NewExpression creation => creation.Arguments.Where((argument, i) => IsReference(argument, isTarget) && !PassedTasks.Keeps(creation, i)).Any(),
+                NewExpression creation => creation.Arguments.Where((argument, i) => IsReference(argument, isTarget) && !PassedTasks.Keeps(EmissionFlow.Graphs, creation, i)).Any(),
                 _ => false,
             };
 
@@ -671,7 +670,7 @@ internal static partial class DropInsertion
 
         for(var i = 0; i < invocation.Arguments.Count; i++)
         {
-            if(!IsReference(invocation.Arguments[i], isTarget) || PassedTasks.Keeps(invocation, i))
+            if(!IsReference(invocation.Arguments[i], isTarget) || PassedTasks.Keeps(EmissionFlow.Graphs, invocation, i))
             {
                 continue;
             }

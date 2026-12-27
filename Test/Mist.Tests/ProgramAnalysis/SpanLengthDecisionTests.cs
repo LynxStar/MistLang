@@ -305,7 +305,7 @@ public sealed class SpanLengthDecisionTests
     private static ImmutableArray<Diagnostic> Findings(ProgramModelClass model)
     {
         var diagnostics = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, diagnostics);
+        _ = ProgramAnalysisRunner.Run(model, diagnostics);
         return diagnostics.ToImmutableArray();
     }
 }

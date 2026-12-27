@@ -262,7 +262,7 @@ public sealed class CompoundAssignmentAnalysisTests
             spelling.Contains('-', StringComparison.Ordinal) ? BinaryOperatorKind.Subtract : BinaryOperatorKind.Add,
             HandBuiltModel.Literal(Integer, 1L), Integer, null, spelling.StartsWith('i') ? IncrementForm.Postfix : IncrementForm.Prefix);
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(i, HandBuiltModel.Literal(Integer, start)), new LocalDeclarationStatement(m, compound));
-        var solution = FlowSolution<FactState>.Solve(FlowGraphBuilder.Build(body), new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+        var solution = FlowSolution<FactState>.Solve(FlowGraphBuilder.Build(body), new FactFlow(new FlowGraphs(), BodyHolders.Of(body), new LiftedReturns(new FlowGraphs())), FactFlow.Nothing);
         var (yieldedValues, afterValues) = (Knowledge.Unknown.Values, Knowledge.Unknown.Values);
         solution.Replay((state, step) =>
         {
@@ -306,7 +306,7 @@ public sealed class CompoundAssignmentAnalysisTests
     {
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, HandBuiltModel.Literal(Integer, 3L)), Run(write));
         var solution = FlowSolution<FactState>.Solve(
-            FlowGraphBuilder.Build(body), new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+            FlowGraphBuilder.Build(body), new FactFlow(new FlowGraphs(), BodyHolders.Of(body), new LiftedReturns(new FlowGraphs())), FactFlow.Nothing);
         var known = Knowledge.Unknown;
         solution.Replay((state, step) =>
         {

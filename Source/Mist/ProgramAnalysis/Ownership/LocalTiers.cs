@@ -30,8 +30,6 @@ internal sealed class LocalTiers(Func<LocalVariable, Holder?> inferred, Func<obj
 
     public static LocalTiers Declared { get; } = new(_ => null, _ => null);
 
-    public static LocalTiers Current => FlowGraphs.Shared.Check()?.Locals ?? Declared;
-
     public Holder? Of(LocalVariable local)
     {
         var tier = BodyTiers.Written(local) ?? inferred(local);
@@ -79,7 +77,7 @@ internal sealed class LocalTiers(Func<LocalVariable, Holder?> inferred, Func<obj
         return takes(local) is { } taken ? !taken : Of(local) is not (null or Holder.Owner);
     }
 
-    public bool IsView(WithBlockStatement scope)
+    public bool IsView(FlowGraphs flowGraphs, WithBlockStatement scope)
     {
         if(takes(scope) is { } taken)
         {
@@ -88,6 +86,6 @@ internal sealed class LocalTiers(Func<LocalVariable, Holder?> inferred, Func<obj
 
         var leaves = Operands.Selected(scope.Value).ToList();
 
-        return leaves.Count != 0 && leaves.TrueForAll(leaf => LifetimeOwners.IsView(leaf) || (leaf is LocalReferenceExpression { Local: var local } && IsLoan(local)));
+        return leaves.Count != 0 && leaves.TrueForAll(leaf => LifetimeOwners.IsView(flowGraphs, leaf) || (leaf is LocalReferenceExpression { Local: var local } && IsLoan(local)));
     }
 }

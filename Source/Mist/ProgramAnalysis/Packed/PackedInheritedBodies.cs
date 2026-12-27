@@ -108,10 +108,10 @@ internal static class PackedInheritedBodies
             }
 
             var mutable = node is Expression expression
-                ? ReadonlyLocalReceivers.MutableCall(expression, inference.IsReadonly, describe: describe)
-                    ?? ReadonlyLocalReceivers.MutableGetter(expression, context.DirectionOf(expression), inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe)
+                ? ReadonlyLocalReceivers.MutableCall(context.Graphs, expression, inference.IsReadonly, describe: describe)
+                    ?? ReadonlyLocalReceivers.MutableGetter(context.Graphs, expression, context.DirectionOf(expression), inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe)
                 : null;
-            mutable ??= ReadonlyLocalReceivers.MutableImplicitCall(node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe);
+            mutable ??= ReadonlyLocalReceivers.MutableImplicitCall(context.Graphs, node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe);
             if(mutable is { } hit)
             {
                 var at = node is Expression site ? site.Node : node is ForEachStatement loop ? loop.Collection.Node : null;

@@ -1,6 +1,5 @@
 using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -94,7 +93,7 @@ internal static partial class BodyEmitter
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
         ConstructorExit? constructorExit = null, string? construction = null)
     {
-        if(owner is not null && RefStructMembers.Boxed(owner, method) is not null)
+        if(owner is not null && RefStructMembers.Boxed(EmissionFlow.Graphs.Clones, owner, method) is not null)
         {
             writer.WriteLine($"{UnreachedBody()};");
             return;
@@ -228,7 +227,7 @@ internal static partial class BodyEmitter
     {
         var held = new List<(string?, string)>();
 
-        if(OwnedReceivers.Of(method) is var (self, type) && LifetimeLowering.Active.ReleaseOf(self) is not LifetimeRelease.None and var ending)
+        if(OwnedReceivers.Of(EmissionFlow.Graphs, method) is var (self, type) && LifetimeLowering.Active.ReleaseOf(self) is not LifetimeRelease.None and var ending)
         {
             var flag = ending is LifetimeRelease.Guarded ? LifetimeLowering.Flag(self, owned: true, writer) : null;
             var name = self is LocalVariable extended ? LocalNames.Of(extended) : ReceiverSpelling.This;
@@ -392,7 +391,7 @@ internal static partial class BodyEmitter
                         guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
                     }
 
-                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later), absentable: declaration.Initializer is null));
+                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(EmissionFlow.Graphs, declaration, later), absentable: declaration.Initializer is null));
                     hoistFunctions(i);
                     EmitWrapped([.. replaced, (guard, ended)], 0, () =>
                     {
@@ -465,7 +464,7 @@ internal static partial class BodyEmitter
             EmitStatement(statements[i], writer, diagnostics);
             if(statements[i] is WithBlockStatement scope)
             {
-                EndLentValues(LentValues.Receivers(scope.Value), writer);
+                EndLentValues(LentValues.Receivers(EmissionFlow.Graphs, scope.Value), writer);
             }
 
             if(statements[i] is not (ReturnStatement or BreakStatement))
@@ -508,12 +507,12 @@ internal static partial class BodyEmitter
     /// </summary>
     private static void EmitDiscardedTask(object scope, Expression discarded, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var task = EndedValues.Owed(discarded);
+        var task = EndedValues.Owed(EmissionFlow.Graphs, discarded);
         using var apart = EvaluateApart(task, writer, diagnostics);
         var name = TemporaryName();
         var (held, type) = (name, task.Type);
 
-        if(scope is ExpressionStatement statement && EndedValues.Discard(task) is not DiscardedLifetime.Scope)
+        if(scope is ExpressionStatement statement && EndedValues.Discard(EmissionFlow.Graphs, task) is not DiscardedLifetime.Scope)
         {
             held = TemporaryName();
             type = ConditionalLowering.DeclareStarted(Operands.Unwrapped(task), name, writer);
@@ -535,7 +534,7 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
-            var release = DropInsertion.EndChain(held, type, blockingAwaits, dropsResult: EndedValues.OwesResult(task));
+            var release = DropInsertion.EndChain(held, type, blockingAwaits, dropsResult: EndedValues.OwesResult(EmissionFlow.Graphs, task));
             writer.WriteLine(held == name ? release : $"if ({name} is {{ }} {held}) {{ {release} }}");
         }
     }
@@ -844,7 +843,7 @@ internal static partial class BodyEmitter
 
     private static void EmitWhile(WhileStatement whileStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(LifetimeLowering.OwedApart(whileStmt.Condition) is null && !FreshReceivers.Within(whileStmt.Condition).Any() && GuardChain.Split(whileStmt.Condition).Count == 1
+        if(LifetimeLowering.OwedApart(whileStmt.Condition) is null && !FreshReceivers.Within(EmissionFlow.Graphs, whileStmt.Condition).Any() && GuardChain.Split(whileStmt.Condition).Count == 1
             && UnitHoisting.Plan(whileStmt.Condition).IsEmpty)
         {
             writer.Write("while (");

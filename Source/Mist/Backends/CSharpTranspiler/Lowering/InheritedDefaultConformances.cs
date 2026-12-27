@@ -33,8 +33,8 @@ internal static class InheritedDefaultConformances
             if(!listed.Exists(each => ContextKeys.Same(each, closing))
                 && definition.MethodsList.Exists(slot =>
                     slot is { Body: not null, Modifiers.IsStatic: false }
-                    && ConformanceAnswers.Method(slot, substitution, declared, mappings: null, interner: null) is not null
-                    && ConformanceAnswers.Method(slot, substitution, inherited, mappings, interner: null, type, closing) is null))
+                    && ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, declared, mappings: null, interner: null) is not null
+                    && ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, inherited, mappings, interner: null, type, closing) is null))
             {
                 yield return closing;
             }

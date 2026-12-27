@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -248,7 +249,7 @@ public sealed class ReceiverCaptureTests
         var block = Block(Run(Call(body.Sink(type: escaping.Type), null, escaping)));
         var drop = u.Method(u.F.Rig, "Drop", u.F.Void, ThisTier.Owned);
         var view = body.View(block);
-        var result = BodyCheck.Check(new CheckedBody(drop, [block], Holder.Dropping) { Body = block }, view.Signatures, view.Clones);
+        var result = BodyCheck.Check(new FlowGraphs(), new CheckedBody(drop, [block], Holder.Dropping) { Body = block }, view.Signatures, view.Clones);
         var row = Assert.Single(result.Rows).Refusal;
         Assert.Equal(RowReason.RetainedArrayLease, row.Reason);
         Assert.Same(escaping, row.At);

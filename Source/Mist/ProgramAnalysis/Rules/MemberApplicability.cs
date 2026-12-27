@@ -1,10 +1,11 @@
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal sealed class MemberApplicability(ClosingDependencies dependencies)
+internal sealed class MemberApplicability(CloneDerivation clones, ClosingDependencies dependencies)
 {
     private readonly TypeInterner interner = new();
 
@@ -22,7 +23,7 @@ internal sealed class MemberApplicability(ClosingDependencies dependencies)
             if(!known.TryGetValue(use.BoundIn!, out var admitted))
             {
                 admitted = conditions.All(condition => !closing.Bindings.ContainsKey(condition.EnclosingParameter ?? condition)
-                    || OverloadResolution.AdmitsCondition(condition, closing, interner));
+                    || OverloadResolution.AdmitsCondition(condition, closing, interner, clones: clones));
                 known.Add(use.BoundIn!, admitted);
             }
 

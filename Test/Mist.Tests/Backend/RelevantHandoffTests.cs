@@ -37,10 +37,10 @@ public sealed class RelevantHandoffTests
     {
         var body = HandBuiltModel.Block(Statements(handed));
         var method = f.Function("Use", body, shared);
-        var released = DropInsertion.ReleasedParameters(method, body, LocalLifetimes.Plan(body, method));
+        var released = DropInsertion.ReleasedParameters(method, body, LocalLifetimes.Plan(new FlowGraphs(), body, method));
 
         Assert.Equal(release, released.Count == 0 ? "None" : Assert.Single(released).Release.ToString());
-        Assert.Equal(release != "None", PurityJudge.ExitDrops(body, method).Any(exit => exit.Name == shared.Name));
+        Assert.Equal(release != "None", PurityJudge.ExitDrops(new FlowGraphs(), body, method).Any(exit => exit.Name == shared.Name));
     }
 
     [Fact]

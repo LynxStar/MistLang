@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -17,7 +18,7 @@ public sealed class ArrayContentTests
 
     private static StepContent Content(object site)
     {
-        return new FlowContent(FlowGraphBuilder.Build(site)).Of(site);
+        return new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(site)).Of(site);
     }
 
     [Theory]

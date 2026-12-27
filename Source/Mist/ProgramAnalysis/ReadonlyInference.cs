@@ -20,14 +20,14 @@ namespace Mist.ProgramAnalysis;
 /// Memoize all reached members only on success; on failure memoize the root alone, since
 /// other members reached on that path can still be readonly.
 /// </summary>
-internal sealed partial class ReadonlyInference(
+internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
     Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null, CloneDerivation? clones = null,
     Func<object, bool>? keepsReceiver = null, Func<object, bool>? readonlyConstructor = null, ConstructorSignatures? constructors = null)
 {
     private readonly Dictionary<object, bool> settled = new(ReferenceEqualityComparer.Instance);
     private readonly FormattingCallbacks formatting = callbacks ?? new();
-    private readonly CloneDerivation cloneDerivation = clones ?? FlowGraphs.Shared.Clones;
-    private readonly ConstructorSignatures publishedConstructors = constructors ?? FlowGraphs.Shared.Constructors;
+    private readonly CloneDerivation cloneDerivation = clones ?? flowGraphs.Clones;
+    private readonly ConstructorSignatures publishedConstructors = constructors ?? flowGraphs.Constructors;
 
     private bool KeepsReceiver(object constructor)
     {
@@ -168,7 +168,7 @@ internal sealed partial class ReadonlyInference(
     {
         foreach(var root in Roots(member))
         {
-            var origins = new Origins(root, member, ScopeKind.Readonly, keepsReceiver: KeepsReceiver);
+            var origins = new Origins(flowGraphs, root, member, ScopeKind.Readonly, keepsReceiver: KeepsReceiver);
 
             var visited = BodyWalker.DescendantsAndSelf(root, (Parent: (object?)null, Current: (object?)null, Deferred: false),
                 static (node, previous) => (previous.Current, node, previous.Deferred || node is LambdaExpression or LocalFunctionStatement));
@@ -195,7 +195,7 @@ internal sealed partial class ReadonlyInference(
 
     private bool ExitWrites(object scope, object member, List<object> callees)
     {
-        return PurityJudge.ExitDropEffects(scope, member)
+        return PurityJudge.ExitDropEffects(flowGraphs, scope, member)
             .Any(exit => !IsLocalMember(exit.Drop, exit.Drop.Modifiers) && Unproven(exit.Drop, callees));
     }
 
@@ -321,7 +321,7 @@ internal sealed partial class ReadonlyInference(
         }
 
         return clone.CopiesOwnedFields
-            ? CloneCalls.ForOwnedFields(clone, cloneDerivation).Any(call => call.Method is not { } fieldClone || writes(fieldClone))
+            ? CloneCalls.ForOwnedFields(flowGraphs, clone, cloneDerivation).Any(call => call.Method is not { } fieldClone || writes(fieldClone))
             : PurityJudge.CloneOf(clone.Type) is { } method && writes(method);
     }
 

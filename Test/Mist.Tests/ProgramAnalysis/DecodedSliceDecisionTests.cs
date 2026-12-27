@@ -42,7 +42,7 @@ public sealed class DecodedSliceDecisionTests
         Assert.NotEmpty(nodes.OfType<IndexExpression>());
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         return findings.ToImmutableArray();
     }
 }

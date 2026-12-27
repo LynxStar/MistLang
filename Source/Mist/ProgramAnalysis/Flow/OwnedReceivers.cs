@@ -12,12 +12,12 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal static class OwnedReceivers
 {
-    public static (object Owner, IMistType Type)? Of(Method method)
+    public static (object Owner, IMistType Type)? Of(FlowGraphs flowGraphs, Method method)
     {
-        return LentValues.TakesThis(method) ? Declared(method) : null;
+        return LentValues.TakesThis(flowGraphs, method) ? Declared(flowGraphs, method) : null;
     }
 
-    public static (object Owner, IMistType Type)? Declared(Method method)
+    public static (object Owner, IMistType Type)? Declared(FlowGraphs flowGraphs, Method method)
     {
         if(method is Constructor or { Modifiers.IsStatic: true } or { Name: "Drop" })
         {
@@ -27,16 +27,16 @@ internal static class OwnedReceivers
         var (owner, type) = method.DeclaringBlock is { Receiver: { } self } block
             ? (self, block.ResolvedReceiverType ?? self.Type)
             : (BodyView.ThisRoot, (IMistType?)method.DeclaringType);
-        return type is not null && LocalLifetimes.IsTracked(type) ? (owner, type) : null;
+        return type is not null && LocalLifetimes.IsTracked(flowGraphs, type) ? (owner, type) : null;
     }
 
-    public static bool Takes(InvocationExpression call)
+    public static bool Takes(FlowGraphs flowGraphs, InvocationExpression call)
     {
-        return call.Method is { } method && Of(method) is not null;
+        return call.Method is { } method && Of(flowGraphs, method) is not null;
     }
 
-    public static IReadOnlyList<Expression> OperandsOf(InvocationExpression call)
+    public static IReadOnlyList<Expression> OperandsOf(FlowGraphs flowGraphs, InvocationExpression call)
     {
-        return Takes(call) && Operands.ReceiverOf(call) is { } receiver ? [receiver, .. call.Arguments] : call.Arguments;
+        return Takes(flowGraphs, call) && Operands.ReceiverOf(call) is { } receiver ? [receiver, .. call.Arguments] : call.Arguments;
     }
 }

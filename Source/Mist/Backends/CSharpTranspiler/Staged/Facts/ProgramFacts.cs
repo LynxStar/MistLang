@@ -18,8 +18,11 @@ using Model = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
-internal sealed class ProgramFacts(Model model, SlotRefinements? refinements = null)
+internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefinements refinements)
 {
+    // Queries made while lowering the finished facts have no inferred ownership scope.
+    private readonly FlowGraphs declarations = new();
+
     public IEnumerable<object> Overrides(ConcreteType type)
     {
         return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member);
@@ -27,12 +30,15 @@ internal sealed class ProgramFacts(Model model, SlotRefinements? refinements = n
 
     public (BodyContent Content, ReleaseDuties Duties) Read(Method method, Block body, TypeSubstitution closing, object? owner)
     {
-        using var scope = FlowGraphs.Enter(model);
-        var sources = new LoanSources(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers));
-        var content = new FlowContent(FlowGraphs.Shared.GraphOf(body), closing);
-        var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
-        var duties = new ReleaseDuties(method, body, closing, plan, model.Clones, owner, sources,
-            Scoped<IMistType>(DropSynthesis.Droppable), Scoped<ConcreteType>(Synthesizes), content);
+        var sources = new LoanSources(
+            expression => FreshReceivers.Within(flowGraphs, expression).ToArray(),
+            expression => LentValues.Within(flowGraphs, expression).ToArray(),
+            expression => LentValues.Initializing(flowGraphs, expression).ToArray(),
+            expression => LentValues.InitializerReceivers(flowGraphs, expression).ToArray());
+        var content = new FlowContent(flowGraphs.Clones, flowGraphs.GraphOf(body), closing, slotClones: CloneDerivation.Empty);
+        var plan = LocalLifetimes.Plan(flowGraphs, body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
+        var duties = new ReleaseDuties(declarations, method, body, closing, plan, model.Clones, owner, sources,
+            type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content);
         return (new BodyContent(content, refinements), duties);
     }
 
@@ -93,9 +99,9 @@ internal sealed class ProgramFacts(Model model, SlotRefinements? refinements = n
         return ExtensionReceivers.Input(method);
     }
 
-    public static object? Receiver(Method method)
+    public object? Receiver(Method method)
     {
-        return OwnedReceivers.Of(method)?.Owner;
+        return OwnedReceivers.Of(declarations, method)?.Owner;
     }
 
     public static (bool Supported, Method? Method) Entry(MistAssembly project)
@@ -128,29 +134,6 @@ internal sealed class ProgramFacts(Model model, SlotRefinements? refinements = n
         return OwnedTypes.IsOwnedValue(type, clones);
     }
 
-    private static bool Synthesizes(ConcreteType type)
-    {
-        return FlowGraphs.Shared.SynthesizesDrop(type);
-    }
-
-    private Func<T, bool> Scoped<T>(Func<T, bool> query)
-    {
-        return subject =>
-        {
-            using var scope = FlowGraphs.Enter(model);
-            return query(subject);
-        };
-    }
-
-    private Func<Expression, IEnumerable<Expression>> Bind(Func<Expression, IEnumerable<Expression>> query)
-    {
-        return expression =>
-        {
-            using var scope = FlowGraphs.Enter(model);
-            return query(expression).ToArray();
-        };
-    }
-
     public static MemberTable? Writer(MemberTable? table, Method method)
     {
         return table is null ? null : InheritedMembers.Writer(table, method);
@@ -176,7 +159,7 @@ internal sealed class ProgramFacts(Model model, SlotRefinements? refinements = n
     public static object Accessor(object member, Expression? receiver, IMistType owner)
     {
         return receiver is { Type: TypeParameter } && TypeClasses.Declaration(owner) is ConcreteType
-            ? MemberInheritance.Accessor(owner, member) ?? throw new UnsupportedConstructException($"unresolved constraint accessor on {owner.Name}")
+            ? MemberInheritance.Accessor(CloneDerivation.Empty, owner, member) ?? throw new UnsupportedConstructException($"unresolved constraint accessor on {owner.Name}")
             : member;
     }
 
@@ -279,8 +262,7 @@ internal sealed class ProgramFacts(Model model, SlotRefinements? refinements = n
 
     public IWaitFacts Waits(ClosedProgram program)
     {
-        using var scope = FlowGraphs.Enter(model);
-        return new WaitFacts(program);
+        return new WaitFacts(flowGraphs, program);
     }
 
     public static object DeclarationOf(PropertySubpattern sub)

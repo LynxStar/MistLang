@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
@@ -19,12 +18,12 @@ internal static partial class ConstructionLowering
     public static bool EntersClr(Method? callee)
     {
         return callee is { DeclaringType: MemberType { Assembly.Kind: MistAssemblyKind.Ambient } } or { Modifiers.IsIntrinsic: true }
-            || (callee is not null && NativeSlotFills.Fills(callee));
+            || (callee is not null && EmissionNativeSlots.Fills(callee));
     }
 
     public static bool ReceivesFromClr(Method method)
     {
-        return NativeSlotFills.Fills(method) && method.ParametersList.Any(ReceivedFromClr);
+        return EmissionNativeSlots.Fills(method) && method.ParametersList.Any(ReceivedFromClr);
     }
 
     private static bool ReceivedFromClr(Parameter parameter)
@@ -34,7 +33,7 @@ internal static partial class ConstructionLowering
 
     public static bool ReceivesIndex(Indexer indexer)
     {
-        return indexer.ParametersList.Exists(parameter => IndexHandoffs.Receives(parameter) && PassesAliases(parameter.Type));
+        return indexer.ParametersList.Exists(parameter => IndexHandoffs.Receives(EmissionFlow.Graphs, parameter) && PassesAliases(parameter.Type));
     }
 
     public static bool StatesIndex(IndexExpression index)

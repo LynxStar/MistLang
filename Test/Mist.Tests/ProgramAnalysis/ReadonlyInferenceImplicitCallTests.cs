@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -57,7 +58,7 @@ public sealed class ReadonlyInferenceImplicitCallTests
 
         var shown = new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(Handed("value", opaque))], text);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Member(new ReturnStatement(shown, text))));
+        Assert.Equal(expected, new ReadonlyInference(new FlowGraphs()).IsReadonly(Member(new ReturnStatement(shown, text))));
     }
 
     [Theory]
@@ -82,7 +83,7 @@ public sealed class ReadonlyInferenceImplicitCallTests
         });
         var shown = new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(Handed("value", formatted))], text);
 
-        Assert.Equal(!writes, new ReadonlyInference().IsReadonly(Member(new ReturnStatement(shown, text))));
+        Assert.Equal(!writes, new ReadonlyInference(new FlowGraphs()).IsReadonly(Member(new ReturnStatement(shown, text))));
     }
 
     [Theory]
@@ -97,7 +98,7 @@ public sealed class ReadonlyInferenceImplicitCallTests
         var pattern = new PropertyPattern(node, probe, [entry]);
         var matched = new IsPatternExpression(node, Handed("s", probe), pattern, boolean);
 
-        Assert.Equal(!binds, new ReadonlyInference().IsReadonly(Member(new ReturnStatement(matched, boolean))));
+        Assert.Equal(!binds, new ReadonlyInference(new FlowGraphs()).IsReadonly(Member(new ReturnStatement(matched, boolean))));
     }
 
     [Theory]
@@ -138,7 +139,7 @@ public sealed class ReadonlyInferenceImplicitCallTests
         };
         var matched = new IsPatternExpression(HandBuiltModel.Node(), Handed("s", strip), pattern, boolean);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Member(new LocalDeclarationStatement(new LocalVariable("matches", boolean), matched))));
+        Assert.Equal(expected, new ReadonlyInference(new FlowGraphs()).IsReadonly(Member(new LocalDeclarationStatement(new LocalVariable("matches", boolean), matched))));
     }
 
     private Method Member(Statement statement)

@@ -300,7 +300,7 @@ internal static class ExtensionLookup
             if(TypeArgumentInference.Unify(blockReceiver, candidate, block.TypeParametersList) is { } closed
                 && TypeSubstitution.ForParameters(block.TypeParametersList, closed) is var closing
                 && closing.Apply(blockReceiver, interner) is var taken
-                && (taken is not ITupleType || (Fits(candidate, taken) && ExtensionRanking.Admits(block, closing, interner)))
+                && (taken is not ITupleType || (Fits(candidate, taken) && ExtensionRanking.Admits(block, closing, interner, CloneDerivation.Empty)))
                 && !HoldsStructsAsAbstract(candidate, taken)
                 && (visibility == MemberVisibility.StaticOnly || !ReceiverVariance.Refuses(candidate, taken)))
             {

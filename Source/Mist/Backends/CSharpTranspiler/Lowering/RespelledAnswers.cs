@@ -137,13 +137,13 @@ internal static class RespelledAnswers
         public Method? Member(Method slot, IMistType reached, TypeSubstitution closing)
         {
             return Mappings.OfType<MethodMapping>().FirstOrDefault(mapping => ReferenceEquals(mapping.DeclaredSlot, slot) && ContextKeys.Same(mapping.Declarer, reached))?.Source
-                ?? ConformanceAnswers.Method(slot, closing, Fillers, mappings: null, interner: null, Conformer, closing: reached)?.Member;
+                ?? ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, closing, Fillers, mappings: null, interner: null, Conformer, closing: reached)?.Member;
         }
 
         public Property? Member(Property slot, IMistType reached, TypeSubstitution closing)
         {
             return Mappings.OfType<PropertyMapping>().FirstOrDefault(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(mapping.Declarer, reached))?.Source
-                ?? ConformanceAnswers.Property(slot, closing, Fillers, mappings: null, interner: null, closing: reached, receiver: Conformer)?.Member;
+                ?? ConformanceAnswers.Property(EmissionFlow.Graphs.Clones, slot, closing, Fillers, mappings: null, interner: null, closing: reached, receiver: Conformer)?.Member;
         }
 
         public Indexer? Member(Indexer slot, TypeSubstitution closing)
@@ -153,7 +153,7 @@ internal static class RespelledAnswers
 
         private (Method Member, bool IsQualified, bool IsForwarded, bool ReplacesDefault)? Answer(Method slot, IMistType reached, TypeSubstitution closing)
         {
-            if(QualifiedAnswers.Method(Conformer, reached, slot, closing, interner: null) is { ImplementedClosing: { } named } qualified)
+            if(QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, Conformer, reached, slot, closing, interner: null) is { ImplementedClosing: { } named } qualified)
             {
                 return (qualified, true, ReferenceEquals(MethodEmitter.Contract(qualified, named).Slot, slot), false);
             }
@@ -163,7 +163,7 @@ internal static class RespelledAnswers
                 return (mapped.Source, false, true, false);
             }
 
-            return ConformanceAnswers.Method(slot, closing, Fillers, mappings: null, interner: null, Conformer) is { } filled
+            return ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, closing, Fillers, mappings: null, interner: null, Conformer) is { } filled
                 ? (filled.Member, false, ConstraintSlotBridgeEmitter.Forwards(Declared, slot, new(filled.Member, null, null, filled.Source), closing, Fillers)
                     || SlotBridgeEmitter.Forwards(Declared, slot, filled, closing),
                     ConstraintSlotBridgeEmitter.ReplacesDefault(slot, filled.Member, filled.Source))

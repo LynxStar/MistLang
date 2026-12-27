@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -20,7 +21,7 @@ internal sealed record MovingPatternSite(Pattern Pattern, LocalVariable Binding,
     public bool ReleasesCallResult { get; init; }
 }
 
-internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<IMistType, bool> ownedValue, Func<Expression, SwitchArm?> bindingHome)
+internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, bool> guardCanFail, Func<IMistType, bool> ownedValue, Func<Expression, SwitchArm?> bindingHome)
 {
     public IEnumerable<MovingPatternSite> Sites(object scope)
     {
@@ -82,7 +83,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         SwitchArm arm, Expression scrutinee, object holderScope, bool directTemporary, bool switchCustody, bool hasLaterTest)
     {
         var moving = Moving(arm.Pattern);
-        var relevant = ReleasingCallBinding(arm.Pattern, scrutinee);
+        var relevant = ReleasingCallBinding(flowGraphs, arm.Pattern, scrutinee);
         var pattern = moving ?? relevant ?? (directTemporary || switchCustody ? Binding(arm.Pattern, namesWhole: true) : null)
             ?? UntrackedOwner(arm.Pattern, scrutinee);
         if(pattern is { Binding: { } binding })
@@ -113,7 +114,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     private Pattern? UntrackedOwner(Pattern pattern, Expression scrutinee)
     {
         return Binding(pattern, namesWhole: true) is { Binding: { } binding } bound
-            && !LocalLifetimes.IsTracked(binding.Type) && ownedValue(binding.Type) && SelectsTemporary(scrutinee)
+            && !LocalLifetimes.IsTracked(flowGraphs, binding.Type) && ownedValue(binding.Type) && SelectsTemporary(scrutinee)
             ? bound : null;
     }
 
@@ -137,7 +138,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         {
             var (lastTest, resumes) = GuardedTemporaryCustody(choice);
             var switchCustody = resumes || HoldsSelectedScrutinee(choice);
-            var directTemporary = Temporary(choice.Scrutinee);
+            var directTemporary = Temporary(flowGraphs, choice.Scrutinee);
             foreach(var site in choice.Arms.SelectMany((arm, index) => OfArm(
                 arm, choice.Scrutinee, scope, directTemporary, switchCustody || index == lastTest, resumes && index < lastTest)))
             {
@@ -148,8 +149,8 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         if(node is IsPatternExpression test)
         {
             var relevant = inGuard || scope is IfStatement or WhileStatement or ForStatement
-                ? ReleasingCallBinding(test.Pattern, test.Scrutinee) : null;
-            var pattern = Owning(test, scope) ?? relevant;
+                ? ReleasingCallBinding(flowGraphs, test.Pattern, test.Scrutinee) : null;
+            var pattern = Owning(flowGraphs, test, scope) ?? relevant;
             if(pattern is { Binding: { } binding })
             {
                 yield return new MovingPatternSite(pattern, binding, test.Scrutinee, test, scope)
@@ -160,11 +161,11 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         }
     }
 
-    internal static Pattern? ReleasingCallBinding(Pattern pattern, Expression scrutinee)
+    internal static Pattern? ReleasingCallBinding(FlowGraphs flowGraphs, Pattern pattern, Expression scrutinee)
     {
         return Operands.Unwrapped(scrutinee) is InvocationExpression call && call.Signature?.Modifiers.IsRef != true
             && NamesCallResult(pattern) is { Binding: { IsRef: false } binding } named
-            && (LocalLifetimes.IsRelevant(binding.Type) || (TaskResult.IsTask(binding.Type) && !TaskResult.IsValueTask(binding.Type))) ? named : null;
+            && (LocalLifetimes.IsRelevant(flowGraphs, binding.Type) || (TaskResult.IsTask(binding.Type) && !TaskResult.IsValueTask(binding.Type))) ? named : null;
     }
 
     private static Pattern? NamesCallResult(Pattern pattern)
@@ -193,20 +194,20 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return !TestsSwitchResult(arm) && !TestsSwitchResultAfter(choice, arm);
     }
 
-    internal static bool Temporary(Expression scrutinee)
+    internal static bool Temporary(FlowGraphs flowGraphs, Expression scrutinee)
     {
-        return LocalLifetimes.IsTracked(scrutinee.Type)
+        return LocalLifetimes.IsTracked(flowGraphs, scrutinee.Type)
             && EndedValues.IsTemporary(Operands.Unwrapped(scrutinee));
     }
 
-    internal static bool HoldsPropagated(Expression scrutinee)
+    internal static bool HoldsPropagated(FlowGraphs flowGraphs, Expression scrutinee)
     {
-        return Operands.Unwrapped(scrutinee) is ResultPropagationExpression && Temporary(scrutinee);
+        return Operands.Unwrapped(scrutinee) is ResultPropagationExpression && Temporary(flowGraphs, scrutinee);
     }
 
     internal bool HoldsScrutinee(SwitchExpression choice)
     {
-        return Temporary(choice.Scrutinee) || HoldsSelectedScrutinee(choice) || GuardedTemporaryCustody(choice).LastTest >= 0;
+        return Temporary(flowGraphs, choice.Scrutinee) || HoldsSelectedScrutinee(choice) || GuardedTemporaryCustody(choice).LastTest >= 0;
     }
 
     internal bool ResumesTemporary(SwitchExpression choice)
@@ -216,12 +217,12 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     internal bool HoldsSelectedScrutinee(SwitchExpression choice)
     {
-        return IsTrackedSelection(choice.Scrutinee) && SelectsTemporary(choice.Scrutinee);
+        return IsTrackedSelection(flowGraphs, choice.Scrutinee) && SelectsTemporary(choice.Scrutinee);
     }
 
-    private static bool IsTrackedSelection(Expression scrutinee)
+    private static bool IsTrackedSelection(FlowGraphs flowGraphs, Expression scrutinee)
     {
-        return Operands.Unwrapped(scrutinee) is SwitchExpression or CoalesceExpression && LocalLifetimes.IsTracked(scrutinee.Type);
+        return Operands.Unwrapped(scrutinee) is SwitchExpression or CoalesceExpression && LocalLifetimes.IsTracked(flowGraphs, scrutinee.Type);
     }
 
     /// <summary>
@@ -230,40 +231,40 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     /// </summary>
     internal IReadOnlyList<Expression> HeldLeaves(SwitchExpression choice)
     {
-        return !IsTrackedSelection(choice.Scrutinee) || SelectsTemporary(choice.Scrutinee)
+        return !IsTrackedSelection(flowGraphs, choice.Scrutinee) || SelectsTemporary(choice.Scrutinee)
             || choice.Arms.Any(arm => Moving(arm.Pattern) is not null || YieldsBinding(arm, ownedValue))
-                ? [] : [.. TemporaryLeaves(choice.Scrutinee)];
+                ? [] : [.. TemporaryLeaves(flowGraphs, choice.Scrutinee)];
     }
 
     /// <summary>
     /// The temporaries of a mixed selection that outlive the switch over it, because an arm yields its binding.
     /// Only a reader that lends the switch's result can hold them; one that moves it takes the value itself.
     /// </summary>
-    internal static IReadOnlyList<Expression> YieldedLeaves(SwitchExpression choice)
+    internal static IReadOnlyList<Expression> YieldedLeaves(FlowGraphs flowGraphs, SwitchExpression choice)
     {
-        return !IsTrackedSelection(choice.Scrutinee) || HoldsOwnedSelection(choice.Scrutinee)
-            || choice.Arms.Any(arm => Moving(arm.Pattern) is not null) || !choice.Arms.Any(YieldsOwnedBinding)
-                ? [] : [.. TemporaryLeaves(choice.Scrutinee)];
+        return !IsTrackedSelection(flowGraphs, choice.Scrutinee) || HoldsOwnedSelection(flowGraphs, choice.Scrutinee)
+            || choice.Arms.Any(arm => Moving(arm.Pattern) is not null) || !choice.Arms.Any(arm => YieldsOwnedBinding(flowGraphs.Clones, arm))
+                ? [] : [.. TemporaryLeaves(flowGraphs, choice.Scrutinee)];
     }
 
-    internal static IEnumerable<Expression> YieldedBy(Expression selection)
+    internal static IEnumerable<Expression> YieldedBy(FlowGraphs flowGraphs, Expression selection)
     {
         return Operands.Unwrapped(selection) switch
         {
-            SwitchExpression choice => YieldedLeaves(choice).Concat(choice.Arms.SelectMany(arm => YieldedBy(arm.Result))),
-            CoalesceExpression coalesce => YieldedBy(coalesce.Left).Concat(YieldedBy(coalesce.Right)),
+            SwitchExpression choice => YieldedLeaves(flowGraphs, choice).Concat(choice.Arms.SelectMany(arm => YieldedBy(flowGraphs, arm.Result))),
+            CoalesceExpression coalesce => YieldedBy(flowGraphs, coalesce.Left).Concat(YieldedBy(flowGraphs, coalesce.Right)),
             _ => [],
         };
     }
 
-    private static IEnumerable<Expression> TemporaryLeaves(Expression selection)
+    private static IEnumerable<Expression> TemporaryLeaves(FlowGraphs flowGraphs, Expression selection)
     {
-        return YieldedBy(selection).Concat(Operands.Selected(selection).Where(leaf => EndedValues.IsTemporary(leaf) && LocalLifetimes.IsTracked(leaf.Type)));
+        return YieldedBy(flowGraphs, selection).Concat(Operands.Selected(selection).Where(leaf => EndedValues.IsTemporary(leaf) && LocalLifetimes.IsTracked(flowGraphs, leaf.Type)));
     }
 
-    internal static bool YieldsOwnedBinding(SwitchArm arm)
+    internal static bool YieldsOwnedBinding(CloneDerivation clones, SwitchArm arm)
     {
-        return YieldsBinding(arm, type => OwnedTypes.IsOwnedValue(type, FlowGraphs.Shared.Clones));
+        return YieldsBinding(arm, type => OwnedTypes.IsOwnedValue(type, clones));
     }
 
     private static bool YieldsBinding(SwitchArm arm, Func<IMistType, bool> ownedValue)
@@ -281,14 +282,14 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             && BodyWalker.DescendantsAndSelf(leaf).OfType<LocalReferenceExpression>().Any(read => bound.Contains(read.Local)));
     }
 
-    internal static bool BindsScrutinee(SwitchArm arm)
+    internal static bool BindsScrutinee(FlowGraphs flowGraphs, SwitchArm arm)
     {
-        return Binding(arm.Pattern, namesWhole: true)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
+        return Binding(arm.Pattern, namesWhole: true)?.Binding is { } binding && LocalLifetimes.IsTracked(flowGraphs, binding.Type);
     }
 
     private (int LastTest, bool Resumes) GuardedTemporaryCustody(SwitchExpression choice)
     {
-        if(!LocalLifetimes.IsTracked(choice.Scrutinee.Type))
+        if(!LocalLifetimes.IsTracked(flowGraphs, choice.Scrutinee.Type))
         {
             return (-1, false);
         }
@@ -305,7 +306,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
             if(arm.Guard is not null && Moving(arm.Pattern) is null
                 && Binding(arm.Pattern, namesWhole: true)?.Binding is { } binding
-                && (ownedValue(binding.Type) || LocalLifetimes.IsTracked(binding.Type))
+                && (ownedValue(binding.Type) || LocalLifetimes.IsTracked(flowGraphs, binding.Type))
                 && guardCanFail(arm))
             {
                 if(index < lastTest)
@@ -313,7 +314,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
                     return SelectsTemporary(choice.Scrutinee) ? (lastTest, true) : (-1, false);
                 }
 
-                finalGuardOwns = LocalLifetimes.IsTracked(binding.Type);
+                finalGuardOwns = LocalLifetimes.IsTracked(flowGraphs, binding.Type);
             }
         }
 
@@ -331,27 +332,27 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return Operands.Selected(scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || !ownedValue(leaf.Type) || ownedWithin(leaf));
     }
 
-    internal static bool PatternTemporary(Expression scrutinee, object? scope)
+    internal static bool PatternTemporary(FlowGraphs flowGraphs, Expression scrutinee, object? scope)
     {
-        return Temporary(scrutinee) || (scope is IfStatement or WhileStatement or ForStatement or SwitchArm && HoldsOwnedSelection(scrutinee));
+        return Temporary(flowGraphs, scrutinee) || (scope is IfStatement or WhileStatement or ForStatement or SwitchArm && HoldsOwnedSelection(flowGraphs, scrutinee));
     }
 
-    internal static bool HasOwner(IsPatternExpression test, object? scope)
+    internal static bool HasOwner(FlowGraphs flowGraphs, IsPatternExpression test, object? scope)
     {
-        return Owning(test, scope)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
+        return Owning(flowGraphs, test, scope)?.Binding is { } binding && LocalLifetimes.IsTracked(flowGraphs, binding.Type);
     }
 
-    internal static bool OwnedByArmWithin(Expression selection, LocalVariable binding)
+    internal static bool OwnedByArmWithin(FlowGraphs flowGraphs, Expression selection, LocalVariable binding)
     {
         return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>().Any(choice => choice.Arms.Any(arm =>
-            ReferenceEquals((Moving(arm.Pattern) ?? (Temporary(choice.Scrutinee) || HoldsOwnedSelection(choice.Scrutinee)
-                ? Binding(arm.Pattern, namesWhole: true) : null))?.Binding, binding) || OwnedByGuard(arm, binding)));
+            ReferenceEquals((Moving(arm.Pattern) ?? (Temporary(flowGraphs, choice.Scrutinee) || HoldsOwnedSelection(flowGraphs, choice.Scrutinee)
+                ? Binding(arm.Pattern, namesWhole: true) : null))?.Binding, binding) || OwnedByGuard(flowGraphs, arm, binding)));
     }
 
-    private static bool OwnedByGuard(SwitchArm arm, LocalVariable binding)
+    private static bool OwnedByGuard(FlowGraphs flowGraphs, SwitchArm arm, LocalVariable binding)
     {
         return arm.Guard is { } guard && BodyWalker.DescendantsAndSelf(guard).OfType<IsPatternExpression>()
-            .Any(test => ReferenceEquals(Owning(test, arm)?.Binding, binding));
+            .Any(test => ReferenceEquals(Owning(flowGraphs, test, arm)?.Binding, binding));
     }
 
     /// <summary>
@@ -359,26 +360,26 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     /// name, a field reached through it, or an inner arm's lease of either. What takes the leaf holds the name's value,
     /// never the field on its own.
     /// </summary>
-    internal static IEnumerable<LocalReferenceExpression> YieldedOwners(Expression selection, Expression leaf)
+    internal static IEnumerable<LocalReferenceExpression> YieldedOwners(FlowGraphs flowGraphs, Expression selection, Expression leaf)
     {
-        return OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones) ? Reached(selection, leaf) : [];
+        return OwnedTypes.IsOwnedValue(leaf.Type, flowGraphs.Clones) ? Reached(flowGraphs, selection, leaf) : [];
     }
 
-    private static IEnumerable<LocalReferenceExpression> Reached(Expression selection, Expression path)
+    private static IEnumerable<LocalReferenceExpression> Reached(FlowGraphs flowGraphs, Expression selection, Expression path)
     {
         if(FieldRoot(path) is not LocalReferenceExpression { Local: var local } name)
         {
             return [];
         }
 
-        if(OwnedByArmWithin(selection, local))
+        if(OwnedByArmWithin(flowGraphs, selection, local))
         {
-            return LocalLifetimes.IsTracked(local.Type) ? [name] : [];
+            return LocalLifetimes.IsTracked(flowGraphs, local.Type) ? [name] : [];
         }
 
         return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()
             .Where(choice => choice.Arms.Any(arm => ReferenceEquals(Binding(arm.Pattern, namesWhole: true)?.Binding, local)))
-            .SelectMany(choice => Operands.Selected(choice.Scrutinee)).SelectMany(lender => Reached(selection, lender));
+            .SelectMany(choice => Operands.Selected(choice.Scrutinee)).SelectMany(lender => Reached(flowGraphs, selection, lender));
     }
 
     private static Expression FieldRoot(Expression path)
@@ -392,34 +393,34 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return root;
     }
 
-    internal static IEnumerable<Expression> LentTemporaries(Expression selection)
+    internal static IEnumerable<Expression> LentTemporaries(FlowGraphs flowGraphs, Expression selection)
     {
-        return Operands.Selected(selection).SelectMany(leaf => LentTemporaries(selection, leaf)).Distinct();
+        return Operands.Selected(selection).SelectMany(leaf => LentTemporaries(flowGraphs, selection, leaf)).Distinct();
     }
 
-    private static IEnumerable<Expression> LentTemporaries(Expression selection, Expression leaf)
+    private static IEnumerable<Expression> LentTemporaries(FlowGraphs flowGraphs, Expression selection, Expression leaf)
     {
-        var name = OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones) ? FieldRoot(leaf) : leaf;
-        return name is not LocalReferenceExpression { Local: var local } || OwnedByArmWithin(selection, local) ? []
+        var name = OwnedTypes.IsOwnedValue(leaf.Type, flowGraphs.Clones) ? FieldRoot(leaf) : leaf;
+        return name is not LocalReferenceExpression { Local: var local } || OwnedByArmWithin(flowGraphs, selection, local) ? []
             : BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()
                 .Where(choice => choice.Arms.Any(arm => ReferenceEquals(Binding(arm.Pattern, namesWhole: true)?.Binding, local)))
                 .SelectMany(choice => Operands.Selected(choice.Scrutinee))
-                .SelectMany(lender => Temporary(lender) ? [lender] : LentTemporaries(selection, lender));
+                .SelectMany(lender => Temporary(flowGraphs, lender) ? [lender] : LentTemporaries(flowGraphs, selection, lender));
     }
 
     /// <summary>
     /// <see cref="HoldsSelectedScrutinee"/> as a reader with no lifetime owners can ask it: a leaf that is an
     /// inner arm's binding counts only when that arm owns it by this same rule.
     /// </summary>
-    private static bool HoldsOwnedSelection(Expression scrutinee)
+    private static bool HoldsOwnedSelection(FlowGraphs flowGraphs, Expression scrutinee)
     {
-        return IsTrackedSelection(scrutinee) && SelectsTemporary(scrutinee, type => OwnedTypes.IsOwnedValue(type, FlowGraphs.Shared.Clones),
-            leaf => leaf is LocalReferenceExpression { Local: var local } && OwnedByArmWithin(scrutinee, local));
+        return IsTrackedSelection(flowGraphs, scrutinee) && SelectsTemporary(scrutinee, type => OwnedTypes.IsOwnedValue(type, flowGraphs.Clones),
+            leaf => leaf is LocalReferenceExpression { Local: var local } && OwnedByArmWithin(flowGraphs, scrutinee, local));
     }
 
-    private static Pattern? Owning(IsPatternExpression test, object? scope)
+    private static Pattern? Owning(FlowGraphs flowGraphs, IsPatternExpression test, object? scope)
     {
-        return Moving(test.Pattern) ?? (PatternTemporary(test.Scrutinee, scope)
+        return Moving(test.Pattern) ?? (PatternTemporary(flowGraphs, test.Scrutinee, scope)
             ? Binding(test.Pattern, namesWhole: scope is IfStatement or SwitchArm) ?? NamedInBody(test, scope) : null);
     }
 

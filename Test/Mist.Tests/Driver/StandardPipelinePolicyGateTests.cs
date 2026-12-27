@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.Tests.Helpers;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -62,7 +63,7 @@ public sealed class StandardPipelinePolicyGateTests
                     bag.ReportAt(Warning, new Absent(AbsenceReason.Unavailable));
                 }
 
-                return new SlotRefinements();
+                return new AnalysisPass(new FlowGraphs(), new SlotRefinements());
             },
             (_, _, _, _) => Ran("emit", new Emission(new CompilerResult(true, null, []), 0)));
 

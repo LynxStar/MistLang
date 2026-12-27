@@ -1,8 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -26,7 +24,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"{TypeNameEmitter.EmitUnannotated(owner)}.{ConstructionDispatch.Name(method)}{arguments}(");
-        if(IsDirectLocation(receiver) && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null
+        if(IsDirectLocation(receiver) && ReadonlyStorage.Of(receiver, member: null, EmissionFlow.Graphs.Clones) is null
             && !IsReadonlyReceiverElement(receiver))
         {
             EmitConstrainedLocation(receiver, !blockingAwaits && invocation.Arguments.Any(ContainsAwait), writer, diagnostics);

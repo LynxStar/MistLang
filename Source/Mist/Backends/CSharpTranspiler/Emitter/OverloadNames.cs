@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -237,7 +236,7 @@ internal sealed class OverloadNames : IDisposable
         var construction = closing as ConstructedType;
         var slot = current is { names.Count: > 0 } table && (construction?.Definition ?? closing) is AbstractType contract
             ? contract.MethodsList.Find(candidate => candidate.Name == qualified.Name && table.names.ContainsKey(candidate)
-                && SlotSignatures.Answers(candidate, qualified, TypeSubstitution.ForReceiver(construction), TypeSubstitution.Empty, interner: null))
+                && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, candidate, qualified, TypeSubstitution.ForReceiver(construction), TypeSubstitution.Empty, interner: null))
             : null;
 
         return Of(slot) ?? qualified.Name;

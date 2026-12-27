@@ -13,11 +13,11 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal readonly record struct OwnershipMark(object Owner, bool Owned, InvocationExpression? Gate, bool Conditional);
 
-internal sealed partial class ReleaseDuties(
+internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
     object? ownedReceiver, LoanSources? sources, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes, FlowContent content)
 {
-    private readonly BodyLifetimes lifetimes = new(method, body, closing, plan, clones, ownedReceiver,
+    private readonly BodyLifetimes lifetimes = new(flowGraphs, method, body, closing, plan, clones, ownedReceiver,
         sources, droppable, synthesizes, content, (method as MemberBody)?.Origin as ConcreteType);
 
     public IEnumerable<Field> ReplacedFields => lifetimes.ReplacedFields;

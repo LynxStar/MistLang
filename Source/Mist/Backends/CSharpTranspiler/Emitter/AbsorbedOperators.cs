@@ -31,7 +31,7 @@ internal static class AbsorbedOperators
         {
             foreach(var slot in definition.OperatorsList.Concat<Method>(definition.CastOperatorsList).Where(slot => slot.IsClrStaticInterfaceSlot))
             {
-                var (answer, owner, inheritance) = ContextAnalyzer.StaticAnswer(slot, substitution, chain, interner);
+                var (answer, owner, inheritance) = ContextAnalyzer.StaticAnswer(EmissionFlow.Graphs.Clones, slot, substitution, chain, interner);
                 if(answer is null || !(ReferenceEquals(owner, type) ? OperatorMethods.Applies(answer) : absorbs))
                 {
                     continue;

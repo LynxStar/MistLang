@@ -182,7 +182,7 @@ public sealed class ReplacementLifetimeEmissionTests
         var declaration = Declare(a, f.New(1));
         var source = Declare(b, f.New(3));
         var assignment = Assign(a, value);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [a] = declaration, [b] = source });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [a] = declaration, [b] = source });
         plan.Cover(a);
         plan.Replace(assignment, a, Holding.Owned | Holding.Unowned);
         plan.Mark(assignment, a, owned: true);
@@ -217,7 +217,7 @@ public sealed class ReplacementLifetimeEmissionTests
     public void AFieldReplacementUsesTheSameReleaseCallbackWithoutALocalGuard()
     {
         var assignment = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), f.First), f.New(2), f.Token);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Replace(assignment, null, Holding.Owned);
 
         using var active = LifetimeLowering.Enter(plan);
@@ -234,7 +234,7 @@ public sealed class ReplacementLifetimeEmissionTests
     {
         var slot = new Field("Slot", f.Shared, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
         var assignment = Store(slot, f.New(2, f.Shared));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Replace(assignment, null, Holding.Owned);
 
         using var active = LifetimeLowering.Enter(plan);
@@ -252,7 +252,7 @@ public sealed class ReplacementLifetimeEmissionTests
         type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
         var slot = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
         var assignment = Store(slot, Ref(f.Local("next", type)));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Replace(assignment, null, Holding.Owned);
 
         using var active = LifetimeLowering.Enter(plan);
@@ -272,7 +272,7 @@ public sealed class ReplacementLifetimeEmissionTests
         var slot = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
         var place = new FieldReferenceExpression(HandBuiltModel.Node(), slot);
         var replace = new ReplaceExpression(HandBuiltModel.Node(), place, Ref(f.Local("next", type)), type);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndAtStatement(replace);
 
         using var active = LifetimeLowering.Enter(plan);
@@ -288,7 +288,7 @@ public sealed class ReplacementLifetimeEmissionTests
     {
         var slot = new Field("Slot", f.Lease, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
         var assignment = Store(slot, Ref(f.Local("next", f.Lease)));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Replace(assignment, null, Holding.Owned);
 
         using var active = LifetimeLowering.Enter(plan);
@@ -306,7 +306,7 @@ public sealed class ReplacementLifetimeEmissionTests
             isConditional: true, member: new FieldResult(f.First, f.Holder, []))
         { BoundReceiverType = f.Holder };
         var assignment = new AssignmentExpression(HandBuiltModel.Node(), slot, f.New(2), slot.Type);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Replace(assignment, null, Holding.Owned);
 
         using var active = LifetimeLowering.Enter(plan);
@@ -323,7 +323,7 @@ public sealed class ReplacementLifetimeEmissionTests
         var source = f.New(1);
         var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, HandBuiltModel.Literal(f.Int32, 0));
         var choice = new SwitchExpression(HandBuiltModel.Node(), source, [arm], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.HoldSwitch(choice);
 
         using var active = LifetimeLowering.Enter(plan);
@@ -347,7 +347,7 @@ public sealed class ReplacementLifetimeEmissionTests
         var arm = new SwitchArm(HandBuiltModel.Node(), pattern, null, f.Call(f.Risky));
         var root = switched ? HandBuiltModel.Block(Return(new SwitchExpression(HandBuiltModel.Node(), source, [arm], f.Int32))) : HandBuiltModel.Block(branch);
         var site = new MovingPatternSite(pattern, binding, source, switched ? arm : test, switched ? arm : branch);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Cover(binding);
         plan.Owe(binding);
         plan.Bind(new PatternHandoff(site, source, Temporary: true));

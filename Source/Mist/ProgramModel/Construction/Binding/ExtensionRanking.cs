@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -51,7 +50,7 @@ internal static class ExtensionRanking
             ? IsInstance(mine, incumbent, interner) && !IsInstance(theirs, candidate, interner)
             : mine is not TypeParameter;
 
-        return narrower && Admits(candidate, candidateClosing, interner);
+        return narrower && Admits(candidate, candidateClosing, interner, CloneDerivation.Empty);
     }
 
     public static bool SameSignature(IOverload left, IOverload right, TypeInterner interner)
@@ -114,14 +113,14 @@ internal static class ExtensionRanking
         return ReferenceEquals(receiver, pattern) || ConversionRelation.IsIdentity(receiver, pattern);
     }
 
-    internal static bool Admits(ExtensionBlock block, TypeSubstitution closing, TypeInterner interner)
+    internal static bool Admits(ExtensionBlock block, TypeSubstitution closing, TypeInterner interner, CloneDerivation clones)
     {
         return block.TypeParametersList.TrueForAll(parameter =>
         {
             var argument = new TypeArgumentClosing(parameter, closing.Apply(parameter, interner), block.DeclarationNode!, closing);
             return parameter.ConstraintsList.TrueForAll(constraint => (argument.Argument is TypeParameter
-                ? ConstraintEntailment.Decide(argument, constraint, interner, FlowGraphs.Shared.Clones)
-                : ConstraintAnalyzer.Decide(argument, constraint, interner, FlowGraphs.Shared.Clones)) is null);
+                ? ConstraintEntailment.Decide(argument, constraint, interner, clones)
+                : ConstraintAnalyzer.Decide(argument, constraint, interner, clones)) is null);
         });
     }
 }

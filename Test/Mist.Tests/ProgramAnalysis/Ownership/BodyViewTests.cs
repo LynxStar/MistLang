@@ -84,7 +84,7 @@ public sealed class BodyViewTests
     public void APlaceIsHeldAsItsRootIs()
     {
         var lease = f.Local("lease", f.Token);
-        var view = BodyView.Over([], local => ReferenceEquals(local, lease) ? Holder.Frozen : Holder.Owner, Holder.Borrowed, Signatures.Empty, null!);
+        var view = BodyView.Over(new FlowGraphs(), [], local => ReferenceEquals(local, lease) ? Holder.Frozen : Holder.Owner, Holder.Borrowed, Signatures.Empty, null!);
 
         Assert.Equal(Holder.Frozen, view.HolderOf(new Place(lease).Field(f.First)));
         Assert.Equal(Holder.Borrowed, view.HolderOf(BodyView.ThisPlace.Field(f.First)));
@@ -94,6 +94,6 @@ public sealed class BodyViewTests
 
     private static BodyView Over(Block body)
     {
-        return BodyView.Over([body], _ => Holder.Owner, Holder.Owner, Signatures.Empty, null!) with { Body = body };
+        return BodyView.Over(new FlowGraphs(), [body], _ => Holder.Owner, Holder.Owner, Signatures.Empty, null!) with { Body = body };
     }
 }

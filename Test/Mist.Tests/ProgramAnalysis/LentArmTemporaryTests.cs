@@ -30,8 +30,8 @@ public sealed class LentArmTemporaryTests
     [Fact]
     public void ACallLentTheNameHoldsTheTemporaryAndNeverTheLocal()
     {
-        Assert.Equal([made], LentValues.Of(f.Call(f.Peek, Yielding(mixed))).Select(lent => lent.Value));
-        Assert.Empty(LentValues.Of(f.Call(f.Take, Yielding(mixed))));
+        Assert.Equal([made], LentValues.Of(new FlowGraphs(), f.Call(f.Peek, Yielding(mixed))).Select(lent => lent.Value));
+        Assert.Empty(LentValues.Of(new FlowGraphs(), f.Call(f.Take, Yielding(mixed))));
     }
 
     [Fact]
@@ -44,8 +44,8 @@ public sealed class LentArmTemporaryTests
 
         var owning = Yielding(made);
 
-        Assert.Equal([Assert.Single(owning.Arms).Result], LentValues.Of(f.Call(read, wrap(owning))).Select(lent => lent.Value));
-        Assert.Empty(LentValues.Of(f.Call(read, wrap(Yielding(Ref(source))))));
+        Assert.Equal([Assert.Single(owning.Arms).Result], LentValues.Of(new FlowGraphs(), f.Call(read, wrap(owning))).Select(lent => lent.Value));
+        Assert.Empty(LentValues.Of(new FlowGraphs(), f.Call(read, wrap(Yielding(Ref(source))))));
 
         ResultConstructionExpression wrap(Expression payload)
         {
@@ -56,14 +56,14 @@ public sealed class LentArmTemporaryTests
     [Fact]
     public void AMemberCalledOnTheNameHoldsTheTemporaryAndNeverTheLocal()
     {
-        Assert.Equal([made], LentValues.HeldReceiver(f.CallOn(Yielding(mixed), conditional: false)));
-        Assert.Empty(LentValues.HeldReceiver(f.CallOn(Yielding(Ref(source)), conditional: false)));
+        Assert.Equal([made], LentValues.HeldReceiver(new FlowGraphs(), f.CallOn(Yielding(mixed), conditional: false)));
+        Assert.Empty(LentValues.HeldReceiver(new FlowGraphs(), f.CallOn(Yielding(Ref(source)), conditional: false)));
     }
 
     [Fact]
     public void ANameLentThroughAnotherArmReachesTheSameTemporaryOnce()
     {
-        Assert.Equal([made], PatternBindings.LentTemporaries(Yielding(Yielding(mixed))));
+        Assert.Equal([made], PatternBindings.LentTemporaries(new FlowGraphs(), Yielding(Yielding(mixed))));
     }
 
     [Fact]
@@ -72,8 +72,8 @@ public sealed class LentArmTemporaryTests
         var owner = f.Local("e");
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, owner) { MovesScrutinee = true };
 
-        Assert.Empty(PatternBindings.LentTemporaries(Choosing(f.New(2), new SwitchArm(HandBuiltModel.Node(), pattern, null, Ref(owner)))));
-        Assert.Empty(PatternBindings.LentTemporaries(made));
+        Assert.Empty(PatternBindings.LentTemporaries(new FlowGraphs(), Choosing(f.New(2), new SwitchArm(HandBuiltModel.Node(), pattern, null, Ref(owner)))));
+        Assert.Empty(PatternBindings.LentTemporaries(new FlowGraphs(), made));
     }
 
     [Fact]
@@ -85,8 +85,8 @@ public sealed class LentArmTemporaryTests
         var selection = new SwitchExpression(HandBuiltModel.Node(), f.Condition(),
             [Arm(f.Local("t", f.Boolean), holder), Arm(f.Local("u", f.Boolean), Ref(f.Local("kept", f.Holder, OwnershipKind.Owned)))], f.Holder);
 
-        Assert.Equal([holder], LentValues.HeldReceiver(f.CallOn(Reading(selection, f.First), conditional: false)));
-        Assert.Empty(PatternBindings.LentTemporaries(Reading(selection, count)));
+        Assert.Equal([holder], LentValues.HeldReceiver(new FlowGraphs(), f.CallOn(Reading(selection, f.First), conditional: false)));
+        Assert.Empty(PatternBindings.LentTemporaries(new FlowGraphs(), Reading(selection, count)));
     }
 
     private SwitchExpression Reading(Expression scrutinee, Field field)

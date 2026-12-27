@@ -112,7 +112,7 @@ public sealed class NewtypeLiteralDecisionTests
     {
         var model = Build(statement, out var buildDiagnostics);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. buildDiagnostics, .. findings.ToImmutableArray()];
     }

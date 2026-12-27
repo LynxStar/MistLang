@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -41,7 +40,7 @@ internal sealed partial class HandlingCheck
             LocalFunctionStatement { Function: var function } when ReadsContext(function) => [new Held(Held.Anything)],
             InvocationExpression call when Compares(ElementComparisons.Of(call, out _)) => call.Arguments.Append(Operands.ReceiverOf(call)).OfType<Expression>().SelectMany(HeldBy),
             BinaryExpression { Operator: null } comparison when Compares(ElementComparisons.OfAnonymous(comparison)) => HeldBy(comparison.Left).Concat(HeldBy(comparison.Right)),
-            CloneExpression { CopiesOwnedFields: true } clone when CloneCalls.ForOwnedFields(clone, FlowGraphs.Shared.Clones).Any(copy => copy.Method is not { } method || !purity.IsReadonly(method)) => HeldBy(clone.Source),
+            CloneExpression { CopiesOwnedFields: true } clone when CloneCalls.ForOwnedFields(flowGraphs, clone, flowGraphs.Clones).Any(copy => copy.Method is not { } method || !purity.IsReadonly(method)) => HeldBy(clone.Source),
             ForEachStatement { Collection: not ThisExpression } loop when Iterates(loop) => HeldBy(loop.Collection),
             FunctionReferenceExpression { Method.Modifiers.IsStatic: true } => CalledMember.ClosedAt(node, null).SelectMany(Through),
             SpreadExpression spread when !IsIntrinsicCollection(spread.Operand.Type) => HeldBy(spread.Operand),
@@ -87,7 +86,7 @@ internal sealed partial class HandlingCheck
 
     private IEnumerable<Held> Dropped(object scope)
     {
-        return PurityJudge.ExitDropEffects(scope, member).Where(exit => !ForeignMembers.Is(exit.Drop))
+        return PurityJudge.ExitDropEffects(flowGraphs, scope, member).Where(exit => !ForeignMembers.Is(exit.Drop))
             .SelectMany(exit => exit.Declaration is { } declaration ? values.EverHeldBy(declaration.Local) : [new Held(Held.Anything)]);
     }
 

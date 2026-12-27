@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -46,7 +47,7 @@ public sealed class ReadonlyClrStructReceiverTests
 
         var refusals = new[]
         {
-            ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: true),
+            ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false, includeDirectParameters: true),
             Implicit(group),
             Implicit(loop),
         };
@@ -68,7 +69,7 @@ public sealed class ReadonlyClrStructReceiverTests
         var call = new InvocationExpression(
             node, new MemberAccessExpression(node, ReadonlyParameter(type), method.Name, type), [], type, method, [type]);
 
-        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: true);
+        var refusal = ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false, includeDirectParameters: true);
 
         Assert.Equal(admitted ? null : "MIST0253", refusal?.Diagnostic.Number.Value);
     }
@@ -78,12 +79,12 @@ public sealed class ReadonlyClrStructReceiverTests
     {
         var type = Struct(isReadonly: true, isClr: true);
 
-        Assert.False(new ReadonlyInference().IsReadonly(Method(Declarer.TheStruct, type, isClr: true)));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(Method(Declarer.TheStruct, type, isClr: true)));
     }
 
     private static ReadonlyCall? Implicit(object site)
     {
-        return ReadonlyLocalReceivers.MutableImplicitCall(site, null, _ => false, _ => false, _ => false, includeDirectParameters: true);
+        return ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), site, null, _ => false, _ => false, _ => false, includeDirectParameters: true);
     }
 
     private static StructType Struct(bool isReadonly, bool isClr)

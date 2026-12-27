@@ -174,7 +174,7 @@ public sealed class NamedAllocationElementTypeTests : ProgramModelProbe
         Assert.IsNotType<ErrorType>(ElementOf(Initializer(model)));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         var finding = Assert.Single(Errors(findings.ToImmutableArray(), diagnosticId));
         Assert.Contains(reason, finding.Message, StringComparison.Ordinal);
@@ -190,7 +190,7 @@ public sealed class NamedAllocationElementTypeTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         var finding = Assert.Single(Errors(findings.ToImmutableArray(), "MIST0244"));
         Assert.Contains("RefPoint", finding.Message, StringComparison.Ordinal);

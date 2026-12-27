@@ -19,7 +19,7 @@ public sealed class ReleaseTests
 
     private static LifetimePlan Plan(params LocalDeclarationStatement[] declarations)
     {
-        return new LifetimePlan(declarations.ToDictionary(declaration => declaration.Local));
+        return new LifetimePlan(new FlowGraphs(), declarations.ToDictionary(declaration => declaration.Local));
     }
 
     private List<LoweredStatement> Lower(Method method, LifetimePlan plan, object? receiver = null, TypeSubstitution? closing = null, LoanSources? temporaries = null)

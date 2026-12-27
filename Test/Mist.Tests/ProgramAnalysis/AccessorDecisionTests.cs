@@ -286,7 +286,7 @@ public sealed class AccessorDecisionTests : ProgramModelProbe
         Assert.Empty(buildDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         Assert.Empty(findings.ToImmutableArray().Where(d => Ids.Contains(d.Number.Value)));
     }

@@ -33,7 +33,7 @@ public sealed class ConstructionTests
 
     private static LifetimePlan Plan(params LocalDeclarationStatement[] declarations)
     {
-        var plan = new LifetimePlan(declarations.ToDictionary(declaration => declaration.Local));
+        var plan = new LifetimePlan(new FlowGraphs(), declarations.ToDictionary(declaration => declaration.Local));
         foreach(var declaration in declarations)
         {
             plan.Owe(declaration.Local);

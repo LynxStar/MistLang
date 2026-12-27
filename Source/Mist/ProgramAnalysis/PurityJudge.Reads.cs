@@ -487,7 +487,7 @@ internal static partial class PurityJudge
                     var holder = field.Modifiers.IsStatic ? Held.Apart(Origin.External) : scrutinee;
                     JudgeFieldRead(field, holder, holderType, subpattern.Node, about, chain: null);
                     return new Held(
-                        Origins.Through(scrutinee.Origin, field, holderType), Origins.ThroughStorage(scrutinee.Storage, field, holderType),
+                        Origins.Through(origins.Graphs, scrutinee.Origin, field, holderType), Origins.ThroughStorage(origins.Graphs, scrutinee.Storage, field, holderType),
                         OwnedTypes.IsValueHolder(subpattern.MemberType) || Origins.HeldInOptional(subpattern.MemberType));
 
                 case PropertyResult { Property: var property }:

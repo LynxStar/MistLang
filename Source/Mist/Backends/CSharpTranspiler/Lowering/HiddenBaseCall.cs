@@ -167,8 +167,8 @@ internal static class HiddenBaseCall
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
         return QualifiedAnswers.Reached(concrete).Any(reached => ContextKeys.Same(reached.Closing, closing)
-            && ConformanceAnswers.Method(slot, reached.Substitution, fillers, reached.Conformance, interner: null, concrete, reached.Closing) is not null
-            && !(DefaultMemberDuplication.Written is null && QualifiedAnswers.At(concrete, reached.Closing, slot) is { Mapping: not null } && Definition(concrete) is ConcreteType type
+            && ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, reached.Substitution, fillers, reached.Conformance, interner: null, concrete, reached.Closing) is not null
+            && !(DefaultMemberDuplication.Written is null && QualifiedAnswers.At(EmissionFlow.Graphs.Clones, concrete, reached.Closing, slot) is { Mapping: not null } && Definition(concrete) is ConcreteType type
                 && ErasedAnswers.TakeOver(type, slot, reached.Substitution)));
     }
 }

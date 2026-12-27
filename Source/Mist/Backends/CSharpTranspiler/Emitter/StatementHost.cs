@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -25,7 +24,7 @@ internal static class StatementHost
 
     private static bool Lends(Expression value)
     {
-        return LentValues.Within(value).Count > 0 || LentValues.HeldWithin([value]).Any() || FreshReceivers.Within(value).Any();
+        return LentValues.Within(EmissionFlow.Graphs, value).Count > 0 || LentValues.HeldWithin(EmissionFlow.Graphs, [value]).Any() || FreshReceivers.Within(EmissionFlow.Graphs, value).Any();
     }
 
     private static bool HostsMatches(Expression value, Constructor? constructor)
@@ -37,7 +36,7 @@ internal static class StatementHost
     private static bool EndsMatches(Expression value)
     {
         var matches = AsyncCallGraph.OwnNodes(value).Where(node => node is SwitchExpression or IsPatternExpression).ToList();
-        return matches.Count > 0 && LocalLifetimes.Plan(value, handsOn: true) is var plan && matches.Exists(plan.EndsMatched);
+        return matches.Count > 0 && LocalLifetimes.Plan(EmissionFlow.Graphs, value, handsOn: true) is var plan && matches.Exists(plan.EndsMatched);
     }
 
     /// <summary>
@@ -48,7 +47,7 @@ internal static class StatementHost
         IReadOnlyList<ChainOperands.Captured>? receivers = null)
     {
         using var lifetimes = !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null
-            : Lends(value) || EndsMatches(value) ? LifetimeLowering.Enter(LocalLifetimes.Plan(value, handsOn: true)) : LifetimeLowering.EnterSwitchFields([value]);
+            : Lends(value) || EndsMatches(value) ? LifetimeLowering.Enter(LocalLifetimes.Plan(EmissionFlow.Graphs, value, handsOn: true)) : LifetimeLowering.EnterSwitchFields([value]);
         Adopt(receivers ?? []);
         BodyEmitter.EmitOwning(value, writer, diagnostics, emit);
     }
@@ -64,7 +63,7 @@ internal static class StatementHost
     public static void EmitTelling(Expression value, ChainOperands.Owing owing, Constructor constructor, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.RequireRuntime();
-        using var lifetimes = LifetimeLowering.Enter(owing.Plan ?? LocalLifetimes.Plan(value, handsOn: true));
+        using var lifetimes = LifetimeLowering.Enter(owing.Plan ?? LocalLifetimes.Plan(EmissionFlow.Graphs, value, handsOn: true));
         var declared = owing.Parameters.Where(held => held.Declares).Select(held => Declaring("true", held.Flag!)).ToList();
         foreach(var held in owing.Parameters)
         {
@@ -115,7 +114,7 @@ internal static class StatementHost
             return null;
         }
 
-        var plan = owing?.Plan is { } chained ? chained : Lends(value) || HostsMatches(value, constructor) || leaves is { Count: > 0 } ? LocalLifetimes.Plan(value, handsOn: true) : LifetimeLowering.SwitchFieldPlan([value]);
+        var plan = owing?.Plan is { } chained ? chained : Lends(value) || HostsMatches(value, constructor) || leaves is { Count: > 0 } ? LocalLifetimes.Plan(EmissionFlow.Graphs, value, handsOn: true) : LifetimeLowering.SwitchFieldPlan([value]);
         var stamps = BodyEmitter.StampRegistrations(value);
         if(plan is null && stamps.Count == 0 && ending is not { Count: > 0 } && owing is null && !guarded && !BodyEmitter.NeedsStatements(value, discarded: false)
             && ((construction is null && !constructionValue) || !BodyWalker.DescendantsAndSelf(value).OfType<InvocationExpression>()

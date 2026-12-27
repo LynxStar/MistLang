@@ -73,9 +73,9 @@ internal static partial class AbstractDispatch
     {
         var valueRouted = AbstractClosingEmitter.Slots(definition).Count > 0;
         return definition.MethodsList.Where(member => valueRouted ? Dispatched(member) : member is { Modifiers.IsStatic: false, TypeParametersList.Count: 0 })
-            .Where(member => valueRouted || !closings.Exists(closing => QualifiedAnswers.Method(
+            .Where(member => valueRouted || !closings.Exists(closing => QualifiedAnswers.Method(EmissionFlow.Graphs.Clones,
                 concrete, closing, member, TypeSubstitution.ForReceiver(closing), interner: null) is not null))
-            .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(
+            .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(EmissionFlow.Graphs.Clones,
                 member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing, member) : null, interner: null, concrete, valueRouted ? closing : null)?.Member)), concrete, valueRouted))
             .Where(each => each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
     }

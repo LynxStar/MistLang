@@ -39,7 +39,7 @@ public sealed class ChainParameterLifetimeTests
     {
         var source = Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), shape);
 
-        var plan = LocalLifetimes.Plan(source.Body!, source);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), source.Body!, source);
 
         Assert.Equal((passed, kept), (plan.ReleaseOf(first).ToString(), plan.ReleaseOf(second).ToString()));
     }
@@ -51,7 +51,7 @@ public sealed class ChainParameterLifetimeTests
     {
         var source = Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), shape);
 
-        var exits = PurityJudge.ExitDrops(source.Body!, source).Select(exit => exit.Name);
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), source.Body!, source).Select(exit => exit.Name);
 
         Assert.Equal(dropped, string.Join(' ', exits));
     }
@@ -68,7 +68,7 @@ public sealed class ChainParameterLifetimeTests
         var (source, emitted) = Relevant(kind, parameter, [target], [LifetimeFragments.Ref(parameter)]);
 
         Assert.Matches(@"finally\s*\{\s*r\.Drop\(\);", emitted);
-        Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(source.Body!, source)).Name);
+        Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), source.Body!, source)).Name);
     }
 
     [Theory]
@@ -99,7 +99,7 @@ public sealed class ChainParameterLifetimeTests
         var (source, emitted) = Relevant(kind, parameter, [new Parameter("n", passed.Type)], [f.Selected("switch", kept, passed)]);
 
         Assert.Matches(@"finally\s*\{\s*r\.Drop\(\);", emitted);
-        Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(source.Body!, source)).Name);
+        Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), source.Body!, source)).Name);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class ChainParameterLifetimeTests
         var source = Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), [parameter], [new Parameter("n", f.Int32)],
             [f.Selected("switch", f.Call(eat, LifetimeFragments.Ref(parameter)), HandBuiltModel.Literal(f.Int32, 3))], LifetimeFragments.Run(assignment));
 
-        var plan = LocalLifetimes.Plan(source.Body!, source);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), source.Body!, source);
 
         Assert.Equal(Holding.Owned | Holding.Unowned, plan.EntryOf(parameter));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));

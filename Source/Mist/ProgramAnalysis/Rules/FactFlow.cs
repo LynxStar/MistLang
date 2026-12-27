@@ -15,13 +15,13 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal sealed partial class FactFlow(
+internal sealed partial class FactFlow(FlowGraphs flowGraphs,
     BodyHolders holders, LiftedReturns lifted, FieldEffects? effects = null, FlowGraph? graph = null,
     int alternativeCap = Bag.AlternativeCap, IReadOnlyDictionary<object, List<object>>? closureSites = null)
     : IFlowLattice<FactState>
 {
     private readonly BodyHolders holders = holders;
-    private readonly FieldEffects effects = effects ?? new();
+    private readonly FieldEffects effects = effects ?? new(flowGraphs);
     private readonly FactReading reading = new(lifted);
     private readonly Dictionary<object, List<CompoundAssignmentExpression>> compoundReads = CompoundReads(graph);
     private readonly Dictionary<object, IndexExpression> countedIndexes = CountedIndexes(graph);

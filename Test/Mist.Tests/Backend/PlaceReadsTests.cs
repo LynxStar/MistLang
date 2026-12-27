@@ -102,7 +102,7 @@ public sealed class PlaceReadsTests
             _ when code.StartsWith("a constructor") => new NewExpression(HandBuiltModel.Node(), owner, [Ref(f.Local("o", owner))], constructor, [], [owner]),
             _ => f.Call(stores, Ref(f.Local("n", node))),
         };
-        using var graphs = FlowGraphs.Enter(f.Model.Model);
+        using var graphs = EmissionFlow.Enter(new FlowGraphs(f.Model.Model));
 
         Assert.Equal(expected, PlaceReads.MayChange([.. PlaceReads.Before(On(Element(), count)), Ref(held)], value));
     }

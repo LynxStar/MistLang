@@ -1,7 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -343,7 +341,7 @@ internal static partial class BodyEmitter
                 && (local.Parameter is not { } parameter || carrierScope?.AsyncProjection(parameter) is null);
         }
 
-        return !PlanLocation(source).MayHoldSource && LentCopies.Fresh(source, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
+        return !PlanLocation(source).MayHoldSource && LentCopies.Fresh(source, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones);
     }
 
     private static void EmitAsyncCellSelection(SwitchExpression choice, IMistType target, CSharpWriter writer, DiagnosticBag diagnostics,

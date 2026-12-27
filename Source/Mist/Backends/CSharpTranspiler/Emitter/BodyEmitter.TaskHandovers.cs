@@ -14,7 +14,7 @@ internal static partial class BodyEmitter
     private static HandoverScope EnterHandovers(Method method)
     {
         var entered = new HandoverScope();
-        handovers = (handovers ?? ImmutableDictionary.Create<Expression, Handover>(ReferenceEqualityComparer.Instance)).SetItems(TaskHandovers.RecordedIn(method));
+        handovers = (handovers ?? ImmutableDictionary.Create<Expression, Handover>(ReferenceEqualityComparer.Instance)).SetItems(TaskHandovers.RecordedIn(EmissionFlow.Graphs, method));
         return entered;
     }
 

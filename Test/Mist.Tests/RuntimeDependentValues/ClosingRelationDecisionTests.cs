@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -17,7 +18,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class ClosingRelationDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
     private readonly TypeParameter low;
     private readonly TypeParameter high;
 

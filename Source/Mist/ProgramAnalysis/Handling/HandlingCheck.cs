@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -25,7 +26,7 @@ internal sealed record HandlingUse(HandlingKind Kind, ImmutableHashSet<Held> Hel
     public bool IsInOwnInstance { get; init; }
 }
 
-internal sealed partial class HandlingCheck(object member, IReadOnlyList<object> roots, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
+internal sealed partial class HandlingCheck(FlowGraphs flowGraphs, object member, IReadOnlyList<object> roots, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
     Func<IMistType, IEnumerable<TypeParameter?>> formattedBy)
 {
     private readonly ForeignReads foreign = new(changeability);
@@ -101,17 +102,17 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
             return receiver is ThisExpression || values.IsOwnCopy(receiver) || IsNamedReadonly(receiver) || HeldBy(receiver).IsEmpty ? null : "";
         }
 
-        var call = ReadonlyLocalReceivers.MutableImplicitCall(
+        var call = ReadonlyLocalReceivers.MutableImplicitCall(flowGraphs,
             node, values.ScrutineeOf(node), purity.IsReadonly, purity.IsReadonlyGetter, purity.IsReadonlyGetter, describe: describe);
 
         if(call is null && node is InvocationExpression { Method: not null } or IndexExpression { Slice.Method: not null })
         {
-            call = ReadonlyLocalReceivers.MutableCall((Expression)node, purity.IsReadonly, describe: describe);
+            call = ReadonlyLocalReceivers.MutableCall(flowGraphs, (Expression)node, purity.IsReadonly, describe: describe);
         }
 
         if(call is null && node is Expression read)
         {
-            call = ReadonlyLocalReceivers.MutableGetter(read, values.DirectionOf(node) & AccessDirection.Read, purity.IsReadonlyGetter, purity.IsReadonlyGetter, describe: describe);
+            call = ReadonlyLocalReceivers.MutableGetter(flowGraphs, read, values.DirectionOf(node) & AccessDirection.Read, purity.IsReadonlyGetter, purity.IsReadonlyGetter, describe: describe);
         }
 
         if(call is { Member: var mutating } && changed is not null)
@@ -123,7 +124,7 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
         {
             var held = HeldBy(formatted);
 
-            if(purity.Formatting.DirectFormatters(formatted.Type).Any(formatter => !purity.IsReadonly(formatter)))
+            if(purity.Formatting.DirectFormatters(flowGraphs.Clones, formatted.Type).Any(formatter => !purity.IsReadonly(formatter)))
             {
                 yield return new HandlingUse(HandlingKind.Changed, held, formatted.Node, formatted.Node, formatted, "call 'ToString'");
             }

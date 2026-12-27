@@ -11,7 +11,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    private readonly ReadonlyInference readonlyInference = new();
+    private readonly ReadonlyInference readonlyInference = new(flowGraphs);
 
     public FactState AtCall(FactState state, InvocationExpression call)
     {

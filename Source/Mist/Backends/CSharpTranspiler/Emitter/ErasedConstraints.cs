@@ -47,7 +47,7 @@ internal static class ErasedConstraints
 
                 if(selected.TypeParametersList.Count > 0 && names.Contains(selected.Name))
                 {
-                    rivals.UnionWith(BoundSlots.Rechosen(held, selected, arguments, model.TypeInterner, IsCarried)
+                    rivals.UnionWith(BoundSlots.Rechosen(EmissionFlow.Graphs.Clones, held, selected, arguments, model.TypeInterner, IsCarried)
                         .Where(slot => slot.ConstraintOverloadName == selected.ConstraintOverloadName));
                 }
 

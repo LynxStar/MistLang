@@ -35,8 +35,8 @@ public sealed class ReadonlyEmissionDecisionTests
         vec.FieldsList.Add(x);
         var setting = Peek(vec, "PeekProperty", level, x, sets: true);
         var reading = Peek(vec, "PeekField", level, x, sets: false);
-        using var graphs = FlowGraphs.Enter(model.Model);
-        FlowGraphs.Shared.PublishConstructors(model.Model, [cell, vec], []);
+        using var graphs = EmissionFlow.Enter(new FlowGraphs(model.Model));
+        EmissionFlow.Graphs.PublishConstructors([cell, vec], []);
         var emission = ReadonlyEmission.For(vec);
 
         Assert.True(emission.OnMethod(reading));

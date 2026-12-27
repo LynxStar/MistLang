@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -20,7 +21,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class SelectedPathSlotDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
     private readonly AbstractType root;
     private readonly AbstractType leaf;
     private readonly TypeParameter a;

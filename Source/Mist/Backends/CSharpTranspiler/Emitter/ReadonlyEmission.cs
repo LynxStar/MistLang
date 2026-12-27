@@ -23,7 +23,7 @@ internal sealed class ReadonlyEmission
 {
     private readonly bool membersTakeReadonly;
     private readonly ConcreteType? owner;
-    private readonly ReadonlyInference inference = new();
+    private readonly ReadonlyInference inference = new(EmissionFlow.Graphs);
 
     private ReadonlyEmission(bool membersTakeReadonly, ConcreteType? owner)
     {

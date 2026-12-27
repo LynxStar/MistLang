@@ -107,7 +107,7 @@ public sealed class PatternStorageEmissionTests
     private string EmitMatch(Expression source, TuplePattern pattern, LocalVariable payload)
     {
         var branch = MatchAndRead(source, pattern, payload);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>())
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>())
         {
             Tiers = new LocalTiers(local => ReferenceEquals(local, payload) ? Holder.Borrowed : null, _ => null),
         };

@@ -20,14 +20,17 @@ internal sealed partial class FlowContent
     private readonly Dictionary<object, object> owners = new(ReferenceEqualityComparer.Instance);
     private readonly TypeSubstitution closing;
     private readonly CloneDerivation clones;
+    private readonly CloneDerivation slotClones;
 
-    public FlowContent(TypeSubstitution closing)
+    public FlowContent(CloneDerivation clones, TypeSubstitution closing, CloneDerivation? slotClones = null)
     {
         this.closing = closing;
-        clones = FlowGraphs.Shared.Clones;
+        this.clones = clones;
+        this.slotClones = slotClones ?? clones;
     }
 
-    public FlowContent(FlowGraph graph, TypeSubstitution? closing = null) : this(closing ?? TypeSubstitution.Empty)
+    public FlowContent(CloneDerivation clones, FlowGraph graph, TypeSubstitution? closing = null, CloneDerivation? slotClones = null)
+        : this(clones, closing ?? TypeSubstitution.Empty, slotClones)
     {
         Index(graph);
     }
@@ -272,7 +275,7 @@ internal sealed partial class FlowContent
             RelocationLength = BorrowedElements.IsRelocation(method) && owner is ConstructedType array ? array.TypeArguments[1] : null,
             Closing = substitution.CloseArguments(closing, interner),
             Implementation = method is { DeclaringType: AbstractType } && owner is not null && PurityJudge.DefinitionOf(owner) is ConcreteType concrete
-                ? SlotFillers.Answers(concrete, SlotFillers.IsDispatched).FirstOrDefault(pair => pair.Slot == (method.SourceDeclaration ?? method)).Filler
+                ? SlotFillers.Answers(slotClones, concrete, SlotFillers.IsDispatched).FirstOrDefault(pair => pair.Slot == (method.SourceDeclaration ?? method)).Filler
                     ?? (method.Body is null ? null : method)
                 : method,
             Conditional = access?.IsConditional == true,

@@ -38,7 +38,7 @@ public sealed class StandardClonableTests
     {
         var model = StandardModelProbe.Build(statements, out var binding, throughABound ? Box + Twins : Box);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         Assert.DoesNotContain(binding.Concat(findings.ToImmutableArray()), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }

@@ -22,6 +22,8 @@ internal enum Handover
 /// </summary>
 internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
 {
+    private readonly FlowGraphs flowGraphs;
+
     private readonly Method method;
     private readonly Block body;
     private readonly List<object> chained;
@@ -32,8 +34,9 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
     private readonly bool isReadHere;
     private readonly bool mayHandOnHere;
 
-    public TaskHandovers(Method method, Block body, Parameter parameter)
+    public TaskHandovers(FlowGraphs flowGraphs, Method method, Block body, Parameter parameter)
     {
+        this.flowGraphs = flowGraphs;
         this.method = method;
         this.body = body;
         Parameter = parameter;
@@ -58,12 +61,12 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
 
     public HandoverJudgment Judgment { get; private set; }
 
-    public static IEnumerable<KeyValuePair<Expression, Handover>> RecordedIn(Method method)
+    public static IEnumerable<KeyValuePair<Expression, Handover>> RecordedIn(FlowGraphs flowGraphs, Method method)
     {
         return method.Body is not { } body ? [] : method.ParametersList
             .Where((parameter, slot) => !parameter.Modifier.IsRef && MayBeTask(parameter.Type)
-                && (parameter.Type is not TypeParameter || FlowGraphs.Shared.MayBeTask(PassedTasks.Source(method).ParametersList[slot])))
-            .Select(parameter => new TaskHandovers(method, body, parameter).Resolve(FlowGraphs.Shared.Handovers.Of))
+                && (parameter.Type is not TypeParameter || flowGraphs.MayBeTask(PassedTasks.Source(method).ParametersList[slot])))
+            .Select(parameter => new TaskHandovers(flowGraphs, method, body, parameter).Resolve(receiver => flowGraphs.Handovers.Of(flowGraphs, receiver)))
             .Where(handovers => !handovers.Judgment.IsHandedOn).SelectMany(handovers => handovers.Places);
     }
 
@@ -89,7 +92,7 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
     private bool IsHandedOnEveryPath()
     {
         var isHanded = chained.OfType<Expression>().Any(places.ContainsKey) && !chained.Exists(node => node is SwitchExpression or CoalesceExpression);
-        var solution = FlowSolution<Path>.Solve(FlowGraphs.Shared.GraphOf(body), this, new Path(isHanded, IsReplaced: false));
+        var solution = FlowSolution<Path>.Solve(flowGraphs.GraphOf(body), this, new Path(isHanded, IsReplaced: false));
         return !solution.ReachesExit || solution.AtExit.IsHanded;
     }
 

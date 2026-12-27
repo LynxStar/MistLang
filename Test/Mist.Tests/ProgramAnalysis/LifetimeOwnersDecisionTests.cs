@@ -25,8 +25,8 @@ public sealed class LifetimeOwnersDecisionTests
         var binding = f.Local("t", f.Token, OwnershipKind.Owned);
         var test = new IsPatternExpression(HandBuiltModel.Node(), f.Call(Maybe()), Moving(binding), f.Boolean);
 
-        var owners = LifetimeOwners.Of(test, null, null);
-        var plan = LocalLifetimes.Plan(test);
+        var owners = LifetimeOwners.Of(new FlowGraphs(), test, null, null);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), test);
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(owners.Patterns));
         Assert.Same(binding, handoff.Site.Binding);
@@ -57,8 +57,8 @@ public sealed class LifetimeOwnersDecisionTests
         statements.AddRange([Run(f.Call(f.Take, Ref(first))), Run(write)]);
         var body = HandBuiltModel.Block([.. statements]);
 
-        var owners = LifetimeOwners.Of(body, null, null);
-        var plan = LocalLifetimes.Plan(body);
+        var owners = LifetimeOwners.Of(new FlowGraphs(), body, null, null);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 
         Assert.Equal(!rebound, ReferenceEquals(first, owners.TargetOf(write.Target)));
         LifetimeMark[] refilled = rebound ? [] : [new LifetimeMark(first, Owned: true)];
@@ -79,8 +79,8 @@ public sealed class LifetimeOwnersDecisionTests
         var branch = new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), Ref(source), Moving(binding), f.Boolean), HandBuiltModel.Block(), null);
         var body = HandBuiltModel.Block(Declare(source, f.New(1)), branch);
 
-        var owners = LifetimeOwners.Of(body, null, null);
-        var plan = LocalLifetimes.Plan(body);
+        var owners = LifetimeOwners.Of(new FlowGraphs(), body, null, null);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 
         Assert.Equal(!failed, owners.Owns(binding));
         Assert.Equal(failed ? 0 : 1, owners.Patterns.Count);

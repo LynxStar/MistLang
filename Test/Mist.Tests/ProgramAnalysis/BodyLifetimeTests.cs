@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -19,15 +20,15 @@ public sealed class BodyLifetimeTests
 
     private static LifetimePlan Plan(params LocalDeclarationStatement[] locals)
     {
-        return new LifetimePlan(locals.ToDictionary(item => item.Local));
+        return new LifetimePlan(new FlowGraphs(), locals.ToDictionary(item => item.Local));
     }
 
     private BodyLifetimes Read(Method method, LifetimePlan plan, TypeSubstitution? closing = null,
         LoanSources? sources = null, ConcreteType? storage = null)
     {
         closing ??= TypeSubstitution.Empty;
-        return new BodyLifetimes(method, method.Body!, closing, plan, new([]), null, sources,
-            type => type == f.Token || type == f.Shared, type => type == f.Holder, new FlowContent(closing), storage);
+        return new BodyLifetimes(new FlowGraphs(), method, method.Body!, closing, plan, new([]), null, sources,
+            type => type == f.Token || type == f.Shared, type => type == f.Holder, new FlowContent(CloneDerivation.Empty, closing), storage);
     }
 
     [Fact]
@@ -78,8 +79,8 @@ public sealed class BodyLifetimeTests
         plan.Owe(first);
         plan.Cover(receiver);
         plan.Owe(receiver);
-        var reading = new BodyLifetimes(method, method.Body, TypeSubstitution.Empty, plan, new([]), receiver, null,
-            null, null, new FlowContent(TypeSubstitution.Empty));
+        var reading = new BodyLifetimes(new FlowGraphs(), method, method.Body, TypeSubstitution.Empty, plan, new([]), receiver, null,
+            null, null, new FlowContent(CloneDerivation.Empty, TypeSubstitution.Empty));
 
         Assert.Equal([new EntryHold(receiver, LifetimeRelease.AtExit, Holding.Owned),
             new EntryHold(first, LifetimeRelease.AtExit, Holding.Owned),
@@ -215,7 +216,7 @@ public sealed class BodyLifetimeTests
         var early = new ReturnStatement(null, null);
         var body = Block(Run(Store(f.First, f.New(1))), Run(risk), f.If(Block(early)));
         var method = new Constructor("Holder", f.Holder, [], default) { DeclaringType = f.Holder, Body = body };
-        var plan = LocalLifetimes.Plan(body, method, f.Holder, exits: new LifetimeExits());
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, method, f.Holder, exits: new LifetimeExits());
         var reading = Read(method, plan);
 
         Assert.Equal(Holding.Owned, reading.AtExit(risk)[f.First]);

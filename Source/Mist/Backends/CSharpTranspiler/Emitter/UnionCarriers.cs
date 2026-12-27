@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -106,7 +105,7 @@ internal sealed class UnionCarriers
     /// </summary>
     public static string? Narrowed(object member, MemberType owner)
     {
-        if(active is not { } plan || !plan.placed.Exists(carrier => carrier.Site is { Access: Accessibility.Protected, AssemblyAccess: false }) || NativeSlotFills.Fills(member))
+        if(active is not { } plan || !plan.placed.Exists(carrier => carrier.Site is { Access: Accessibility.Protected, AssemblyAccess: false }) || EmissionNativeSlots.Fills(member))
         {
             return null;
         }

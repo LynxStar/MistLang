@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -82,7 +83,7 @@ public sealed class ContractReaderTests
     {
         var h = new HandBuiltRefinements();
         var show = new ShowContract(h);
-        var reading = new FactReading(new LiftedReturns());
+        var reading = new FactReading(new LiftedReturns(new FlowGraphs()));
         var state = FactState.Empty;
         var items = new LocalVariable("items", show.Span) { Parameter = show.Items };
         var startLocal = new LocalVariable("start", show.ZeroOrPositive) { Parameter = show.Start };
@@ -126,7 +127,7 @@ public sealed class ContractReaderTests
         var limitRead = new PropertyReferenceExpression(HandBuiltModel.Node(), property);
         var startRead = HandBuiltRefinements.Local(bounded, "start");
         var target = h.Refine(h.Int, ComparisonKind.LessThanOrEqual, h.Binary(limitRead, BinaryOperatorKind.Subtract, startRead, h.Int), null);
-        var reading = new FactReading(new LiftedReturns());
+        var reading = new FactReading(new LiftedReturns(new FlowGraphs()));
         var state = FactState.Empty;
 
         var count = reading.Read(ref state, HandBuiltRefinements.Local(target, "count"));
@@ -156,7 +157,7 @@ public sealed class ContractReaderTests
         var limitRead = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(ownerLocal), "Limit", bounded, member: new PropertyResult(property, owner, []));
         var startRead = HandBuiltRefinements.Local(bounded, "start");
         var target = h.Refine(h.Int, ComparisonKind.LessThanOrEqual, h.Binary(limitRead, BinaryOperatorKind.Subtract, startRead, h.Int), null);
-        var reading = new FactReading(new LiftedReturns());
+        var reading = new FactReading(new LiftedReturns(new FlowGraphs()));
         var state = FactState.Empty;
 
         var count = reading.Read(ref state, HandBuiltRefinements.Local(target, "count"));

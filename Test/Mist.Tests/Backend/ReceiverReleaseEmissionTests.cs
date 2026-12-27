@@ -425,7 +425,7 @@ public sealed class ReceiverReleaseEmissionTests
     private static string Emit(params Statement[] statements)
     {
         var body = HandBuiltModel.Block(statements);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
         return string.Join("\n", Emitted(body).Split('\n').Select(line => line.TrimStart()));
     }
 

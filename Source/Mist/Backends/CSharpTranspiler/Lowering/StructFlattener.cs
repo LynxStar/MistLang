@@ -171,7 +171,7 @@ internal sealed class StructFlattener
     internal static Property Inheritable(Property property, StructType? absorbing)
     {
         if(absorbing is { IsReadonly: true } || property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is not null
-            || ReplacementLifetimes.ReplacesInConstructors(property))
+            || ReplacementLifetimes.ReplacesInConstructors(EmissionFlow.Graphs, property))
         {
             return property;
         }

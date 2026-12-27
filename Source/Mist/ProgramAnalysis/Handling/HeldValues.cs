@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -20,6 +21,8 @@ namespace Mist.ProgramAnalysis.Handling;
 /// </summary>
 internal sealed partial class HeldValues
 {
+    private readonly FlowGraphs flowGraphs;
+
     private static readonly ImmutableHashSet<object> Nowhere = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
 
     private readonly Changeability changeability;
@@ -30,9 +33,10 @@ internal sealed partial class HeldValues
     private readonly Dictionary<object, Expression> readFrom = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, NewExpression> building = new(ReferenceEqualityComparer.Instance);
 
-    public HeldValues(IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
+    public HeldValues(FlowGraphs flowGraphs, IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
         Func<CalledMember, HeldValues?>? bodyOf = null)
     {
+        this.flowGraphs = flowGraphs;
         this.bodyOf = bodyOf;
         this.changeability = changeability;
         this.signatureOf = signatureOf;

@@ -49,7 +49,7 @@ internal static class RestatedCalls
     private static Method? Answer(ConcreteType type, Method selected, TypeSubstitution substitution)
     {
         return QualifiedCall.Answering(type, selected)
-            ?? ConformanceAnswers.Method(selected.SourceDeclaration ?? selected, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
+            ?? ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, selected.SourceDeclaration ?? selected, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
     }
 
     private static (ConcreteType Type, List<(IMistType Type, AbstractType Abstract, TypeSubstitution Substitution)> Reached, TypeSubstitution Substitution)? Reached(Method selected)

@@ -23,22 +23,22 @@ internal sealed class AnalysisContext(
     DiagnosticBag diagnostics,
     string analyzerId,
     IReadOnlyDictionary<CastOperator, ConversionRefusal> conversionRefusals,
+    FlowGraphs graphs,
     AnalysisModel? scopedModel = null,
     AnalysisScope? program = null,
     ExpressionFailures? failures = null,
-    FlowGraphs? graphs = null,
     SlotRefinements? refinements = null,
     PurityInference? purity = null)
 {
-    private readonly FlowGraphs graphs = graphs ?? FlowGraphs.Shared;
-
     private readonly ExpressionFailures failures = failures ?? new();
 
     private readonly DiagnosticBag diagnostics = Announce(diagnostics);
 
     private readonly HashSet<SyntaxNode> reported = new(ReferenceEqualityComparer.Instance);
 
-    public AnalysisModel Model { get; } = scopedModel ?? new AnalysisModel(model, scope, sourcePaths);
+    public AnalysisModel Model { get; } = scopedModel ?? new AnalysisModel(graphs.Clones, model, scope, sourcePaths);
+
+    public FlowGraphs Graphs { get; } = graphs;
 
     public PurityInference Purity => field ??= purity ?? new PurityInference(this);
 
@@ -95,7 +95,7 @@ internal sealed class AnalysisContext(
 
     public FlowGraph GraphOf(object root)
     {
-        return graphs.GraphOf(root);
+        return Graphs.GraphOf(root);
     }
 
     public object? MemberOf(object node)

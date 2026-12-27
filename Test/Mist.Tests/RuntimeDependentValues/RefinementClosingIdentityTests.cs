@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -14,7 +15,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class RefinementClosingIdentityTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
     private readonly TypeParameter bound;
     private readonly TypeParameter open;
     private readonly RefinedType below;

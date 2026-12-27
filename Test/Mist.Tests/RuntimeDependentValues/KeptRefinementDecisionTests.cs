@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
@@ -14,7 +15,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class KeptRefinementDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
     private readonly LocalVariable n;
     private readonly SlotCapture capture;
     private readonly Value value;

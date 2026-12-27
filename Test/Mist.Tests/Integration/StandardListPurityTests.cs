@@ -65,7 +65,7 @@ public sealed class StandardListPurityTests
     {
         var model = StandardModelProbe.Build(statements, out var binding, types);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. binding.Concat(findings.ToImmutableArray()).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)];
     }

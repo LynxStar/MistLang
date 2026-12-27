@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
@@ -222,7 +223,7 @@ public sealed class AbsorbedAbstractsTests
 
         Method? answer(StructType type)
         {
-            return QualifiedAnswers.Method(type, hold, hold.MethodsList[0], TypeSubstitution.Empty, interner: null);
+            return QualifiedAnswers.Method(CloneDerivation.Empty, type, hold, hold.MethodsList[0], TypeSubstitution.Empty, interner: null);
         }
     }
 

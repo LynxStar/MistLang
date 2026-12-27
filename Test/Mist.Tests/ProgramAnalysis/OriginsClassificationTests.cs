@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -68,7 +69,7 @@ public sealed class OriginsClassificationTests
             new LocalDeclarationStatement(copy, new NewExpression(HandBuiltModel.Node(), pair, [], null, [], [])),
             new ExpressionStatement(test));
 
-        Assert.Equal(Enum.Parse<Origin>(expected), new Origins(body, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, box)).Of(Reference(bound)));
+        Assert.Equal(Enum.Parse<Origin>(expected), new Origins(new FlowGraphs(), body, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, box)).Of(Reference(bound)));
     }
 
     [Theory]
@@ -80,8 +81,8 @@ public sealed class OriginsClassificationTests
     {
         var kind = Enum.Parse<ScopeKind>(scope);
         var lambda = Lambda(This());
-        var enclosing = new Origins(HandBuiltModel.Block(Hold(lambda)), Member(member), kind);
-        var closure = new Origins(lambda, lambda, kind, enclosing, capturesAreInputs: kind is ScopeKind.Pure);
+        var enclosing = new Origins(new FlowGraphs(), HandBuiltModel.Block(Hold(lambda)), Member(member), kind);
+        var closure = new Origins(new FlowGraphs(), lambda, lambda, kind, enclosing, capturesAreInputs: kind is ScopeKind.Pure);
 
         Assert.Equal(Enum.Parse<Origin>(outside), enclosing.Of(This()));
         Assert.Equal(Enum.Parse<Origin>(inside), closure.Of(This()));
@@ -109,7 +110,7 @@ public sealed class OriginsClassificationTests
             _ => [read],
         };
         var lambda = Lambda(reach == "this" ? This() : call);
-        var enclosing = new Origins(HandBuiltModel.Block(new LocalFunctionStatement(touch, []), Hold(lambda)), Member(member), ScopeKind.Pure);
+        var enclosing = new Origins(new FlowGraphs(), HandBuiltModel.Block(new LocalFunctionStatement(touch, []), Hold(lambda)), Member(member), ScopeKind.Pure);
 
         Assert.Equal(Enum.Parse<Origin>(expected), enclosing.OfCaptures(lambda));
     }

@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -66,7 +65,7 @@ internal static partial class LifetimeLowering
         LifetimePlan? plan = null;
         foreach(var (choice, owner) in SwitchFields(roots))
         {
-            plan ??= new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = LocalTiers.Current };
+            plan ??= new LifetimePlan(EmissionFlow.Graphs, new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = EmissionFlow.Graphs.Tiers };
             plan.HoldSwitchFieldOwner(choice, owner);
         }
 
@@ -80,7 +79,7 @@ internal static partial class LifetimeLowering
 
     private static IEnumerable<(SwitchExpression Choice, Expression Owner)> SwitchFields(IReadOnlyList<Expression> roots)
     {
-        if(FlowGraphs.Shared.Check() is not { } ownership)
+        if(EmissionFlow.Graphs.Check() is not { } ownership)
         {
             yield break;
         }
@@ -120,12 +119,12 @@ internal static partial class LifetimeLowering
             return null;
         }
 
-        return Enter(LocalLifetimes.Plan(body, method, holder, tiers: tiers));
+        return Enter(LocalLifetimes.Plan(EmissionFlow.Graphs, body, method, holder, tiers: tiers));
     }
 
     public static Body? Enter(object body, object member)
     {
-        return active is not null ? null : Enter(LocalLifetimes.Plan(body, member: member));
+        return active is not null ? null : Enter(LocalLifetimes.Plan(EmissionFlow.Graphs, body, member: member));
     }
 
     internal static Body Enter(LifetimePlan plan)
@@ -157,27 +156,27 @@ internal static partial class LifetimeLowering
 
         var declared = statement is ForStatement { Initializer: LocalDeclarationStatement initial } ? initial : statement as LocalDeclarationStatement;
         var once = declared is { Initializer: { } initializer }
-            ? [.. LentValues.Initializing(initializer), .. StructLeases.Held(declared, Active.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
-            : LentValues.Once(statement, Active.Tiers);
+            ? [.. LentValues.Initializing(EmissionFlow.Graphs, initializer), .. StructLeases.Held(declared, Active.Tiers, CloneDemand.Clones ?? EmissionFlow.Graphs.Clones, awaitFollows)]
+            : LentValues.Once(EmissionFlow.Graphs, statement, Active.Tiers);
         var initializerReceivers = declared is null ? [] : ScopedInitializerReceivers(declared);
         var suspends = BodyEmitter.MaySuspendHolding(statement);
         var unheld = statement is IfStatement or WithBlockStatement or ForEachStatement or TupleDeconstructionStatement && suspends
-            ? LentValues.Receivers(statement).Where(receiver => RefStructs.Is(receiver.Type)).ToList() : initializerReceivers;
+            ? LentValues.Receivers(EmissionFlow.Graphs, statement).Where(receiver => RefStructs.Is(receiver.Type)).ToList() : initializerReceivers;
         foreach(var (root, owed) in suspends ? BodyEmitter.RegionsApart(statement) : [])
         {
             apart![root] = owed;
             unheld.AddRange(owed);
         }
 
-        if(statement is ForStatement { Iterator: { } step } && FreshReceivers.Within(step).ToList() is { Count: > 0 } stepped)
+        if(statement is ForStatement { Iterator: { } step } && FreshReceivers.Within(EmissionFlow.Graphs, step).ToList() is { Count: > 0 } stepped)
         {
             apart![step] = [.. stepped, .. (OwedApart(step) ?? []).Except(stepped)];
         }
 
         var held = once.Where(value => !unheld.Contains(value))
-            .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
+            .Concat(LentValues.HeldBy(EmissionFlow.Graphs, statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer)).ToList();
-        var repeated = LentValues.Repeated(statement).Where(value => !apart!.Values.Any(owed => owed.Contains(value)))
+        var repeated = LentValues.Repeated(EmissionFlow.Graphs, statement).Where(value => !apart!.Values.Any(owed => owed.Contains(value)))
             .Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
@@ -187,7 +186,7 @@ internal static partial class LifetimeLowering
 
         for(var branch = statement as IfStatement; branch is not null; branch = branch.ElseBranch as IfStatement)
         {
-            var ended = branch.ConditionBinds ? [] : LentValues.Receivers(branch.Condition)
+            var ended = branch.ConditionBinds ? [] : LentValues.Receivers(EmissionFlow.Graphs, branch.Condition)
                 .Where(lent.ContainsKey).Select(value => (lent[value].Temp, lent[value].Flag, value.Type)).Reverse().ToList();
             foreach(var exit in new object?[] { branch.ThenBranch, branch.ElseBranch }.OfType<object>().Where(_ => ended.Count > 0))
             {
@@ -200,12 +199,12 @@ internal static partial class LifetimeLowering
 
     public static bool Lends(ExpressionStatement statement)
     {
-        return lent is not null && (LentValues.Once(statement, Active.Tiers).Count > 0 || LentValues.HeldBy(statement).Any(Active.HoldsOperand));
+        return lent is not null && (LentValues.Once(EmissionFlow.Graphs, statement, Active.Tiers).Count > 0 || LentValues.HeldBy(EmissionFlow.Graphs, statement).Any(Active.HoldsOperand));
     }
 
     public static bool Lends(Expression root)
     {
-        return LentValues.Within(root).Count > 0 || LentValues.HeldWithin([root]).Any(Active.HoldsOperand) || FreshReceivers.Within(root).Any();
+        return LentValues.Within(EmissionFlow.Graphs, root).Count > 0 || LentValues.HeldWithin(EmissionFlow.Graphs, [root]).Any(Active.HoldsOperand) || FreshReceivers.Within(EmissionFlow.Graphs, root).Any();
     }
 
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer, bool awaitFollows = false)
@@ -224,8 +223,8 @@ internal static partial class LifetimeLowering
         }
 
         var switchOwners = SwitchFieldOwners(root);
-        return [.. HoldFresh(FreshReceivers.Within(root), writer), .. LentValues.Within(root).Where(value => !ending.Contains(value) && !switchOwners.Contains(Operands.Unwrapped(value)))
-            .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
+        return [.. HoldFresh(FreshReceivers.Within(EmissionFlow.Graphs, root), writer), .. LentValues.Within(EmissionFlow.Graphs, root).Where(value => !ending.Contains(value) && !switchOwners.Contains(Operands.Unwrapped(value)))
+            .Concat(LentValues.HeldWithin(EmissionFlow.Graphs, [root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer))];
     }
 
@@ -242,7 +241,7 @@ internal static partial class LifetimeLowering
         }
 
         var operands = BodyEmitter.MaySuspendHolding(declaration) ? BodyEmitter.StackOnlyOperands(initializer) : [];
-        var receivers = LentValues.InitializerReceivers(initializer).Concat(operands).Concat(BodyEmitter.StackOnlyArguments(declaration))
+        var receivers = LentValues.InitializerReceivers(EmissionFlow.Graphs, initializer).Concat(operands).Concat(BodyEmitter.StackOnlyArguments(declaration))
             .Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
         return (receivers.Count > 0 && !AnonymousReach.HasDefaultWitness(declaration.Local.Type))
             || (declaration.Local.IsRef && (!BodyEmitter.CanScopeRefInitializer || !receivers.Exists(receiver => RefStructs.Is(receiver.Type))))
@@ -278,7 +277,7 @@ internal static partial class LifetimeLowering
 
         if(Active.TaskOf(value) is { } task)
         {
-            started![temp] = (task, EndedValues.OwesResult(value), Active.MayHandOn(value));
+            started![temp] = (task, EndedValues.OwesResult(EmissionFlow.Graphs, value), Active.MayHandOn(value));
         }
 
         lent![value] = (temp, flag);

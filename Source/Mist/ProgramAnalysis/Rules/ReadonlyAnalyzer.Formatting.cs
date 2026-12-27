@@ -17,13 +17,13 @@ internal sealed partial class ReadonlyAnalyzer
     {
         foreach(var formatted in FormattingCallbacks.Sites(at))
         {
-            if(ReadonlyLocalReceivers.MutableFormatter(formatted, inference.Formatting, inference.IsReadonly) is { } call)
+            if(ReadonlyLocalReceivers.MutableFormatter(context.Graphs, formatted, inference.Formatting, inference.IsReadonly) is { } call)
             {
                 context.Report(call.Diagnostic, formatted.Node, [formatted], new NameValue(call.Member), new NameValue(call.Receiver));
             }
             else if(frame.IsReadonly)
             {
-                JudgeSteps(inference.Formatting.Reach(formatted.Type), formatted, frame, context, inference, promises);
+                JudgeSteps(inference.Formatting.Reach(context.Graphs.Clones, formatted.Type), formatted, frame, context, inference, promises);
             }
         }
 
@@ -36,7 +36,7 @@ internal sealed partial class ReadonlyAnalyzer
         {
             if(inference.Of(use.Callee).Readonly)
             {
-                JudgeSteps(inference.Formatting.Through(use), use.At, frame, context, inference, promises);
+                JudgeSteps(inference.Formatting.Through(context.Graphs.Clones, use), use.At, frame, context, inference, promises);
             }
         }
     }
@@ -78,7 +78,7 @@ internal sealed partial class ReadonlyAnalyzer
             {
                 var reported = false;
 
-                foreach(var step in inference.Formatting.Reach(closing.Argument))
+                foreach(var step in inference.Formatting.Reach(context.Graphs.Clones, closing.Argument))
                 {
                     if(step.Open is { } open)
                     {

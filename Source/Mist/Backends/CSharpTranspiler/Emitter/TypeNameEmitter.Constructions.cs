@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -75,7 +74,7 @@ internal static partial class TypeNameEmitter
             return filing ? "object" : Unspelled;
         }
 
-        if(constructed.Definition is ConcreteType { IsSupplied: true } intrinsic && ClrSpelling.Spelling(intrinsic) is { } substituted)
+        if(constructed.Definition is ConcreteType { IsSupplied: true } intrinsic && ClrSpelling.Spelling(intrinsic, TypeNames.Of) is { } substituted)
         {
             return $"{substituted}<{string.Join(", ", constructed.TypeArguments.Select(Emit))}>";
         }

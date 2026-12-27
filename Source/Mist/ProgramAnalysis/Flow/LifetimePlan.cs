@@ -29,12 +29,12 @@ internal readonly record struct LifetimeMark(object Owner, bool Owned, Invocatio
 /// mid-expression must see who owns the value. An argument mark applies after the argument's conversion
 /// or location evaluation, including when the emitter prepares that operand before writing the call.
 /// </summary>
-internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
+internal sealed partial class LifetimePlan(FlowGraphs flowGraphs, IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
 {
-    public static readonly LifetimePlan Empty = new(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+    public static readonly LifetimePlan Empty = new(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
     private readonly HashSet<object> covered = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(local.Type)), ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(flowGraphs, local.Type)), ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HeldTask> tasks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> handedOn = new(ReferenceEqualityComparer.Instance);
@@ -80,12 +80,12 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         return repeatedIndexes.Contains(index);
     }
 
-    internal void RepeatAt(object node)
+    internal void RepeatAt(FlowGraphs flowGraphs, object node)
     {
-        if(IndexHandoffs.Repeated(node) is { } index)
+        if(IndexHandoffs.Repeated(flowGraphs, node) is { } index)
         {
             _ = repeatedIndexes.Add(index);
-            repeatedOperands.UnionWith(HeldOperands.Of(node));
+            repeatedOperands.UnionWith(HeldOperands.Of(flowGraphs, node));
         }
     }
 
@@ -94,14 +94,14 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         return repeatedOperands.Contains(operand);
     }
 
-    internal void DiscardAt(object site)
+    internal void DiscardAt(FlowGraphs flowGraphs, object site)
     {
-        End(EndedValues.EndingAt(site));
+        End(EndedValues.EndingAt(flowGraphs, site));
     }
 
-    internal void DiscardValue(Expression expression, bool scopeless)
+    internal void DiscardValue(FlowGraphs flowGraphs, Expression expression, bool scopeless)
     {
-        End(EndedValues.Ending(expression, scopeless));
+        End(EndedValues.Ending(flowGraphs, expression, scopeless));
     }
 
     private void End(IEnumerable<DiscardedEnd> endings)
@@ -327,15 +327,15 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         }
     }
 
-    internal void MarkTupleSelection(LocalVariable target, Expression element)
+    internal void MarkTupleSelection(FlowGraphs flowGraphs, LocalVariable target, Expression element)
     {
         // A mixed selection leaves named owners untouched, even when the new local outlives the selection.
-        var leaves = HeldOperands.ElementLeaves(element).ToList();
-        if(leaves.Exists(leaf => !HeldOperands.IsFreshElement(leaf)))
+        var leaves = HeldOperands.ElementLeaves(flowGraphs, element).ToList();
+        if(leaves.Exists(leaf => !HeldOperands.IsFreshElement(flowGraphs, leaf)))
         {
             foreach(var leaf in leaves)
             {
-                Mark(leaf, target, HeldOperands.IsFreshElement(leaf));
+                Mark(leaf, target, HeldOperands.IsFreshElement(flowGraphs, leaf));
             }
         }
     }

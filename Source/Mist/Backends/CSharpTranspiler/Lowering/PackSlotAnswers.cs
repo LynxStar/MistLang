@@ -25,7 +25,7 @@ internal static class PackSlotAnswers
             {
                 fillers ??= [.. ConformanceAnalyzer.Fillers(type)];
 
-                if(ConformanceAnswers.Method(slot, substitution, fillers, conformance, interner: null, type, closing) is { Member: var answer })
+                if(ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, conformance, interner: null, type, closing) is { Member: var answer })
                 {
                     yield return (slot, answer.SourceDeclaration ?? answer);
                 }

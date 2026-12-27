@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -15,8 +14,6 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class OwnedSlots
 {
-    public static CloneDerivation Clones => FlowGraphs.Shared.Clones;
-
     public static string? OwnedSlot(Expression target)
     {
         return target switch

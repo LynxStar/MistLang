@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -12,7 +13,7 @@ namespace Mist.ProgramAnalysis.Handling;
 /// A member's signature is proved the first time it is asked for, together with those of what it calls. Every proof starts
 /// from nothing and only grows, so members that call one another settle.
 /// </summary>
-internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation clones)
+internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference purity, CloneDerivation clones)
 {
     private readonly Dictionary<object, HandlingSignature> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HashSet<object>> askedBy = new(ReferenceEqualityComparer.Instance);
@@ -40,7 +41,7 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
     public IEnumerable<TypeParameter?> FormattedBy(IMistType argument)
     {
         return PurityJudge.DefinitionOf(argument) is TypeParameter open ? [open]
-            : purity.Formatting.DirectFormatters(argument).Any(formatter => !purity.IsReadonly(formatter)) ? [null] : [];
+            : purity.Formatting.DirectFormatters(flowGraphs.Clones, argument).Any(formatter => !purity.IsReadonly(formatter)) ? [null] : [];
     }
 
     public static object MemberOf(SourceRoot root)
@@ -100,17 +101,17 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
             }
 
             followed[called.Member!] = null;
-            return followed[called.Member!] = new HeldValues([.. ReadonlyInference.Roots(called.Member!)], called.Member!, called.DeclaringType, Changeability, signatureOf, bodyOf);
+            return followed[called.Member!] = new HeldValues(flowGraphs, [.. ReadonlyInference.Roots(called.Member!)], called.Member!, called.DeclaringType, Changeability, signatureOf, bodyOf);
         }
 
-        var values = new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
-        var check = new HandlingCheck(body.Member, body.Roots, values, purity, Changeability, signatureOf, FormattedBy);
+        var values = new HeldValues(flowGraphs, body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
+        var check = new HandlingCheck(flowGraphs, body.Member, body.Roots, values, purity, Changeability, signatureOf, FormattedBy);
         var uses = body.Roots.ToDictionary(root => root, root => check.Of(root).ToList(), ReferenceEqualityComparer.Instance);
         var unseen = check.Unseen;
         var isContextual = values.HasContext || takesContext;
         var inOrder = isContextual || (body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty)
-            ? new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, bodyOf) : null;
-        var ordered = inOrder is null ? null : new HandlingCheck(body.Member, body.Roots, inOrder, purity, Changeability, signatureOf, FormattedBy);
+            ? new HeldValues(flowGraphs, body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, bodyOf) : null;
+        var ordered = inOrder is null ? null : new HandlingCheck(flowGraphs, body.Member, body.Roots, inOrder, purity, Changeability, signatureOf, FormattedBy);
         body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. uses[root].Concat(ordered?.Of(root) ?? []).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
         ImmutableHashSet<Misuse> misuses = [.. ordered?.MisusedByChain() ?? [], .. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
 

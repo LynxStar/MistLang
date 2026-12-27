@@ -39,7 +39,7 @@ public sealed class ManualDropFieldOwnershipTests
         };
         holder.MethodsList.Add(drop);
 
-        var plan = LocalLifetimes.Plan(body, drop, holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, holder);
 
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(resource));
         Assert.False(plan.Covers(staticResource));

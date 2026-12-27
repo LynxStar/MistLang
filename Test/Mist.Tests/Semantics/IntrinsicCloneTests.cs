@@ -81,7 +81,7 @@ public sealed class IntrinsicCloneTests
     {
         var model = Build(statement, out var buildDiagnostics);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         Assert.Empty(Errors(buildDiagnostics.AddRange(findings.ToImmutableArray())));
     }

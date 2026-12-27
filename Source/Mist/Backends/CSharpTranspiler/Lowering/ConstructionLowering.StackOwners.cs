@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -19,7 +18,7 @@ internal static partial class ConstructionLowering
 
     public static bool IsStackOwner(IMistType type)
     {
-        return ReplacementLifetimes.IsStackOwner(type);
+        return ReplacementLifetimes.IsStackOwner(EmissionFlow.Graphs, type);
     }
 
     public static bool TracksStackOwner(IMistType type)

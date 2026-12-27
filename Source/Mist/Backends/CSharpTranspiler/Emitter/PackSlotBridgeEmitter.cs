@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -32,7 +31,7 @@ internal static class PackSlotBridgeEmitter
             foreach(var slot in definition.MethodsList)
             {
                 if(slot.Modifiers.IsStatic
-                    || ConformanceAnswers.Forwarded(slot, substitution, fillers)?.Method is not { } source
+                    || ConformanceAnswers.Forwarded(EmissionFlow.Graphs.Clones, slot, substitution, fillers)?.Method is not { } source
                     || Arguments(slot, substitution, source) is not { } arguments
                     || AbsorbedAbstracts.AnswersExplicitly(type, reached, slot, substitution, source))
                 {

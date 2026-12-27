@@ -56,7 +56,7 @@ public sealed class StandardListRulesTests
     {
         var model = StandardModelProbe.Build(statements, out var binding, Types);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. binding.Concat(findings.ToImmutableArray()).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .Select(diagnostic => diagnostic.Number.Value)];

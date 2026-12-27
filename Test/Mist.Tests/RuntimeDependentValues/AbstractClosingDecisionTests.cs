@@ -1,6 +1,8 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -22,7 +24,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class AbstractClosingDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
     private readonly AbstractType sized;
     private readonly ClassType both;
     private readonly ClassType pair;
@@ -217,11 +219,11 @@ public sealed class AbstractClosingDecisionTests
         var holding = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
         holding.ConstraintsList.Add(new TypeConstraint(both));
 
-        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, both)));
-        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, Implementing("One", 3)));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, answering));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(sized, slots.Literal(1))));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, both)));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, holding)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, Implementing("One", 3)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, answering));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, slots.Closed(sized, slots.Literal(1))));
     }
 
     [Theory]
@@ -243,10 +245,10 @@ public sealed class AbstractClosingDecisionTests
             _ => UnknownType.Instance,
         };
 
-        Assert.Equal([$"ISized<{argument}>", "ISized<1>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(derived, value))));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(derived, slots.Literal(1))));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(middle, value)));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(Default(derived), slots.Closed(derived, value)));
+        Assert.Equal([$"ISized<{argument}>", "ISized<1>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, slots.Closed(derived, value))));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, slots.Closed(derived, slots.Literal(1))));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, slots.Closed(middle, value)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, Default(derived), slots.Closed(derived, value)));
     }
 
     [Fact]
@@ -260,8 +262,8 @@ public sealed class AbstractClosingDecisionTests
         holding.ConstraintsList.Add(new TypeConstraint(derived));
         var optional = slots.Refinements.Built.Interner.GetOrCreateUnionType([derived, slots.Refinements.Built.Type("Void")]);
 
-        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, optional)));
-        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, optional)));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, holding)));
     }
 
     [Fact]
@@ -278,11 +280,11 @@ public sealed class AbstractClosingDecisionTests
         var holding = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
         holding.ConstraintsList.AddRange([new TypeConstraint(firstBranch), new TypeConstraint(firstClosing)]);
 
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, holding));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, holding));
         holding.ConstraintsList.Add(new TypeConstraint(secondBranch));
-        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, holding)));
         holding.ConstraintsList.Add(new TypeConstraint(thirdBranch));
-        Assert.Equal(["ISized<1>", "ISized<2>", "ISized<3>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+        Assert.Equal(["ISized<1>", "ISized<2>", "ISized<3>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, holding)));
     }
 
     [Fact]
@@ -296,13 +298,13 @@ public sealed class AbstractClosingDecisionTests
         var holding = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
         holding.ConstraintsList.AddRange([new TypeConstraint(firstClass), new TypeConstraint(secondBranch)]);
 
-        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, holding)));
 
         secondBranch.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(3)));
-        Assert.Equal(["ISized<1>", "ISized<2>", "ISized<3>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+        Assert.Equal(["ISized<1>", "ISized<2>", "ISized<3>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, holding)));
 
         firstClass.MethodsList.Add(Size(firstClass));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, holding));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, holding));
     }
 
     [Fact]
@@ -316,9 +318,9 @@ public sealed class AbstractClosingDecisionTests
         var derived = new AbstractType("IDerived", "Probe", new Scope(null), null, null);
         derived.BaseAbstractTypes.AddRange([left, right, slots.Closed(sized, slots.Literal(1))]);
 
-        Assert.Null(AbstractClosingCalls.Judge(size, derived));
+        Assert.Null(AbstractClosingCalls.Judge(CloneDerivation.Empty, size, derived));
         right.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
-        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(size, derived));
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(CloneDerivation.Empty, size, derived));
         Assert.Equal(["ISized<1>", "ISized<2>"], Closings(ambiguity.Closings));
     }
 
@@ -336,7 +338,7 @@ public sealed class AbstractClosingDecisionTests
             slots.Closed(sized, new UnknownValueType(slots.Int)),
         ]);
 
-        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(size, derived));
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(CloneDerivation.Empty, size, derived));
         Assert.Equal(["ISized<Low>", "ISized<High>"], Closings(ambiguity.Closings.Take(2)));
         var unknown = Assert.Single(ambiguity.Closings.Skip(2));
         _ = Assert.IsType<UnknownValueType>(Assert.Single(unknown.TypeArguments));
@@ -356,11 +358,11 @@ public sealed class AbstractClosingDecisionTests
         var derived = new AbstractType("IDerived", "Probe", new Scope(null), null, null);
         derived.BaseAbstractTypes.AddRange([left, right, slots.Closed(sized, slots.Literal(1))]);
 
-        Assert.Null(AbstractClosingCalls.Judge(size, derived));
-        Assert.Null(AbstractClosingCalls.Judge(answer, derived));
+        Assert.Null(AbstractClosingCalls.Judge(CloneDerivation.Empty, size, derived));
+        Assert.Null(AbstractClosingCalls.Judge(CloneDerivation.Empty, answer, derived));
 
         derived.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(3)));
-        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(size, derived));
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(CloneDerivation.Empty, size, derived));
         Assert.Equal(["ISized<1>", "ISized<2>", "ISized<3>"], Closings(ambiguity.Closings));
     }
 
@@ -379,7 +381,7 @@ public sealed class AbstractClosingDecisionTests
         var derived = new AbstractType("IDerived", "Probe", new Scope(null), null, null);
         derived.BaseAbstractTypes.AddRange([left, right]);
 
-        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(size, derived));
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(CloneDerivation.Empty, size, derived));
         Assert.Equal(["ISized<1>", "ISized<2>"], Closings(ambiguity.Closings));
     }
 
@@ -396,17 +398,17 @@ public sealed class AbstractClosingDecisionTests
         derived.BaseAbstractTypes.AddRange([left, secondClosing]);
         var overload = Generic(left, "Size", 1);
 
-        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(leftAnswer, derived));
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(CloneDerivation.Empty, leftAnswer, derived));
 
         Assert.Same(sized, ambiguity.Definition);
         Assert.Equal(["ISized<1>", "ISized<2>"], Closings(ambiguity.Closings));
-        Assert.Null(AbstractClosingCalls.Judge(overload, derived));
+        Assert.Null(AbstractClosingCalls.Judge(CloneDerivation.Empty, overload, derived));
         derived.BaseAbstractTypes[1] = firstClosing;
-        Assert.Null(AbstractClosingCalls.Judge(leftAnswer, derived));
+        Assert.Null(AbstractClosingCalls.Judge(CloneDerivation.Empty, leftAnswer, derived));
 
         derived.BaseAbstractTypes[1] = secondClosing;
-        Assert.Null(AbstractClosingCalls.Judge(Default(derived), derived));
-        Assert.Null(AbstractClosingCalls.Judge(leftAnswer, derived));
+        Assert.Null(AbstractClosingCalls.Judge(CloneDerivation.Empty, Default(derived), derived));
+        Assert.Null(AbstractClosingCalls.Judge(CloneDerivation.Empty, leftAnswer, derived));
     }
 
     [Fact]
@@ -422,7 +424,7 @@ public sealed class AbstractClosingDecisionTests
         var derived = new AbstractType("IBoth", "Probe", new Scope(null), null, null);
         derived.BaseAbstractTypes.AddRange([slots.Closed(branch, slots.Int), slots.Closed(branch, slots.Refinements.Built.Type("String"))]);
 
-        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(answer, derived));
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(CloneDerivation.Empty, answer, derived));
 
         Assert.Same(sized, ambiguity.Definition);
         Assert.Equal(["ISized<1, int>", "ISized<1, string>"], Closings(ambiguity.Closings));
@@ -445,12 +447,12 @@ public sealed class AbstractClosingDecisionTests
         typeRouted.BaseAbstractTypes.Add(told);
         typeRouted.BaseAbstractTypes.Add(plain);
 
-        Assert.Equal(["ISized<2>", "ITold"], Closings(AbstractDefaultCallAnalyzer.Rivals(size, rivalled)));
-        Assert.Equal(["ITold", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Rivals(tell, rivalled)));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(size, Implementing("Alone", 2)));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(tell, answering));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(plainSize, typeRouted));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, rivalled));
+        Assert.Equal(["ISized<2>", "ITold"], Closings(AbstractDefaultCallAnalyzer.Rivals(CloneDerivation.Empty, size, rivalled)));
+        Assert.Equal(["ITold", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Rivals(CloneDerivation.Empty, tell, rivalled)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(CloneDerivation.Empty, size, Implementing("Alone", 2)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(CloneDerivation.Empty, tell, answering));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(CloneDerivation.Empty, plainSize, typeRouted));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, size, rivalled));
     }
 
     [Fact]
@@ -466,9 +468,9 @@ public sealed class AbstractClosingDecisionTests
         var widened = Implementing("Widened", 2);
         widened.BaseAbstractTypes.Insert(0, wide);
 
-        Assert.Equal(["ISized<2>", "ITold"], Closings(AbstractDefaultCallAnalyzer.Rivals(picked, rivalled)));
-        Assert.Equal(["ITold", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Rivals(tell, rivalled)));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(picked, widened));
+        Assert.Equal(["ISized<2>", "ITold"], Closings(AbstractDefaultCallAnalyzer.Rivals(CloneDerivation.Empty, picked, rivalled)));
+        Assert.Equal(["ITold", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Rivals(CloneDerivation.Empty, tell, rivalled)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(CloneDerivation.Empty, picked, widened));
     }
 
     private Method Generic(MemberType owner, string name, int arity)

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -14,9 +15,9 @@ internal readonly record struct ReadonlyCall(MistDiagnostic Diagnostic, string M
 
 internal readonly record struct HeldReceiver(string Description, bool ByConstraint = false)
 {
-    public bool Admits(object? member)
+    public bool Admits(FlowGraphs flowGraphs, object? member)
     {
-        return ByConstraint && !ValueWrites.By(member);
+        return ByConstraint && !ValueWrites.By(flowGraphs, member);
     }
 }
 
@@ -42,13 +43,13 @@ internal static partial class ReadonlyLocalReceivers
             : null;
     }
 
-    public static ReadonlyCall? MutableCall(
+    public static ReadonlyCall? MutableCall(FlowGraphs flowGraphs,
         Expression expression, Func<Method, bool> isReadonly, bool includeDirectParameters = false, CloneDerivation? clones = null,
         Func<Expression, string?>? describe = null)
     {
         var (method, receiver) = CallOf(expression);
         var throughMember = method is not null || (receiver is not null && Operands.Unwrapped(receiver) is not LocalReferenceExpression);
-        return MutableMember(receiver, method, method => KeepsReceiver(receiver, method, isReadonly), method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones, describe: describe);
+        return MutableMember(flowGraphs, receiver, method, method => KeepsReceiver(receiver, method, isReadonly), method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones, describe: describe);
     }
 
     /// <summary>
@@ -81,7 +82,7 @@ internal static partial class ReadonlyLocalReceivers
         };
     }
 
-    public static ReadonlyCall? MutableGetter(
+    public static ReadonlyCall? MutableGetter(FlowGraphs flowGraphs,
         Expression expression, AccessDirection direction, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly,
         bool includeDirectParameters = false, CloneDerivation? clones = null, Func<Expression, string?>? describe = null)
     {
@@ -91,37 +92,37 @@ internal static partial class ReadonlyLocalReceivers
         }
 
         var receiver = ReadonlyReceiverPath.ReceiverOf(expression);
-        if(HeldBy(receiver, expression, includeDirectParameters, clones, describe: describe) is not { } held)
+        if(HeldBy(flowGraphs, receiver, expression, includeDirectParameters, clones, describe: describe) is not { } held)
         {
             return null;
         }
 
         return expression switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { Getter: not null } property } } when !propertyIsReadonly(property) && !held.Admits(property)
+            MemberAccessExpression { Member: PropertyResult { Property: { Getter: not null } property } } when !propertyIsReadonly(property) && !held.Admits(flowGraphs, property)
                 => new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, property.Name, held.Description),
-            ExtensionPropertyAccessExpression { Property: { Getter: not null } property } when !propertyIsReadonly(property) && !held.Admits(property)
+            ExtensionPropertyAccessExpression { Property: { Getter: not null } property } when !propertyIsReadonly(property) && !held.Admits(flowGraphs, property)
                 => new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, property.Name, held.Description),
-            IndexExpression index => ReadIndex(held, index, propertyIsReadonly, indexerIsReadonly),
+            IndexExpression index => ReadIndex(flowGraphs, held, index, propertyIsReadonly, indexerIsReadonly),
             _ => null,
         };
     }
 
-    private static ReadonlyCall? ReadIndex(
+    private static ReadonlyCall? ReadIndex(FlowGraphs flowGraphs,
         HeldReceiver held, IndexExpression index, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
     {
         var count = index.FromEnd?.Count ?? index.Slice?.Count;
-        var name = count is not null && !propertyIsReadonly(count) && !held.Admits(count) ? count.Name
-            : index.Indexer is { Getter: not null } indexer && !indexerIsReadonly(indexer) && !held.Admits(indexer) ? "this[]" : null;
+        var name = count is not null && !propertyIsReadonly(count) && !held.Admits(flowGraphs, count) ? count.Name
+            : index.Indexer is { Getter: not null } indexer && !indexerIsReadonly(indexer) && !held.Admits(flowGraphs, indexer) ? "this[]" : null;
         return name is null ? null : new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, held.Description);
     }
 
-    private static ReadonlyCall? MutableMember<T>(
+    private static ReadonlyCall? MutableMember<T>(FlowGraphs flowGraphs,
         Expression? receiver, T? member, Func<T, bool> isReadonly, string name, Expression? access = null, bool includeDirectParameters = false,
         CloneDerivation? clones = null, bool includeConstrained = true, Func<Expression, string?>? describe = null)
         where T : class
     {
-        if(HeldBy(receiver, access, includeDirectParameters, clones, includeConstrained, describe) is not { } held || (member is not null && isReadonly(member)) || held.Admits(member))
+        if(HeldBy(flowGraphs, receiver, access, includeDirectParameters, clones, includeConstrained, describe) is not { } held || (member is not null && isReadonly(member)) || held.Admits(flowGraphs, member))
         {
             return null;
         }
@@ -129,7 +130,7 @@ internal static partial class ReadonlyLocalReceivers
         return new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, held.Description);
     }
 
-    private static HeldReceiver? HeldBy(
+    private static HeldReceiver? HeldBy(FlowGraphs flowGraphs,
         Expression? receiver, Expression? access = null, bool includeDirectParameters = false, CloneDerivation? clones = null, bool includeConstrained = true,
         Func<Expression, string?>? describe = null)
     {
@@ -159,7 +160,7 @@ internal static partial class ReadonlyLocalReceivers
             includeConstrained &= !leased;
         }
 
-        return includeDirectParameters && includeConstrained && ReadonlyConstrainedReceivers.ParameterOf(receiver) is { } parameter
+        return includeDirectParameters && includeConstrained && ReadonlyConstrainedReceivers.ParameterOf(flowGraphs, receiver) is { } parameter
             ? new HeldReceiver(ReadonlyConstrainedReceivers.Describe(parameter), ByConstraint: true)
             : null;
     }

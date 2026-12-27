@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -60,7 +59,7 @@ internal static partial class ConstructionLowering
 
     public static bool Tracks(IMistType type)
     {
-        return ReplacementLifetimes.TracksConstruction(type);
+        return ReplacementLifetimes.TracksConstruction(EmissionFlow.Graphs, type);
     }
 
     public static bool Carries(IMistType type)
@@ -353,7 +352,7 @@ internal static partial class ConstructionLowering
             && (method.DeclaringType is ConcreteType { IsSupplied: false, Assembly.HasMistSource: true }
                 || TracksLocalFunction(method))
             && (!AsyncPromotion.EmitsAsync(method) || method.ParametersList.All(parameter => RefParameter(parameter) is null))
-            && !NativeSlotFills.Fills(method)
+            && !EmissionNativeSlots.Fills(method)
             && !AsyncStructReceiver.NeedsCell(method)
             && (TracksReceiver(method) || TracksReturn(method) || TracksRefReturn(method) || TracksParameters(method));
     }

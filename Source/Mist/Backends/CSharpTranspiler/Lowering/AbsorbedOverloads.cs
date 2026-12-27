@@ -27,7 +27,7 @@ internal static class AbsorbedOverloads
             {
                 rechosen.UnionWith(SourceBodies.OfMembers(type).SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root))
                     .Select(CalledOnSelf).OfType<Method>().Where(method => method.DeclaringType is StructType && IsOverload(method)
-                        && nearer.Exists(rival => Rivals(rival, method)) && !NativeSlotFills.Fills(method)));
+                        && nearer.Exists(rival => Rivals(rival, method)) && !EmissionNativeSlots.Fills(method)));
             }
 
             nearer.AddRange(type.MethodsList.Where(IsOverload).Concat(ReferenceEquals(type, derived) ? PublicDefaults(derived) : [])

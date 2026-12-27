@@ -40,7 +40,7 @@ internal sealed partial class RefinementAnalyzer
             NestedEntries? nestedEntries = null;
             if(needsReplay)
             {
-                var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
+                var flow = new FactFlow(context.Graphs, holders, lifted, effects, graph, alternativeCap);
                 var solution = flow.Solve(graph, entry, parameters ?? []);
 
                 // A hoisted call can need the verdict of a signature written later in this graph.

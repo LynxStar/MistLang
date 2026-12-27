@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -189,7 +190,7 @@ public sealed class OriginsEscapeTests
 
     private Origins Survey(params Statement[] statements)
     {
-        return new Origins(HandBuiltModel.Block(statements), null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, box));
+        return new Origins(new FlowGraphs(), HandBuiltModel.Block(statements), null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, box));
     }
 
     private Method Static(string name, Parameter parameter)

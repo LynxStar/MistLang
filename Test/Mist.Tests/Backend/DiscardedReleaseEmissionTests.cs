@@ -39,7 +39,7 @@ public sealed class DiscardedReleaseEmissionTests
         };
         var replace = new ReplaceExpression(HandBuiltModel.Node(), target, Fresh(type), type);
         var statement = Run(replace);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndAtStatement(replace);
         using var active = LifetimeLowering.Enter(plan);
         LifetimeLowering.Reset();
@@ -145,7 +145,7 @@ public sealed class DiscardedReleaseEmissionTests
     public void APlanMarkedFreshValueEndsThroughTheSameRelease(string shape, string lead)
     {
         Expression value = shape == "call" ? f.Call(f.Make) : f.New(3);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndAtStatement(value);
         using var active = LifetimeLowering.Enter(plan);
         LifetimeLowering.Reset();
@@ -162,7 +162,7 @@ public sealed class DiscardedReleaseEmissionTests
     {
         var first = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(1), f.Token);
         var second = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(2), f.Token);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndAtStatement(first);
         plan.EndAtStatement(second);
         using var active = LifetimeLowering.Enter(plan);
@@ -178,7 +178,7 @@ public sealed class DiscardedReleaseEmissionTests
     public void ANestedSwitchRunAsAStatementEndsEachArmAsAStatement()
     {
         var arms = new[] { f.New(1), f.New(2), f.New(3) };
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         foreach(var arm in arms)
         {
             plan.EndAtStatement(arm);
@@ -199,7 +199,7 @@ public sealed class DiscardedReleaseEmissionTests
     {
         var maybe = Ref(f.Local("maybe", f.Optional(owned ? f.Token : f.Int32)));
         Expression right = owned ? f.New(2) : HandBuiltModel.Literal(f.Int32, 3);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         if(owned)
         {
             plan.EndAtStatement(right);
@@ -225,7 +225,7 @@ public sealed class DiscardedReleaseEmissionTests
         var maybe = f.Call(new Method("Maybe", optional, [], modifiers) { DeclaringType = f.Sink });
         var fallback = f.Call(new Method("Fallback", payload, [], modifiers) { DeclaringType = f.Sink });
         var choice = new CoalesceExpression(HandBuiltModel.Node(), maybe, fallback, payload);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndAtStatement(choice);
         using var active = LifetimeLowering.Enter(plan);
 
@@ -258,7 +258,7 @@ public sealed class DiscardedReleaseEmissionTests
         var fallback = Ref(f.Local("fallback", payload));
         var left = new CoalesceExpression(HandBuiltModel.Node(), named, maybe, optional);
         var choice = new CoalesceExpression(HandBuiltModel.Node(), left, fallback, payload);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndWhenSelected(maybe);
         using var active = LifetimeLowering.Enter(plan);
 
@@ -294,7 +294,7 @@ public sealed class DiscardedReleaseEmissionTests
     [Fact]
     public void ADiscardedSwitchOfValuesRunsItsArmsAsStatements()
     {
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = Emitted(HandBuiltModel.Block(Run(f.Selected("switch", f.Call(f.Risky), f.Call(f.Risky)))));
 
@@ -322,7 +322,7 @@ public sealed class DiscardedReleaseEmissionTests
     {
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(1), f.Token);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], replace, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Void));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.EndAtStatement(replace);
         using var active = LifetimeLowering.Enter(plan);
 
@@ -335,7 +335,7 @@ public sealed class DiscardedReleaseEmissionTests
     public void ADiscardedReplaceOfATaskIsAwaitedNotWaitedOn()
     {
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("pending", f.Task)), Fresh(f.Task), f.Task);
-        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = Emitted(HandBuiltModel.Block(Run(replace)));
 

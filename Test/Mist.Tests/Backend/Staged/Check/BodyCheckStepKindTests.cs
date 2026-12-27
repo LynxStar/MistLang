@@ -53,7 +53,7 @@ public sealed class BodyCheckStepKindTests
 
     private static LifetimePlan Owing(params LocalDeclarationStatement[] declarations)
     {
-        var plan = new LifetimePlan(declarations.ToDictionary(declaration => declaration.Local));
+        var plan = new LifetimePlan(new FlowGraphs(), declarations.ToDictionary(declaration => declaration.Local));
         foreach(var declaration in declarations)
         {
             plan.Owe(declaration.Local);

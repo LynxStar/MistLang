@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -74,8 +73,8 @@ internal static class DefaultMemberDuplication
             .Where(method => method is { Body: not null, Modifiers.IsStatic: false }
                 && (ErasedAnswers.TakeOver(type, method, reached.Substitution)
                     || copies.Exists(entry => ErasedAnswers.Takes(method, reached.Substitution, entry.Method, Closing(type, entry))))
-                && QualifiedAnswers.At(type, reached.Type, method) is { Mapping: null, Qualified: false }
-                && ConformanceAnswers.Method(method, reached.Substitution, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type) is null)
+                && QualifiedAnswers.At(EmissionFlow.Graphs.Clones, type, reached.Type, method) is { Mapping: null, Qualified: false }
+                && ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, method, reached.Substitution, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type) is null)
             .Select(method => new RestatedDefault(method, reached.Path, reached.Type, Explicit: true)));
     }
 
@@ -110,7 +109,7 @@ internal static class DefaultMemberDuplication
 
         bool boxed(Method method, IMistType closing)
         {
-            return isRefStruct && RefStructDefaults.Boxed(type, closing, method) is not null;
+            return isRefStruct && RefStructDefaults.Boxed(EmissionFlow.Graphs.Clones, type, closing, method) is not null;
         }
 
         foreach(var ((closing, abstractType, written, path), throughWith) in reached)
@@ -226,10 +225,10 @@ internal static class DefaultMemberDuplication
 
                 // A cast to the closing would box a struct and lose mutations of its receiver.
                 var selectedClosing = type is StructType ? closing : null;
-                if(split || (throughWith && !reimplements(method, closing)) || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
+                if(split || (throughWith && !reimplements(method, closing)) || DefaultSlots.CompetingClosings(EmissionFlow.Graphs.Clones, type, method, selectedClosing).Count > 1)
                 {
                     if(type is StructType && !throughWith && (isRefStruct || takenOver || HidesObjectMember(method, substitution)
-                            || (!DefaultSlots.IsDecidedByConstraints(type, method, closing) && ReceiverDefaults.RunOn(type, method, closing)))
+                            || (!DefaultSlots.IsDecidedByConstraints(EmissionFlow.Graphs.Clones, type, method, closing) && ReceiverDefaults.RunOn(type, method, closing)))
                         && !QualifiedAnswers.AnsweredByWith(type, closing))
                     {
                         restated.Add(new RestatedDefault(method, path, closing,
@@ -241,7 +240,7 @@ internal static class DefaultMemberDuplication
                     if(selectedClosing is not null && !throughWith)
                     {
                         var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
-                        if(!DefaultSlots.IsDecidedByConstraints(type, method, closing))
+                        if(!DefaultSlots.IsDecidedByConstraints(EmissionFlow.Graphs.Clones, type, method, closing))
                         {
                             tied.Add(new RestatedDefault(method, path, closing, NeedsAsyncStorage: needsStorage));
                         }
@@ -265,7 +264,7 @@ internal static class DefaultMemberDuplication
                             !each.Default.RoutedClosing && !AbstractDispatch.Dispatched(each.Default.Method)
                             && !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
-                            && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null));
+                            && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, method, each.Default.Method, substitution, each.Substitution, interner: null));
                         if(inheritedConflict || takenOver || (type is ClassType && SlotOptionals.Closes(method)) || (split && reimplements(method, closing)) || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
@@ -314,7 +313,7 @@ internal static class DefaultMemberDuplication
                     }
                 }
                 else if(!inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
-                        && ConformanceAnswers.FillsSlot(type, filler.Method!, fillers)))
+                        && ConformanceAnswers.FillsSlot(EmissionFlow.Graphs.Clones, type, filler.Method!, fillers)))
                 {
                     restated.Add(new RestatedDefault(method, path, closing));
                 }
@@ -468,19 +467,19 @@ internal static class DefaultMemberDuplication
     private static bool AnsweredByMember(
         ConcreteType type, IMistType closing, Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
-        return AnsweredPlainly(type, slot, substitution, fillers) || QualifiedAnswers.Method(type, closing, slot, substitution, interner: null) is not null;
+        return AnsweredPlainly(type, slot, substitution, fillers) || QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, type, closing, slot, substitution, interner: null) is not null;
     }
 
     private static bool AnsweredPlainly(ConcreteType type, Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
-        return ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
+        return ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
             && !ReferenceEquals(answer.SourceDeclaration ?? answer, slot);
     }
 
     private static bool AnsweredByMapping(IEnumerable<MemberMapping> mappings, IMistType closing, Method slot, TypeSubstitution substitution)
     {
         return mappings.OfType<MethodMapping>().Any(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(mapping.Declarer, closing)
-            && SlotSignatures.Answers(slot, mapping.Target, substitution, TypeSubstitution.Empty, interner: null));
+            && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, slot, mapping.Target, substitution, TypeSubstitution.Empty, interner: null));
     }
 
     private static bool CallsOnSelf(object node, Method slot, TypeSubstitution chain, IMistType closing)
@@ -627,14 +626,14 @@ internal static class DefaultMemberDuplication
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
 
-        return ConversionClassifier.ClosingsOf(type, abstractType).Any(closing => ConformanceAnswers.Method(
+        return ConversionClassifier.ClosingsOf(type, abstractType).Any(closing => ConformanceAnswers.Method(EmissionFlow.Graphs.Clones,
             method, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, type)?.Member is { } answer
             && !ReferenceEquals(answer.SourceDeclaration ?? answer, method));
     }
 
     private static bool Contested(ConcreteType type, Method method)
     {
-        return AbstractDefaultCallAnalyzer.Ambiguous(method, type).Count > 0 || AbstractDefaultCallAnalyzer.Rivals(method, type).Count > 0;
+        return AbstractDefaultCallAnalyzer.Ambiguous(EmissionFlow.Graphs.Clones, method, type).Count > 0 || AbstractDefaultCallAnalyzer.Rivals(EmissionFlow.Graphs.Clones, method, type).Count > 0;
     }
 
     private static bool Releases(Method method, IReadOnlyList<ConstructedType> path)

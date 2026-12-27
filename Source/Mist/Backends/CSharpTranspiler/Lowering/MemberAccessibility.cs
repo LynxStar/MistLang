@@ -68,7 +68,7 @@ internal static class MemberAccessibility
 
     private static bool IsReached(Accessibility access, object member)
     {
-        return access is Accessibility.Private or Accessibility.Protected && CopyReach.Crosses(member) && !NativeSlotFills.Fills(member);
+        return access is Accessibility.Private or Accessibility.Protected && CopyReach.Crosses(member) && !EmissionNativeSlots.Fills(member);
     }
 
     private static MemberType? Emitted(MemberType? declaring, ConcreteType conformer)
@@ -79,7 +79,7 @@ internal static class MemberAccessibility
     private static bool IsConfined(Accessibility access, MemberType? owner, object member)
     {
         if(owner is null || access is not (Accessibility.Public or Accessibility.Protected)
-            || (access == Accessibility.Public && !IsWithinProtected(owner)) || NativeSlotFills.Fills(member))
+            || (access == Accessibility.Public && !IsWithinProtected(owner)) || EmissionNativeSlots.Fills(member))
         {
             return false;
         }

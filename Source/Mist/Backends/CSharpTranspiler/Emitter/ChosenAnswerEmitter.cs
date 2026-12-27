@@ -50,7 +50,7 @@ internal static class ChosenAnswerEmitter
             {
                 if(slot.Modifiers.IsStatic || explicitDispatchers.Any(dispatch => ReferenceEquals(dispatch.Slot, slot))
                     || SlotBridgeEmitter.Owns(type, reached, slot, substitution) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
-                    || ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type, reached) is not { Member: { ImplementedClosing: null } member } answer
+                    || ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings: null, interner: null, type, reached) is not { Member: { ImplementedClosing: null } member } answer
                     || ConformanceAnswers.Mapped(type, reached, slot, substitution, member, interner: null) is not null
                     || CSharpChooses(type, chain, slot, answer))
                 {

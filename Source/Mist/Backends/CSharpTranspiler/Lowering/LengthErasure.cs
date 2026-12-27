@@ -1,4 +1,5 @@
 using System.Globalization;
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -34,7 +35,7 @@ internal static class LengthErasure
 
         var element = emit(constructed.TypeArguments[0]);
 
-        return ClrSpelling.Spelling(constructed.Definition) is { } clrName
+        return ClrSpelling.Spelling(constructed.Definition, TypeNames.Of) is { } clrName
             ? $"{clrName}<{element}>"
             : $"{element}[]"
             ;

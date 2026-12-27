@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
@@ -28,11 +29,11 @@ internal sealed class ConstructorSignatures(IReadOnlyDictionary<object, Construc
         return signatures.TryGetValue(DeclarationOf(constructor), out var signature) ? signature : null;
     }
 
-    public static ConstructorSignatures Publish(
+    public static ConstructorSignatures Publish(FlowGraphs flowGraphs,
         IReadOnlyList<MistType> types, IEnumerable<object> roots, CloneDerivation? clones = null,
         TypeInterner? interner = null, IReadOnlyList<ExtensionBlock>? extensions = null)
     {
-        var inference = new PurityInference(new AnalysisScope(types, [], extensions ?? [], []), interner ?? new(), clones,
+        var inference = new PurityInference(flowGraphs, new AnalysisScope(types, [], extensions ?? [], []), interner ?? new(), clones,
             constructorDeclarations: Declarations(types, roots));
         return inference.PublishConstructors();
     }

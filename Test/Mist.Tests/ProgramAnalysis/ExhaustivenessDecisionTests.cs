@@ -118,7 +118,7 @@ public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
         var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
         var findings = new DiagnosticBag();
 
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. findings.ToImmutableArray().Where(d => d.Number.Value == NotExhaustive)];
     }

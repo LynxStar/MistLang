@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -26,7 +27,7 @@ public sealed class OwnedFieldCloneEffectTests
         var (caller, clone) = Copy(tuple, pureClone, new MemberModifiers { IsPure = true });
         var body = caller.Body!;
         var findings = PurityJudge.Judge(body, ScopeKind.Pure, ScopeDescription.Of(ScopeKind.Pure, caller),
-            new Origins(body, caller, ScopeKind.Pure), member => ReferenceEquals(member, clone) ? Promise.Declared(clone.Modifiers) : Promise.None);
+            new Origins(new FlowGraphs(), body, caller, ScopeKind.Pure), member => ReferenceEquals(member, clone) ? Promise.Declared(clone.Modifiers) : Promise.None);
 
         if(pureClone)
         {
@@ -65,9 +66,9 @@ public sealed class OwnedFieldCloneEffectTests
     public void ReadonlyInferenceFollowsTheOwnedSlotClone(bool pureClone)
     {
         var (caller, clone) = Copy(tuple: true, pureClone, default);
-        var constructors = ConstructorSignatures.Publish([clone.DeclaringType!], []);
+        var constructors = ConstructorSignatures.Publish(new FlowGraphs(), [clone.DeclaringType!], []);
 
-        Assert.Equal(pureClone, new ReadonlyInference(constructors: constructors).IsReadonly(caller));
+        Assert.Equal(pureClone, new ReadonlyInference(new FlowGraphs(), constructors: constructors).IsReadonly(caller));
     }
 
     private (Method Caller, Method Clone) Copy(bool tuple, bool pureClone, MemberModifiers modifiers)

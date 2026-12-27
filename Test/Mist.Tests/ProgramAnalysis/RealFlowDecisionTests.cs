@@ -342,7 +342,7 @@ public sealed class RealFlowDecisionTests
         var nodes = BodyWalker.DescendantsAndSelf(Assert.IsType<Block>(declaring.MethodsList.Single(method => method.Name == "Check").Body));
         Assert.DoesNotContain(nodes.OfType<Expression>(), expression => expression.Type is ErrorType);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         if(castDiagnostic is null)
         {

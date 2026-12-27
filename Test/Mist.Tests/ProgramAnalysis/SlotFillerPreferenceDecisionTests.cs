@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -98,8 +99,8 @@ public sealed class SlotFillerPreferenceDecisionTests
         var fillers = ConformanceAnalyzer.Fillers(tail).ToList();
 
         var expected = own ? declared : inherited;
-        Assert.Same(expected, ConformanceAnswers.Method(slot, TypeSubstitution.Empty, fillers, mappings: null, fragment.Built.Interner)?.Member);
-        Assert.Same(expected, ConformanceAnswers.Forwarded(slot, TypeSubstitution.Empty, fillers)?.Method);
+        Assert.Same(expected, ConformanceAnswers.Method(CloneDerivation.Empty, slot, TypeSubstitution.Empty, fillers, mappings: null, fragment.Built.Interner)?.Member);
+        Assert.Same(expected, ConformanceAnswers.Forwarded(CloneDerivation.Empty, slot, TypeSubstitution.Empty, fillers)?.Method);
 
         Method declare(MemberType owner, AbstractType? bound)
         {
@@ -126,7 +127,7 @@ public sealed class SlotFillerPreferenceDecisionTests
         leaf.BaseAbstractTypes.Add(new ConstructedType(contract, [sameClosing ? integer : text]));
         var (slot, inherited, own) = (declare(contract, true), declare(root, true), declare(leaf, false));
 
-        var answer = ConformanceAnswers.Method(
+        var answer = ConformanceAnswers.Method(CloneDerivation.Empty,
             slot, TypeSubstitution.ForParameters([u], [integer]), ConformanceAnalyzer.Fillers(leaf).ToList(), mappings: null, fragment.Built.Interner);
 
         Assert.Same(sameClosing ? own : inherited, answer?.Member);
@@ -158,7 +159,7 @@ public sealed class SlotFillerPreferenceDecisionTests
         _ = hasInherited ? declare(root, first) : null;
         _ = declare(leaf, strengthened ? second : null);
 
-        var answer = QualifiedAnswers.Method(leaf, contract, slot, TypeSubstitution.Empty, fragment.Built.Interner);
+        var answer = QualifiedAnswers.Method(CloneDerivation.Empty, leaf, contract, slot, TypeSubstitution.Empty, fragment.Built.Interner);
 
         Assert.Same(kept ? qualified : null, answer);
 

@@ -11,20 +11,12 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-// A compile holds its bodies' graphs and the ownership check's results strongly under one weak entry
-// for its model, ambient on the thread while analysis or emission runs so that a consumer handed only a body reaches them. A
-// weak entry per body is a handle every collection visits, so only a body outside any compile gets one. Outside a compile
-// nothing says which program a check was of, so it is made again on each ask and never kept.
-internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build = null)
+internal sealed class FlowGraphs(
+    ProgramModelClass? model = null,
+    Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build = null,
+    bool weakRoots = false)
 {
-    private static readonly ConditionalWeakTable<ProgramModelClass, FlowGraphs> Compiles = new();
-
-    private static readonly FlowGraphs Unowned = new() { Loose = new() };
-
-    private static readonly CloneDerivation NoClones = new([]);
-
-    [ThreadStatic]
-    private static FlowGraphs? entered;
+    private readonly ConditionalWeakTable<object, Body>? loose = weakRoots ? new() : null;
 
     private readonly ConcurrentDictionary<object, Body> held = new(ReferenceEqualityComparer.Instance);
 
@@ -44,43 +36,28 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private int making;
 
-    private ConditionalWeakTable<object, Body>? Loose { get; init; }
+    public IEnumerable<SourceRoot> Bodies => model is null ? [] : SourceBodies.Of(model);
 
-    private ProgramModelClass? Model { get; init; }
+    public HandoverJudgments Handovers => model is null ? new HandoverJudgments() : LazyInitializer.EnsureInitialized(ref field, () => new HandoverJudgments());
 
-    public static FlowGraphs Shared => entered ?? Unowned;
+    public CloneDerivation Clones => model?.Clones ?? CloneDerivation.Empty;
 
-    public IEnumerable<SourceRoot> Bodies => Model is null ? [] : SourceBodies.Of(Model);
-
-    public HandoverJudgments Handovers => Model is null ? new HandoverJudgments() : LazyInitializer.EnsureInitialized(ref field, () => new HandoverJudgments());
-
-    public CloneDerivation Clones => Model?.Clones ?? NoClones;
+    public LocalTiers Tiers => Check()?.Locals ?? LocalTiers.Declared;
 
     public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
-    public InstanceArrays InstanceArrays => LazyInitializer.EnsureInitialized(ref field, () => new InstanceArrays(Bodies, Model is null ? [] : SourceTypes.Of(Model)));
+    public InstanceArrays InstanceArrays => LazyInitializer.EnsureInitialized(ref field, () => new InstanceArrays(Bodies, model is null ? [] : SourceTypes.Of(model)));
 
     public bool MayBeTask(Parameter parameter)
     {
-        return Model is null || LazyInitializer.EnsureInitialized(ref taskElements, () => new TaskElements(Bodies)).MayBeTask(parameter);
+        return model is null || LazyInitializer.EnsureInitialized(ref taskElements, () => new TaskElements(Bodies)).MayBeTask(parameter);
     }
 
-    public void PublishConstructors(ProgramModelClass model, IReadOnlyList<MistType>? types = null, IEnumerable<object>? roots = null)
+    public void PublishConstructors(IReadOnlyList<MistType>? types = null, IEnumerable<object>? roots = null)
     {
+        var program = model ?? throw new InvalidOperationException("Publishing constructor signatures requires a program.");
         _ = LazyInitializer.EnsureInitialized(ref constructors, () =>
-            ConstructorSignatures.Publish(types ?? [.. SourceTypes.Of(model)], roots ?? SourceBodies.Of(model).Select(body => body.Root),
-                model.Clones, model.TypeInterner, [.. SourceTypes.ExtensionsOf(model)]));
-    }
-
-    public static IDisposable Enter(ProgramModelClass model)
-    {
-        return Enter(Compiles.GetValue(model, static compiled => new FlowGraphs { Model = compiled }));
-    }
-
-    public static IDisposable Enter(FlowGraphs graphs)
-    {
-        var scope = new Scope(entered);
-        entered = graphs;
-        return scope;
+            ConstructorSignatures.Publish(this, types ?? [.. SourceTypes.Of(program)], roots ?? SourceBodies.Of(program).Select(body => body.Root),
+                program.Clones, program.TypeInterner, [.. SourceTypes.ExtensionsOf(program)]));
     }
 
     public FlowGraph GraphOf(object root)
@@ -90,17 +67,19 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public OriginSurvey SurveyOf(object root, bool isClosure)
     {
-        return Model is null ? new OriginSurvey(root, isClosure) : ReadingsOf(root).Survey(root, isClosure);
+        return model is null ? new OriginSurvey(root, isClosure) : ReadingsOf(root).Survey(root, isClosure);
     }
 
     public IEnumerable<ExitDrop> ExitsOf(object root, object? member, IEnumerable<ExitDrop> drops)
     {
-        return Model is null ? drops : ReadingsOf(root).Exits(member, Check() is not null, drops);
+        return model is null ? drops : ReadingsOf(root).Exits(member, Check() is not null, drops);
     }
 
     public bool SynthesizesDrop(ConcreteType type)
     {
-        return Model is null ? DropSynthesis.SynthesizesInChain(type) : synthesized.GetOrAdd(type, DropSynthesis.SynthesizesInChain);
+        return model is null
+            ? DropSynthesis.SynthesizesInChain(Clones, type)
+            : synthesized.GetOrAdd(type, static (declared, clones) => DropSynthesis.SynthesizesInChain(clones, declared), Clones);
     }
 
     private Readings ReadingsOf(object root)
@@ -110,14 +89,14 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public OwnershipResults Checked(Func<OwnershipResults> check)
     {
-        return Loose is null ? LazyInitializer.EnsureInitialized(ref this.check, ref checking, () => Made(check)) : check();
+        return model is null ? check() : LazyInitializer.EnsureInitialized(ref this.check, ref checking, () => Made(check));
     }
 
     // The check reads purity's promises, purity counts the drops a scope's exit runs, and the lifetime plan behind those asks
     // here for a local's Tier. So an ask the check makes of itself, on the thread that is making it, is answered with nothing.
     public OwnershipResults? Check()
     {
-        return Model is null || making == Environment.CurrentManagedThreadId ? null : check ?? OwnershipResults.Of(Model);
+        return model is null || making == Environment.CurrentManagedThreadId ? null : check ?? OwnershipResults.Of(this, model);
     }
 
     private OwnershipResults Made(Func<OwnershipResults> check)
@@ -136,12 +115,12 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public object? MemberOf(object root)
     {
-        if(Model is null)
+        if(model is null)
         {
             return null;
         }
 
-        members ??= SourceBodies.Of(Model).Where(body => body.Member is not null)
+        members ??= SourceBodies.Of(model).Where(body => body.Member is not null)
             .GroupBy(body => body.Root, ReferenceEqualityComparer.Instance).ToDictionary(group => group.Key!, group => group.First().Member!, ReferenceEqualityComparer.Instance);
         return members.GetValueOrDefault(root);
     }
@@ -188,7 +167,7 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
             ? build(root, introducer, introduced)
             : FlowGraphBuilder.Build(root, introducer, introduced, Nested));
 
-        return Loose is null ? held.GetOrAdd(root, body) : Loose.GetOrAdd(root, body);
+        return loose is null ? held.GetOrAdd(root, body) : loose.GetOrAdd(root, body);
     }
 
     private FlowGraph Nested(object root, object? introducer, IReadOnlyList<LocalVariable> introduced)
@@ -198,12 +177,12 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private Body? Known(object root)
     {
-        if(Loose is null)
+        if(loose is null)
         {
             return held.GetValueOrDefault(root);
         }
 
-        return Loose.TryGetValue(root, out var body) ? body : null;
+        return loose.TryGetValue(root, out var body) ? body : null;
     }
 
     private sealed class Body(FlowGraph graph)
@@ -239,14 +218,6 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
                 return exits[known].Drops;
             }
-        }
-    }
-
-    private sealed class Scope(FlowGraphs? outer) : IDisposable
-    {
-        public void Dispose()
-        {
-            entered = outer;
         }
     }
 }

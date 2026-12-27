@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,9 +15,9 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// Reads judge the getter and writes the setter. A bodyless accessor needs declared readonly, auto storage
 /// or intrinsic status: a CLR getter may run supplied code. Delegate calls and creation keep no facts.
 /// </summary>
-internal sealed class FieldEffects(ConstructorSignatures? constructors = null)
+internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures? constructors = null)
 {
-    private readonly ReadonlyInference inference = new(constructors: constructors);
+    private readonly ReadonlyInference inference = new(flowGraphs, constructors: constructors);
 
     public bool MayWrite(object node)
     {

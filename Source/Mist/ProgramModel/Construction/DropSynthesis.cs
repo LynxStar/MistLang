@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -18,22 +17,23 @@ namespace Mist.ProgramModel.Construction;
 /// </summary>
 internal static class DropSynthesis
 {
-    [ThreadStatic]
-    private static HashSet<ConcreteType>? deciding;
-
     public static void Run(IEnumerable<IMistType> sourceTypes)
     {
         MarkSubclassDrops([.. WithNested(sourceTypes.OfType<MistType>()).OfType<ConcreteType>().Distinct()]);
     }
 
-    public static bool Synthesizes(ConcreteType type)
+    public static bool Synthesizes(CloneDerivation clones, ConcreteType type)
     {
-        if(Declares(type) || (type is StructType && Inherits(type)))
+        return Synthesizes(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool Synthesizes(ConcreteType type, CloneDerivation clones, HashSet<ConcreteType> deciding)
+    {
+        if(Declares(type) || (type is StructType && Inherits(type, clones, deciding)))
         {
             return false;
         }
 
-        deciding ??= new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
         if(!deciding.Add(type))
         {
             return false;
@@ -41,7 +41,7 @@ internal static class DropSynthesis
 
         try
         {
-            return ReleasesFields(type) || (type is ClassType { IsSealed: false, DropsInSubclass: true } && !Inherits(type));
+            return ReleasesFields(type, clones, deciding) || (type is ClassType { IsSealed: false, DropsInSubclass: true } && !Inherits(type, clones, deciding));
         }
         finally
         {
@@ -51,6 +51,8 @@ internal static class DropSynthesis
 
     public static void MarkSubclassDrops(IReadOnlyList<ConcreteType> types)
     {
+        var clones = CloneDerivation.Empty;
+        var deciding = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
         var subclasses = new Dictionary<ConcreteType, List<ConcreteType>>(ReferenceEqualityComparer.Instance);
         foreach(var type in types.OfType<ClassType>())
         {
@@ -65,24 +67,25 @@ internal static class DropSynthesis
         for(var changed = true; changed;)
         {
             changed = false;
-            foreach(var type in ordered.Where(type => !type.DropsInSubclass && !Declares(type) && !Inherits(type) && Descendants(type, subclasses).Any(releases)))
+            foreach(var type in ordered.Where(type => !type.DropsInSubclass && !Declares(type) && !Inherits(type, clones, deciding) && Descendants(type, subclasses).Any(releases)))
             {
                 type.DropsInSubclass = changed = true;
             }
         }
 
-        static bool releases(ConcreteType subclass)
+        bool releases(ConcreteType subclass)
         {
-            return Declares(subclass) || ReleasesFields(subclass);
+            return Declares(subclass) || ReleasesFields(subclass, clones, deciding);
         }
     }
 
-    public static bool SynthesizesInChain(ConcreteType type)
+    public static bool SynthesizesInChain(CloneDerivation clones, ConcreteType type)
     {
+        var deciding = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
         var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
         for(var current = type; current is not null && visited.Add(current); current = Definition(current.BaseType) as ConcreteType)
         {
-            if(Synthesizes(current))
+            if(Synthesizes(current, clones, deciding))
             {
                 return true;
             }
@@ -96,19 +99,24 @@ internal static class DropSynthesis
         return type.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant || OwnedDeclarations.IsOwned(type);
     }
 
-    public static bool Droppable(IMistType type)
+    public static bool Droppable(CloneDerivation clones, IMistType type)
     {
-        return Releases(type) || IsDisciplinedParameter(type) || TaskResult.Awaits(type);
+        return Droppable(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
     }
 
-    private static bool Releases(IMistType type)
+    private static bool Droppable(IMistType type, CloneDerivation clones, HashSet<ConcreteType> deciding)
     {
-        if(OwnedTypes.DroppableArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
+        return Releases(type, clones, deciding) || IsDisciplinedParameter(type) || TaskResult.Awaits(type);
+    }
+
+    private static bool Releases(IMistType type, CloneDerivation clones, HashSet<ConcreteType> deciding)
+    {
+        if(OwnedTypes.DroppableArrayElement(type, clones) is { } element)
         {
-            return Droppable(element);
+            return Droppable(element, clones, deciding);
         }
 
-        if(ResultTransfers.Payloads(type).Any(Droppable))
+        if(ResultTransfers.Payloads(type).Any(payload => Droppable(payload, clones, deciding)))
         {
             return true;
         }
@@ -116,12 +124,12 @@ internal static class DropSynthesis
         if(UnionMembers.Union(type) is { } union)
         {
             return OptionalUnion.InnerType(union) is { } inner
-                ? Releases(inner)
-                : union.Constituents.Any(member => Droppable(member) || TaskResult.IsTask(member));
+                ? Releases(inner, clones, deciding)
+                : union.Constituents.Any(member => Droppable(member, clones, deciding) || TaskResult.IsTask(member));
         }
 
         return Definition(type) is ConcreteType concrete
-            && ((concrete.IsDisposableDrop && !InheritsDisposal(concrete)) || Declares(concrete) || Synthesizes(concrete) || Inherits(concrete));
+            && ((concrete.IsDisposableDrop && !InheritsDisposal(concrete)) || Declares(concrete) || Synthesizes(concrete, clones, deciding) || Inherits(concrete, clones, deciding));
     }
 
     // disposable-drop-interop Requirement 5: a `with` releases such a value, and a type that holds one in a field does not.
@@ -131,9 +139,9 @@ internal static class DropSynthesis
             && Definition(concrete.BaseType) is ConcreteType { IsDisposableDrop: true };
     }
 
-    private static bool ReleasesFields(ConcreteType type)
+    private static bool ReleasesFields(ConcreteType type, CloneDerivation clones, HashSet<ConcreteType> deciding)
     {
-        return !Declares(type) && HoldsDrops(type) && InstanceStorage.Layout(type).SelectMany(InstanceStorage.Of).Any(slot => Droppable(slot.Type));
+        return !Declares(type) && HoldsDrops(type) && InstanceStorage.Layout(type).SelectMany(InstanceStorage.Of).Any(slot => Droppable(slot.Type, clones, deciding));
     }
 
     private static int Depth(ConcreteType type)
@@ -169,13 +177,13 @@ internal static class DropSynthesis
         }
     }
 
-    private static bool Inherits(ConcreteType type)
+    private static bool Inherits(ConcreteType type, CloneDerivation clones, HashSet<ConcreteType> deciding)
     {
         var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
 
         for(var current = Definition(type.BaseType) as ConcreteType; current is not null && visited.Add(current); current = Definition(current.BaseType) as ConcreteType)
         {
-            if(Declares(current) || (current is not StructType && Synthesizes(current)))
+            if(Declares(current) || (current is not StructType && Synthesizes(current, clones, deciding)))
             {
                 return true;
             }

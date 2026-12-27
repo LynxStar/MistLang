@@ -1,6 +1,6 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 
-namespace Mist.Backends.CSharpTranspiler.Naming;
+namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// How the emitter writes the name of a namespace-level type. While a program is being emitted the name

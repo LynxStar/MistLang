@@ -16,7 +16,7 @@ internal static partial class LifetimeLowering
 
     public static List<(string Temp, string Flag, IMistType Type)> LendToScope(Statement statement, CSharpWriter writer)
     {
-        return lent is null ? [] : HoldFresh(FreshReceivers.In(statement), writer);
+        return lent is null ? [] : HoldFresh(FreshReceivers.In(EmissionFlow.Graphs, statement), writer);
     }
 
     /// <summary>
@@ -30,7 +30,7 @@ internal static partial class LifetimeLowering
             return [];
         }
 
-        var held = HoldFresh(FreshReceivers.Within(condition).Except(OwedApart(condition) ?? []), writer);
+        var held = HoldFresh(FreshReceivers.Within(EmissionFlow.Graphs, condition).Except(OwedApart(condition) ?? []), writer);
         if(held.Count > 0)
         {
             renewed[body] = [.. Renewed(body), .. Enumerable.Reverse(held)];
@@ -63,7 +63,7 @@ internal static partial class LifetimeLowering
 
     internal static string? DeclareConstruction(Expression receiver, CSharpWriter writer)
     {
-        if(!LocalLifetimes.EntersRelevant(receiver.Type) || !(ConstructionLowering.CarriesValue(receiver) || ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(receiver.Type))))
+        if(!LocalLifetimes.EntersRelevant(EmissionFlow.Graphs, receiver.Type) || !(ConstructionLowering.CarriesValue(receiver) || ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(receiver.Type))))
         {
             return null;
         }

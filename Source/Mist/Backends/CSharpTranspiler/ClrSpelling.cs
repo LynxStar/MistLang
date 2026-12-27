@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -8,7 +7,7 @@ namespace Mist.Backends.CSharpTranspiler;
 /// <summary>
 /// What the backend writes for a Standard type the CLR already has. An intrinsic type is never
 /// emitted as a declaration, so every mention of one is a name the emitter SUBSTITUTES: a keyword, or
-/// the CLR type's full name, which <see cref="TypeNames"/> shortens like any other. The metadata name
+/// the CLR type's full name, which is shortened when emitted. The metadata name
 /// beside it is what the intrinsic check looks the type up by, so the audit and the emitter
 /// cannot name two different types.
 /// <see cref="AmbientProvider.WellKnownTypeMap"/> maps the other direction, CLR to Mist, for the
@@ -57,14 +56,14 @@ internal static class ClrSpelling
 
     public static IReadOnlyCollection<string> MistNames => ByMistName.Keys;
 
-    public static string? Spelling(IMistType definition)
+    public static string? Spelling(IMistType definition, Func<string, string> qualify)
     {
-        return Written(ByMistName.GetValueOrDefault(MistName(definition)).Spelling);
+        return Written(ByMistName.GetValueOrDefault(MistName(definition)).Spelling, qualify);
     }
 
-    public static string? Spelling(WellKnownType type)
+    public static string? Spelling(WellKnownType type, Func<string, string> qualify)
     {
-        return Written(ByMistName.GetValueOrDefault(type.FullyQualifiedName).Spelling);
+        return Written(ByMistName.GetValueOrDefault(type.FullyQualifiedName).Spelling, qualify);
     }
 
     private static string MistName(IMistType definition)
@@ -72,9 +71,9 @@ internal static class ClrSpelling
         return (definition is ClassType { IsTargetStored: true, ProjectionSource: { } source } ? source : definition).FullyQualifiedName;
     }
 
-    private static string? Written(string? spelling)
+    private static string? Written(string? spelling, Func<string, string> qualify)
     {
-        return spelling is not null && spelling.Contains('.') ? TypeNames.Of(spelling) : spelling;
+        return spelling is not null && spelling.Contains('.') ? qualify(spelling) : spelling;
     }
 
     public static string? MetadataName(IMistType definition)

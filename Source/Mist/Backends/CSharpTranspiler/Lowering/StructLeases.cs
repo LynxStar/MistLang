@@ -114,7 +114,7 @@ internal static class StructLeases
     /// </summary>
     public static IEnumerable<Expression> Held(LocalDeclarationStatement declaration, LocalTiers tiers, CloneDerivation clones, bool awaitFollows)
     {
-        var loaned = LentValues.LoanedBy(declaration, tiers).ToList();
+        var loaned = LentValues.LoanedBy(EmissionFlow.Graphs, declaration, tiers).ToList();
         if(loaned.Count == 0
             || declaration.Initializer is not { } value
             || Of(declaration.Local, tiers, addressable: true, asynchronous: false) is not (StructLease.Location or StructLease.ReadonlyLocation)

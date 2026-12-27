@@ -1,8 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -160,7 +158,7 @@ internal sealed class AsyncLentLocations
             {
                 case LocalDeclarationStatement { Initializer: { } initializer } declaration
                     when LendingConvention.AllowsPrivateCopy(TypeNameEmitter.Closed(declaration.Local.Type))
-                        && StructLeases.Of(declaration.Local, LocalTiers.Current, addressable: true, asynchronous: false) == StructLease.Location:
+                        && StructLeases.Of(declaration.Local, EmissionFlow.Graphs.Tiers, addressable: true, asynchronous: false) == StructLease.Location:
                     locations.loanSources[declaration.Local] = BodyEmitter.AsyncLoanOperand(initializer);
                     break;
                 case IsPatternExpression test:
@@ -225,7 +223,7 @@ internal sealed class AsyncLentLocations
             {
                 if(block.Statements[i] is LocalDeclarationStatement { Initializer: { } initializer } declaration
                     && locations.NeedsReplay(declaration)
-                    && (BodyEmitter.ContainsAwait(initializer) || BodyEmitter.AwaitPrecedesRead(declaration, block.Statements.Skip(i + 1), LocalTiers.Current)))
+                    && (BodyEmitter.ContainsAwait(initializer) || BodyEmitter.AwaitPrecedesRead(declaration, block.Statements.Skip(i + 1), EmissionFlow.Graphs.Tiers)))
                 {
                     locations.RegisterLender(new LocalReferenceExpression(initializer.Node, declaration.Local));
                 }
@@ -248,7 +246,7 @@ internal sealed class AsyncLentLocations
         void registerPatterns(Expression scrutinee, IEnumerable<LocalVariable> bindings)
         {
             var source = BodyEmitter.LocationOperand(scrutinee);
-            foreach(var binding in bindings.Where(binding => StructLeases.PatternUsesLocation(binding, LocalTiers.Current, switchHoldsValue: false)))
+            foreach(var binding in bindings.Where(binding => StructLeases.PatternUsesLocation(binding, EmissionFlow.Graphs.Tiers, switchHoldsValue: false)))
             {
                 if(source is SwitchExpression choice && BodyEmitter.SameLocationType(choice.Type, binding.Type))
                 {
@@ -336,7 +334,7 @@ internal sealed class AsyncLentLocations
 
         return BorrowedCarrier.Supports(local.Type)
             || (BodyEmitter.UsesAsyncReceiverLoan(local.Type)
-                && (StructLeases.ResumableLender(source, LocalTiers.Current) is null || NeedsReplay(source)));
+                && (StructLeases.ResumableLender(source, EmissionFlow.Graphs.Tiers) is null || NeedsReplay(source)));
     }
 
     private bool NeedsReplay(Expression operand)
@@ -452,7 +450,7 @@ internal sealed class AsyncLentLocations
         {
             // A cell must be the owner's original storage. Giving a lease local its own cell would duplicate the borrowed struct.
             lenders.IntersectWith(BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>().Select(statement => statement.Local)
-                .Where(local => lenders.Contains(local) && !local.IsRef && !LocalTiers.Current.IsLoan(local) && !RefStructs.Is(local.Type)));
+                .Where(local => lenders.Contains(local) && !local.IsRef && !EmissionFlow.Graphs.Tiers.IsLoan(local) && !RefStructs.Is(local.Type)));
         }
     }
 
@@ -548,7 +546,7 @@ internal sealed class AsyncLentLocations
 
     private static void EmitValue(Expression argument, Parameter parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        var clones = CloneDemand.Clones ?? EmissionFlow.Graphs.Clones;
         if(LentCopies.ClonesArgument(parameter, argument, clones))
         {
             writer.Append(BodyEmitter.RenderAt(argument, BodyEmitter.PostfixPrecedence, diagnostics));
@@ -605,7 +603,7 @@ internal sealed class AsyncLentLocations
         {
             { Parameter: not null } => "the parameter has no storage cell",
             { IsRef: true } => "the local is a lease or ref alias, not its own storage",
-            { } local when LocalTiers.Current.IsLoan(local) => "the local is a lease or ref alias, not its own storage",
+            { } local when EmissionFlow.Graphs.Tiers.IsLoan(local) => "the local is a lease or ref alias, not its own storage",
             { } local when RefStructs.Is(local.Type) => "the local's type is restricted to the stack",
             not null => "the local is introduced outside a standalone local declaration, for example by deconstruction or a pattern",
             _ => "this expression does not name a location carried in a storage cell",

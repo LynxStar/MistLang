@@ -13,20 +13,20 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
 {
     private readonly Dictionary<ResultIdentityExpression, ResultCase> proven = new(ReferenceEqualityComparer.Instance);
 
-    public static IReadOnlyDictionary<ResultIdentityExpression, ResultCase> Proven(object root, FlowGraph graph, LiftedReturns lifted, FieldEffects effects)
+    public static IReadOnlyDictionary<ResultIdentityExpression, ResultCase> Proven(FlowGraphs flowGraphs, object root, FlowGraph graph, LiftedReturns lifted, FieldEffects effects)
     {
         var flow = new ResultTagFlow(BodyHolders.Of(root), lifted, effects);
         if(BodyWalker.DescendantsAndSelf(root).OfType<MemberAccessExpression>().Any(access => ResultTypes.IsPayload(access.Member)))
         {
-            flow.Solve(graph, FactFlow.Nothing);
+            flow.Solve(flowGraphs, graph, FactFlow.Nothing);
         }
 
         return flow.proven;
     }
 
-    private void Solve(FlowGraph graph, FactState entry)
+    private void Solve(FlowGraphs flowGraphs, FlowGraph graph, FactState entry)
     {
-        var flow = new FactFlow(holders, lifted, effects, graph);
+        var flow = new FactFlow(flowGraphs, holders, lifted, effects, graph);
         var entries = new Dictionary<object, FactState>(ReferenceEqualityComparer.Instance);
         var declarations = new Dictionary<object, FactState>(ReferenceEqualityComparer.Instance);
         var rewritten = new HashSet<LocalVariable>();
@@ -58,7 +58,7 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
         {
             var seen = node is not LocalFunctionStatement { Function: var function } || !indirect.Contains(function);
             var captured = entries.GetValueOrDefault(node) ?? declarations.GetValueOrDefault(node);
-            Solve(nested, seen && captured is not null ? Captured(captured, rewritten) : FactFlow.Nothing);
+            Solve(flowGraphs, nested, seen && captured is not null ? Captured(captured, rewritten) : FactFlow.Nothing);
         }
     }
 

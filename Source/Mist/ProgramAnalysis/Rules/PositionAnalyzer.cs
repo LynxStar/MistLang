@@ -66,7 +66,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            if(node is Expression called && UnknownViewReferences.LostWrite(called) is { } lost)
+            if(node is Expression called && UnknownViewReferences.LostWrite(context.Graphs, called) is { } lost)
             {
                 context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, called.Node, [called], new NameValue(lost.Copy), new EnumValue($"the receiver of '{lost.Member}', which writes to it"));
             }
@@ -132,7 +132,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 case RefRebindStatement rebind when rebind.Local is { } rebound:
                     JudgeReference(
                         context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, storage,
-                        () => ValueWrites.ThroughReference(context.RootOf(rebind), rebind.Source));
+                        () => ValueWrites.ThroughReference(context.Graphs, context.RootOf(rebind), rebind.Source));
                     break;
 
                 case RefRebindStatement rebind when !context.HasFailure(rebind.Target):
@@ -142,7 +142,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
                     JudgeReference(
                         context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage,
-                        () => ValueWrites.ThroughReference(context.RootOf(node), aliased));
+                        () => ValueWrites.ThroughReference(context.Graphs, context.RootOf(node), aliased));
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }
@@ -308,7 +308,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             {
                 JudgeReference(
                     context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, storage,
-                    () => ValueWrites.ThroughParameter(callee, slot));
+                    () => ValueWrites.ThroughParameter(context.Graphs, callee, slot));
             }
             else if(LendingConvention.LendsOriginalStorage(parameter, arguments[i].Type))
             {
@@ -330,20 +330,20 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, receiver.Node, [receiver], new NameValue(value), new EnumValue(position));
         }
-        else if(ConstrainedReceiver(receiver, context.Model.Clones) is { } constrained)
+        else if(ConstrainedReceiver(context.Graphs, receiver, context.Model.Clones) is { } constrained)
         {
             constrained.Report(context, receiver);
         }
-        else if(ReadonlyLocalReceivers.MutableCall(call, static _ => false, includeDirectParameters: true, context.Model.Clones) is null)
+        else if(ReadonlyLocalReceivers.MutableCall(context.Graphs, call, static _ => false, includeDirectParameters: true, context.Model.Clones) is null)
         {
             ReadonlyStorage.Of(receiver, ReadonlyStorage.MemberOf(context, receiver), context.Model.Clones, level)?.Report(context, position);
         }
     }
 
-    private static ReadonlyParameterWrite? ConstrainedReceiver(Expression receiver, CloneDerivation clones)
+    private static ReadonlyParameterWrite? ConstrainedReceiver(FlowGraphs flowGraphs, Expression receiver, CloneDerivation clones)
     {
         return Operands.Selected(receiver).Where(leaf => StorageLocations.NotALocation(leaf) is null)
-            .Select(leaf => ReadonlyParameterReceivers.WriteThrough(leaf, clones, writableReference: true)).FirstOrDefault(write => write is { ByConstraint: true });
+            .Select(leaf => ReadonlyParameterReceivers.WriteThrough(flowGraphs, leaf, clones, writableReference: true)).FirstOrDefault(write => write is { ByConstraint: true });
     }
 
     private static void JudgeLocationLend(AnalysisContext context, Expression source, StorageCheck storage, object? access = null)
@@ -383,7 +383,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            if(ReadonlyParameterReceivers.WriteThrough(source, context.Model.Clones, writableReference: true) is { } parameterWrite
+            if(ReadonlyParameterReceivers.WriteThrough(context.Graphs, source, context.Model.Clones, writableReference: true) is { } parameterWrite
                 && (!parameterWrite.ByConstraint || writes?.Invoke() != false))
             {
                 parameterWrite.Report(context, source);

@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -17,7 +18,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class FactReadingDecisionTests
 {
     private readonly HandBuiltRefinements h = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
 
     [Fact]
     public void ACloneReadsAsItsSource()

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -32,7 +33,7 @@ public sealed class QualifiedPatternMemberTests
         var pattern = Reading(count, shape.Contract);
 
         Assert.Equal("__Count_C0", BaseMembers.PatternName(pattern, pattern.Subpatterns[0]));
-        Assert.Empty(QualifiedMemberAnalyzer.Ambiguities(pattern));
+        Assert.Empty(QualifiedMemberAnalyzer.Ambiguities(CloneDerivation.Empty, pattern));
     }
 
     [Fact]
@@ -44,7 +45,7 @@ public sealed class QualifiedPatternMemberTests
         var pattern = Reading(plain, shape.Concrete);
 
         Assert.Equal("Count", BaseMembers.PatternName(pattern, pattern.Subpatterns[0]));
-        Assert.Empty(QualifiedMemberAnalyzer.Ambiguities(pattern));
+        Assert.Empty(QualifiedMemberAnalyzer.Ambiguities(CloneDerivation.Empty, pattern));
     }
 
     [Fact]
@@ -54,7 +55,7 @@ public sealed class QualifiedPatternMemberTests
         _ = QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfText, "Count", shape.Integer);
         var pattern = Reading(count, shape.Contract);
 
-        var refused = Assert.Single(QualifiedMemberAnalyzer.Ambiguities(pattern));
+        var refused = Assert.Single(QualifiedMemberAnalyzer.Ambiguities(CloneDerivation.Empty, pattern));
 
         Assert.Equal("MIST0638", refused.Descriptor.Number.Value);
         Assert.Same(pattern.Subpatterns[0].Node, refused.At);

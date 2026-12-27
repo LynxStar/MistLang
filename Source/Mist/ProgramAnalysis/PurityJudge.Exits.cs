@@ -56,12 +56,12 @@ internal static partial class PurityJudge
         };
     }
 
-    public static IEnumerable<ExitDrop> ExitDropEffects(object root, object? member, IReadOnlyList<object>? nodes = null)
+    public static IEnumerable<ExitDrop> ExitDropEffects(FlowGraphs flowGraphs, object root, object? member, IReadOnlyList<object>? nodes = null)
     {
-        return ExitDrops(root, member, nodes).Where(exit => exit is { IsAwait: false, IsReached: true });
+        return ExitDrops(flowGraphs, root, member, nodes).Where(exit => exit is { IsAwait: false, IsReached: true });
     }
 
-    public static IEnumerable<ExitDrop> ExitDrops(object root, object? member, IReadOnlyList<object>? nodes = null, LocalTiers? tiers = null)
+    public static IEnumerable<ExitDrop> ExitDrops(FlowGraphs flowGraphs, object root, object? member, IReadOnlyList<object>? nodes = null, LocalTiers? tiers = null)
     {
         if(StartOf(root) is not { } start)
         {
@@ -69,11 +69,11 @@ internal static partial class PurityJudge
         }
 
         return tiers is null
-            ? FlowGraphs.Shared.ExitsOf(root, member, ExitDrops(root, start, member, nodes, LocalTiers.Current))
-            : ExitDrops(root, start, member, nodes, tiers);
+            ? flowGraphs.ExitsOf(root, member, ExitDrops(flowGraphs, root, start, member, nodes, flowGraphs.Tiers))
+            : ExitDrops(flowGraphs, root, start, member, nodes, tiers);
     }
 
-    private static IEnumerable<ExitDrop> ExitDrops(object root, object start, object? member, IReadOnlyList<object>? nodes, LocalTiers tiers)
+    private static IEnumerable<ExitDrop> ExitDrops(FlowGraphs flowGraphs, object root, object start, object? member, IReadOnlyList<object>? nodes, LocalTiers tiers)
     {
         nodes ??= ScopeNodes(start).ToList();
         LifetimePlan? lifetimes = null;
@@ -86,15 +86,15 @@ internal static partial class PurityJudge
 
         LifetimePlan planned()
         {
-            return lifetimes ??= LocalLifetimes.Plan(start, owning, holder, tiers: tiers, member: member);
+            return lifetimes ??= LocalLifetimes.Plan(flowGraphs, start, owning, holder, tiers: tiers, member: member);
         }
 
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
             var local = declaration.Local;
-            foreach(var value in LentValues.LoanedBy(declaration, tiers))
+            foreach(var value in LentValues.LoanedBy(flowGraphs, declaration, tiers))
             {
-                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, value.Type, awaitable: false))
                 {
                     yield return new ExitDrop($"lent {local.Name}", drop, value.Node, isAwait);
                 }
@@ -109,7 +109,7 @@ internal static partial class PurityJudge
             {
                 if(planned().ReleaseOf(declaration) != LifetimeRelease.None && planned().AcquiredAt(declaration) is { } acquired)
                 {
-                    foreach(var (drop, isAwait) in Ending(local.Type, awaitable: true, results: EndedValues.IsUnread(declaration, [start])))
+                    foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, local.Type, awaitable: true, results: EndedValues.IsUnread(flowGraphs, declaration, [start])))
                     {
                         yield return new ExitDrop(local.Name, drop, acquired, isAwait, declaration, planned().Reaches(local));
                     }
@@ -119,9 +119,9 @@ internal static partial class PurityJudge
             }
 
             if(declaration.Initializer is { } initializer
-                && !Moved(nodes, moved => moved is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local)))
+                && !Moved(flowGraphs, nodes, moved => moved is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local)))
             {
-                foreach(var (drop, isAwait) in Ending(local.Type, awaitable: true, results: EndedValues.IsUnread(declaration, [start])))
+                foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, local.Type, awaitable: true, results: EndedValues.IsUnread(flowGraphs, declaration, [start])))
                 {
                     yield return new ExitDrop(local.Name, drop, initializer.Node, isAwait, declaration);
                 }
@@ -133,7 +133,7 @@ internal static partial class PurityJudge
             foreach(var (target, element) in TaskHolders.Elements(deconstruction).Where(pair => planned().TaskOf(pair.Target) is not null
                 && planned().ReleaseOf(pair.Target) != LifetimeRelease.None))
             {
-                foreach(var (drop, isAwait) in Ending(target.Type, awaitable: true, results: EndedValues.IsUnread(target, element, [start])))
+                foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, target.Type, awaitable: true, results: EndedValues.IsUnread(flowGraphs, target, element, [start])))
                 {
                     yield return new ExitDrop(target.Name, drop, element.Node, isAwait);
                 }
@@ -145,10 +145,10 @@ internal static partial class PurityJudge
         var lent = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         foreach(var node in chain is null ? nodes : nodes.Append(chain))
         {
-            foreach(var (value, parameter) in LentValues.Of(node))
+            foreach(var (value, parameter) in LentValues.Of(flowGraphs, node))
             {
                 _ = lent.Add(value);
-                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, value.Type, awaitable: false))
                 {
                     yield return new ExitDrop($"lent {parameter.Name}", drop, value.Node, isAwait);
                 }
@@ -156,21 +156,21 @@ internal static partial class PurityJudge
         }
 
         var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
-        foreach(var pending in nodes.OfType<ExpressionStatement>().SelectMany(statement => EndedValues.AwaitedAtExit(statement.Expression))
+        foreach(var pending in nodes.OfType<ExpressionStatement>().SelectMany(statement => EndedValues.AwaitedAtExit(flowGraphs, statement.Expression))
             .Where(started => !planned().Discarded.Contains(started))
-            .Concat(EndedValues.AwaitedBy(root) is { } awaited ? [EndedValues.Owed(awaited)] : []))
+            .Concat(EndedValues.AwaitedBy(flowGraphs, root) is { } awaited ? [EndedValues.Owed(flowGraphs, awaited)] : []))
         {
-            foreach(var (drop, isAwait) in Ending(pending.Type, awaitable: true, EndedValues.OwesResult(pending)))
+            foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, pending.Type, awaitable: true, EndedValues.OwesResult(flowGraphs, pending)))
             {
                 yield return new ExitDrop("discarded task", drop, pending.Node, isAwait);
             }
         }
 
-        var chained = chain is null ? null : LocalLifetimes.Plan(chain, chaining, tiers: tiers);
-        foreach(var held in nodes.SelectMany(HeldOperands.Of).Where(held => planned().HoldsOperand(held))
-            .Concat(chain is null ? [] : HeldOperands.Of(chain).Where(chained!.HoldsOperand)))
+        var chained = chain is null ? null : LocalLifetimes.Plan(flowGraphs, chain, chaining, tiers: tiers);
+        foreach(var held in nodes.SelectMany(node => HeldOperands.Of(flowGraphs, node)).Where(held => planned().HoldsOperand(held))
+            .Concat(chain is null ? [] : HeldOperands.Of(flowGraphs, chain).Where(chained!.HoldsOperand)))
         {
-            foreach(var (drop, isAwait) in Ending(held.Type, awaitable: false))
+            foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, held.Type, awaitable: false))
             {
                 yield return new ExitDrop("held operand", drop, held.Node, isAwait);
             }
@@ -178,22 +178,22 @@ internal static partial class PurityJudge
 
         var expressed = start as Expression;
         var heldBody = expressed is not null && (root is LambdaExpression || AccessorBody(member, expressed));
-        var ownership = FlowGraphs.Shared.Check();
+        var ownership = flowGraphs.Check();
         var switchOwners = nodes.OfType<SwitchExpression>().Select(choice => ownership?.SwitchFieldOwner(choice)).OfType<Expression>();
-        var receivers = nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers);
+        var receivers = nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(scope => LentValues.HeldReceivers(flowGraphs, scope));
         foreach(var receiver in receivers.Concat(switchOwners).DistinctBy<Expression, object>(Operands.Unwrapped, ReferenceEqualityComparer.Instance).Where(receiver => !lent.Contains(receiver)))
         {
             _ = lent.Add(Operands.Unwrapped(receiver));
-            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
+            foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, receiver.Type, awaitable: false))
             {
                 yield return new ExitDrop("lent receiver", drop, receiver.Node, isAwait);
             }
         }
 
-        foreach(var receiver in nodes.SelectMany(FreshReceivers.At).Concat(chain is null ? [] : FreshReceivers.Within(chain)).Where(lent.Add))
+        foreach(var receiver in nodes.SelectMany(node => FreshReceivers.At(flowGraphs, node)).Concat(chain is null ? [] : FreshReceivers.Within(flowGraphs, chain)).Where(lent.Add))
         {
             var started = planned().TaskOf(receiver) is not null;
-            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: started, results: started && EndedValues.OwesResult(receiver)))
+            foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, receiver.Type, awaitable: started, results: started && EndedValues.OwesResult(flowGraphs, receiver)))
             {
                 yield return new ExitDrop("fresh receiver", drop, receiver.Node, isAwait);
             }
@@ -202,10 +202,10 @@ internal static partial class PurityJudge
         HashSet<Expression>? exposed = null;
         var offsets = new ProvenOffsets(start);
         foreach(var payload in nodes.OfType<Expression>().Where(read => !lent.Contains(read) && DropsAtScopeExit(read.Type)
-            && LentValues.ResultCarrierOf(read) is { } carrier && !lent.Contains(carrier) && !planned().Discarded.Contains(read)
+            && LentValues.ResultCarrierOf(flowGraphs, read) is { } carrier && !lent.Contains(carrier) && !planned().Discarded.Contains(read)
             && (planned().EndsPayload(read, carrier) || (planned().ReleaseOf(carrier) != LifetimeRelease.None && isExposed(read)))))
         {
-            foreach(var (drop, isAwait) in Ending(payload.Type, awaitable: false))
+            foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, payload.Type, awaitable: false))
             {
                 yield return new ExitDrop("propagated result", drop, payload.Node, isAwait);
             }
@@ -213,7 +213,7 @@ internal static partial class PurityJudge
 
         bool isExposed(Expression read)
         {
-            exposed ??= nodes.SelectMany(node => HeldOperands.Exposed(node, offsets)).Select(LocalLifetimes.Peeled).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+            exposed ??= nodes.SelectMany(node => HeldOperands.Exposed(flowGraphs, node, offsets)).Select(taken => LocalLifetimes.Peeled(flowGraphs, taken)).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
             return exposed.Contains(read);
         }
 
@@ -222,10 +222,10 @@ internal static partial class PurityJudge
         {
             var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
             var ended = planned().Discarded.Where(scoped.Contains)
-                .Concat(lambdaResult is null ? [] : EndedValues.EndingAt(root).Select(end => end.Value)).Select(EndedValues.Owed);
+                .Concat(lambdaResult is null ? [] : EndedValues.EndingAt(flowGraphs, root).Select(end => end.Value)).Select(discarded => EndedValues.Owed(flowGraphs, discarded));
             foreach(var value in ended)
             {
-                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: true, EndedValues.OwesResult(value)))
+                foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, value.Type, awaitable: true, EndedValues.OwesResult(flowGraphs, value)))
                 {
                     yield return new ExitDrop("discarded result", drop, value.Node, isAwait);
                 }
@@ -233,7 +233,7 @@ internal static partial class PurityJudge
 
             foreach(var leaf in nodes.OfType<SwitchExpression>().SelectMany(planned().HeldLeaves))
             {
-                foreach(var (drop, isAwait) in Ending(leaf.Type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, leaf.Type, awaitable: false))
                 {
                     yield return new ExitDrop("matched temporary", drop, leaf.Node, isAwait);
                 }
@@ -241,10 +241,10 @@ internal static partial class PurityJudge
 
             var matched = nodes.OfType<SwitchExpression>().Where(choice => planned().HoldsScrutinee(choice)
                 && !planned().Handoffs.Any(handoff => ReferenceEquals(handoff.Holder, choice.Scrutinee))).Select(choice => choice.Scrutinee);
-            var tested = LentValues.HeldScrutinees(nodes).Where(scrutinee => !lent.Contains(scrutinee));
+            var tested = LentValues.HeldScrutinees(flowGraphs, nodes).Where(scrutinee => !lent.Contains(scrutinee));
             foreach(var scrutinee in matched.Concat(tested))
             {
-                foreach(var (drop, isAwait) in Ending(scrutinee.Type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, scrutinee.Type, awaitable: false))
                 {
                     yield return new ExitDrop("matched temporary", drop, scrutinee.Node, isAwait);
                 }
@@ -265,7 +265,7 @@ internal static partial class PurityJudge
 
                 foreach(var (name, type) in released)
                 {
-                    foreach(var (drop, isAwait) in Ending(type, awaitable: false))
+                    foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, type, awaitable: false))
                     {
                         yield return new ExitDrop(name, drop, handoff.Site.Pattern.Node, isAwait);
                     }
@@ -275,7 +275,7 @@ internal static partial class PurityJudge
             foreach(var site in planned().ReleasedCallResults.Select(lifetime => lifetime.Site)
                 .Where(site => scoped.Contains(site.Test) && planned().ReleaseOf(site.Binding) != LifetimeRelease.None))
             {
-                foreach(var (drop, isAwait) in Ending(site.Binding.Type, awaitable: true))
+                foreach(var (drop, isAwait) in Ending(flowGraphs.Clones, site.Binding.Type, awaitable: true))
                 {
                     yield return new ExitDrop(site.Binding.Name, drop, site.Pattern.Node, isAwait);
                 }
@@ -288,9 +288,9 @@ internal static partial class PurityJudge
             foreach(var (slot, held) in DropStorage(owner))
             {
                 if(planned().Covers(slot.Member) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
-                    : slot.Property is { } property ? HandedThroughout.HandsOn(dropping.Body!, property)
-                    : LocalLifetimes.IsTracked(slot.Type) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
-                    : Moved(nodes, moved => moved switch
+                    : slot.Property is { } property ? HandedThroughout.HandsOn(flowGraphs, dropping.Body!, property)
+                    : LocalLifetimes.IsTracked(flowGraphs, slot.Type) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
+                    : Moved(flowGraphs, nodes, moved => moved switch
                     {
                         FieldReferenceExpression reference => ReferenceEquals(reference.Field, slot.Field),
                         MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, slot.Field),
@@ -300,14 +300,14 @@ internal static partial class PurityJudge
                     continue;
                 }
 
-                foreach(var (drop, _) in FieldDrops(held, owner, closing: null, [], opensUnions: true))
+                foreach(var (drop, _) in FieldDrops(flowGraphs.Clones, held, owner, closing: null, [], opensUnions: true))
                 {
                     yield return new ExitDrop(slot.Name, drop, declared, IsAwait: false);
                 }
             }
         }
 
-        var (parameters, at) = ParametersOf(root, member);
+        var (parameters, at) = ParametersOf(flowGraphs, root, member);
 
         if(at is null)
         {
@@ -316,19 +316,19 @@ internal static partial class PurityJudge
 
         foreach(var (name, type, byRef, identity) in parameters)
         {
-            var open = !LocalLifetimes.IsTracked(type) && LocalLifetimes.EntersOpen(type);
-            var task = LocalLifetimes.IsTracked(type) ? null : planned().TaskOf(identity);
-            var released = task is not null ? planned().ReleaseOf(identity) != LifetimeRelease.None : LocalLifetimes.IsTracked(type)
+            var open = !LocalLifetimes.IsTracked(flowGraphs, type) && LocalLifetimes.EntersOpen(type);
+            var task = LocalLifetimes.IsTracked(flowGraphs, type) ? null : planned().TaskOf(identity);
+            var released = task is not null ? planned().ReleaseOf(identity) != LifetimeRelease.None : LocalLifetimes.IsTracked(flowGraphs, type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
-                : !byRef && (open || DropsAtScopeExit(type)) && !ReferenceEquals((expressed as LocalReferenceExpression)?.Local.Parameter, identity) && (!Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
+                : !byRef && (open || DropsAtScopeExit(type)) && !ReferenceEquals((expressed as LocalReferenceExpression)?.Local.Parameter, identity) && (!Moved(flowGraphs, nodes, moved => moved is LocalReferenceExpression { Local: var reached }
                     && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)))
-                    || (LocalLifetimes.EntersRelevant(type) && planned().Follows(identity)
+                    || (LocalLifetimes.EntersRelevant(flowGraphs, type) && planned().Follows(identity)
                         && planned().Narrowed(identity, LifetimeRelease.AtExit) != LifetimeRelease.None));
 
-            var isReached = !LocalLifetimes.IsTracked(type) || planned().Reaches(identity) || (chained is not null && chained.Reaches(identity));
+            var isReached = !LocalLifetimes.IsTracked(flowGraphs, type) || planned().Reaches(identity) || (chained is not null && chained.Reaches(identity));
             if(released)
             {
-                foreach(var (drop, isAwait) in open ? [(UnknownDrop, false)] : Ending(type, awaitable: task is not null))
+                foreach(var (drop, isAwait) in open ? [(UnknownDrop, false)] : Ending(flowGraphs.Clones, type, awaitable: task is not null))
                 {
                     yield return new ExitDrop(name, drop, at, isAwait, IsReached: isReached);
                 }
@@ -354,7 +354,7 @@ internal static partial class PurityJudge
         }
     }
 
-    internal static IEnumerable<(string Name, Method Drop)> InheritedDropReleases(InvocationExpression call)
+    internal static IEnumerable<(string Name, Method Drop)> InheritedDropReleases(CloneDerivation clones, InvocationExpression call)
     {
         if(call.Method is not { DeclaringType: StructType declaring } method || !OwnedTypes.IsDrop(method)
             || Operands.ReceiverOf(call) is not { } receiver)
@@ -370,7 +370,7 @@ internal static partial class PurityJudge
 
         foreach(var (slot, held) in DropStorage(owner, type, declaring))
         {
-            foreach(var (drop, _) in FieldDrops(held, owner, closing: null, [], opensUnions: true))
+            foreach(var (drop, _) in FieldDrops(clones, held, owner, closing: null, [], opensUnions: true))
             {
                 yield return (slot.Name, drop);
             }
@@ -400,15 +400,15 @@ internal static partial class PurityJudge
         };
     }
 
-    private static (IEnumerable<(string Name, IMistType Type, bool ByRef, object Declared)> Parameters, SyntaxNode? At) ParametersOf(object root, object? member)
+    private static (IEnumerable<(string Name, IMistType Type, bool ByRef, object Declared)> Parameters, SyntaxNode? At) ParametersOf(FlowGraphs flowGraphs, object root, object? member)
     {
         return (root, member) switch
         {
             (LambdaExpression lambda, _) => (lambda.Parameters.Select(parameter => (parameter.Name, parameter.Type, parameter.IsRef, (object)parameter)), lambda.Node),
             (LocalFunctionStatement function, _) => (Declared(function.Function.ParametersList), function.Function.DeclarationNode),
             (_, Method method) when ReferenceEquals(method.Body, root) => (
-                OwnedReceivers.Of(method) is var (self, type) ? Declared(method.ParametersList).Prepend(("this", type, false, self)) : Declared(method.ParametersList), method.DeclarationNode),
-            (_, Indexer indexer) => (Declared(indexer.ParametersList.Where(IndexHandoffs.Receives)), indexer.DeclarationNode),
+                OwnedReceivers.Of(flowGraphs, method) is var (self, type) ? Declared(method.ParametersList).Prepend(("this", type, false, self)) : Declared(method.ParametersList), method.DeclarationNode),
+            (_, Indexer indexer) => (Declared(indexer.ParametersList.Where(parameter => IndexHandoffs.Receives(flowGraphs, parameter))), indexer.DeclarationNode),
             _ => ([], null),
         };
     }
@@ -418,23 +418,23 @@ internal static partial class PurityJudge
         return parameters.Select(parameter => (parameter.Name, parameter.Type, parameter.Modifier.IsRef, (object)parameter));
     }
 
-    private static bool Moved(IReadOnlyList<object> nodes, Func<Expression, bool> isTarget)
+    private static bool Moved(FlowGraphs flowGraphs, IReadOnlyList<object> nodes, Func<Expression, bool> isTarget)
     {
-        return nodes.Any(node => Moves(node, isTarget));
+        return nodes.Any(node => Moves(flowGraphs, node, isTarget));
     }
 
-    internal static bool Moves(object node, Func<Expression, bool> isTarget)
+    internal static bool Moves(FlowGraphs flowGraphs, object node, Func<Expression, bool> isTarget)
     {
         return node switch
         {
             ReturnStatement { Value: { } returned } => isTarget(returned),
-            InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-            NewExpression creation => creation.Arguments.Where((argument, i) => isTarget(argument) && !PassedTasks.Keeps(creation, i)).Any(),
+            InvocationExpression invocation => MovesThroughArguments(flowGraphs, invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
+            NewExpression creation => creation.Arguments.Where((argument, i) => isTarget(argument) && !PassedTasks.Keeps(flowGraphs, creation, i)).Any(),
             _ => false,
         };
     }
 
-    private static bool MovesThroughArguments(InvocationExpression invocation, Func<Expression, bool> isTarget)
+    private static bool MovesThroughArguments(FlowGraphs flowGraphs, InvocationExpression invocation, Func<Expression, bool> isTarget)
     {
         var parameters = invocation.Parameters;
 
@@ -442,7 +442,7 @@ internal static partial class PurityJudge
         {
             if(isTarget(invocation.Arguments[i])
                 && (parameters is null || i >= parameters.Count || !parameters[i].Modifier.IsRef)
-                && !PassedTasks.Keeps(invocation, i))
+                && !PassedTasks.Keeps(flowGraphs, invocation, i))
             {
                 return true;
             }
@@ -466,26 +466,26 @@ internal static partial class PurityJudge
             : OwnedTypes.CanCarryLinear(type) || OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant;
     }
 
-    private static IEnumerable<(Method Drop, bool IsAwait)> Ending(IMistType type, bool awaitable, bool results = false)
+    private static IEnumerable<(Method Drop, bool IsAwait)> Ending(CloneDerivation clones, IMistType type, bool awaitable, bool results = false)
     {
         return LocalLifetimes.Members(type) is { } members
-            ? members.Where(DropsAtScopeExit).SelectMany(member => Ending(member, awaitable, results))
-            : Drops(type, awaitable, [], results, opensUnions: true);
+            ? members.Where(DropsAtScopeExit).SelectMany(member => Ending(clones, member, awaitable, results))
+            : Drops(clones, type, awaitable, [], results, opensUnions: true);
     }
 
-    public static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable)
+    public static IEnumerable<(Method Drop, bool IsAwait)> Drops(CloneDerivation clones, IMistType type, bool awaitable)
     {
-        return Drops(type, awaitable, []);
+        return Drops(clones, type, awaitable, []);
     }
 
-    private static IEnumerable<(Method Drop, bool IsAwait)> Drops(
+    private static IEnumerable<(Method Drop, bool IsAwait)> Drops(CloneDerivation clones,
         IMistType type, bool awaitable, HashSet<ConcreteType> visited, bool results = false, bool inherited = false, bool opensUnions = false)
     {
-        if(OwnedTypes.DroppableArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
+        if(OwnedTypes.DroppableArrayElement(type, clones) is { } element)
         {
             foreach(var member in UnionMembers.Of(element) ?? [element])
             {
-                foreach(var drop in Drops(member, awaitable: true, visited, opensUnions: opensUnions))
+                foreach(var drop in Drops(clones, member, awaitable: true, visited, opensUnions: opensUnions))
                 {
                     yield return drop;
                 }
@@ -525,7 +525,7 @@ internal static partial class PurityJudge
 
                 if((results || TaskResult.IsValueTask(type)) && TaskResult.Of(type) is { } result && DropsAtScopeExit(result))
                 {
-                    foreach(var drop in Ending(result, awaitable: results, results))
+                    foreach(var drop in Ending(clones, result, awaitable: results, results))
                     {
                         yield return drop;
                     }
@@ -545,7 +545,7 @@ internal static partial class PurityJudge
                 returned = result;
             }
 
-            foreach(var drop in Drops(Closed(returned, concrete, type as ConstructedType), awaitable: false, visited, opensUnions: opensUnions))
+            foreach(var drop in Drops(clones, Closed(returned, concrete, type as ConstructedType), awaitable: false, visited, opensUnions: opensUnions))
             {
                 yield return drop;
             }
@@ -560,7 +560,7 @@ internal static partial class PurityJudge
 
         foreach(var slot in InstanceStorage.Of(concrete))
         {
-            foreach(var drop in FieldDrops(slot.Type, concrete, type as ConstructedType, visited, opensUnions))
+            foreach(var drop in FieldDrops(clones, slot.Type, concrete, type as ConstructedType, visited, opensUnions))
             {
                 yield return drop;
             }
@@ -568,20 +568,20 @@ internal static partial class PurityJudge
 
         if((inherited || concrete.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant) && concrete.BaseType is { } parent)
         {
-            foreach(var drop in Drops(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(parent, interner: null), awaitable: false, visited, inherited: true, opensUnions: opensUnions))
+            foreach(var drop in Drops(clones, TypeSubstitution.ForReceiver(type as ConstructedType).Apply(parent, interner: null), awaitable: false, visited, inherited: true, opensUnions: opensUnions))
             {
                 yield return drop;
             }
         }
     }
 
-    private static IEnumerable<(Method Drop, bool IsAwait)> FieldDrops(
+    private static IEnumerable<(Method Drop, bool IsAwait)> FieldDrops(CloneDerivation clones,
         IMistType written, ConcreteType holder, ConstructedType? closing, HashSet<ConcreteType> visited, bool opensUnions)
     {
         if(opensUnions && LocalLifetimes.Members(written) is { } members)
         {
-            return DropSynthesis.Droppable(written)
-                ? members.Where(DropSynthesis.Droppable).SelectMany(member => FieldDrops(member, holder, closing, visited, opensUnions))
+            return DropSynthesis.Droppable(clones, written)
+                ? members.Where(type => DropSynthesis.Droppable(clones, type)).SelectMany(member => FieldDrops(clones, member, holder, closing, visited, opensUnions))
                 : [];
         }
 
@@ -589,7 +589,7 @@ internal static partial class PurityJudge
 
         return held is TypeParameter && written is TypeParameter declared && IsDroppable(declared)
             ? [(UnknownDrop, false)]
-            : Drops(held, awaitable: false, visited, opensUnions: opensUnions);
+            : Drops(clones, held, awaitable: false, visited, opensUnions: opensUnions);
     }
 
     private static readonly Method UnknownDrop = new("Drop", UnknownType.Instance, [], default);

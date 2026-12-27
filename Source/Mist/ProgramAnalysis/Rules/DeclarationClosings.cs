@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -10,9 +11,9 @@ using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal sealed class DeclarationClosings(ClosingDependencies dependencies, TypeInterner interner)
+internal sealed class DeclarationClosings(CloneDerivation clones, ClosingDependencies dependencies, TypeInterner interner)
 {
-    private readonly MemberApplicability applicability = new(dependencies);
+    private readonly MemberApplicability applicability = new(clones, dependencies);
 
     // A form a path leaves open keeps no condition that path met, so the backend must not find it among the program's types.
     private readonly TypeInterner forms = new();

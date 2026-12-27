@@ -25,7 +25,7 @@ internal static partial class BodyEmitter
     {
         return binding.IsRef || binding.Ownership != OwnershipKind.Unrestricted || plan.Tiers.Of(binding) is not null ||
             OwnedTypes.DisciplineOf(binding.Type) != SubstructuralDiscipline.None || TaskResult.Awaits(binding.Type) ||
-            OwnedTypes.IsOwnedType(binding.Type, OwnedSlots.Clones);
+            OwnedTypes.IsOwnedType(binding.Type, EmissionFlow.Graphs.Clones);
     }
 
     private static LocalVariable[]? ArmBindings(IEnumerable<Expression> uses, IEnumerable<object> patterns)

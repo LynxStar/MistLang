@@ -26,7 +26,7 @@ internal sealed class DispatchedMethods
         this.owners = owners;
         concretes = [.. EmittedSources.Types(model).OfType<ConcreteType>()];
         answers = concretes
-            .SelectMany(type => SlotFillers.Answers(type, method => method.TypeParametersList.Count > 0 && SlotFillers.IsDispatched(method))
+            .SelectMany(type => SlotFillers.Answers(EmissionFlow.Graphs.Clones, type, method => method.TypeParametersList.Count > 0 && SlotFillers.IsDispatched(method))
                 .Select(pair => (pair.Slot, Filler: Source(pair.Filler), Type: type)))
             .ToLookup(answer => answer.Slot, answer => (answer.Filler, answer.Type));
         slots = answers.SelectMany(group => group.Select(answer => (Slot: group.Key, answer.Filler)))

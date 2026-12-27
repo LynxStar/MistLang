@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -56,7 +57,7 @@ public sealed class StructDropEffectTests
         parent.Modifiers = child.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         var drop = DeclareDrop(child);
 
-        Assert.Same(f.Shared.MethodsList.Single(), Assert.Single(PurityJudge.ExitDrops(drop.Body!, drop)).Drop);
+        Assert.Same(f.Shared.MethodsList.Single(), Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), drop.Body!, drop)).Drop);
     }
 
     [Theory]
@@ -75,7 +76,7 @@ public sealed class StructDropEffectTests
         var body = HandBuiltModel.Block(scope);
         var program = new AnalysisScope([], [new SourceRoot(body, null, MistAssembly.Synthetic, null)], [], []);
 
-        var sites = new ContextCalls(program, f.Model.Interner).Sites;
+        var sites = new ContextCalls(new FlowGraphs(), program, f.Model.Interner).Sites;
 
         var release = Assert.Single(sites, site => ReferenceEquals(site.Callee, f.Token.MethodsList.Single()));
         Assert.Same(call, release.About);
@@ -106,7 +107,7 @@ public sealed class StructDropEffectTests
 
     private static void CheckPurity(object body, Method? method, Method payloadDrop, bool pure)
     {
-        var origins = new Origins(body, method, ScopeKind.Pure);
+        var origins = new Origins(new FlowGraphs(), body, method, ScopeKind.Pure);
         var findings = PurityJudge.Judge(body, ScopeKind.Pure, ScopeDescription.Of(ScopeKind.Pure, method), origins,
             member => !pure && ReferenceEquals(member, payloadDrop) ? Promise.None : Promise.Declared(new MemberModifiers { IsPure = true }));
 

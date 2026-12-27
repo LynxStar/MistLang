@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -93,7 +94,7 @@ public sealed class FlowPrimitiveContentTests
             new WhileStatement(child, body),
         ];
 
-        var content = new FlowContent(FlowGraphBuilder.Build(body));
+        var content = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(body));
         Assert.Same(method, Assert.Single(content.Of(child).Runs).Member);
         Assert.All(sites, site =>
         {
@@ -139,7 +140,7 @@ public sealed class FlowPrimitiveContentTests
         var disjunction = new DisjunctionPattern(Node(), type, [conjunction, regex]);
         var tuple = new TuplePattern(Node(), [disjunction, discard], type, null, null);
         var test = new IsPatternExpression(Node(), Literal(type), tuple, type);
-        var content = new FlowContent(FlowGraphBuilder.Build(test));
+        var content = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(test));
         Assert.Equal([tuple], content.Of(test).Pattern!.Tests.AsEnumerable());
         Assert.Equal([disjunction, discard], content.Of(tuple).Pattern!.Parts.AsEnumerable());
         Assert.Equal([conjunction, regex], content.Of(disjunction).Pattern!.Parts.AsEnumerable());

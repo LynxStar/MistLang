@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -11,7 +12,7 @@ public sealed class ReadonlyInferenceFormattingTests
     [Fact]
     public void AnUnmarkedGenericFormattingItsParameter_IsReadonlyForEveryClosingItCannotSee()
     {
-        Assert.True(new ReadonlyInference().IsReadonly(f.Formats("Show", isReadonly: false)));
+        Assert.True(new ReadonlyInference(new FlowGraphs()).IsReadonly(f.Formats("Show", isReadonly: false)));
     }
 
     [Fact]
@@ -19,7 +20,7 @@ public sealed class ReadonlyInferenceFormattingTests
     {
         var show = f.Formats("Show", isReadonly: false);
 
-        Assert.False(new ReadonlyInference().IsReadonly(f.Calls("Through", isReadonly: false, show, f.Box, offset: 60)));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(f.Calls("Through", isReadonly: false, show, f.Box, offset: 60)));
     }
 
     [Fact]
@@ -27,7 +28,7 @@ public sealed class ReadonlyInferenceFormattingTests
     {
         var show = f.Formats("Show", isReadonly: false);
 
-        Assert.False(new ReadonlyInference().IsReadonly(f.Calls("Through", isReadonly: false, show, f.Constructed(f.Wrapper, f.Box), offset: 60)));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(f.Calls("Through", isReadonly: false, show, f.Constructed(f.Wrapper, f.Box), offset: 60)));
     }
 
     [Theory]
@@ -37,7 +38,7 @@ public sealed class ReadonlyInferenceFormattingTests
     {
         var show = f.Formats("Show", isReadonly: false);
 
-        Assert.True(new ReadonlyInference().IsReadonly(f.Calls("Through", isReadonly: false, show, argument == "calm" ? f.Calm : f.Quiet, offset: 60)));
+        Assert.True(new ReadonlyInference(new FlowGraphs()).IsReadonly(f.Calls("Through", isReadonly: false, show, argument == "calm" ? f.Calm : f.Quiet, offset: 60)));
     }
 
     [Fact]
@@ -45,12 +46,12 @@ public sealed class ReadonlyInferenceFormattingTests
     {
         var read = f.Formats("Read", isReadonly: true);
 
-        Assert.True(new ReadonlyInference().IsReadonly(f.Calls("Through", isReadonly: false, read, f.Box, offset: 60)));
+        Assert.True(new ReadonlyInference(new FlowGraphs()).IsReadonly(f.Calls("Through", isReadonly: false, read, f.Box, offset: 60)));
     }
 
     [Fact]
     public void AMemberFormattingAConstructedFormatterThatReachesAMutableOne_IsNotReadonly()
     {
-        Assert.False(new ReadonlyInference().IsReadonly(f.Interpolates("Shown", f.Constructed(f.Wrapper, f.Box), isReadonly: false)));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(f.Interpolates("Shown", f.Constructed(f.Wrapper, f.Box), isReadonly: false)));
     }
 }

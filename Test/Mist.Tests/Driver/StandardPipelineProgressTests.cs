@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts;
 using Mist.Tests.Helpers;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -175,7 +176,7 @@ public sealed class StandardPipelineProgressTests
             (model, bag, timings) =>
             {
                 analyze(model, bag, timings);
-                return new SlotRefinements();
+                return new AnalysisPass(new FlowGraphs(), new SlotRefinements());
             },
             (model, _, clrType, input) => emit(model, clrType, input));
     }

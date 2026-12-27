@@ -78,7 +78,7 @@ internal static class KeptDefaults
 
         return BodyWalker.DescendantsAndSelf(slot.Body!).Select(DefaultMemberDuplication.NamedOnThis).OfType<Method>().Distinct()
             .Any(called => reached.Find(each => ReferenceEquals(each.Abstract, called.DeclaringType)).Substitution is { } substitution
-                && ConformanceAnswers.Method(called, substitution, fillers, mappings: null, interner: null, derived)?.Member is { DeclaringType: StructType } answer
+                && ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, called, substitution, fillers, mappings: null, interner: null, derived)?.Member is { DeclaringType: StructType } answer
                 && AsyncStructReceiver.NeedsCell(answer) && !AsyncStructReceiver.HasInstanceForm(answer, derived));
     }
 }

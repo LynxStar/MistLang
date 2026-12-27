@@ -73,16 +73,16 @@ internal static class ProgramAnalysisRunner
         new ContextAnalyzer(),
     ];
 
-    public static void Run(ProgramModelClass model, DiagnosticBag diagnostics, AnalysisTimings? timings = null, SlotRefinements? refinements = null)
+    public static FlowGraphs Run(ProgramModelClass model, DiagnosticBag diagnostics, AnalysisTimings? timings = null, SlotRefinements? refinements = null)
     {
         timings ??= new AnalysisTimings();
         refinements ??= new SlotRefinements();
-        using var graphs = FlowGraphs.Enter(model);
+        var flowGraphs = new FlowGraphs(model);
         var sourcePaths = SourceTypes.UnitsOf(model).Select(source => source.Unit.SourcePath).ToHashSet(StringComparer.Ordinal);
         var projectStarted = Stopwatch.GetTimestamp();
         ProjectAnalyzer.Analyze(new AnalysisContext(model, new AnalysisScope([], [], [], []), [],
             new Dictionary<object, SourceRoot>(), new Dictionary<object, Expression>(),
-            sourcePaths, diagnostics, ProjectAnalyzer.Id, CloneConversionRefusals.None));
+            sourcePaths, diagnostics, ProjectAnalyzer.Id, CloneConversionRefusals.None, flowGraphs));
         timings.Record(ProjectAnalyzer, Stopwatch.GetElapsedTime(projectStarted));
         var types = SourceTypes.Of(model).ToList();
         var declarations = new AnalysisScope(types, [], [], []);
@@ -91,16 +91,16 @@ internal static class ProgramAnalysisRunner
         if(refuses(HierarchyAnalyzer, InheritanceCycleAnalyzer.Decide, InheritanceCycleAnalyzer.Report)
             || refuses(LayoutAnalyzer, StructLayoutCycleAnalyzer.Decide, StructLayoutCycleAnalyzer.Report))
         {
-            return;
+            return flowGraphs;
         }
 
         var bodies = SourceBodies.Of(model).ToList();
         foreach(var body in bodies)
         {
-            FlowGraphs.Shared.Register(body.Root);
+            flowGraphs.Register(body.Root);
         }
 
-        FlowGraphs.Shared.PublishConstructors(model, types, bodies.Select(body => body.Root));
+        flowGraphs.PublishConstructors(types, bodies.Select(body => body.Root));
 
         var nodesByRoot = bodies.DistinctBy(body => body.Root, ReferenceEqualityComparer.Instance)
             .ToDictionary(body => body.Root, body => body.ScopedNodes().ToArray(), ReferenceEqualityComparer.Instance);
@@ -108,16 +108,16 @@ internal static class ProgramAnalysisRunner
         var conversions = bodies.Where(root => root.Member is CastOperator { ClonesThrough: not null }).ToList();
         var whole = new AnalysisScope(types, bodies, [.. SourceTypes.ExtensionsOf(model)], [])
         {
-            DerivedCloneDispatch = new(() => CloneDispatch.OfBodies(bodies, body => nodesByRoot[body.Root], model.ConstructorConstraintClosures.MemberClosings, types.OfType<ConcreteType>())),
+            DerivedCloneDispatch = new(() => CloneDispatch.OfBodies(flowGraphs, bodies, body => nodesByRoot[body.Root], model.ConstructorConstraintClosures.MemberClosings, types.OfType<ConcreteType>())),
         };
-        var purity = new PurityInference(whole, model.TypeInterner, model.Clones.IsEmpty ? null : model.Clones);
-        var closings = new Lazy<IReadOnlyList<ClosedTypeUse>>(() => ClosingSurvey.Of(model, bodies, sourcePaths));
+        var purity = new PurityInference(flowGraphs, whole, model.TypeInterner, model.Clones.IsEmpty ? null : model.Clones);
+        var closings = new Lazy<IReadOnlyList<ClosedTypeUse>>(() => ClosingSurvey.Of(flowGraphs.Clones, model, bodies, sourcePaths));
 
         var refusals = CloneConversionRefusals.Judge(conversions, root =>
         {
             var findings = new DiagnosticBag(diagnostics.Operation, diagnostics.Stage);
             Analyze(model, new AnalysisScope([], [root], [], [], RestrictToScope: true), whole, nodesByRoot, closings, sourcePaths,
-                findings, CloneConversionRefusals.None, timings, AnalysisScopeKind.CloneConversion, refinements, purity);
+                findings, CloneConversionRefusals.None, timings, AnalysisScopeKind.CloneConversion, refinements, purity, flowGraphs);
 
             return findings.ToImmutableArray();
         });
@@ -128,7 +128,7 @@ internal static class ProgramAnalysisRunner
             [.. SourceTypes.ExtensionsOf(model)],
             model.TypeNamings.Namings);
 
-        Analyze(model, program, whole, nodesByRoot, closings, sourcePaths, diagnostics, refusals, timings, AnalysisScopeKind.Program, refinements, purity);
+        Analyze(model, program, whole, nodesByRoot, closings, sourcePaths, diagnostics, refusals, timings, AnalysisScopeKind.Program, refinements, purity, flowGraphs);
 
         CloneDiagnostics.Run(
             clones,
@@ -144,8 +144,11 @@ internal static class ProgramAnalysisRunner
                 timings,
                 AnalysisScopeKind.ClonedType,
                 refinements,
-                purity),
+                purity,
+                flowGraphs),
             diagnostics);
+
+        return flowGraphs;
 
         bool refuses<T>(IProgramAnalyzer analyzer, Func<IEnumerable<MistType>, IReadOnlyList<T>> decide, Action<AnalysisContext, IReadOnlyList<T>> report)
         {
@@ -155,7 +158,7 @@ internal static class ProgramAnalysisRunner
             {
                 report(new AnalysisContext(model, declarations, [],
                     new Dictionary<object, SourceRoot>(), new Dictionary<object, Expression>(),
-                    sourcePaths, diagnostics, analyzer.Id, CloneConversionRefusals.None), cycles);
+                    sourcePaths, diagnostics, analyzer.Id, CloneConversionRefusals.None, flowGraphs), cycles);
             }
 
             timings.Record(analyzer, Stopwatch.GetElapsedTime(started));
@@ -175,7 +178,8 @@ internal static class ProgramAnalysisRunner
         AnalysisTimings timings,
         AnalysisScopeKind kind,
         SlotRefinements refinements,
-        PurityInference purity)
+        PurityInference purity,
+        FlowGraphs flowGraphs)
     {
         timings.RecordScope(kind);
 
@@ -206,13 +210,13 @@ internal static class ProgramAnalysisRunner
             }
         }
 
-        var scopedModel = new AnalysisModel(model, scope, sourcePaths, closings);
+        var scopedModel = new AnalysisModel(flowGraphs.Clones, model, scope, sourcePaths, closings);
         var failures = new ExpressionFailures();
 
         foreach(var analyzer in Analyzers.Where(analyzer => Runs(analyzer, diagnostics.Operation.Policy)))
         {
             var context = new AnalysisContext(model, scope, nodes, roots, assignedBy, sourcePaths, diagnostics, analyzer.Id, refusals,
-                scopedModel, whole, failures, refinements: refinements, purity: purity);
+                flowGraphs, scopedModel, whole, failures, refinements: refinements, purity: purity);
             var started = Stopwatch.GetTimestamp();
             analyzer.Analyze(context);
             timings.Record(analyzer, Stopwatch.GetElapsedTime(started));

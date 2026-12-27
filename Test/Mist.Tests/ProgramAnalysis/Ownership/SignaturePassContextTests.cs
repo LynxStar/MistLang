@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -275,7 +276,7 @@ public sealed class SignaturePassContextTests
 
         var signatures = s.Solve().Signatures;
         var root = SignaturePass.BodyOf(made, null, MemberSignature.Nothing);
-        var refused = Assert.Single(BodyCheck.Check(root, signatures, s.Clones()).Rows).Refusal;
+        var refused = Assert.Single(BodyCheck.Check(new FlowGraphs(), root, signatures, s.Clones()).Rows).Refusal;
 
         Assert.Equal((reading[0], reading[0]), (Assert.Single(signatures.Of(lambda).Reads), Assert.Single(signatures.Of(block).Reads)));
         Assert.Equal<object>([lambda], root.Roots);

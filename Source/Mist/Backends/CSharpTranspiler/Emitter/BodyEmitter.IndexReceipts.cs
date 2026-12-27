@@ -16,7 +16,7 @@ internal static partial class BodyEmitter
 {
     internal static bool ReceivesIndex(object owner)
     {
-        return owner is Indexer indexer && indexer.ParametersList.Exists(IndexHandoffs.Receives);
+        return owner is Indexer indexer && indexer.ParametersList.Exists(parameter => IndexHandoffs.Receives(EmissionFlow.Graphs, parameter));
     }
 
     internal static void EmitIndexReceipt(object owner, object body, CSharpWriter writer, Action<CSharpWriter> emit)
@@ -34,7 +34,7 @@ internal static partial class BodyEmitter
 
         using var lifetimes = LifetimeLowering.Enter(body, indexer);
         EmitOwing(AwaitsReleases, writer, owing =>
-            EmitWrapped([.. HeldParameters(indexer.ParametersList.Where(IndexHandoffs.Receives), body, spell: null, owing)], 0, () => emit(owing), owing));
+            EmitWrapped([.. HeldParameters(indexer.ParametersList.Where(parameter => IndexHandoffs.Receives(EmissionFlow.Graphs, parameter)), body, spell: null, owing)], 0, () => emit(owing), owing));
     }
 
     private static void EmitIndexArgument(IndexExpression index, CSharpWriter writer, DiagnosticBag diagnostics, Action emit)

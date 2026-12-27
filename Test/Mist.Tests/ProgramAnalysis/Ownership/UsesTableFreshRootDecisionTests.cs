@@ -31,7 +31,7 @@ public sealed class UsesTableFreshRootDecisionTests
                 : new ExpressionStatement(new AsyncBlockExpression(Node(line++), kept, s.U.Pending, isValueTask: false));
             var clone = s.Method(type, "Clone", type, Block(inner, new ReturnStatement(returned, type)));
 
-            return (BodyCheck.Check(SignaturePass.BodyOf(clone, null, MemberSignature.Nothing), Signatures.Empty, s.Clones()), clone);
+            return (BodyCheck.Check(new FlowGraphs(), SignaturePass.BodyOf(clone, null, MemberSignature.Nothing), Signatures.Empty, s.Clones()), clone);
         }
 
         var (made, fresh) = check(new NewExpression(Node(line++), type, [], null, [], []));
@@ -55,7 +55,7 @@ public sealed class UsesTableFreshRootDecisionTests
         chaining.ChainArgumentsList.Add(made);
         var view = n.View(made, block) with { Body = block };
 
-        var findings = BodyCheck.Check(new CheckedBody(chaining, [made, block], Holder.Borrowed) { Body = block }, view.Signatures, view.Clones);
+        var findings = BodyCheck.Check(new FlowGraphs(), new CheckedBody(chaining, [made, block], Holder.Borrowed) { Body = block }, view.Signatures, view.Clones);
 
         Assert.Empty(UsesFragments.Uses(UsesTable.Of(new FlowStep(FlowStepKind.End, made), view)));
         Assert.Equal(["tmp:End"], UsesFragments.Uses(UsesTable.Chained(chaining, view)));

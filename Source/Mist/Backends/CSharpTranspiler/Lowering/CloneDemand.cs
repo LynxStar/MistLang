@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -300,7 +299,7 @@ internal sealed class CloneDemand
     public static IDisposable Enter(ProgramModelClass model, Func<CloneExpression, bool?>? runsClone = null, LocalTiers? tiers = null)
     {
         var enclosing = active;
-        active = new CloneDemand(model, runsClone ?? CheckedClone, tiers ?? LocalTiers.Current);
+        active = new CloneDemand(model, runsClone ?? CheckedClone, tiers ?? EmissionFlow.Graphs.Tiers);
         return new Scope(() => active = enclosing);
     }
 
@@ -316,7 +315,7 @@ internal sealed class CloneDemand
 
     private static bool? CheckedClone(CloneExpression clone)
     {
-        return FlowGraphs.Shared.Check()?.RunsClone(clone);
+        return EmissionFlow.Graphs.Check()?.RunsClone(clone);
     }
 
     public static CloneDerivation? Clones => active?.clones;

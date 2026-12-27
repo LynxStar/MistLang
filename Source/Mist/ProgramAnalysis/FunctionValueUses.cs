@@ -13,7 +13,7 @@ using Sources = System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalys
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed partial class FunctionValueUses(
+internal sealed partial class FunctionValueUses(FlowGraphs flowGraphs,
     Func<Expression, Method, TypeSubstitution, IEnumerable<FunctionValueUses.Target>> targetsOf,
     Func<Expression, TypeSubstitution, IEnumerable<FunctionValueUses.GetterTarget>> gettersOf, bool includeEscapes) : IFlowLattice<FunctionValueUses.State?>
 {
@@ -28,11 +28,11 @@ internal sealed partial class FunctionValueUses(
     private readonly HashSet<(object Root, TypeSubstitution Closing)> reachedBodies = [];
     private bool sawEscape;
 
-    public static Reachability FindReachability(IEnumerable<SourceRoot> roots, ILookup<object, SourceRoot> callers,
+    public static Reachability FindReachability(FlowGraphs flowGraphs, IEnumerable<SourceRoot> roots, ILookup<object, SourceRoot> callers,
         Func<Expression, Method, TypeSubstitution, IEnumerable<Target>> targetsOf,
         Func<Expression, TypeSubstitution, IEnumerable<GetterTarget>> gettersOf, IReadOnlySet<object> trackedGetters, bool includeEscapes)
     {
-        var uses = new FunctionValueUses(targetsOf, gettersOf, includeEscapes);
+        var uses = new FunctionValueUses(flowGraphs, targetsOf, gettersOf, includeEscapes);
         var pendingRoots = new Queue<SourceRoot>(roots);
         var seen = new HashSet<SourceRoot>();
         while(pendingRoots.TryDequeue(out var root))
@@ -92,7 +92,7 @@ internal sealed partial class FunctionValueUses(
     {
         if(!roots.TryGetValue(root, out var body))
         {
-            var graph = FlowGraphs.Shared.GraphOf(root);
+            var graph = flowGraphs.GraphOf(root);
             body = new(root, graph, ParametersOf(root, method?.ParametersList ?? indexer?.ParametersList), parent: null);
             roots.Add(root, body);
             RegisterNested(body);

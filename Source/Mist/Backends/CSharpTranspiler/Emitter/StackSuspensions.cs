@@ -40,7 +40,7 @@ internal static class StackSuspensions
                 continue;
             }
 
-            using var lifetimes = LifetimeLowering.Enter(LocalLifetimes.Plan(source.Root, member: source.Member));
+            using var lifetimes = LifetimeLowering.Enter(LocalLifetimes.Plan(EmissionFlow.Graphs, source.Root, member: source.Member));
             foreach(var body in bodies)
             {
                 refused |= BodyRefused(body, diagnostics);
@@ -204,7 +204,7 @@ internal static class StackSuspensions
 
     private static bool BodyRefused(object root, DiagnosticBag diagnostics)
     {
-        var graph = FlowGraphs.Shared.GraphOf(root);
+        var graph = EmissionFlow.Graphs.GraphOf(root);
         var exits = PatternSuspensions.AwaitingExits(graph, LifetimeLowering.Active);
         var deferred = BodyEmitter.DeferredAwaits(AsyncCallGraph.OwnNodes(root));
         var locals = Locals(root).ToList();
@@ -254,7 +254,7 @@ internal static class StackSuspensions
                         $"'{declaration.Local.Name}'", "its scope releases it after the await");
                 }
 
-                foreach(var receiver in block.Statements.SelectMany(FreshReceivers.In).Where(receiver => state.Lost.Contains(receiver)))
+                foreach(var receiver in block.Statements.SelectMany(statement => FreshReceivers.In(EmissionFlow.Graphs, statement)).Where(receiver => state.Lost.Contains(receiver)))
                 {
                     record(receiver, receiver.Node, $"this '{TypeDisplay.Mist(receiver.Type)}'", "its scope releases it after the await");
                 }

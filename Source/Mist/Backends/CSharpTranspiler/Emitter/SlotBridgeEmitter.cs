@@ -95,8 +95,8 @@ internal static class SlotBridgeEmitter
         return slot is { Body: not null, Modifiers.IsStatic: false }
             && (SlotLift.ErasesResult(Result(slot)) || slot.ParametersList.Exists(parameter => SlotLift.ErasesResult(parameter.Type)))
             && !AbstractDispatch.Dispatched(slot) && PackSlotBridgeEmitter.Arguments(slot, substitution) is null
-            && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null
-            && ConformanceAnswers.Method(slot, substitution, Filling(type, reached, slot, substitution, fillers), mappings: null, interner: null, type) is { } answer
+            && QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, type, reached, slot, substitution, interner: null) is null
+            && ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, Filling(type, reached, slot, substitution, fillers), mappings: null, interner: null, type) is { } answer
             && ConformanceAnswers.Mapped(type, reached, slot, substitution, answer.Member, interner: null) is null
             ? answer
             : null;
@@ -163,7 +163,7 @@ internal static class SlotBridgeEmitter
     {
         return SlotLift.Erased(Result(slot)) is not null
             || (SlotLift.ErasesResult(Result(slot))
-                && (QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is { } qualified
+                && (QualifiedAnswers.Method(EmissionFlow.Graphs.Clones, type, reached, slot, substitution, interner: null) is { } qualified
                     ? !IsLeftToBaseClass(type, reached, slot, qualified, substitution)
                     : slot.Body is null || FillingDefault(type, reached, slot, substitution, [.. ConformanceAnalyzer.Fillers(type)]) is not null));
     }
@@ -207,7 +207,7 @@ internal static class SlotBridgeEmitter
     {
         return Contract(qualified.ImplementedClosing) is var (definition, substitution)
             && definition.MethodsList.Exists(slot => slot.Name == qualified.Name && SlotLift.ErasesResult(Result(slot))
-                && SlotSignatures.Answers(slot, qualified, substitution, TypeSubstitution.Empty, interner: null));
+                && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, slot, qualified, substitution, TypeSubstitution.Empty, interner: null));
     }
 
     public static bool Implements(Property qualified)
@@ -294,7 +294,7 @@ internal static class SlotBridgeEmitter
     private static ConformanceAnswers.MethodAnswer? Answer(Closing closing, Method slot)
     {
         var (type, reached, _, substitution, fillers, _) = closing;
-        var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type, reached);
+        var answer = ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings: null, interner: null, type, reached);
 
         if(answer is not { Member: { ImplementedClosing: not null } qualified } || !Declares(closing, slot)
             || SlotLift.Erased(Result(slot)) is null || !IsLeftToBaseClass(type, reached, slot, qualified, substitution))
@@ -304,7 +304,7 @@ internal static class SlotBridgeEmitter
 
         var hidden = type.MethodsList.Where(own => own is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: not Accessibility.Public } })
             .Select(own => new ConformanceAnalyzer.Filler(own, null, null, TypeSubstitution.Empty));
-        return ConformanceAnswers.Method(slot, substitution, [.. fillers, .. hidden], mappings: null, interner: null, type) ?? answer;
+        return ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, [.. fillers, .. hidden], mappings: null, interner: null, type) ?? answer;
     }
 
     private static bool Declares(Closing closing, Method slot)
@@ -327,7 +327,7 @@ internal static class SlotBridgeEmitter
         var (type, reached, _, substitution, fillers, _) = closing;
 
         if(!SlotLift.ErasesResult(slot.Type) || slot.Modifiers.IsRef
-            || ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null, type, reached) is not { } answer
+            || ConformanceAnswers.Property(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings: null, interner: null, type, reached) is not { } answer
             || (answer.Member.ImplementedClosing is null && ConformanceAnswers.Mapped(type, reached, slot, answer.Member) is not null)
             || !Widens(closing, slot.Type, answer.Member.Type, answer.Source, slot.Setter, slot.Name, diagnostics))
         {

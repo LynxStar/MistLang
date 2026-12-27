@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -87,7 +86,7 @@ internal sealed class ClosingProperties : IDisposable
 
             foreach(var property in definition.PropertiesList)
             {
-                if(QualifiedAnswers.Property(type, closing, property, substitution, interner: null) is not null)
+                if(QualifiedAnswers.Property(EmissionFlow.Graphs.Clones, type, closing, property, substitution, interner: null) is not null)
                 {
                     yield return property;
                 }
@@ -234,14 +233,14 @@ internal sealed class ClosingProperties : IDisposable
     {
         var substitution = TypeSubstitution.ForReceiver(closing);
 
-        return QualifiedAnswers.Property(type, closing, property, substitution, interner: null) is null && Mapping(type, property, closing) is { } mapping
+        return QualifiedAnswers.Property(EmissionFlow.Graphs.Clones, type, closing, property, substitution, interner: null) is null && Mapping(type, property, closing) is { } mapping
             ? (mapping.Source, true)
-            : (ConformanceAnswers.Property(property, substitution, fillers, mappings: null, interner: null, type, closing)?.Member, false);
+            : (ConformanceAnswers.Property(EmissionFlow.Graphs.Clones, property, substitution, fillers, mappings: null, interner: null, type, closing)?.Member, false);
     }
 
     private static PropertyMapping? Mapping(ConcreteType type, Property property, ConstructedType closing)
     {
-        return QualifiedAnswers.Qualifying(type, closing, property, TypeSubstitution.ForReceiver(closing), interner: null, writer: null)
+        return QualifiedAnswers.Qualifying(EmissionFlow.Graphs.Clones, type, closing, property, TypeSubstitution.ForReceiver(closing), interner: null, writer: null)
             .SelectMany(link => link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
                 .Where(mapping => mapping.TargetName == property.Name && ContextKeys.Same(link.Chain.Apply(mapping.Declarer, interner: null), closing)))
             .FirstOrDefault();

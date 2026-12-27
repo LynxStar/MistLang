@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
@@ -173,7 +172,7 @@ internal sealed partial class ChainGuards : IDisposable
 
     private static bool MayThrow(InstanceStorage slot)
     {
-        return slot.Initializer is { } initializer && LocalLifetimes.ArgumentMayThrow(initializer);
+        return slot.Initializer is { } initializer && LocalLifetimes.ArgumentMayThrow(EmissionFlow.Graphs, initializer);
     }
 
     private static HashSet<object> ThrowingInitializers(ConcreteType type)
@@ -198,10 +197,10 @@ internal sealed partial class ChainGuards : IDisposable
 
     private static bool Holds(Constructor constructor, Func<IMistType, bool> counts)
     {
-        var held = ChainLifetimes.Of(constructor)?.AtBody;
-        return (ChainCalls.Of(constructor) is { } call && LentValues.Of(call).Select(found => found.Value).Concat(FreshReceivers.Within(call)).Any(value => counts(value.Type)))
-            || constructor.ParametersList.Exists(parameter => counts(parameter.Type) && (LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)
-                ? LifetimeOwners.AutomaticallyDrops(parameter) && held?.GetValueOrDefault(parameter, Holding.Owned) != Holding.Unowned
+        var held = ChainLifetimes.Of(EmissionFlow.Graphs, constructor)?.AtBody;
+        return (ChainCalls.Of(constructor) is { } call && LentValues.Of(EmissionFlow.Graphs, call).Select(found => found.Value).Concat(FreshReceivers.Within(EmissionFlow.Graphs, call)).Any(value => counts(value.Type)))
+            || constructor.ParametersList.Exists(parameter => counts(parameter.Type) && (LifetimeOwners.Owns(EmissionFlow.Graphs, parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)
+                ? LifetimeOwners.AutomaticallyDrops(EmissionFlow.Graphs, parameter) && held?.GetValueOrDefault(parameter, Holding.Owned) != Holding.Unowned
                 : DropInsertion.ReleasedAheadOf(constructor, LifetimePlan.Empty).Exists(released => ReferenceEquals(released.Parameter, parameter))));
     }
 

@@ -231,7 +231,7 @@ internal static class StampInstantiations
         }
 
         return types.OfType<ConcreteType>()
-            .SelectMany(concrete => ContextCalls.Answers(concrete, model.TypeInterner))
+            .SelectMany(concrete => ContextCalls.Answers(EmissionFlow.Graphs.Clones, concrete, model.TypeInterner))
             .Where(answer => slotted.Contains(answer.Abstract))
             .SelectMany(answer => Stamped(answer.Answer.Member.TypeParametersList, answer.Slot.TypeParametersList));
     }

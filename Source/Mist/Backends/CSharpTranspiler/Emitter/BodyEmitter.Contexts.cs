@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -92,7 +91,7 @@ internal static partial class BodyEmitter
                 EmitScopeRelease(held, release, withBlock, releaseSource, writer);
             }
             else if((releaseInstalled || contract is not null)
-                && (owning is not null ? plan.ReleaseOf(owning) is not LifetimeRelease.None : !plan.Tiers.IsView(withBlock)))
+                && (owning is not null ? plan.ReleaseOf(owning) is not LifetimeRelease.None : !plan.Tiers.IsView(EmissionFlow.Graphs, withBlock)))
             {
                 var receiver = releaseSource ?? bound;
                 EmitGuarded(flag, WithRelease(receiver, valueType, contract), writer);

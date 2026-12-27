@@ -158,7 +158,7 @@ public sealed class LocalFunctionDecisionTests : ProgramModelProbe
         Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         Assert.Empty(findings.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
     }
@@ -168,7 +168,7 @@ public sealed class LocalFunctionDecisionTests : ProgramModelProbe
         var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
         var findings = new DiagnosticBag();
 
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         return [.. findings.ToImmutableArray().Where(d => Ids.Contains(d.Number.Value))];
     }

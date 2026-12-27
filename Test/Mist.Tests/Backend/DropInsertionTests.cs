@@ -35,7 +35,7 @@ public sealed class DropInsertionTests
     {
         var t = f.Local("t");
         var declaration = Declare(t, f.New(1));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [t] = declaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [t] = declaration });
 
         Assert.Equal(LifetimeRelease.None, DropInsertion.ReleaseOf(declaration, [], plan));
 
@@ -60,7 +60,7 @@ public sealed class DropInsertionTests
         var lease = new LocalVariable("lease", type) { InfersOwnership = true };
         Expression value = fresh ? new NewExpression(HandBuiltModel.Node(), type, [], null, [], []) : Ref(new LocalVariable("lender", type));
         var declaration = Declare(lease, value);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [lease] = declaration })
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [lease] = declaration })
         {
             Tiers = new LocalTiers(asked => ReferenceEquals(asked, lease) ? Holder.Borrowed : null, _ => null),
         };
@@ -112,7 +112,7 @@ public sealed class DropInsertionTests
         var t = f.Local("t");
         var u = f.Local("u");
         var at = Ref(t);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>
         {
             [t] = Declare(t, f.New(1)),
             [u] = Declare(u, f.New(2)),
@@ -131,7 +131,7 @@ public sealed class DropInsertionTests
         var r = f.Local("r");
         var declaration = Declare(r, null);
         var assignment = Assign(r, f.New(1));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [r] = declaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [r] = declaration });
 
         Assert.Null(plan.AcquiredAt(declaration));
 
@@ -282,7 +282,7 @@ public sealed class DropInsertionTests
         middle.FieldsList.Add(new Field("Local", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = middle });
         leaf.FieldsList.Add(new Field("Extra", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = leaf });
         var drop = new Method("Drop", f.Void, [], default) { DeclaringType = middle, Body = HandBuiltModel.Block() };
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Cover(moved);
 
         Assert.Equal(["Kept", "Note", "Local"], DropInsertion.ReleasedStorage(drop, middle, plan).Select(item => item.Slot.Name));
@@ -346,7 +346,7 @@ public sealed class DropInsertionTests
         var passed = new Parameter("p", f.Shared);
         var namesake = f.Local("s", f.Shared);
         var method = f.Function("Use", HandBuiltModel.Block(Run(f.Call(keep, Ref(passed))), Run(f.Call(keep, Ref(namesake)))), linear, kept, passed);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
         plan.Cover(linear);
         plan.Owe(linear);
@@ -363,7 +363,7 @@ public sealed class DropInsertionTests
         var shared = new Field("Log", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
         f.Holder.FieldsList.Add(shared);
         var drop = f.HolderDrop(HandBuiltModel.Block(Run(DropOf(Ref(f.First)))));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
         plan.Cover(f.First);
         plan.Cover(f.Second);

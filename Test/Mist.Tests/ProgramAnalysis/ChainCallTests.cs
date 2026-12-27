@@ -27,8 +27,8 @@ public sealed class ChainCallTests
         var call = ChainCalls.Of(Chaining([Frozen()], [fresh]));
 
         Assert.NotNull(call);
-        Assert.Same(fresh, Assert.Single(LentValues.Within(call)));
-        Assert.Empty(HeldOperands.Of(call));
+        Assert.Same(fresh, Assert.Single(LentValues.Within(new FlowGraphs(), call)));
+        Assert.Empty(HeldOperands.Of(new FlowGraphs(), call));
     }
 
     [Theory]
@@ -42,8 +42,8 @@ public sealed class ChainCallTests
         var call = ChainCalls.Of(Chaining([LifetimeFragments.Owned("t", f.Token), new Parameter("n", f.Int32)], [fresh, later]));
 
         Assert.NotNull(call);
-        Assert.Equal(mayThrow ? [fresh] : [], HeldOperands.Of(call));
-        Assert.Empty(LentValues.Within(call));
+        Assert.Equal(mayThrow ? [fresh] : [], HeldOperands.Of(new FlowGraphs(), call));
+        Assert.Empty(LentValues.Within(new FlowGraphs(), call));
     }
 
     [Theory]
@@ -61,7 +61,7 @@ public sealed class ChainCallTests
             _ => Chaining([LifetimeFragments.Owned("t", f.Token)], [fresh]),
         };
 
-        var exits = PurityJudge.ExitDrops(constructor.Body!, constructor).ToList();
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), constructor.Body!, constructor).ToList();
 
         if(name is null)
         {

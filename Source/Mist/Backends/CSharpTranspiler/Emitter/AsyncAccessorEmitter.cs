@@ -1,8 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -26,9 +24,9 @@ internal static class AsyncAccessorEmitter
             StructType { IsRef: true } when !modifiers.IsStatic => "an accessor on a stack-bound struct receiver",
             StructType when !modifiers.IsStatic && HasAsyncExpressionBody(member) => "an expression-bodied accessor on a struct receiver",
             { } when fillsNativeSlot || AsyncPromotion.HasAccessorContract(member) => "an inherited or implemented accessor contract",
-            _ when member is Property owned && AsyncPromotion.IsPromoted(owned.Setter) && OwnedTypes.IsOwnedValue(owned.Type, FlowGraphs.Shared.Clones)
+            _ when member is Property owned && AsyncPromotion.IsPromoted(owned.Setter) && OwnedTypes.IsOwnedValue(owned.Type, EmissionFlow.Graphs.Clones)
                 => "a setter that transfers an owned value",
-            _ when member is Indexer item && AsyncPromotion.IsPromoted(item.Setter) && OwnedTypes.IsOwnedValue(item.Type, FlowGraphs.Shared.Clones)
+            _ when member is Indexer item && AsyncPromotion.IsPromoted(item.Setter) && OwnedTypes.IsOwnedValue(item.Type, EmissionFlow.Graphs.Clones)
                 => "a setter that transfers an owned value",
             _ when modifiers.IsRef => "a ref-returning accessor",
             _ when member is Indexer indexer && (RefStructs.Is(indexer.Type) || indexer.ParametersList.Exists(parameter => parameter.Modifier.IsRef

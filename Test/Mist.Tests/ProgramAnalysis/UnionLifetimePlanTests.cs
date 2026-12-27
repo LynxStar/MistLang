@@ -67,7 +67,7 @@ public sealed class UnionLifetimePlanTests
         Parameter[] leases = [Owned("a", f.Optional(f.Token), OwnershipKind.Frozen), Owned("b", f.Optional(f.Token), OwnershipKind.Borrowed), Owned("c", f.TokenOrText, OwnershipKind.Frozen), Owned("d", f.TokenOrText, OwnershipKind.Borrowed)];
         Parameter[] owned = [Owned("o", f.Optional(f.Token)), Owned("p", f.TokenOrText)];
         var method = f.Function("Peek", HandBuiltModel.Block(), [.. leases, .. owned]);
-        var plan = LocalLifetimes.Plan(method.Body!, method, tiers: LocalTiers.Declared);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), method.Body!, method, tiers: LocalTiers.Declared);
 
         Assert.All(leases, parameter => Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(parameter)));
         Assert.All(owned, parameter => Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(parameter)));
@@ -186,7 +186,7 @@ public sealed class UnionLifetimePlanTests
         holder.FieldsList.Add(slot);
         holder.MethodsList.Add(drop);
 
-        Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(drop.Body, drop, holder, tiers: LocalTiers.Declared).ReleaseOf(slot));
+        Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(new FlowGraphs(), drop.Body, drop, holder, tiers: LocalTiers.Declared).ReleaseOf(slot));
     }
 
     [Theory]
@@ -198,7 +198,7 @@ public sealed class UnionLifetimePlanTests
         var method = f.Function("Hold", HandBuiltModel.Block(Declare(u, f.New(1))), Owned("p", u.Type));
         var token = f.Token.MethodsList.Single(member => member.Name == "Drop");
 
-        Assert.Equal([("u", token), ("p", token)], PurityJudge.ExitDrops(method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
+        Assert.Equal([("u", token), ("p", token)], PurityJudge.ExitDrops(new FlowGraphs(), method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
     }
 
     [Theory]
@@ -223,7 +223,7 @@ public sealed class UnionLifetimePlanTests
         var method = f.Function("Hold", HandBuiltModel.Block(body));
         var member = (path == "untracked" ? f.Shared : f.Token).MethodsList.Single(drop => drop.Name == "Drop");
 
-        Assert.Contains((name, member), PurityJudge.ExitDrops(method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
+        Assert.Contains((name, member), PurityJudge.ExitDrops(new FlowGraphs(), method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
     }
 
     private Method Maker(IMistType type)
@@ -246,6 +246,6 @@ public sealed class UnionLifetimePlanTests
 
     private static LifetimePlan Plan(Block body, LocalTiers tiers)
     {
-        return LocalLifetimes.Plan(body, tiers: tiers);
+        return LocalLifetimes.Plan(new FlowGraphs(), body, tiers: tiers);
     }
 }

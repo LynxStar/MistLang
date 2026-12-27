@@ -1,5 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
@@ -12,7 +15,8 @@ public sealed class AnalysisHandoffTests
     [Fact]
     public void BodyRequestsIdentifyMissingBodiesBeforeAskingForAPlan()
     {
-        var input = new AnalysisHandoff(new());
+        var model = new HandBuiltModel().Model;
+        var input = new AnalysisHandoff(model, new ProgramFacts(model, new FlowGraphs(model), new SlotRefinements()));
         var member = new Method("Missing", HandBuiltModel.Class("Owner"), [], default);
 
         var error = Assert.Throws<UnsupportedConstructException>(() => input.Request(member, TypeSubstitution.Empty));

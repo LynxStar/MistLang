@@ -31,7 +31,7 @@ internal static class AsyncStructReceiver
     public static bool HasInstanceForm(Method method, StructType owner)
     {
         return AsyncPromotion.Interner is { } interner && ConformanceAnalyzer.ReceiverChain(owner).Any(link =>
-            ContextCalls.Answers(link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)));
+            ContextCalls.Answers(EmissionFlow.Graphs.Clones, link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)));
     }
 
     public static bool AcceptsStorage(Method? method)

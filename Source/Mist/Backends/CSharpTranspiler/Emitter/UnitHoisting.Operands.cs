@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -150,7 +149,7 @@ internal static partial class UnitHoisting
             LocalReferenceExpression { Local: var local } when !ReferenceEquals(local, receiver.Local) =>
                 RefStructs.Is(TypeNameEmitter.Closed(local.Type)) || local.IsRef
                     || (local.Parameter is { } parameter && LendingConvention.PassesLocation(parameter))
-                    || StructLeases.Of(local, LocalTiers.Current, addressable: true, asynchronous: false) is StructLease.Location or StructLease.ReadonlyLocation,
+                    || StructLeases.Of(local, EmissionFlow.Graphs.Tiers, addressable: true, asynchronous: false) is StructLease.Location or StructLease.ReadonlyLocation,
             ThisExpression self => IsStructInstance(self.Type),
             FieldReferenceExpression field => !field.Field.Modifiers.IsStatic && IsStructInstance(field.Field.DeclaringType),
             PropertyReferenceExpression property => !property.Property.Modifiers.IsStatic && IsStructInstance(property.Property.DeclaringType),

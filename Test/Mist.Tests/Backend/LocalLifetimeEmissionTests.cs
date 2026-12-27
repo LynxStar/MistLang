@@ -476,7 +476,7 @@ public sealed partial class LocalLifetimeEmissionTests
         var location = new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("items", array)), f.Call(f.Risky), f.Int32);
         var parameter = new Parameter("n", f.Int32, new ParameterModifier(direction == ByRefDirection.In, true, OwnershipKind.Unrestricted, direction));
         var pair = new Method("Pair", f.Void, [Owned("t", f.Token), parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [token] = declaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [token] = declaration });
         plan.Owe(token);
         plan.Mark(location, token, owned: false, atArgument: true);
 
@@ -494,7 +494,7 @@ public sealed partial class LocalLifetimeEmissionTests
         var node = HandBuiltModel.Node();
         var later = new SwitchExpression(node, f.Condition(),
             [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, f.Call(f.Risky))], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [token] = declaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [token] = declaration });
         plan.Owe(token);
         plan.Mark(later, token, owned: false, atArgument: true);
 
@@ -519,7 +519,7 @@ public sealed partial class LocalLifetimeEmissionTests
             [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), left),
                 new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, right)], f.Token);
         var later = f.Call(f.Risky);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [first] = firstDeclaration, [second] = secondDeclaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [first] = firstDeclaration, [second] = secondDeclaration });
         var selection = new ArgumentSelection(later, [left, right]);
         plan.DeferSelection(selection, left, first, null);
         plan.DeferSelection(selection, right, second, null);

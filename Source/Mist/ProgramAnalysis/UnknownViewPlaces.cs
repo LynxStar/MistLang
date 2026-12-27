@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -22,7 +23,7 @@ internal sealed record WrittenPlace(Expression Place, bool IsLost = true);
 /// </summary>
 internal static class UnknownViewPlaces
 {
-    public static IEnumerable<WrittenPlace> Written(object node)
+    public static IEnumerable<WrittenPlace> Written(FlowGraphs flowGraphs, object node)
     {
         return node switch
         {
@@ -33,8 +34,8 @@ internal static class UnknownViewPlaces
             LocalDeclarationStatement { Local.IsRef: true, Initializer: { } aliased } => [new WrittenPlace(aliased)],
             ReturnStatement { IsRef: true, Value: { } returned } => [new WrittenPlace(returned)],
             NewExpression { Constructor: { } constructor } creation => Lent(creation.Arguments, constructor.ParametersList),
-            InvocationExpression call => Lent(call.Arguments, call.Parameters ?? []).Concat(Called(call)),
-            _ => Called(node as Expression),
+            InvocationExpression call => Lent(call.Arguments, call.Parameters ?? []).Concat(Called(flowGraphs, call)),
+            _ => Called(flowGraphs, node as Expression),
         };
     }
 
@@ -114,7 +115,7 @@ internal static class UnknownViewPlaces
             .Select(argument => new WrittenPlace(argument, IsLost: PathOf(argument).Fields.Count > 1));
     }
 
-    private static IEnumerable<WrittenPlace> Called(Expression? expression)
+    private static IEnumerable<WrittenPlace> Called(FlowGraphs flowGraphs, Expression? expression)
     {
         if(expression is null || UnknownViewReferences.Reached(expression) is not { } reached || !OwnedTypes.IsValueHolder(reached.Receiver.Type)
             || !BodyWalker.DescendantsAndSelf(reached.Receiver).OfType<Expression>().Any(read => HoldsUnknown(read.Type)))
@@ -122,7 +123,7 @@ internal static class UnknownViewPlaces
             return [];
         }
 
-        return ValueWrites.By(reached.Member) ? [new WrittenPlace(reached.Receiver)]
+        return ValueWrites.By(flowGraphs, reached.Member) ? [new WrittenPlace(reached.Receiver)]
             : ValueBody.Entered(reached.Member) is null && MayChange(reached.Receiver.Type) ? [new WrittenPlace(reached.Receiver, IsLost: false)]
             : [];
     }

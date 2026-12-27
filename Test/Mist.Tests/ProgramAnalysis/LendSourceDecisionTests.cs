@@ -78,7 +78,7 @@ public sealed class LendSourceDecisionTests
             ReturnOwnership = OwnershipKind.Owned,
         };
         Expression source = call ? Call(member) : Fresh(box);
-        var view = new BodyView(_ => Holder.Owner, Holder.ReadonlyRef, _ => null, Signatures.Empty, new([box]));
+        var view = new BodyView(new FlowGraphs(), _ => Holder.Owner, Holder.ReadonlyRef, _ => null, Signatures.Empty, new([box]));
 
         var stands = UsesTable.Operand(source, view);
 

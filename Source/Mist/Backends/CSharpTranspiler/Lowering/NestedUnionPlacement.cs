@@ -272,7 +272,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
     internal static bool IsEmitted(Method method, TypeSubstitution? copy)
     {
         var admitted = method.EnclosingConditions.Count == 0
-            || (copy is not null && OverloadResolution.AdmitsConstraintOverload(method, copy, new()));
+            || (copy is not null && OverloadResolution.AdmitsConstraintOverload(method, copy, new(), clones: EmissionFlow.Graphs.Clones));
         return admitted && (!UnionSpecialization.Specializes(method) || UnionSpecialization.InstancesOf(method).Count > 0);
     }
 

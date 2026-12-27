@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -150,7 +150,7 @@ internal static partial class PurityJudge
 
             JudgeDeferredViewReads();
 
-            foreach(var exit in ExitDropEffects(root, origins.Member, nodes))
+            foreach(var exit in ExitDropEffects(origins.Graphs, root, origins.Member, nodes))
             {
                 _ = JudgeCall(exit.Drop, Origin.Own, $"drop '{exit.Name}' at scope exit", exit.At, []);
             }
@@ -213,7 +213,7 @@ internal static partial class PurityJudge
                     break;
 
                 case SwapExpression or ReplaceExpression:
-                    var rearranges = FlowGraphs.Shared.InstanceArrays.ExchangesOwnElements(node);
+                    var rearranges = origins.Graphs.InstanceArrays.ExchangesOwnElements(node);
                     foreach(var (target, value) in Exchanges.Stores(node))
                     {
                         JudgeAssignment(target, value, rearranges);
@@ -409,8 +409,8 @@ internal static partial class PurityJudge
                 case IndexExpression { Indexer: null } element:
                     if(JudgeWrite(origins.Of(element.Receiver), $"an element of {Spell(element.Receiver)}", target) && !rearranges)
                     {
-                        var ownArray = FlowGraphs.Shared.InstanceArrays.ControlsOwn(element.Receiver);
-                        var ownedElement = ownArray && (OwnedTypes.IsOwnedValue(element.Type, OwnedSlots.Clones) || BorrowedElements.In(element.Receiver.Type));
+                        var ownArray = origins.Graphs.InstanceArrays.ControlsOwn(element.Receiver);
+                        var ownedElement = ownArray && (OwnedTypes.IsOwnedValue(element.Type, origins.Graphs.Clones) || BorrowedElements.In(element.Receiver.Type));
                         JudgeStore(value, new Slot(origins.Of(element.Receiver), ownedElement, ownArray));
                     }
 
@@ -441,7 +441,7 @@ internal static partial class PurityJudge
 
         private Slot SlotOf(Field field, Expression? receiver)
         {
-            return new Slot(HolderOf(field, receiver), IsOwningSlot(field, receiver?.Type), receiver is null or ThisExpression);
+            return new Slot(HolderOf(field, receiver), IsOwningSlot(origins.Graphs.Clones, field, receiver?.Type), receiver is null or ThisExpression);
         }
 
         private Slot SlotOf(Property property, Expression? receiver)
@@ -451,9 +451,9 @@ internal static partial class PurityJudge
 
         // An 'owned' field of an ordinary type is not an Owning_Slot (ownership-v3 Requirements 1.5 and 4), but no rule
         // refuses one whose type takes a tier without being an Owned_Value, so a field either answer calls owning is one.
-        private static bool IsOwningSlot(Field field, IMistType? holder)
+        private static bool IsOwningSlot(CloneDerivation clones, Field field, IMistType? holder)
         {
-            return OwnedSlots.IsOwned(field, holder ?? field.DeclaringType, OwnedSlots.Clones) || OwnedProvenance.IsOwned(field);
+            return OwnedSlots.IsOwned(field, holder ?? field.DeclaringType, clones) || OwnedProvenance.IsOwned(field);
         }
 
         private bool JudgeLocalWrite(LocalReferenceExpression reference)
@@ -531,7 +531,7 @@ internal static partial class PurityJudge
 
             var owned = entry.Member switch
             {
-                FieldResult { Field: var field } => IsOwningSlot(field, holder: null),
+                FieldResult { Field: var field } => IsOwningSlot(origins.Graphs.Clones, field, holder: null),
                 _ => false,
             };
 

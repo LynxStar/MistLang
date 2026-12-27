@@ -634,7 +634,7 @@ internal sealed partial class UnionSpecialization
             if(abstractType.MethodsList.Exists(slot => slot.Body is null
                 && !slot.Modifiers.IsStatic
                 && slot.Name == method.Name
-                && SlotSignatures.Answers(slot, method, substitution, interner)))
+                && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, slot, method, substitution, interner)))
             {
                 return true;
             }

@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -24,7 +23,7 @@ internal static class PropertyEmitter
             return;
         }
 
-        var fillsNativeSlot = NativeSlotFills.Fills(property);
+        var fillsNativeSlot = EmissionNativeSlots.Fills(property);
         var asyncGetter = AsyncPromotion.IsPromoted(property.Getter);
         var asyncSetter = AsyncPromotion.IsPromoted(property.Setter);
         if((asyncGetter || asyncSetter) && AsyncAccessorEmitter.Refused(property, property.DeclaringType, property.Modifiers, property.DeclarationNode, fillsNativeSlot, diagnostics))

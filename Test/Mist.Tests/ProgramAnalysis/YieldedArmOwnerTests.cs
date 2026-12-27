@@ -38,7 +38,7 @@ public sealed class YieldedArmOwnerTests
     {
         var (call, yielded, _, _) = Lending(f.Token, arm, tier);
 
-        Assert.Equal(held, LentValues.Of(call).Any(lent => ReferenceEquals(lent.Value, yielded)));
+        Assert.Equal(held, LentValues.Of(new FlowGraphs(), call).Any(lent => ReferenceEquals(lent.Value, yielded)));
     }
 
     [Theory]
@@ -53,7 +53,7 @@ public sealed class YieldedArmOwnerTests
     {
         var (_, _, binding, body) = Lending(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear), arm, "borrowed");
 
-        Assert.Equal(handed, LocalLifetimes.Plan(body).ReleaseOf(binding) is LifetimeRelease.None);
+        Assert.Equal(handed, LocalLifetimes.Plan(new FlowGraphs(), body).ReleaseOf(binding) is LifetimeRelease.None);
     }
 
     [Theory]
@@ -155,13 +155,13 @@ public sealed class YieldedArmOwnerTests
     {
         var (call, arm, yielded) = Derived(moves, tier);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block([Run(call)]));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block([Run(call)]));
 
         Assert.NotNull(plan.Taken(arm));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(yielded.Local));
-        Assert.Equal(tier == OwnershipKind.Borrowed, LentValues.Of(call).Any(lent => ReferenceEquals(lent.Value, yielded)));
+        Assert.Equal(tier == OwnershipKind.Borrowed, LentValues.Of(new FlowGraphs(), call).Any(lent => ReferenceEquals(lent.Value, yielded)));
         Assert.Equal(tier == OwnershipKind.Owned, plan.HoldsOperand(yielded));
-        Assert.True(PatternBindings.BindsScrutinee(arm));
+        Assert.True(PatternBindings.BindsScrutinee(new FlowGraphs(), arm));
     }
 
     [Theory]

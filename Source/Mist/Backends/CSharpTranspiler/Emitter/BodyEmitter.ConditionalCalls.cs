@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -161,7 +160,7 @@ internal static partial class BodyEmitter
             var slot = parameters is null ? -1 : ValuePack.SlotOf(parameters, call.Arguments.Count, i);
             var parameter = parameters is not null && slot >= 0 && slot < parameters.Count ? parameters[slot] : null;
             if(parameter?.Modifier is { IsRef: true } or { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen }
-                || !(LocalLifetimes.IsTracked(argument.Type) || (parameter?.Modifier.Ownership == OwnershipKind.Owned && LocalLifetimes.IsScoped(argument.Type)))
+                || !(LocalLifetimes.IsTracked(EmissionFlow.Graphs, argument.Type) || (parameter?.Modifier.Ownership == OwnershipKind.Owned && LocalLifetimes.IsScoped(EmissionFlow.Graphs, argument.Type)))
                 || UnitHoisting.Substitution(argument) is not { } name)
             {
                 continue;

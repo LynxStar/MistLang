@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -122,7 +123,7 @@ public sealed class AsyncDropReleaseTests
     {
         var boxed = Dropping("Boxed", f.TaskOf(f.Shared));
 
-        Assert.Equal([boxed.MethodsList[0], f.Shared.MethodsList[0]], PurityJudge.Drops(boxed, awaitable: false).Select(drop => drop.Drop));
+        Assert.Equal([boxed.MethodsList[0], f.Shared.MethodsList[0]], PurityJudge.Drops(CloneDerivation.Empty, boxed, awaitable: false).Select(drop => drop.Drop));
     }
 
     private static ClassType Dropping(string name, IMistType returned)

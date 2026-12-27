@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
@@ -300,7 +299,7 @@ internal static partial class TypeEmitter
                 using var writing = ReferenceEquals(method.DeclaringType, type) ? null : DependentCarrierNames.WritingInto(type);
                 using var reached = UnsafeReach.Within(method.DeclaringType, method.Body);
                 if(method.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is { } receiver
-                    && !OverloadResolution.AdmitsConstraintOverload(method, TypeSubstitution.ForReceiver(receiver), new()))
+                    && !OverloadResolution.AdmitsConstraintOverload(method, TypeSubstitution.ForReceiver(receiver), new(), clones: EmissionFlow.Graphs.Clones))
                 {
                     continue;
                 }
@@ -448,7 +447,7 @@ internal static partial class TypeEmitter
             foreach(var inherited in restated)
             {
                 if(inherited.Method.EnclosingConditions.Count > 0
-                    && !OverloadResolution.AdmitsConstraintOverload(inherited.Method, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(inherited.Closing) as ConstructedType), new()))
+                    && !OverloadResolution.AdmitsConstraintOverload(inherited.Method, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(inherited.Closing) as ConstructedType), new(), clones: EmissionFlow.Graphs.Clones))
                 {
                     continue;
                 }

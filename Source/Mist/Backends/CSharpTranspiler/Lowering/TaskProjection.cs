@@ -23,7 +23,7 @@ internal static class TaskProjection
     /// </summary>
     public static string? Emit(ConstructedType constructed, Func<IMistType, string> emit)
     {
-        if(!TaskResult.IsTask(constructed) || ClrSpelling.Spelling(constructed.Definition) is not { } clrName)
+        if(!TaskResult.IsTask(constructed) || ClrSpelling.Spelling(constructed.Definition, TypeNames.Of) is not { } clrName)
         {
             return null;
         }

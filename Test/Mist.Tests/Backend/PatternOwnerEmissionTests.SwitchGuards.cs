@@ -43,7 +43,7 @@ public sealed partial class PatternOwnerEmissionTests
         var arm = new SwitchArm(node, new CatchAllPattern(node, f.Int32, null), guard, f.Call(f.Risky));
         var fallback = new SwitchArm(node, new CatchAllPattern(node, f.Int32, null), null, HandBuiltModel.Literal(f.Int32, 0));
         var choice = new SwitchExpression(node, HandBuiltModel.Literal(f.Int32, 7), [arm, fallback], f.Int32);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, subject, test, arm)));
 
         using var active = LifetimeLowering.Enter(plan);
@@ -90,7 +90,7 @@ public sealed partial class PatternOwnerEmissionTests
     {
         var make = new Method("Make", f.Shared, [], new MemberModifiers { IsStatic = true });
         var receiver = f.Call(make);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Shared, null), null, HandBuiltModel.Literal(f.Boolean, false));
         var first = arm("first", 1);
         var nested = shape is GuardShape.AwaitRefNestedResult or GuardShape.AwaitRefNestedGuard;

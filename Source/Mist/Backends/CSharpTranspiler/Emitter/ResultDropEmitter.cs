@@ -9,7 +9,7 @@ internal static class ResultDropEmitter
 {
     public static bool Needed(IMistType type)
     {
-        return ResultTransfers.Payloads(TypeNameEmitter.Closed(type)).Any(payload => LocalLifetimes.IsTracked(payload) || LocalLifetimes.IsScoped(payload));
+        return ResultTransfers.Payloads(TypeNameEmitter.Closed(type)).Any(payload => LocalLifetimes.IsTracked(EmissionFlow.Graphs, payload) || LocalLifetimes.IsScoped(EmissionFlow.Graphs, payload));
     }
 
     public static string? Release(string receiver, IMistType type)

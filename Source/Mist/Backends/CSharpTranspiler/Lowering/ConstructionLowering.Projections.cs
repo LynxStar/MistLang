@@ -41,12 +41,12 @@ internal static partial class ConstructionLowering
         var returns = new List<(object Member, Expression Source)>();
         var types = EmittedSources.Types(model).OfType<ConcreteType>().ToList();
         var dispatch = types
-            .SelectMany(type => ContextCalls.Answers(type, model.TypeInterner))
+            .SelectMany(type => ContextCalls.Answers(EmissionFlow.Graphs.Clones, type, model.TypeInterner))
             .Where(answer => answer.Abstract.Assembly.HasMistSource && !answer.Slot.IsSupplied)
             .Select(answer => (Slot: AsyncPromotion.Declaration(answer.Slot), Body: AsyncPromotion.Declaration(answer.Answer.Member)))
             .Distinct().ToList();
         var returnedDispatch = dispatch.Select(answer => (Slot: (object)answer.Slot, Body: (object)answer.Body))
-            .Concat(types.SelectMany(type => ContextCalls.PropertyAnswers(type, model.TypeInterner))
+            .Concat(types.SelectMany(type => ContextCalls.PropertyAnswers(EmissionFlow.Graphs.Clones, type, model.TypeInterner))
                 .Where(answer => answer.Abstract.Assembly.HasMistSource)
                 .Select(answer => (Slot: answer.Slot.Member, Body: answer.Member.Member)))
             .Where(answer => CanReturnProjection(answer.Slot) && CanReturnProjection(answer.Body))

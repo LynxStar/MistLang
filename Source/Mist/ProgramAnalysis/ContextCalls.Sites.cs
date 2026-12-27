@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -36,7 +37,7 @@ internal sealed partial class ContextCalls
             switch(node)
             {
                 case WithBlockStatement scope:
-                    if(!tiers.IsView(scope))
+                    if(!tiers.IsView(flowGraphs, scope))
                     {
                         Drop(scope.Value, frame);
                     }
@@ -99,7 +100,7 @@ internal sealed partial class ContextCalls
 
                 case InvocationExpression { Method: { } callee } call:
                     Record(call.Node, call, callee, call.ContextTypes, frame);
-                    foreach(var (_, drop) in PurityJudge.InheritedDropReleases(call))
+                    foreach(var (_, drop) in PurityJudge.InheritedDropReleases(flowGraphs.Clones, call))
                     {
                         Record(call.Node, call, drop, ContextBinding.TypesOf(drop), frame);
                     }
@@ -200,7 +201,7 @@ internal sealed partial class ContextCalls
 
         foreach(var (scope, frame) in scopes)
         {
-            foreach(var exit in PurityJudge.ExitDrops(scope, root.Member))
+            foreach(var exit in PurityJudge.ExitDrops(flowGraphs, scope, root.Member))
             {
                 Record(exit.At, about: null, exit.Drop, ContextBinding.TypesOf(exit.Drop), exit.Declaration is { } declaration ? declared.GetValueOrDefault(declaration, frame) : frame);
             }
@@ -209,7 +210,7 @@ internal sealed partial class ContextCalls
 
     private void Drop(Expression value, Frame frame)
     {
-        foreach(var (drop, _) in PurityJudge.Drops(value.Type, awaitable: false))
+        foreach(var (drop, _) in PurityJudge.Drops(flowGraphs.Clones, value.Type, awaitable: false))
         {
             Record(value.Node, value, drop, ContextBinding.TypesOf(drop), frame);
         }
@@ -264,7 +265,7 @@ internal sealed partial class ContextCalls
         }
     }
 
-    public static IEnumerable<(AbstractType Abstract, Method Slot, ConformanceAnswers.MethodAnswer Answer, SyntaxNode? At)> Answers(
+    public static IEnumerable<(AbstractType Abstract, Method Slot, ConformanceAnswers.MethodAnswer Answer, SyntaxNode? At)> Answers(CloneDerivation clones,
         ConcreteType concrete, TypeInterner interner)
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
@@ -273,7 +274,7 @@ internal sealed partial class ContextCalls
         {
             foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
             {
-                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete) is { } answer)
+                if(ConformanceAnswers.Method(clones, slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete) is { } answer)
                 {
                     yield return (abstractType, slot, answer, at);
                 }
@@ -281,10 +282,10 @@ internal sealed partial class ContextCalls
         }
     }
 
-    public static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
+    public static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(CloneDerivation clones,
         ConcreteType concrete, TypeInterner interner)
     {
-        foreach(var (abstractType, slot, member) in PropertyAnswers(concrete, interner))
+        foreach(var (abstractType, slot, member) in PropertyAnswers(clones, concrete, interner))
         {
             foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, member.Getter, member.Setter))
             {
@@ -293,7 +294,7 @@ internal sealed partial class ContextCalls
         }
     }
 
-    public static IEnumerable<(AbstractType Abstract, SlotMember Slot, SlotMember Member)> PropertyAnswers(ConcreteType concrete, TypeInterner interner)
+    public static IEnumerable<(AbstractType Abstract, SlotMember Slot, SlotMember Member)> PropertyAnswers(CloneDerivation clones, ConcreteType concrete, TypeInterner interner)
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
@@ -301,7 +302,7 @@ internal sealed partial class ContextCalls
         {
             foreach(var slot in abstractType.PropertiesList.Where(property => !property.Modifiers.IsStatic))
             {
-                if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, concrete, closing)?.Member is { } property)
+                if(ConformanceAnswers.Property(clones, slot, substitution, fillers, mappings, interner, concrete, closing)?.Member is { } property)
                 {
                     yield return (abstractType, new SlotMember(slot), new SlotMember(property));
                 }

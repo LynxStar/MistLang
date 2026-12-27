@@ -11,8 +11,8 @@ internal sealed class OptionalNarrowingAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        var lifted = new LiftedReturns(context.GraphOf);
-        var effects = new FieldEffects();
+        var lifted = new LiftedReturns(context.Graphs, context.GraphOf);
+        var effects = new FieldEffects(context.Graphs);
         var reported = new HashSet<LocalReferenceExpression>(ReferenceEqualityComparer.Instance);
         var narrowedBodies = context.Nodes.OfType<LocalReferenceExpression>().Where(read => read.IsNarrowed)
             .Select(context.RootOf).ToHashSet(ReferenceEqualityComparer.Instance);
@@ -29,7 +29,7 @@ internal sealed class OptionalNarrowingAnalyzer : IProgramAnalyzer
                 Indexer indexer => indexer.ParametersList,
                 _ => [],
             };
-            FactFlow.CheckOptionalReads(root.Root, context.GraphOf(root), BodyHolders.Of(root.Root), lifted, effects, parameters, read =>
+            FactFlow.CheckOptionalReads(context.Graphs, root.Root, context.GraphOf(root), BodyHolders.Of(root.Root), lifted, effects, parameters, read =>
             {
                 if(reported.Add(read))
                 {

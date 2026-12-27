@@ -31,7 +31,7 @@ internal static class DefaultAnswers
     public static IEnumerable<(Method Filler, TypeSubstitution Closing)> Qualified(
         IMistType answering, Method selected, IMistType? selectedClosing, TypeInterner interner)
     {
-        foreach(var answer in QualifiedAnswers.Call(answering, selected, selectedClosing) ?? [])
+        foreach(var answer in QualifiedAnswers.Call(CloneDerivation.Empty, answering, selected, selectedClosing) ?? [])
         {
             if(answer is { Qualified: true, Member: Method { DeclaringType: { } declaring } filler }
                 && Ancestry.SubstitutionTo(answering, declaring, interner) is { } closing)
@@ -45,7 +45,7 @@ internal static class DefaultAnswers
     {
         return selectedClosing is not null
             && ((answering as ConstructedType)?.Definition ?? answering) is ClassType { IsSealed: false }
-            && QualifiedAnswers.At(answering, selectedClosing, selected) is not { Qualified: true };
+            && QualifiedAnswers.At(CloneDerivation.Empty, answering, selectedClosing, selected) is not { Qualified: true };
     }
 
     private static IMistType? ClassAnswering(IMistType receiverType, AbstractType slotOwner, TypeInterner interner, HashSet<MistType> seen)

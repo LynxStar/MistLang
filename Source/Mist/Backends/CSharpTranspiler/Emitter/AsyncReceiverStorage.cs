@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -92,13 +91,13 @@ internal static class AsyncReceiverStorage
             AssignmentExpression assignment => StoredValueRefusal(assignment.Target),
             CompoundAssignmentExpression compound => StoredValueRefusal(compound.Target),
             _ when BodyEmitter.SameValueConversion(source) is { } inner => OwnershipRefusal(inner),
-            _ when OwnedTypes.IsOwnedValue(source.Type, FlowGraphs.Shared.Clones) && (InlineOwner(source) is not null || Location(source) is not null) => "the source owns the value a private cell would copy",
+            _ when OwnedTypes.IsOwnedValue(source.Type, EmissionFlow.Graphs.Clones) && (InlineOwner(source) is not null || Location(source) is not null) => "the source owns the value a private cell would copy",
             _ => null,
         };
     }
 
     private static string? StoredValueRefusal(Expression target)
     {
-        return OwnedTypes.IsOwnedValue(target.Type, FlowGraphs.Shared.Clones) ? "the assignment stores the value a private cell would copy" : OwnershipRefusal(target);
+        return OwnedTypes.IsOwnedValue(target.Type, EmissionFlow.Graphs.Clones) ? "the assignment stores the value a private cell would copy" : OwnershipRefusal(target);
     }
 }

@@ -113,7 +113,7 @@ internal static class QualifiedCall
             return null;
         }
 
-        if(ReachedClosing(receiver, selected, OnSelf(target)) is { } reached && QualifiedAnswers.YieldsToPlainMember(restating!.Value.Type, reached, selected!))
+        if(ReachedClosing(receiver, selected, OnSelf(target)) is { } reached && QualifiedAnswers.YieldsToPlainMember(EmissionFlow.Graphs.Clones, restating!.Value.Type, reached, selected!))
         {
             return PlainName(receiver, selected);
         }
@@ -125,7 +125,7 @@ internal static class QualifiedCall
 
         var emitted = target is ThisExpression && restating is null ? BodyEmitter.ImplicitReceiver ?? type : type;
 
-        return QualifiedAnswers.Call(type, selected, writer: writer) is [var only]
+        return QualifiedAnswers.Call(EmissionFlow.Graphs.Clones, type, selected, writer: writer) is [var only]
             ? only switch
             {
                 { Qualified: true } => CallName(only.Member, type),
@@ -150,7 +150,7 @@ internal static class QualifiedCall
 
     private static Method? Plain(ConcreteType type, Method slot, TypeSubstitution substitution)
     {
-        return ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
+        return ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
     }
 
     /// <summary>
@@ -172,8 +172,8 @@ internal static class QualifiedCall
             return within.Member as Method;
         }
 
-        return (ReachedClosing(type, selected, onSelf: true) is { } reached && QualifiedAnswers.YieldsToPlainMember(type, reached, selected))
-            || QualifiedAnswers.Call(type, selected) is not [{ Qualified: true, Member: Method answer }] ? null : answer;
+        return (ReachedClosing(type, selected, onSelf: true) is { } reached && QualifiedAnswers.YieldsToPlainMember(EmissionFlow.Graphs.Clones, type, reached, selected))
+            || QualifiedAnswers.Call(EmissionFlow.Graphs.Clones, type, selected) is not [{ Qualified: true, Member: Method answer }] ? null : answer;
     }
 
     public static object? RestatedAnswer(object? selected, ConcreteType? type = null)
@@ -184,7 +184,7 @@ internal static class QualifiedCall
         }
 
         var answer = Within(scope.Type, selected, onSelf: true) is { } within ? within.Member
-            : ReachedClosing(scope.Type, selected, onSelf: true) is null && QualifiedAnswers.Call(scope.Type, selected) is [var only] && (only.Qualified || IsDerived(scope.Type)) ? only.Member
+            : ReachedClosing(scope.Type, selected, onSelf: true) is null && QualifiedAnswers.Call(EmissionFlow.Graphs.Clones, scope.Type, selected) is [var only] && (only.Qualified || IsDerived(scope.Type)) ? only.Member
             : selected is Method slot ? Plain(scope.Type, slot, reach.Substitution) : null;
         return answer is Method { DeclaringType: ConcreteType } or Property { DeclaringType: ConcreteType } ? answer : null;
     }
@@ -265,8 +265,8 @@ internal static class QualifiedCall
         var receiver = OptionalUnion.InnerType(held) ?? held;
         var writer = target is null ? BodyEmitter.ImplicitWriter : null;
         var answer = Definition(receiver) is not StructType ? null
-            : selectedClosing is not null ? QualifiedAnswers.At(receiver, selectedClosing, selected!, writer)
-            : QualifiedAnswers.Call(receiver, selected, writer: writer) is [var only] ? only : null;
+            : selectedClosing is not null ? QualifiedAnswers.At(EmissionFlow.Graphs.Clones, receiver, selectedClosing, selected!, writer)
+            : QualifiedAnswers.Call(EmissionFlow.Graphs.Clones, receiver, selected, writer: writer) is [var only] ? only : null;
         return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) && !AsyncPromotion.IsPromoted(qualified) ? qualified
             : answer is null or { Member: Method { DeclaringType: AbstractType } } ? StoredDefaults.Called(receiver, selected!, selectedClosing) ?? selected
             : selected;
@@ -417,7 +417,7 @@ internal static class QualifiedCall
             return null;
         }
 
-        var answer = QualifiedAnswers.At(closed, reached, selected!);
+        var answer = QualifiedAnswers.At(EmissionFlow.Graphs.Clones, closed, reached, selected!);
         if(answer is { Qualified: true } or { Mapping: not null } || (QualifiedAnswers.Splits(type, owner) && !(type is StructType && SlotOptionals.Copies(owner))))
         {
             return new Constrained(type, reached, found.Substitution, answer);
@@ -426,7 +426,7 @@ internal static class QualifiedCall
         return RestatedInCopy(type, closed, found.Substitution, reached, answer)
             ?? (selected is Method renamed && OverloadNames.Of(renamed) is { } distinct && Plain(type, renamed, found.Substitution) is { DeclaringType: ConcreteType } own
                 && OverloadNames.Of(own) != distinct ? new Constrained(type, reached, found.Substitution, answer, OverloadNames.Spelled(own)) : null)
-            ?? (DefaultSlots.CompetingClosings(closed, selected).Count > 1 ? new Constrained(type, reached, found.Substitution, answer) : null);
+            ?? (DefaultSlots.CompetingClosings(EmissionFlow.Graphs.Clones, closed, selected).Count > 1 ? new Constrained(type, reached, found.Substitution, answer) : null);
     }
 
     public static IMistType? Named(TypeParameter parameter, AbstractType owner, IReadOnlyList<ConstructedType>? path)
@@ -522,7 +522,7 @@ internal static class QualifiedCall
             && (OverloadNames.Of(filler) is null || ConformanceAnswers.Mapped(type, closing, slot, substitution, filler, interner: null) is not null)
             && ConformanceAnalyzer.ReceiverChain(type).TakeWhile(link => !ReferenceEquals(link.Type, filler.DeclaringType)).Any(link =>
                 link.Type.MethodsList.Exists(nearer => nearer.Name == slot.Name && InheritedConditions.SetApart(nearer, filler)
-                    && SlotSignatures.Answers(slot, nearer, substitution, link.Substitution, interner: null)))
+                    && SlotSignatures.Answers(EmissionFlow.Graphs.Clones, slot, nearer, substitution, link.Substitution, interner: null)))
             ? SlotLift.Base(closing, type) ?? closing : null;
     }
 
@@ -593,13 +593,13 @@ internal static class QualifiedCall
     private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing, ConcreteType? writer)
     {
         return receiver is not null && selected is not null
-            && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, selected, writer) is { Qualified: true } answer
+            && QualifiedAnswers.At(EmissionFlow.Graphs.Clones, DefaultSlots.ConcreteReceiver(receiver), closing, selected, writer) is { Qualified: true } answer
             ? CallName(answer.Member, receiver) : null;
     }
 
     private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
     {
-        return ReachedClosing(receiver, selected, onSelf, throughDefault) is { } closing ? QualifiedAnswers.At(restating!.Value.Type, closing, selected!) : null;
+        return ReachedClosing(receiver, selected, onSelf, throughDefault) is { } closing ? QualifiedAnswers.At(EmissionFlow.Graphs.Clones, restating!.Value.Type, closing, selected!) : null;
     }
 
     private static (IMistType Closing, TypeSubstitution Substitution)? RestatedReach(IMistType? receiver, object? selected)
@@ -627,12 +627,12 @@ internal static class QualifiedCall
 
         // A subclass can reimplement this closing after the restated body is emitted.
         var dispatchesDefault = throughDefault && selected is Method method && (method.SourceDeclaration ?? method).Body is not null
-            && (type is ClassType || (AbstractDispatch.Dispatched(method) && QualifiedAnswers.At(type, closing, method) is { Member: Method { DeclaringType: AbstractType } }
+            && (type is ClassType || (AbstractDispatch.Dispatched(method) && QualifiedAnswers.At(EmissionFlow.Graphs.Clones, type, closing, method) is { Member: Method { DeclaringType: AbstractType } }
                 && Plain(type, method, substitution) is null or { DeclaringType: AbstractType }));
 
         return dispatchesDefault || QualifiedAnswers.Splits(type, QualifiedAnswers.SlotOwner(selected)!)
-            || DefaultSlots.CompetingClosings(OptionalUnion.InnerType(receiver!) ?? receiver!, selected).Count > 1
-            || (QualifiedAnswers.At(type, closing, selected!) is { Mapping: not null } answer
+            || DefaultSlots.CompetingClosings(EmissionFlow.Graphs.Clones, OptionalUnion.InnerType(receiver!) ?? receiver!, selected).Count > 1
+            || (QualifiedAnswers.At(EmissionFlow.Graphs.Clones, type, closing, selected!) is { Mapping: not null } answer
                 && (QualifiedAnswers.AnsweredByWith(type, closing) || OnlyMapped(type, answer, selected, substitution, onSelf))) ? closing : null;
     }
 
@@ -645,7 +645,7 @@ internal static class QualifiedCall
         }
 
         object? plain = selected is Method slot ? Plain(type, slot, substitution)
-            : ConformanceAnswers.Property((Property)selected!, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
+            : ConformanceAnswers.Property(EmissionFlow.Graphs.Clones, (Property)selected!, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
 
         return plain is null || (onSelf && !ReferenceEquals(plain, answer.Member) && QualifiedAnswers.SlotOwner(selected) is { } abstractType
             && (!MapsWhatItLists(type, answer)

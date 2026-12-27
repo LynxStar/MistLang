@@ -20,14 +20,14 @@ public sealed class LifetimeExitTests
         var body = Block(Declare(item, f.New(1)), Run(send));
         var exits = new LifetimeExits();
 
-        var plan = LocalLifetimes.Plan(body, exits: exits);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, exits: exits);
 
-        Assert.True(plan.CanFail(later));
-        Assert.False(plan.CanFail(send.Arguments[0]));
+        Assert.True(plan.CanFail(new FlowGraphs(), later));
+        Assert.False(plan.CanFail(new FlowGraphs(), send.Arguments[0]));
         Assert.Equal(Holding.Owned, exits.Failure(later)![item]);
         Assert.Equal(Holding.Unowned, exits.Failure(send)![item]);
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(item));
-        Assert.Equal(LocalLifetimes.Plan(body).ReleaseOf(item), plan.ReleaseOf(item));
+        Assert.Equal(LocalLifetimes.Plan(new FlowGraphs(), body).ReleaseOf(item), plan.ReleaseOf(item));
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public sealed class LifetimeExitTests
         var body = Block(Declare(first, f.New(1)), f.While(Block(Declare(second, f.New(2)), f.If(Block(leave)), stop)));
         var exits = new LifetimeExits();
 
-        _ = LocalLifetimes.Plan(body, exits: exits);
+        _ = LocalLifetimes.Plan(new FlowGraphs(), body, exits: exits);
 
         Assert.Equal(Holding.Unowned, exits.Leaving(leave)![first]);
         Assert.Equal(Holding.Owned, exits.Leaving(leave)![second]);
@@ -58,7 +58,7 @@ public sealed class LifetimeExitTests
         var body = Block(Declare(owner, f.New(1)), Run(call));
         var exits = new LifetimeExits();
 
-        var plan = LocalLifetimes.Plan(body, exits: exits);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, exits: exits);
 
         Assert.Same(call, Assert.Single(plan.MarksAfter(argument)).Gate);
         Assert.Equal(Holding.Owned | Holding.Unowned, exits.Failure(call)![owner]);
@@ -72,7 +72,7 @@ public sealed class LifetimeExitTests
         var body = Block(Run(f.Call(f.Pair, made, later)));
         var exits = new LifetimeExits();
 
-        _ = LocalLifetimes.Plan(body, exits: exits);
+        _ = LocalLifetimes.Plan(new FlowGraphs(), body, exits: exits);
 
         Assert.False(exits.Failure(made)!.ContainsKey(made));
         Assert.Equal(Holding.Owned, exits.Failure(later)![made]);

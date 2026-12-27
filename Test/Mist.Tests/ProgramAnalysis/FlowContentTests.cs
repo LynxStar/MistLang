@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -19,7 +20,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class FlowContentTests
 {
     private readonly ClassType type = Class("Box");
-    private readonly FlowContent content = new(FlowGraphBuilder.Build(Block()));
+    private readonly FlowContent content = new(CloneDerivation.Empty, FlowGraphBuilder.Build(Block()));
 
     [Theory]
     [InlineData(0, OwnershipKind.Unrestricted)]
@@ -68,7 +69,7 @@ public sealed class FlowContentTests
         MemberRun closed(params IMistType[] elements)
         {
             var substitution = TypeSubstitution.ForParameters([pack], [new LiftedType(type, new TypePackValue(elements))]);
-            return Assert.Single(new FlowContent(graph, substitution).Of(call).Runs);
+            return Assert.Single(new FlowContent(CloneDerivation.Empty, graph, substitution).Of(call).Runs);
         }
 
         var empty = closed();
@@ -92,9 +93,9 @@ public sealed class FlowContentTests
         var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [Literal(open)], open, method, [open]);
         var graph = FlowGraphBuilder.Build(call);
         var step = Assert.Single(graph.Blocks.SelectMany(block => block.Steps), step => step.Kind == FlowStepKind.Evaluate && step.Node == call);
-        var before = new FlowContent(graph);
+        var before = new FlowContent(CloneDerivation.Empty, graph);
         var concrete = OwnedStruct("Item");
-        var closed = new FlowContent(graph, TypeSubstitution.ForParameters([open], [concrete]));
+        var closed = new FlowContent(CloneDerivation.Empty, graph, TypeSubstitution.ForParameters([open], [concrete]));
         var input = Assert.Single(Assert.Single(step.Content(closed).Runs).Inputs);
         Assert.Same(concrete, input.Target);
         Assert.Same(parameter, input.Formal);
@@ -135,7 +136,7 @@ public sealed class FlowContentTests
         var entry = new ObjectInitializerAssignment(Node(), null, value, type, add);
         var creation = new NewExpression(Node(), type, [Literal(type)], constructor, [entry], [type]);
         var graph = FlowGraphBuilder.Build(creation);
-        var body = new FlowContent(graph);
+        var body = new FlowContent(CloneDerivation.Empty, graph);
         var runs = graph.Entry.Steps.SelectMany(step => step.Content(body).Runs).ToList();
         Assert.Equal([constructor, add], runs.Select(run => run.Member));
         Assert.All(runs, run => Assert.Same(creation, run.Receiver.Source));
@@ -212,7 +213,7 @@ public sealed class FlowContentTests
         var arms = new[] { first, second, third }.Select(sub =>
             new SwitchArm(Node(), new PropertyPattern(Node(), type, [sub]), sub == first ? guard : null, Literal(type))).ToArray();
         var choice = new SwitchExpression(Node(), Literal(type), arms, type);
-        var body = new FlowContent(FlowGraphBuilder.Build(choice));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(choice));
         Assert.Empty(body.Of(first).Runs);
         Assert.Empty(body.Of(arms[0].Pattern).Pattern!.Members);
         Assert.Equal([arms[0].Pattern, guard], body.Of(arms[0]).Pattern!.Tests.AsEnumerable());
@@ -234,7 +235,7 @@ public sealed class FlowContentTests
         var middle = new ListPatternElement(new CatchAllPattern(Node(), type, new LocalVariable("rest", type)), true, type);
         var list = new ListPattern(Node(), [skip, middle, take], type) { Reads = read, Slice = new CountedSlice(count, null, slice) };
         var test = new IsPatternExpression(Node(), Literal(type), list, type);
-        var body = new FlowContent(FlowGraphBuilder.Build(test));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(test));
         Assert.Same(count, Assert.Single(body.Of(list).Runs).Member);
         Assert.Empty(body.Of(skip).Runs);
         Assert.Equal([1, -1], body.Of(list).Pattern!.Elements.Select(item => item.Offset));
@@ -306,11 +307,11 @@ public sealed class FlowContentTests
         var receiver = new MemberAccessExpression(Node(), Literal(parameter), "Get", type);
         var call = new InvocationExpression(Node(), receiver, [], type, slot, []);
         var graph = FlowGraphBuilder.Build(call);
-        var closed = new FlowContent(graph, TypeSubstitution.ForParameters([parameter], [type]));
+        var closed = new FlowContent(CloneDerivation.Empty, graph, TypeSubstitution.ForParameters([parameter], [type]));
         var run = Assert.Single(closed.Of(call).Runs);
         Assert.Same(slot, run.Member);
         Assert.Same(method, run.Implementation);
-        Assert.Same(slot, new FlowContent(graph).Of(call).Runs[0].Member);
+        Assert.Same(slot, new FlowContent(CloneDerivation.Empty, graph).Of(call).Runs[0].Member);
     }
 
     [Fact]
@@ -361,7 +362,7 @@ public sealed class FlowContentTests
         var index = new IndexExpression(Node(), Literal(type), Literal(type), type) { Indexer = getter, ParameterType = type };
         var assignment = new AssignmentExpression(Node(), index, Literal(type), type);
         var graph = FlowGraphBuilder.Build(assignment);
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         var run = Assert.Single(graph.Entry.Steps.SelectMany(step => step.Content(view).Runs));
         Assert.Equal(RunKind.Get, run.Kind);
         Assert.Same(getter, run.Member);
@@ -399,12 +400,12 @@ public sealed class FlowContentTests
         var create = new NewExpression(Node(), open, [argument], null, [], [type]);
         var fallback = new DefaultExpression(Node(), open);
         var graph = FlowGraphBuilder.Build(Block(new ExpressionStatement(create), new ExpressionStatement(fallback)));
-        var closed = new FlowContent(graph, TypeSubstitution.ForParameters([open], [type]));
+        var closed = new FlowContent(CloneDerivation.Empty, graph, TypeSubstitution.ForParameters([open], [type]));
         var run = Assert.Single(closed.Of(create).Runs);
         Assert.Same(constructor, run.Member);
         Assert.Same(argument, Assert.Single(run.For(parameter)).Source);
         Assert.Same(type.DefaultBlock, Assert.Single(closed.Of(fallback).Runs).Member);
-        Assert.Null(Assert.Single(new FlowContent(graph).Of(create).Runs).Member);
+        Assert.Null(Assert.Single(new FlowContent(CloneDerivation.Empty, graph).Of(create).Runs).Member);
     }
 
     [Fact]
@@ -417,7 +418,7 @@ public sealed class FlowContentTests
         var method = new Method("Send", type, [selected], default) { SourceDeclaration = source };
         method.ContextBindingsList.Add(new ContextBinding(open, "recipient"));
         var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [Literal(type)], type, method, [type]);
-        var view = new FlowContent(FlowGraphBuilder.Build(call), TypeSubstitution.ForParameters([open], [type]));
+        var view = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(call), TypeSubstitution.ForParameters([open], [type]));
         var run = Assert.Single(view.Of(call).Runs);
         Assert.Same(Assert.Single(run.For(original)), Assert.Single(run.For(selected)));
         Assert.Same(type, Assert.Single(run.Context));

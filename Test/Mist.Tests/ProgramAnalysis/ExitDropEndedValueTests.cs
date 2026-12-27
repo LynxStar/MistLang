@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -25,7 +26,7 @@ public sealed class ExitDropEndedValueTests
         var body = HandBuiltModel.Block(Declare(local, made));
         var tiers = new LocalTiers(asked => ReferenceEquals(asked, local) ? Enum.Parse<Holder>(tier) : null, _ => null);
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(body, member: null, tiers: tiers));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), body, member: null, tiers: tiers));
 
         Assert.Equal(end, exit.Name);
         Assert.Same(made.Node, exit.At);
@@ -36,7 +37,7 @@ public sealed class ExitDropEndedValueTests
     {
         var call = f.Call(f.Make);
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(Run(call)), member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(Run(call)), member: null));
 
         Assert.Same(f.Token.MethodsList.Single(method => method.Name == "Drop"), exit.Drop);
         Assert.Same(call.Node, exit.At);
@@ -62,7 +63,7 @@ public sealed class ExitDropEndedValueTests
             },
         };
 
-        var exit = Assert.Single(PurityJudge.ExitDropEffects(root, member: null));
+        var exit = Assert.Single(PurityJudge.ExitDropEffects(new FlowGraphs(), root, member: null));
 
         Assert.Equal(end, exit.Name);
         Assert.Same(f.Token.MethodsList.Single(method => method.Name == "Drop"), exit.Drop);
@@ -75,10 +76,10 @@ public sealed class ExitDropEndedValueTests
         var pending = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(), f.ValueTaskOf(f.Int32), isValueTask: true);
         var body = HandBuiltModel.Block(Run(pending));
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(body, member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), body, member: null));
 
         Assert.True(exit.IsAwait);
-        Assert.Empty(PurityJudge.ExitDropEffects(body, member: null));
+        Assert.Empty(PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null));
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public sealed class ExitDropEndedValueTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(source), pattern, f.Boolean);
         var body = HandBuiltModel.Block(Declare(source, f.New(1)), new IfStatement(test, HandBuiltModel.Block(), null));
 
-        var exits = PurityJudge.ExitDrops(body, member: null).ToList();
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), body, member: null).ToList();
 
         Assert.Contains(exits, exit => exit.Name == "binding" && ReferenceEquals(exit.At, pattern.Node));
     }
@@ -110,7 +111,7 @@ public sealed class ExitDropEndedValueTests
             ? new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), matched, pattern, f.Boolean), HandBuiltModel.Block(), null)
             : Return(new SwitchExpression(HandBuiltModel.Node(), matched, [new SwitchArm(HandBuiltModel.Node(), pattern, null, zero)], f.Int32));
 
-        var exits = PurityJudge.ExitDropEffects(HandBuiltModel.Block(statement), member: null).Where(exit => ReferenceEquals(exit.At, pattern.Node)).ToList();
+        var exits = PurityJudge.ExitDropEffects(new FlowGraphs(), HandBuiltModel.Block(statement), member: null).Where(exit => ReferenceEquals(exit.At, pattern.Node)).ToList();
 
         Assert.Equal(drops, exits.Count);
         Assert.All(exits, exit => Assert.Same(f.Shared.MethodsList.Single(method => method.Name == "Drop"), exit.Drop));
@@ -121,7 +122,7 @@ public sealed class ExitDropEndedValueTests
     {
         var made = f.New(1);
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(Run(f.CallOn(made, conditional: false))), member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(Run(f.CallOn(made, conditional: false))), member: null));
 
         Assert.Equal("lent receiver", exit.Name);
         Assert.Same(made.Node, exit.At);
@@ -135,7 +136,7 @@ public sealed class ExitDropEndedValueTests
         var call = f.CallOn(f.New(1), conditional: false);
         Statement statement = root == "declaration" ? Declare(f.Local("kept", f.Int32), call) : new IfStatement(call, HandBuiltModel.Block(), null);
 
-        Assert.Equal(drops, PurityJudge.ExitDrops(HandBuiltModel.Block(statement), member: null).Count(exit => exit.Name == "lent receiver"));
+        Assert.Equal(drops, PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(statement), member: null).Count(exit => exit.Name == "lent receiver"));
     }
 
     [Fact]
@@ -144,11 +145,11 @@ public sealed class ExitDropEndedValueTests
         var call = f.Call(f.Make);
         var property = new Property("Slot", f.Int32, default) { Setter = new PropertyAccessor { ExpressionBody = call } };
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(call, property));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), call, property));
 
         Assert.Equal("discarded result", exit.Name);
         Assert.Same(call.Node, exit.At);
-        Assert.Empty(PurityJudge.ExitDrops(call, new Property("Slot", f.Int32, default) { Getter = new PropertyAccessor { ExpressionBody = call } }));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), call, new Property("Slot", f.Int32, default) { Getter = new PropertyAccessor { ExpressionBody = call } }));
     }
 
     [Theory]
@@ -160,6 +161,6 @@ public sealed class ExitDropEndedValueTests
         var call = f.CallOn(made, conditional: false);
         var member = root == "getter" ? new Property("Read", f.Int32, default) { Getter = new PropertyAccessor { ExpressionBody = call } } : null;
 
-        Assert.Equal(drops, PurityJudge.ExitDrops(call, member).Count(exit => exit.Name == "lent receiver" && ReferenceEquals(exit.At, made.Node)));
+        Assert.Equal(drops, PurityJudge.ExitDrops(new FlowGraphs(), call, member).Count(exit => exit.Name == "lent receiver" && ReferenceEquals(exit.At, made.Node)));
     }
 }

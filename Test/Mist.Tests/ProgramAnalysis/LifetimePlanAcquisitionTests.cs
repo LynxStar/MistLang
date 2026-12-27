@@ -19,7 +19,7 @@ public sealed class LifetimePlanAcquisitionTests
         var declaration = Declare(local, null);
         var firstAssignment = AssignAt(local, 10);
         var laterAssignment = AssignAt(local, 30);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [local] = declaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [local] = declaration });
 
         plan.Mark(firstAssignment, local, owned: true);
         plan.Mark(new LocalReferenceExpression(HandBuiltModel.Node(20), local), local, owned: false);
@@ -34,7 +34,7 @@ public sealed class LifetimePlanAcquisitionTests
         var local = f.Local("resource");
         var initializer = f.New(1);
         var declaration = Declare(local, initializer);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [local] = declaration });
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [local] = declaration });
 
         plan.Mark(new LocalReferenceExpression(HandBuiltModel.Node(20), local), local, owned: false);
         plan.Mark(AssignAt(local, 30), local, owned: true);

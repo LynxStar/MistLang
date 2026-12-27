@@ -1,8 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -170,7 +168,7 @@ internal static partial class BodyEmitter
 
     private static bool IsHiddenLocation(Expression receiver)
     {
-        return ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null && !IsReadonlyReceiverElement(receiver);
+        return ReadonlyStorage.Of(receiver, member: null, EmissionFlow.Graphs.Clones) is null && !IsReadonlyReceiverElement(receiver);
     }
 
     private static bool IsLoopVariable(Expression receiver)

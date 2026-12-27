@@ -3,6 +3,8 @@
 // compiler elides it, a disagreement recorded in Carbonek rather than pinned.
 
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -40,7 +42,7 @@ public sealed class ExitDropMoveTests
         var initializer = f.Call(produce);
         var declaration = Declare(t, initializer);
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(declaration, Run(f.Call(f.Risky))), member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(declaration, Run(f.Call(f.Risky))), member: null));
 
         Assert.Equal("t", exit.Name);
         Assert.True(exit.IsAwait);
@@ -102,10 +104,10 @@ public sealed class ExitDropMoveTests
         var asyncBlock = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Declare(lifted, f.New(3, f.Shared))), f.Model.Type("Task"), false);
         var body = HandBuiltModel.Block(Run(lambda), function, Run(asyncBlock));
 
-        Assert.Empty(PurityJudge.ExitDrops(body, member: null));
-        Assert.Equal(["inner"], PurityJudge.ExitDrops(lambda, member: null).Select(exit => exit.Name));
-        Assert.Equal(["nested"], PurityJudge.ExitDrops(function, member: null).Select(exit => exit.Name));
-        Assert.Equal(["lifted"], PurityJudge.ExitDrops(asyncBlock.Body, member: null).Select(exit => exit.Name));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), body, member: null));
+        Assert.Equal(["inner"], PurityJudge.ExitDrops(new FlowGraphs(), lambda, member: null).Select(exit => exit.Name));
+        Assert.Equal(["nested"], PurityJudge.ExitDrops(new FlowGraphs(), function, member: null).Select(exit => exit.Name));
+        Assert.Equal(["lifted"], PurityJudge.ExitDrops(new FlowGraphs(), asyncBlock.Body, member: null).Select(exit => exit.Name));
     }
 
     [Fact]
@@ -130,9 +132,9 @@ public sealed class ExitDropMoveTests
         var method = f.Function("Use", HandBuiltModel.Block(inner), new Parameter("s", f.Shared));
         var lent = f.Function("Look", HandBuiltModel.Block(Run(f.Call(f.Risky))), new Parameter("t", f.Token, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
 
-        Assert.Empty(PurityJudge.ExitDrops(inner, method));
-        Assert.Empty(PurityJudge.ExitDrops(method.Body!, member: null));
-        Assert.Empty(PurityJudge.ExitDrops(lent.Body!, lent));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), inner, method));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), method.Body!, member: null));
+        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), lent.Body!, lent));
     }
 
     [Theory]
@@ -154,7 +156,7 @@ public sealed class ExitDropMoveTests
         var drop = new Method("Drop", f.Void, [], default) { DeclaringType = keeper, Body = body, DeclarationNode = HandBuiltModel.Node() };
         keeper.MethodsList.Add(drop);
 
-        var exits = PurityJudge.ExitDrops(body, drop).Select(exit => (exit.Name, exit.Drop, exit.At));
+        var exits = PurityJudge.ExitDrops(new FlowGraphs(), body, drop).Select(exit => (exit.Name, exit.Drop, exit.At));
 
         Assert.Equal(ends ? [("Note", f.Shared.MethodsList.Single(), drop.DeclarationNode)] : [], exits);
     }
@@ -162,8 +164,8 @@ public sealed class ExitDropMoveTests
     [Fact]
     public void ASynthesizedDropNamesTheDropOfAnAutomaticProperty()
     {
-        Assert.Equal([(f.Shared.MethodsList.Single(), false)], PurityJudge.Drops(Keeper("Inner", f.Shared), awaitable: false));
-        Assert.Empty(PurityJudge.Drops(Keeper("Counter", f.Int32), awaitable: false));
+        Assert.Equal([(f.Shared.MethodsList.Single(), false)], PurityJudge.Drops(CloneDerivation.Empty, Keeper("Inner", f.Shared), awaitable: false));
+        Assert.Empty(PurityJudge.Drops(CloneDerivation.Empty, Keeper("Counter", f.Int32), awaitable: false));
     }
 
     private static ClassType Keeper(string name, ClassType stored, PropertyAccessor? getter = null)
@@ -186,7 +188,7 @@ public sealed class ExitDropMoveTests
 
     private static void DroppedAt(SyntaxNode declared, object root, object? member)
     {
-        var exit = Assert.Single(PurityJudge.ExitDrops(root, member));
+        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), root, member));
 
         Assert.Equal("s", exit.Name);
         Assert.False(exit.IsAwait);
@@ -195,6 +197,6 @@ public sealed class ExitDropMoveTests
 
     private static IEnumerable<string> Dropped(params Statement[] statements)
     {
-        return PurityJudge.ExitDrops(HandBuiltModel.Block(statements), member: null).Select(exit => exit.Name);
+        return PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(statements), member: null).Select(exit => exit.Name);
     }
 }

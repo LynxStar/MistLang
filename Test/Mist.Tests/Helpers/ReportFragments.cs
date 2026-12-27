@@ -71,7 +71,7 @@ internal sealed class ReportFragments
 
     public BodyView View()
     {
-        return new BodyView(local => tiers.GetValueOrDefault(local, Holder.Owner), This, node => takers.GetValueOrDefault(node), Signatures.Empty, new CloneDerivation([]))
+        return new BodyView(new FlowGraphs(), local => tiers.GetValueOrDefault(local, Holder.Owner), This, node => takers.GetValueOrDefault(node), Signatures.Empty, new CloneDerivation([]))
         {
             DeclarationOf = local => declarations.GetValueOrDefault(local),
         };

@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -56,7 +57,7 @@ internal sealed partial class PurityFragments
         _ = Field(counter, "V", integer);
         var next = Method(counter, "Next", unit, Public, HandBuiltModel.Block(
             new ExpressionStatement(Assign(new ThisExpression(Node(), counter), Fresh(counter)))));
-        return new ReadonlyInference().IsReadonly(next);
+        return new ReadonlyInference(new FlowGraphs()).IsReadonly(next);
     }
 
     private enum NoisySite

@@ -19,6 +19,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal sealed partial class CSharpEmitterV2
 {
     private readonly IProgramModel programModel;
+    private readonly FlowGraphs flowGraphs;
 
     private readonly CompilerOptions options;
     private readonly ImmutableArray<string> referencePaths;
@@ -42,8 +43,10 @@ internal sealed partial class CSharpEmitterV2
         ImmutableArray<ComposedProject> composedProjects = default,
         ImmutableArray<string> runtimeIdentifiers = default,
         ImmutableArray<RuntimeAsset> runtimeAssets = default,
-        SlotRefinements? refinements = null)
+        SlotRefinements? refinements = null,
+        FlowGraphs? flowGraphs = null)
     {
+        this.flowGraphs = flowGraphs ?? new FlowGraphs((ProgramModel.Model.ProgramModel)programModel);
         this.refinements = refinements;
         this.runtimeIdentifiers = runtimeIdentifiers;
         this.runtimeAssets = runtimeAssets;
@@ -89,13 +92,13 @@ internal sealed partial class CSharpEmitterV2
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         using var viewedBodies = ViewedBodies.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var staticDefaults = StaticDefaults.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var graphs = FlowGraphs.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var graphs = EmissionFlow.Enter(flowGraphs);
         if(Startup.Of(programModel, options) is not { } startup)
         {
             return null;
         }
 
-        FlowGraphs.Shared.PublishConstructors((ProgramModel.Model.ProgramModel)programModel);
+        flowGraphs.PublishConstructors();
         var carriesEntryPoint = programModel.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0);
 
         var outputDir = options.OutputDirectory;
@@ -172,7 +175,7 @@ internal sealed partial class CSharpEmitterV2
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
-        using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var fills = EmissionNativeSlots.Enter((ProgramModel.Model.ProgramModel)programModel);
         ConstructionLowering.DiscoverCalls((ProgramModel.Model.ProgramModel)programModel);
         if(StorageLimits.Refused(model, diagnostics) || AsyncMemberUses.Refused(model, diagnostics) || StackSuspensions.Refused(model, diagnostics))
         {

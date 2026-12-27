@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
@@ -24,7 +25,7 @@ public sealed class FlowAccessorTests
         };
         var target = new PropertyReferenceExpression(Node(), property);
         var assignment = new AssignmentExpression(Node(), target, Literal(f.Int32, 3), f.Int32);
-        var content = new FlowContent(FlowGraphBuilder.Build(assignment));
+        var content = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(assignment));
         var write = Assert.Single(content.Of(assignment).Writes);
 
         var use = content.Accessors(write.Destination, write);
@@ -48,7 +49,7 @@ public sealed class FlowAccessorTests
         var key = f.Call(f.Risky);
         var target = new IndexExpression(Node(), receiver, key, f.Int32) { Indexer = index };
         var update = new CompoundAssignmentExpression(Node(), target, BinaryOperatorKind.Add, Literal(f.Int32, 2), f.Int32, null, IncrementForm.None);
-        var content = new FlowContent(FlowGraphBuilder.Build(update));
+        var content = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(update));
         var write = content.Actions(update).First().Write;
 
         var use = content.Accessors(write.Destination, write);

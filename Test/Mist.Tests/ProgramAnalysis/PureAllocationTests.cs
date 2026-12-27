@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -72,7 +73,7 @@ public sealed class PureAllocationTests
         };
         var allocation = new NewExpression(HandBuiltModel.Node(), box, [], constructor, [], []);
         var body = HandBuiltModel.Block(new ExpressionStatement(allocation));
-        var origins = new Origins(body, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, constructor) && retainsReceiver);
+        var origins = new Origins(new FlowGraphs(), body, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, constructor) && retainsReceiver);
 
         Assert.Equal(retainsReceiver ? Origin.Own : Origin.External, origins.Of(allocation));
     }

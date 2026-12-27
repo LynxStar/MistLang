@@ -54,16 +54,16 @@ internal static class CloneCalls
     /// <summary>
     /// What a position takes: the source itself where the ownership check made the inserted copy a move of it.
     /// </summary>
-    public static Expression Taken(Expression expression)
+    public static Expression Taken(FlowGraphs flowGraphs, Expression expression)
     {
-        return Operands.Unwrapped(expression) is CloneExpression clone && FlowGraphs.Shared.Check()?.RunsClone(clone) == false
-            ? Taken(clone.Source)
+        return Operands.Unwrapped(expression) is CloneExpression clone && flowGraphs.Check()?.RunsClone(clone) == false
+            ? Taken(flowGraphs, clone.Source)
             : expression;
     }
 
-    public static IEnumerable<(IMistType Type, Method? Method)> ForOwnedFields(CloneExpression clone, CloneDerivation clones)
+    public static IEnumerable<(IMistType Type, Method? Method)> ForOwnedFields(FlowGraphs flowGraphs, CloneExpression clone, CloneDerivation clones)
     {
-        if(FlowGraphs.Shared.Check()?.RunsClone(clone) == false)
+        if(flowGraphs.Check()?.RunsClone(clone) == false)
         {
             return [];
         }

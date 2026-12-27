@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -21,7 +22,7 @@ public sealed class FlowOrderTests
 
     private static FlowContent View(object root)
     {
-        return new FlowContent(FlowGraphBuilder.Build(root));
+        return new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(root));
     }
 
     [Fact]
@@ -107,8 +108,8 @@ public sealed class FlowOrderTests
         var slot = new TypeParameter("N", 0, new Scope(null), type) { IsDependent = true };
         var value = new LiftedType(type, 5L);
         var graph = FlowGraphBuilder.Build(Block());
-        var open = new FlowContent(graph);
-        var closed = new FlowContent(graph, TypeSubstitution.Empty.With(slot, value));
+        var open = new FlowContent(CloneDerivation.Empty, graph);
+        var closed = new FlowContent(CloneDerivation.Empty, graph, TypeSubstitution.Empty.With(slot, value));
         Assert.True(open.ValueOf(slot).OnReceiver);
         Assert.Same(value, closed.ValueOf(slot).Constant);
         Assert.Null(open.ValueOf(slot).Constant);
@@ -139,7 +140,7 @@ public sealed class FlowOrderTests
         var iterator = Literal(type);
         var outer = new ForStatement(initial, Literal(type), iterator, Block(inner, leave));
         var graph = FlowGraphBuilder.Build(outer);
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         Assert.Same(inner, view.ExitOf(stop)!.Loop);
         Assert.NotSame(graph.Exit, view.ExitOf(stop)!.Target);
         Assert.Same(graph.Exit, view.ExitOf(leave)!.Target);
@@ -160,7 +161,7 @@ public sealed class FlowOrderTests
             Current = new Property("Current", type, default) { Getter = new() },
         };
         var graph = FlowGraphBuilder.Build(each);
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         var order = view.Of(each).Round;
         Assert.Equal([RoundPhase.Collect, RoundPhase.Move, RoundPhase.Current, RoundPhase.Body, RoundPhase.End], order.Select(action => action.Phase));
         Assert.Same(drop, order[^1].Member!.Member);
@@ -179,7 +180,7 @@ public sealed class FlowOrderTests
         var child = new TypeTestPattern(Node(), type, variable);
         var tuple = new TuplePattern(Node(), [child], type, null, null);
         var graph = FlowGraphBuilder.Build(new IsPatternExpression(Node(), subject, tuple, type));
-        var view = new FlowContent(graph);
+        var view = new FlowContent(CloneDerivation.Empty, graph);
         var optional = new UnionType([type, new HandBuiltModel().Type("Void")]);
         var success = view.Success(child, optional);
         Assert.Equal(SubjectTest.Present, success.Test);
@@ -224,7 +225,7 @@ public sealed class FlowOrderTests
         var value = Literal(type);
         var lambda = new LambdaExpression(Node(), [], value, null, false, new FunctionType([], type));
         var graph = FlowGraphBuilder.Build(lambda);
-        var content = new FlowContent(graph);
+        var content = new FlowContent(CloneDerivation.Empty, graph);
         var activation = content.Of(lambda).Activation!;
         Assert.Same(graph.Nested[lambda], content.Nested(lambda));
         Assert.Same(value, activation.Body);

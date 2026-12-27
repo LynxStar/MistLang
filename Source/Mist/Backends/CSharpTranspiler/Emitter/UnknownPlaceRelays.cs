@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -37,7 +36,7 @@ internal static class UnknownPlaceRelays
         var scope = new Scope(routes, current);
         (routes, current) = (new(ReferenceEqualityComparer.Instance), []);
 
-        foreach(var written in nodes.SelectMany(node => UnknownViewPlaces.Written(node).Select(place => (Node: node, Place: place))))
+        foreach(var written in nodes.SelectMany(node => UnknownViewPlaces.Written(EmissionFlow.Graphs, node).Select(place => (Node: node, Place: place))))
         {
             Plan(written.Node, written.Place);
         }

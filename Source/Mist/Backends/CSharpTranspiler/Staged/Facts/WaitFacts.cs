@@ -13,7 +13,7 @@ internal sealed class WaitFacts : IWaitFacts
     private readonly Dictionary<MethodKey, WaitMember> readings = [];
     private readonly MemberWaits waits;
 
-    public WaitFacts(ClosedProgram program)
+    public WaitFacts(FlowGraphs flowGraphs, ClosedProgram program)
     {
         foreach(var signature in program.Declarations.SelectMany(type => type.Members).Select(member => member.Signature))
         {
@@ -27,7 +27,7 @@ internal sealed class WaitFacts : IWaitFacts
                 });
         }
 
-        waits = MemberWaits.Analyze(readings.Values);
+        waits = MemberWaits.Analyze(flowGraphs, readings.Values);
         Members = [.. readings.Where(pair => waits.Waits(pair.Value)).Select(pair => pair.Key)];
         Types = waits.WaitingTypes.ToImmutableHashSet(Defaultability.ClosingComparer);
     }

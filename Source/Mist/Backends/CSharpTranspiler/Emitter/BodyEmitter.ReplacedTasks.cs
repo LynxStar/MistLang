@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -23,7 +22,7 @@ internal static partial class BodyEmitter
     private static List<(string?, string)> DeclareReplacedTasks(
         LocalDeclarationStatement declaration, IReadOnlyList<Statement> later, LifetimeRelease release, CSharpWriter writer)
     {
-        return DeclareReplacedTasks(declaration.Local, declaration.Local.Type, LocalSlot(declaration.Local), ReplacedTasks.Owed(declaration, later, release), later, release, writer);
+        return DeclareReplacedTasks(declaration.Local, declaration.Local.Type, LocalSlot(declaration.Local), ReplacedTasks.Owed(EmissionFlow.Graphs, declaration, later, release), later, release, writer);
     }
 
     private static List<(string?, string)> DeclareReplacedTasks(
@@ -80,7 +79,7 @@ internal static partial class BodyEmitter
         foreach(var target in deconstruction.Targets.Where(target => TaskResult.Awaits(target.Type)))
         {
             var release = LifetimeLowering.Active.ReleaseOf(target);
-            var owed = ReplacedTasks.Owed(target, [deconstruction, .. later], release, HeldTask.Unread);
+            var owed = ReplacedTasks.Owed(EmissionFlow.Graphs, target, [deconstruction, .. later], release, HeldTask.Unread);
             owing.AddRange(DeclareReplacedTasks(target, target.Type, LocalSlot(target), owed, later, release, writer));
         }
 
@@ -98,7 +97,7 @@ internal static partial class BodyEmitter
             }
 
             var release = LifetimeLowering.Active.ReleaseOf(parameter);
-            owing.AddRange(DeclareReplacedTasks(parameter, parameter.Type, LocalSlot(local), ReplacedTasks.Owed(parameter, body), body.Statements, release, writer));
+            owing.AddRange(DeclareReplacedTasks(parameter, parameter.Type, LocalSlot(local), ReplacedTasks.Owed(EmissionFlow.Graphs, parameter, body), body.Statements, release, writer));
         }
 
         return owing;
@@ -176,7 +175,7 @@ internal static partial class BodyEmitter
     {
         return LifetimeLowering.Active.TaskOf(target) is { } held
             ? TaskReleases.Held(LocalSlot(target), target.Type, held, !AwaitsReleases,
-                dropsResult: EndedValues.IsUnread(target, TaskHolders.Elements(deconstruction).First(pair => ReferenceEquals(pair.Target, target)).Element, later),
+                dropsResult: EndedValues.IsUnread(EmissionFlow.Graphs, target, TaskHolders.Elements(deconstruction).First(pair => ReferenceEquals(pair.Target, target)).Element, later),
                 mayHandOn: LifetimeLowering.Active.MayHandOn(target))
             : ReleasedAtScope(LocalSlot(target), target.Type);
     }

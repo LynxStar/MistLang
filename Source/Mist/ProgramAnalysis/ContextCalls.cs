@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -22,6 +23,8 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal sealed partial class ContextCalls
 {
+    private readonly FlowGraphs flowGraphs;
+
     private readonly Dictionary<object, List<ContextSite>> callers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<object>> answered = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> unseen = new(ReferenceEqualityComparer.Instance);
@@ -29,9 +32,10 @@ internal sealed partial class ContextCalls
     private readonly List<ContextSite> sites = [];
     private readonly LocalTiers tiers;
 
-    public ContextCalls(AnalysisScope program, TypeInterner interner, LocalTiers? tiers = null)
+    public ContextCalls(FlowGraphs flowGraphs, AnalysisScope program, TypeInterner interner, LocalTiers? tiers = null)
     {
-        this.tiers = tiers ?? LocalTiers.Current;
+        this.flowGraphs = flowGraphs;
+        this.tiers = tiers ?? flowGraphs.Tiers;
 
         foreach(var root in program.Bodies)
         {
@@ -53,12 +57,12 @@ internal sealed partial class ContextCalls
                     new Frame(constructor, HeldBy(constructor), type));
             }
 
-            foreach(var (abstractType, slot, answer, _) in Answers(type, interner))
+            foreach(var (abstractType, slot, answer, _) in Answers(flowGraphs.Clones, type, interner))
             {
                 Answer(abstractType, slot, answer.Member);
             }
 
-            foreach(var (abstractType, slot, answering) in AccessorAnswers(type, interner))
+            foreach(var (abstractType, slot, answering) in AccessorAnswers(flowGraphs.Clones, type, interner))
             {
                 Answer(abstractType, slot, answering);
             }

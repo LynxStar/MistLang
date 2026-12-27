@@ -60,7 +60,7 @@ internal sealed class NativeSlotNullability
 
                 fillers ??= [.. ConformanceAnalyzer.Fillers(type)];
 
-                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner)?.Member is not { } member
+                if(ConformanceAnswers.Method(EmissionFlow.Graphs.Clones, slot, substitution, fillers, mappings, interner)?.Member is not { } member
                     || member.ParametersList.Count != slot.ParametersList.Count)
                 {
                     continue;

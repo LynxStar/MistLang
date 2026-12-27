@@ -27,6 +27,6 @@ public sealed class HeldOperandDecisionTests
         var keep = new Method("Keep", f.Void, [new Parameter("s", argument.Type), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
         { DeclaringType = f.Sink };
 
-        Assert.Empty(HeldOperands.Of(f.Call(keep, argument, f.Call(f.Risky))));
+        Assert.Empty(HeldOperands.Of(new FlowGraphs(), f.Call(keep, argument, f.Call(f.Risky))));
     }
 }

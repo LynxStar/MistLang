@@ -44,7 +44,7 @@ public sealed class StackallocLengthWideningTests
             ConversionClassifier.Classify(allocation.Type, targetType, model.TypeInterner));
 
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
 
         Assert.Empty(findings.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error
             && d.Location.Path == "Probe.mist"

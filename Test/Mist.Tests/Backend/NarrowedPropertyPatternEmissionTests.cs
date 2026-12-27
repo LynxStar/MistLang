@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
@@ -132,9 +133,9 @@ public sealed class NarrowedPropertyPatternEmissionTests
         var held = new LocalVariable("held", matched) { Ownership = OwnershipKind.Owned };
         var test = tested(UsesFragments.Ref(held));
         _ = c.Static("Probe", [], new LocalDeclarationStatement(held, null), CheckFragments.Run(test));
-        using var graphs = FlowGraphs.Enter(c.U.F.Model.Model);
+        using var graphs = EmissionFlow.Enter(new FlowGraphs(c.U.F.Model.Model));
         var program = c.Program with { Bodies = [.. c.Program.Bodies, new SourceRoot(up.Getter!.Body!, c.U.Blade, MistAssembly.Synthetic, up)] };
-        _ = OwnershipResults.Of(program, c.U.F.Model.Interner, new CloneDerivation(program.Types), _ => Promise.None);
+        _ = OwnershipResults.Of(EmissionFlow.Graphs, program, c.U.F.Model.Interner, new CloneDerivation(program.Types), _ => Promise.None);
         BodyEmitter.ResetTemporaries();
         return PropertyPatternEmissionTests.Emit(test);
     }

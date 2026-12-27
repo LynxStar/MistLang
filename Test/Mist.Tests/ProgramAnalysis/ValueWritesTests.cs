@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -108,7 +109,7 @@ public sealed class ValueWritesTests
     [InlineData("local given it in a loop that makes a function")]
     public void AMemberThatChangesTheValueItRunsOnWritesIt(string form)
     {
-        Assert.True(ValueWrites.By(Member("Probe", counter, Body(form))));
+        Assert.True(ValueWrites.By(new FlowGraphs(), Member("Probe", counter, Body(form))));
     }
 
     [Theory]
@@ -154,7 +155,7 @@ public sealed class ValueWritesTests
     [InlineData("local functions that return each other")]
     public void AMemberThatChangesSomethingElseDoesNotWriteItsValue(string form)
     {
-        Assert.False(ValueWrites.By(Member("Probe", counter, Body(form))));
+        Assert.False(ValueWrites.By(new FlowGraphs(), Member("Probe", counter, Body(form))));
     }
 
     [Fact]
@@ -162,9 +163,9 @@ public sealed class ValueWritesTests
     {
         var shape = new AbstractType("Shape", "Probe", new Scope(null), null, null);
 
-        Assert.False(ValueWrites.By(Member("Default", shape, Set(Own(count)))));
-        Assert.False(ValueWrites.By(new Method("Bodiless", integer, [], default) { DeclaringType = counter }));
-        Assert.False(ValueWrites.By(null));
+        Assert.False(ValueWrites.By(new FlowGraphs(), Member("Default", shape, Set(Own(count)))));
+        Assert.False(ValueWrites.By(new FlowGraphs(), new Method("Bodiless", integer, [], default) { DeclaringType = counter }));
+        Assert.False(ValueWrites.By(new FlowGraphs(), null));
     }
 
     [Fact]
@@ -174,7 +175,7 @@ public sealed class ValueWritesTests
         var first = new Method("First", integer, [], default) { Body = calling, DeclaringType = counter };
         calling.Statements = [new ExpressionStatement(Call(new ThisExpression(HandBuiltModel.Node(), counter), first))];
 
-        Assert.False(ValueWrites.By(first));
+        Assert.False(ValueWrites.By(new FlowGraphs(), first));
     }
 
     [Theory]
@@ -186,7 +187,7 @@ public sealed class ValueWritesTests
         var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { Receiver = self };
         var target = writes ? Read(Name(self), count) : Read(Name(new LocalVariable("made", counter)), count);
 
-        Assert.Equal(writes, ValueWrites.By(new Method("Grow", integer, [], default) { Body = HandBuiltModel.Block(Set(target)), DeclaringBlock = block }));
+        Assert.Equal(writes, ValueWrites.By(new FlowGraphs(), new Method("Grow", integer, [], default) { Body = HandBuiltModel.Block(Set(target)), DeclaringBlock = block }));
     }
 
     [Theory]
@@ -252,7 +253,7 @@ public sealed class ValueWritesTests
         var call = CallStatic(at, Name(new LocalVariable("made", counter)));
 
         Assert.Empty(model.Analyze(new PositionAnalyzer(), at.Body));
-        Assert.Equal("MIST0252", ReadonlyParameterReceivers.WriteThrough(call, new CloneDerivation([]))?.Diagnostic.Number.Value);
+        Assert.Equal("MIST0252", ReadonlyParameterReceivers.WriteThrough(new FlowGraphs(), call, new CloneDerivation([]))?.Diagnostic.Number.Value);
         Assert.Equal(["MIST0252"], model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(new LocalDeclarationStatement(reference, call), Set(Name(reference))))
             .Select(finding => finding.Number.Value));
         Assert.Empty(model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(new LocalDeclarationStatement(reference, call), new ExpressionStatement(Name(reference)))));
@@ -267,7 +268,7 @@ public sealed class ValueWritesTests
         var slot = Lending("Slot", lends switch { "its field" => Own(count), "a static" => Own(calls), _ => Read(Own(other), count) });
         var target = Call(Name(new LocalVariable("t", Constrained())), slot);
 
-        Assert.Equal(refused, ReadonlyParameterReceivers.WriteThrough(target, new CloneDerivation([])) is not null);
+        Assert.Equal(refused, ReadonlyParameterReceivers.WriteThrough(new FlowGraphs(), target, new CloneDerivation([])) is not null);
     }
 
     [Fact]
@@ -275,8 +276,8 @@ public sealed class ValueWritesTests
     {
         var returned = Call(Name(new LocalVariable("t", Constrained())), Giving(new ThisExpression(HandBuiltModel.Node(), counter)));
 
-        Assert.Null(ReadonlyParameterReceivers.WriteThrough(Read(returned, count), new CloneDerivation([])));
-        Assert.Null(ReadonlyParameterReceivers.WriteThrough(Call(returned, Lending("Slot", Own(count))), new CloneDerivation([])));
+        Assert.Null(ReadonlyParameterReceivers.WriteThrough(new FlowGraphs(), Read(returned, count), new CloneDerivation([])));
+        Assert.Null(ReadonlyParameterReceivers.WriteThrough(new FlowGraphs(), Call(returned, Lending("Slot", Own(count))), new CloneDerivation([])));
     }
 
     private InvocationExpression Extending(Expression receiver, ByRefDirection direction)

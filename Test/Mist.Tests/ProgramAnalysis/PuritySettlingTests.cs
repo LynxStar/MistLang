@@ -46,11 +46,11 @@ public sealed class PuritySettlingTests
             HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(target, f.H.Literal(2L))));
         var caller = Static("Caller", Run(make));
 
-        using var graphs = FlowGraphs.Enter(f.H.Built.Model);
-        var before = Inference();
+        var graphs = new FlowGraphs(f.H.Built.Model);
+        var before = Inference(graphs);
         var unpublished = (before.Of(caller).Readonly, before.Of(make).Readonly);
-        FlowGraphs.Shared.PublishConstructors(f.H.Built.Model, [box], []);
-        var after = Inference();
+        graphs.PublishConstructors([box], []);
+        var after = Inference(graphs);
 
         Assert.Equal((false, false), unpublished);
         Assert.Equal((keepsReceiver, keepsReceiver), (after.Of(caller).Readonly, after.Of(make).Readonly));
@@ -119,8 +119,13 @@ public sealed class PuritySettlingTests
 
     private PurityInference Inference(params Method[] members)
     {
+        return Inference(new FlowGraphs(), members);
+    }
+
+    private PurityInference Inference(FlowGraphs graphs, params Method[] members)
+    {
         var bodies = members.Select(member => new SourceRoot(member.Body!, f.Owner, MistAssembly.Synthetic, member)).ToList();
-        return new PurityInference(new AnalysisScope([], bodies, [], []), f.H.Built.Interner);
+        return new PurityInference(graphs, new AnalysisScope([], bodies, [], []), f.H.Built.Interner);
     }
 
     private Method Static(string name, params Statement[] statements)

@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -299,7 +300,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             }
 
             var first = methods.Find(result.ContainsKey);
-            if(DefaultSlots.Answering(concrete, first.Method).Count < 2)
+            if(DefaultSlots.Answering(CloneDerivation.Empty, concrete, first.Method).Count < 2)
             {
                 _ = result.Remove(first);
             }
@@ -308,7 +309,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         }
 
         var overloaded = result.Keys.Where(candidate => ConformerOverloads(concrete, candidate.Method, closings[0])
-            || AbstractDefaultCallAnalyzer.Ambiguous(candidate.Method, concrete).Count > 0).ToList();
+            || AbstractDefaultCallAnalyzer.Ambiguous(CloneDerivation.Empty, candidate.Method, concrete).Count > 0).ToList();
         return overloaded.Count == 0 ? null : overloaded.ToDictionary(candidate => candidate, _ => (closings[0], (int?)null));
     }
 
@@ -347,7 +348,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         foreach(var candidate in methods)
         {
             if(candidate.Method.DeclaringType is ConcreteType && ClosedSignature(candidate, receiver) is { } signature
-                && abstracts.Contains(signature) && !fills.Contains(signature) && ConformanceAnswers.FillsSlot(concrete, candidate.Method))
+                && abstracts.Contains(signature) && !fills.Contains(signature) && ConformanceAnswers.FillsSlot(CloneDerivation.Empty, concrete, candidate.Method))
             {
                 _ = fills.Add(signature);
             }

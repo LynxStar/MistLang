@@ -23,7 +23,7 @@ internal static partial class BodyEmitter
             IsPatternExpression tested => ThroughTested(tested.Scrutinee, [tested.Pattern], isBare: tested.Pattern is TypeTestPattern { Binding: null, Refinement: null }),
             SwitchExpression choice => ThroughTested(choice.Scrutinee, choice.Arms.Select(arm => arm.Pattern), isBare: false),
             InvocationExpression { Receiver: MemberAccessExpression { Receiver: ThisExpression self } } call when Absorbed(self) is (_, { IsRef: true } absorbing)
-                && RefStructDefaults.RunsObjectMember(call, absorbing) => new AncestralScope(self),
+                && RefStructDefaults.RunsObjectMember(EmissionFlow.Graphs.Clones, call, absorbing) => new AncestralScope(self),
             _ => null,
         };
     }

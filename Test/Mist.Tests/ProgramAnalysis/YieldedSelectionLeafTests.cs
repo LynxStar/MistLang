@@ -32,7 +32,7 @@ public sealed class YieldedSelectionLeafTests
         var (choice, fresh, source) = Yielding(f.Token, mixed);
         var call = f.Call(Touch(f.Token, tier), choice);
 
-        var lent = LentValues.Of(call).Select(found => found.Value).ToList();
+        var lent = LentValues.Of(new FlowGraphs(), call).Select(found => found.Value).ToList();
 
         Assert.Equal(held, lent.Contains(fresh, ReferenceEqualityComparer.Instance));
         Assert.DoesNotContain(lent, value => value is LocalReferenceExpression { Local: var local } && ReferenceEquals(local, source));
@@ -45,12 +45,12 @@ public sealed class YieldedSelectionLeafTests
         var (choice, fresh, source) = Yielding(f.Token);
         var body = HandBuiltModel.Block(Declare(source, f.New(3)), Run(f.Call(Touch(f.Token), choice)));
 
-        var plan = LocalLifetimes.Plan(body);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 
         Assert.Same(fresh, Assert.Single(plan.LentLeaves(choice)));
         Assert.Empty(plan.HeldLeaves(choice));
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(source));
-        Assert.Contains(PurityJudge.ExitDropEffects(body, member: null), exit => ReferenceEquals(exit.At, fresh.Node));
+        Assert.Contains(PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null), exit => ReferenceEquals(exit.At, fresh.Node));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class YieldedSelectionLeafTests
         var (inner, fresh, source) = Yielding(f.Token);
         var outer = Reading(inner);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(3)), Declare(f.Local("picked", f.Int32), outer)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(source, f.New(3)), Declare(f.Local("picked", f.Int32), outer)));
 
         Assert.Same(fresh, Assert.Single(plan.HeldLeaves(outer)));
         Assert.Same(fresh, Assert.Single(plan.LentLeaves(inner)));
@@ -73,7 +73,7 @@ public sealed class YieldedSelectionLeafTests
         var (choice, _, source) = Yielding(f.Token);
         var body = HandBuiltModel.Block(Declare(source, f.New(3)), Declare(f.Local("taken", f.Token, OwnershipKind.Owned), choice));
 
-        Assert.Empty(LocalLifetimes.Plan(body).LentLeaves(choice));
+        Assert.Empty(LocalLifetimes.Plan(new FlowGraphs(), body).LentLeaves(choice));
     }
 
     [Theory]

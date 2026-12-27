@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -32,7 +34,7 @@ public sealed class ContextCallsExchangeTests
         };
         var body = HandBuiltModel.Block(new ExpressionStatement(expression));
         var program = new AnalysisScope([], [new SourceRoot(body, null, MistAssembly.Synthetic, null)], [], []);
-        var calls = new ContextCalls(program, model.Interner, LocalTiers.Declared);
+        var calls = new ContextCalls(new FlowGraphs(), program, model.Interner, LocalTiers.Declared);
 
         Assert.Equal([property.Getter, property.Setter], calls.Sites.Where(site => ReferenceEquals(site.About, left)).Select(site => site.Callee));
         Assert.Equal(kind switch { "swap" => [property.Getter, property.Setter], "replace" => [property.Getter], _ => [] },
@@ -64,6 +66,6 @@ public sealed class ContextCallsExchangeTests
         _ = f.MemberProperty(contract, "Missing", f.Text, settable: false);
 
         Assert.Equal([(contract, new SlotMember(slot), new SlotMember(property)), (contract, new SlotMember(slotIndexer), new SlotMember(indexer))],
-            ContextCalls.PropertyAnswers(concrete, f.Built.Interner));
+            ContextCalls.PropertyAnswers(CloneDerivation.Empty, concrete, f.Built.Interner));
     }
 }

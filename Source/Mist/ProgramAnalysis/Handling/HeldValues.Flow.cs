@@ -34,7 +34,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     private void Follow(object root, object member)
     {
-        var graph = FlowGraphs.Shared.GraphOf(root);
+        var graph = flowGraphs.GraphOf(root);
         handedValue = (member as PropertyAccessor)?.ValueParameter;
         outermost = graph;
         FindWritten(graph);

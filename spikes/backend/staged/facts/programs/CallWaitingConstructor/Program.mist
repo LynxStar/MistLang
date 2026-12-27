@@ -1,0 +1,36 @@
+using Standard;
+
+public class Checkpoint
+{
+    public pure Checkpoint(int seed)
+    {
+        var ignored = Program.Pause(seed);
+    }
+}
+
+public class Program
+{
+    public static pure async int Pause(int seed)
+    {
+        return seed;
+    }
+
+    public static void Main(string[] args)
+    {
+        var values = new List<int>();
+        values.Add(7);
+
+        local readonly int Read()
+        {
+            var ignored = new Checkpoint(1);
+            if (values.Count > 0)
+            {
+                return values[0];
+            }
+
+            return 0;
+        }
+
+        Console.WriteLine(Read());
+    }
+}

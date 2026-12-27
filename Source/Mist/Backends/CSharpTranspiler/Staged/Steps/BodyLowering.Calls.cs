@@ -332,11 +332,6 @@ internal sealed partial class BodyLowering
 
     private Operation LowerNew(StepScope frame, NewExpression creation)
     {
-        if(TypeOf(creation) is ConstructedType { Definition: ClassType } closed && closed.TypeArguments.Any(argument => argument is UnknownType))
-        {
-            throw new UnsupportedConstructException("construction of a generic view closed with unknown");
-        }
-
         var content = facts.Content.Of(creation);
         var type = TypeOf(creation);
         if(TypeClasses.ArrayElement(type) is { } element)

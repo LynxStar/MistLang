@@ -149,6 +149,11 @@ internal sealed partial class BodyLowering
                 {
                     _ = calls.Add(constructor);
                 }
+                else if(TypeClasses.IsView(construct.Type))
+                {
+                    var owner = (ClassType)TypeClasses.Declaration(construct.Type);
+                    _ = calls.Add(new MethodKey(facts.Values.Implicit(owner), construct.Type, []));
+                }
 
                 foreach(var argument in construct.Arguments)
                 {

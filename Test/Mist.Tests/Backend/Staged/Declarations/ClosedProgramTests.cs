@@ -12,6 +12,37 @@ namespace Mist.Tests.Backend.Staged.Declarations;
 [Trait("Tier", "1")]
 public sealed class ClosedProgramTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAllocatedViewKeepsBothContractAndBodyInEitherReachOrder(bool slotFirst)
+    {
+        var project = HandBuiltModel.Class("Program");
+        var box = HandBuiltModel.Class("Box<>");
+        project.Assembly = box.Assembly = new MistAssembly("Project", MistAssemblyKind.Self);
+        box.TypeParametersList.Add(new TypeParameter("T", 0, new(null), box));
+        var view = new ConstructedType(box, [UnknownType.Instance]);
+        var read = new Method("Read", project, [], default) { DeclaringType = box };
+        var make = new Constructor("Box", box, [], default) { DeclaringType = box };
+        var main = new Method("Main", project, [], default) { DeclaringType = project };
+        var slot = new MethodKey(read, view, []);
+        var constructor = new MethodKey(make, view, []);
+        var closure = new CloseDeclarations(signature =>
+        {
+            var references = new BodyReferences([], signature.Key.Declaration != main ? []
+                : slotFirst ? [slot, constructor] : [constructor, slot], []);
+            return new LoweredBody(signature, [], null, new LoweredBlock(signature), references);
+        });
+
+        var closed = Assert.Single(closure.From(main, [project, box]).Declarations, type => type.Declaration == box);
+
+        Assert.Equal(slot, Assert.Single(closed.Signatures).Signature.Key);
+        Assert.Empty(closed.Bodyless);
+        Assert.Equal(2, closed.Members.Length);
+        Assert.Contains(closed.Members, member => member.Signature.Key == slot);
+        Assert.Contains(closed.Members, member => member.Signature.Key == constructor);
+    }
+
     [Fact]
     public void RootsIncludeUncalledProjectMembersAndOnlyReachedStandardMethods()
     {

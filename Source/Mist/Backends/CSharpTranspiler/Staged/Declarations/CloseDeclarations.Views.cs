@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Declarations;
@@ -12,17 +13,53 @@ internal sealed partial class CloseDeclarations
             candidate.IsView && ConversionFacts.ImplementsView(concrete.Type, candidate.Type));
     }
 
+    private void ReachViewBody(ClosedSignature signature)
+    {
+        if(signature.Key.Declaration is not MemberBody { Automatic: true })
+        {
+            pending.Enqueue(signature);
+        }
+    }
+
     private void ReachViewSlot(ClosedType view, ClosedSignature signature)
     {
         var key = signature.Key;
+        if(key.Declaration is Constructor)
+        {
+            pending.Enqueue(signature);
+            if(!view.InstantiatedView)
+            {
+                declarations[view.Type] = view with { InstantiatedView = true };
+                foreach(var slot in signatures.Where(slot => Defaultability.ClosingComparer.Equals(slot.Signature.Key.Owner, view.Type)))
+                {
+                    ReachViewBody(slot.Signature);
+                }
+
+                foreach(var field in view.Fields)
+                {
+                    if(field.Initializer is { } initializer)
+                    {
+                        Reach(initializer);
+                    }
+                }
+            }
+
+            return;
+        }
+
         if(key.Declaration.Modifiers is { IsStatic: true } or { IsRef: true }
-            || key.Declaration is Constructor || key.Declaration.ParametersList.Where((p, i) =>
+            || key.Declaration.ParametersList.Where((p, i) =>
                 ProgramFacts.Passing(p, signature.Parameters[i]) != ArgumentPassing.Value).Any())
         {
             throw new UnsupportedConstructException($"generic view member {key.Declaration.Name}");
         }
 
         signatures.Add(new SignatureOnly(signature, null));
+        if(view.InstantiatedView)
+        {
+            ReachViewBody(signature);
+        }
+
         foreach(var concrete in declarations.Values.Where(type =>
             !type.IsView && ConversionFacts.ImplementsView(type.Type, view.Type)).ToArray())
         {

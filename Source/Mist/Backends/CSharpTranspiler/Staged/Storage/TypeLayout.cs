@@ -35,6 +35,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
     public ImmutableDictionary<string, AutomaticProperty> Automatic { get; init; } = ImmutableDictionary<string, AutomaticProperty>.Empty;
 
+    public CsNamed? Instance { get; init; }
+
     public DefaultConstructor? Default { get; init; }
 
     public EnumMember? EnumDefault { get; init; }
@@ -104,7 +106,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
         ILookup<IMistType, MethodKey> slots)
     {
-        if(type.IsView)
+        if(type.IsView && !type.InstantiatedView)
         {
             return new TypeLayout(CsKind.Interface, [], [], []);
         }
@@ -141,6 +143,11 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         var forwards = type.Table.Bindings.SelectMany(binding => ForwardersFor(binding, signatures, slots));
         forwards = forwards.Concat(ViewForwarders(type, signatures, slots));
         var bases = type.Table.Contracts.Concat(type.Views.Select(view => view.Type)).Select(represent);
+        if(type.InstantiatedView)
+        {
+            bases = bases.Append(represent(type.Type));
+        }
+
         if(type.Declaration is ClassType { BaseType: { } parent })
         {
             bases = bases.Prepend(represent(type.Table.Base?.Owner ?? parent));

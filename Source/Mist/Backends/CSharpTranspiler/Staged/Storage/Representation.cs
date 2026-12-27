@@ -173,21 +173,14 @@ internal sealed record Representation(
             _ = typeOf(type);
         }
 
-        foreach(var host in program.Declarations)
-        {
-            var operators = host.Members.Select(member => member.Signature.Key.Declaration).OfType<Operator>()
-                .Where(op => op.DeclaringType is { } owner && TypeClasses.IsPrimitive(owner)).ToArray();
-            if(operators.GroupBy(op => op.Name).Any(group => group.Count() > 1))
-            {
-                var first = operators[0];
-                throw new UnsupportedConstructException($"missing signature for {first.DeclaringType!.Name}.{first.Name}");
-            }
-        }
-
+        var instances = program.Declarations.Where(item => item.InstantiatedView).ToDictionary(item => item.Type,
+            item => new CsNamed(item.Declaration.NamespaceName, unique(item.Declaration.Name)), Defaultability.ClosingComparer);
         var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)
-            .Concat(type.Signatures.Select(item => item.Signature))).Concat(program.Supplied);
-        var signatures = methods.ToImmutableDictionary(signature => signature.Key, signature =>
+            .Concat(type.Bodyless.Select(item => item.Signature)).Select(signature => (signature, host: type.Type)))
+            .Concat(program.Supplied.Select(signature => (signature, host: signature.Key.Owner)));
+        var signatures = methods.ToImmutableDictionary(item => item.signature.Key, item =>
         {
+            var (signature, host) = item;
             var key = signature.Key;
             var method = key.Declaration;
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
@@ -200,7 +193,8 @@ internal sealed record Representation(
             var blocks = waits && CompletesSynchronously(key);
             waits &= !blocks;
             var result = typeOf(signature.Result);
-            var owner = typeOf(key.Owner);
+            var owner = (method is Constructor || method.Modifiers.IsStatic) && instances.TryGetValue(key.Owner, out var instance)
+                ? instance : typeOf(host);
             return new CsSignature(owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
@@ -234,7 +228,11 @@ internal sealed record Representation(
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
             {
-                var layout = TypeLayout.Choose(type, typeOf, signatures, slots) with { Default = DefaultConstructor.Choose(type, defaults[type.Type]) };
+                var layout = TypeLayout.Choose(type, typeOf, signatures, slots) with
+                {
+                    Default = DefaultConstructor.Choose(type, defaults[type.Type]),
+                    Instance = instances.GetValueOrDefault(type.Type),
+                };
                 return typeOf(type.Type) is CsNamed owner && (TypeClasses.FlatCopy(type.Type)
                     || (type.Declaration is ClassType && type.Members.Any(member => member.Signature.Key.Declaration.IsDerivedClone)))
                     ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }

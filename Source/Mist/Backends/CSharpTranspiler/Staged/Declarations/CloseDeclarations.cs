@@ -4,6 +4,8 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -103,7 +105,29 @@ internal sealed partial class CloseDeclarations(
             Views = [.. Views(type)],
             Signatures = [.. byType[type.Type]],
         });
-        return new ClosedProgram(start, [.. closed], [.. types.Items], [.. supplied]);
+        var carriers = OperatorCarriers(byOwner).ToArray();
+        return new ClosedProgram(start, [.. closed, .. carriers], [.. types.Items], [.. supplied]);
+    }
+
+    private IEnumerable<ClosedType> OperatorCarriers(ILookup<IMistType, ClosedMember> byOwner)
+    {
+        foreach(var group in byOwner)
+        {
+            if(group.Key is not ConcreteType owner || !TypeClasses.IsPrimitive(owner) || declarations.ContainsKey(owner)
+                || group.Any(member => member.Signature.Key.Declaration is not Operator)
+                || group.GroupBy(member => member.Signature.Key.Declaration.Name).Any(overloads => overloads.Count() > 1))
+            {
+                continue;
+            }
+
+            var carrier = new ClassType($"{owner.Name}Operators", owner.NamespaceName, null, null, null)
+            {
+                Assembly = owner.Assembly,
+                Modifiers = new MemberModifiers { Accessibility = Accessibility.Internal, IsStatic = true },
+            };
+            _ = types.Add(carrier);
+            yield return new ClosedType(carrier, carrier, new MemberTable(carrier, null, [], [], [], []), [.. group], []);
+        }
     }
 
     private static IEnumerable<DeclaredType> WithNested(DeclaredType root)
@@ -164,7 +188,7 @@ internal sealed partial class CloseDeclarations(
             return;
         }
 
-        if(declarations.GetValueOrDefault(key.Owner) is { IsView: true } view)
+        if(declarations.GetValueOrDefault(key.Owner) is { IsView: true } view && method is not MemberBody { Origin: Field or DefaultValueEntry })
         {
             ReachViewSlot(view, signature);
             return;
@@ -339,7 +363,7 @@ internal sealed partial class CloseDeclarations(
 
         var table = Table(type, declaration);
         var closed = new ClosedType(type, declaration, table, [], []);
-        if(type is ConstructedType viewType && declaration is ClassType && viewType.TypeArguments.Any(argument => argument is UnknownType))
+        if(TypeClasses.IsView(type))
         {
             if(table.Base is not null || !table.Contracts.IsEmpty)
             {

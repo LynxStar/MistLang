@@ -33,7 +33,8 @@ public sealed class AccessorTests
         var parameter = new Parameter("projection", f.Box);
         var field = new Field("Payload", f.Int32, default, default) { DeclaringType = f.Box };
         var access = new MemberAccessExpression(Node(), LifetimeFragments.Ref(parameter), field.Name, field.Type,
-            member: new FieldResult(field, f.Box, [])) { MovesReceiver = true };
+            member: new FieldResult(field, f.Box, []))
+        { MovesReceiver = true };
 
         var steps = Steps(access, parameter);
 

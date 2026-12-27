@@ -1,0 +1,28 @@
+using Standard;
+
+public class Stamp
+{
+    public int Number;
+
+    public Stamp() : this(17) { }
+
+    public Stamp(int seed)
+    {
+        Number = Program.Read(seed);
+        Console.WriteLine(Number);
+    }
+}
+
+public class Program
+{
+    public static async int Read(int value)
+    {
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var copy = new Stamp();
+        Console.WriteLine(copy.Number);
+    }
+}

@@ -71,7 +71,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var definitions = new HashSet<DeclaredType>();
         var files = program.Declarations
             .Where(type => layout.Types[type.Type] is not CsConstructed || definitions.Add(type.Declaration))
-            .Select(builder.FileOf).ToList();
+            .SelectMany(builder.FilesOf).ToList();
         if(builder.patterns.Count > 0)
         {
             files.Add(builder.PatternFile());
@@ -83,6 +83,31 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         return new CsProgram(main, [.. files, .. builder.stores, .. layout.Carriers.Values.OrderBy(carrier => carrier.Type.Name, StringComparer.Ordinal).Select(CarrierFile)]);
+    }
+
+    private IEnumerable<CsFile> FilesOf(ClosedType type)
+    {
+        if(type.IsView)
+        {
+            var owner = (CsNamed)representation.Types[type.Type];
+            var slots = type.Signatures.OrderBy(slot => slot.Signature.Key.DeclarationOrder).Select(slot => new CsMethod(Accessibility.Public, representation.Signatures[slot.Signature.Key],
+                Parameters(representation.Signatures[slot.Signature.Key]), null, new CsBlock([]),
+                Getter: slot.Signature.Key.Declaration is MemberBody { Origin: Property }, Bodyless: true));
+            var access = TypeAccess(type.Declaration, ((MemberType)type.Declaration).Modifiers.Accessibility);
+            var view = new CsDeclaration(owner, access, CsKind.Interface, false, false, [], [], [.. slots, .. ViewFields(type, null)]);
+            yield return new CsFile(FacadeTypeSelection.OriginOf(type.Declaration.Assembly), view);
+            if(!type.InstantiatedView)
+            {
+                yield break;
+            }
+        }
+
+        yield return FileOf(type);
+    }
+
+    private CsType InstanceType(IMistType type)
+    {
+        return representation.Layouts.GetValueOrDefault(type)?.Instance ?? representation.Types[type];
     }
 
     private CsFile FileOf(ClosedType type)
@@ -117,9 +142,9 @@ internal sealed partial class TreeBuilder(Representation representation)
         {
             Property = layout.Automatic.GetValueOrDefault(field.Declaration.Name),
         });
-        var owner = (CsNamed)representation.Types[type.Type];
+        var owner = (CsNamed)InstanceType(type.Type);
         var methods = type.Members.Select(member => (member.Signature.Key, Method: MethodOf(member, type.Overrides)))
-            .Concat(type.Signatures.Select(item => (item.Signature.Key, Method: SignatureOf(item))))
+            .Concat(type.Bodyless.Select(item => (item.Signature.Key, Method: SignatureOf(item))))
             .OrderBy(item => item.Key.DeclarationOrder).Select(item => item.Method)
             .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
         if(layout.Default is { } initial)
@@ -144,18 +169,14 @@ internal sealed partial class TreeBuilder(Representation representation)
             methods = methods.Append(WrapperConstructor(owner, backing, fields.Single().Type));
         }
 
-        if(type.IsView)
+        if(type.InstantiatedView)
         {
-            fields = [];
-            methods = type.Signatures.OrderBy(slot => slot.Signature.Key.DeclarationOrder).Select(slot => new CsMethod(Accessibility.Public, representation.Signatures[slot.Signature.Key],
-                Parameters(representation.Signatures[slot.Signature.Key]), null, new CsBlock([]),
-                Getter: slot.Signature.Key.Declaration is MemberBody { Origin: Property }, Bodyless: true))
-                .Concat(ViewFields(type, null));
+            methods = methods.Concat(ViewFields(type, owner));
         }
 
         methods = methods.Concat(type.Views.SelectMany(view => ViewFields(view, owner)));
         var access = TypeAccess(declared, modifiers.Accessibility);
-        var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, !type.IsView && modifiers.IsSealed,
+        var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
             layout.Contracts, [.. fields], [.. methods])
         { Attributes = layout.Attributes };
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);

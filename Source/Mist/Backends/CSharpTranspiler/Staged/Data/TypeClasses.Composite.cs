@@ -26,7 +26,7 @@ internal static partial class TypeClasses
     private static (TypeClass Class, string? Refusal)? Deferred(IMistType type, CloneDerivation clones)
     {
         IEnumerable<IMistType> parts;
-        if(type is FunctionType function)
+        if(ProgramFacts.Function(type) is { } function)
         {
             parts = function.ParameterTypes.Append(function.ReturnType);
         }

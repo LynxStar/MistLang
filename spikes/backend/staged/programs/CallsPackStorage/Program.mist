@@ -1,0 +1,18 @@
+public class Bundle<params TArgs>
+{
+    public TArgs... Item;
+    public Bundle(params TArgs values)
+    {
+        Item... = values...;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var pair = new Bundle<int, string>(3, "x");
+        pair.Item1 = 8;
+        Console.WriteLine($"{pair.Item1} {pair.Item2}");
+    }
+}

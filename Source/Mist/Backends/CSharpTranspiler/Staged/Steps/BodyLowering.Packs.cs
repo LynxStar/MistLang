@@ -30,6 +30,11 @@ internal sealed partial class BodyLowering
             return;
         }
 
+        if(input.Projection is null)
+        {
+            throw new UnsupportedConstructException("call: spread without a closed projection");
+        }
+
         var tuple = Snapshot(Value(spread.Operand));
         for(var i = index; i < inputs.Length && run.Inputs[i] is { Projection: { } position } part && part.Index == input.Index; i++)
         {
@@ -60,13 +65,11 @@ internal sealed partial class BodyLowering
                 Emit(new Store(run.Site, target, argument.Value));
             }
         }
-        else if(type is ITupleType tuple && tuple.ElementTypes.Count == count)
-        {
-            value = Hold(new Construct(run.Site, type, null, elements));
-        }
         else
         {
-            throw new UnsupportedConstructException("call: open or non-array parameter pack");
+            value = type is ITupleType tuple && tuple.ElementTypes.Count == count
+                ? Hold(new Construct(run.Site, type, null, elements))
+                : throw new UnsupportedConstructException("call: open or non-array parameter pack");
         }
 
         passed.RemoveRange(pack.Ordinal, count);

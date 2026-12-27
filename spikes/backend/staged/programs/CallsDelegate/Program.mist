@@ -1,0 +1,10 @@
+public class Program
+{
+    public static void Main()
+    {
+        func<int, bool> even = x => x % 2 == 0;
+        System.Predicate<int> predicate = even;
+        func<int, bool> again = predicate;
+        Console.WriteLine($"{predicate(2)} {again(3)}");
+    }
+}

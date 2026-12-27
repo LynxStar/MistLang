@@ -1,0 +1,16 @@
+public class Digits
+{
+    public int Number;
+    public void Add(int digit) { Number = Number * 10 + digit; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var digits = new Digits { 1, 2, 3 };
+        var label = "abc";
+        Console.WriteLine($"{digits.Number} {label[1]}");
+        System.Text.Json.JsonEncodedText.Encode("hello");
+    }
+}

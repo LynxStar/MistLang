@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -208,6 +209,12 @@ internal sealed record Representation(
         if(ResultTypes.Of(type) is { } result && TypeClasses.IsPrimitive(result.Success) && result.Error is ClassType)
         {
             return new CsConstructed(new CsNamed("System", "Tuple"), [new CsNamed("System", "Boolean"), new CsNamed("System", "Object")]);
+        }
+
+        if(type is ConstructedType { Definition: MemberType { DeclaringType: null } nominal } closed && ProgramFacts.Function(type) is not null)
+        {
+            var name = new CsNamed(nominal.NamespaceName, nominal.Name.Split('<')[0]);
+            return new CsConstructed(name, [.. closed.TypeArguments.Select(represent)]);
         }
 
         if(type is EnumType { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: null } enumeration)

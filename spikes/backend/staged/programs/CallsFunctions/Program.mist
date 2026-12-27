@@ -7,6 +7,8 @@ public class Counter
 
 public class Program
 {
+    static T Same<T>(T x) { return x; }
+    static int Apply(int x, func<int, int> f) { return f(x); }
     static int Twice(int x) { return 2 * x; }
 
     public static void Main()
@@ -19,6 +21,6 @@ public class Program
         func<int, int> twice = Twice;
         int Again(int i) { if (i == 0) { return 0; } return 1 + Again(i - 1); }
         func<int, Task<int>> work = async x => x + 1;
-        Console.WriteLine($"{f(1)} {g(2)} {twice(3)} {Again(4)} {work(10)}");
+        Console.WriteLine($"{f(1)} {g(2)} {twice(3)} {Again(4)} {work(10)} {Apply(5, Same)}");
     }
 }

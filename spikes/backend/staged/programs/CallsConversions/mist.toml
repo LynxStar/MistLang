@@ -1,0 +1,4 @@
+name = "CallsConversions"
+
+[global_usings]
+namespaces = ["Standard"]

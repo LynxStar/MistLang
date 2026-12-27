@@ -15,8 +15,17 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 internal sealed partial class TreeBuilder(Representation representation)
 {
     private readonly Dictionary<LoweredLocal, CsLocal> locals = [];
-    private readonly HashSet<Field> copiedFields = [.. representation.Analysis.Program.Declarations.SelectMany(type => type.Members)
-        .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true }).SelectMany(member => member.Body.References.Fields)];
+    private readonly HashSet<MethodKey> cloneCalls = [.. Copies(representation).SelectMany(member => member.Body.References.Calls)];
+    private readonly HashSet<(MemberType?, string)> copiedProperties = [.. Copies(representation)
+        .SelectMany(member => StepWalk.Statements(member.Body.Block)).SelectMany(StepWalk.Operands)
+        .OfType<MemberPlace>().Select(place => place.Property).OfType<Property>().Select(property => (property.DeclaringType, property.Name))];
+    private readonly HashSet<Field> copiedFields = [.. Copies(representation).SelectMany(member => member.Body.References.Fields)];
+
+    private static IEnumerable<ClosedMember> Copies(Representation representation)
+    {
+        return representation.Analysis.Program.Declarations.SelectMany(type => type.Members)
+            .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null });
+    }
 
     public static CsProgram Build(WaitSafeProgram safe)
     {
@@ -76,7 +85,8 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         var access = field.Modifiers.Accessibility;
         if((field.DeclaringType is StructType && access == Accessibility.Protected)
-            || (copiedFields.Contains(field) && access is Accessibility.Private or Accessibility.Protected))
+            || ((copiedFields.Contains(field) || copiedProperties.Contains((field.DeclaringType, field.Name)))
+                && access is Accessibility.Private or Accessibility.Protected))
         {
             return Accessibility.Internal;
         }
@@ -93,7 +103,13 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         var signature = representation.Signatures[member.Signature.Key];
-        return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null,
+        var access = method.Modifiers.Accessibility;
+        if(cloneCalls.Contains(member.Signature.Key) && access is Accessibility.Private or Accessibility.Protected)
+        {
+            access = Accessibility.Internal;
+        }
+
+        return new CsMethod(access, signature, [.. member.Body.Parameters.Select(Local)], null,
             Block(member.Body.Block), method is MemberBody { Origin: Property, DeclaringBlock: null });
     }
 

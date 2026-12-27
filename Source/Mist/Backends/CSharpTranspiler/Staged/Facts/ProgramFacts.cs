@@ -36,9 +36,41 @@ internal sealed class ProgramFacts(Model model)
         return (new BodyContent(content), duties);
     }
 
+    public static bool WidensStorage(IMistType from, IMistType to)
+    {
+        return CloneConversions.WidensStorage(from, to);
+    }
+
+    public static IFunctionType? Function(IMistType type)
+    {
+        return DelegateShape.UsesReferences(type) ? null : DelegateShape.Of(type);
+    }
+
+    public static bool AdaptsDelegate(IMistType source, IMistType target)
+    {
+        return (source is not FunctionType || target is not FunctionType)
+            && Function(source) is { } left && Function(target) is { } right && DelegateShape.SameShape(left, right);
+    }
+
+    public static IMistType StorageType(IMistType owner, object member)
+    {
+        var type = member is Field field ? field.Type : ((Property)member).Type;
+        return TypeSubstitution.ForReceiver(TypeClasses.Unaliased(owner) as ConstructedType).Apply(type, interner: null);
+    }
+
+    public static Parameter? ImplicitReceiver(Method method)
+    {
+        return CloneConversions.Receiver(method);
+    }
+
     public static Field? Backing(IMistType type)
     {
         return CloneConversions.Backing(type);
+    }
+
+    public static MethodKey? Wrap(IMistType result)
+    {
+        return CloneConversions.Wrap(result) is { } wrap ? new MethodKey(wrap, result, []) : null;
     }
 
     public static MethodKey? ToSource(IMistType from, IMistType to)
@@ -46,9 +78,9 @@ internal sealed class ProgramFacts(Model model)
         return CloneConversions.ToSource(from, to) is { } copy ? new MethodKey(copy, from, []) : null;
     }
 
-    public static IReadOnlyList<(Field From, Field To, IMistType Type)> CopyFields(IMistType from, IMistType to)
+    public static IReadOnlyList<(object From, object To, IMistType Type)> CopyFields(IMistType from, IMistType to)
     {
-        return CloneConversions.Fields(from, to) ?? throw new UnsupportedConstructException("newtype conversion with non-field storage");
+        return CloneConversions.Fields(from, to) ?? throw new UnsupportedConstructException("newtype conversion with incompatible storage");
     }
 
     public static LocalVariable? ExtensionReceiver(Method method)

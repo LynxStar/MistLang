@@ -22,7 +22,7 @@ internal sealed partial class BodyLowering
 
     private readonly ReleaseDuties duties;
 
-    private readonly LoweredLocal? self;
+    private LoweredLocal? self;
 
     private List<LoweredStatement> current = [];
 
@@ -88,6 +88,12 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
+        var receiverLocal = lowering.self;
+        if(ProgramFacts.ImplicitReceiver(method) is { } implicitReceiver)
+        {
+            lowering.self = lowering.locals[implicitReceiver];
+        }
+
         if(method is MemberBody { Origin: PropertyAccessor { ValueParameter: { } value } })
         {
             lowering.locals[value] = parameters[^1];
@@ -136,7 +142,7 @@ internal sealed partial class BodyLowering
 
         lowering.CheckBody(block);
         var references = new BodyReferences([.. lowering.types], [.. lowering.calls], [.. lowering.fields]);
-        return new LoweredBody(body, parameters, lowering.self, block, references);
+        return new LoweredBody(body, parameters, receiverLocal, block, references);
     }
 
     private void CheckMember()
@@ -260,7 +266,7 @@ internal sealed partial class BodyLowering
         {
             Refuse($"{refusal} ({role})");
         }
-        else if(found == TypeClass.Unit && role is not ("result" or "parameter" or "local"))
+        else if(found == TypeClass.Unit && role is not ("result" or "parameter"))
         {
             Refuse($"type: unit value ({role})");
         }

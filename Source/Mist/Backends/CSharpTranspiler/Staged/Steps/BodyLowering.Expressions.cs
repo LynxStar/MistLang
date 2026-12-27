@@ -34,9 +34,25 @@ internal sealed partial class BodyLowering
             return new Convert(expression, ConvertKind.Number, Hold(operation), slot);
         }
 
+        if(ProgramFacts.WidensStorage(type, slot))
+        {
+            return WidenStorage(expression, Hold(operation), slot);
+        }
+
+        if(ProgramFacts.AdaptsDelegate(type, slot))
+        {
+            return new Construct(expression, slot, null, [new LoweredArgument(Hold(operation), ArgumentPassing.Value, null)]);
+        }
+
         if(ProgramFacts.ToSource(type, slot) is { } copy)
         {
             return CopyCall(copy, Hold(operation), slot, expression);
+        }
+
+        if(ProgramFacts.Backing(type) is { } backing && TypeClasses.IsNumber(slot))
+        {
+            operation = CopyCall(UnwrapKey(type, backing.Type), Hold(operation), backing.Type, expression);
+            type = backing.Type;
         }
 
         if(ConversionFacts.Route(facts.Clones, type, slot) is not { } route)
@@ -54,9 +70,25 @@ internal sealed partial class BodyLowering
             return value;
         }
 
+        if(origin is not null && ProgramFacts.WidensStorage(from, to))
+        {
+            return Hold(WidenStorage(origin, value, to));
+        }
+
+        if(ProgramFacts.AdaptsDelegate(from, to))
+        {
+            return Hold(new Construct(origin, to, null, [new LoweredArgument(value, ArgumentPassing.Value, null)]));
+        }
+
         if(ProgramFacts.ToSource(from, to) is { } copy)
         {
             return Hold(CopyCall(copy, value, to, origin));
+        }
+
+        if(ProgramFacts.Backing(from) is { } backing && TypeClasses.IsNumber(to))
+        {
+            value = Unwrapped(value, origin);
+            from = backing.Type;
         }
 
         if(ConversionFacts.Route(facts.Clones, from, to) is not { } route)
@@ -122,6 +154,7 @@ internal sealed partial class BodyLowering
         return expression switch
         {
             LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),
+            SpreadExpression spread when facts.Content.Of(spread).Source is { } source && Same(type, TypeOf(source)) => Lower(source),
             SpreadSourceExpression source => SaveSpread(source),
             SpreadSourceReadExpression read when locals.TryGetValue(read.Source, out var saved) => new Copy(read, new LocalValue(read, saved)),
             ElementReadExpression element when locals.TryGetValue(element, out var projected) => new Copy(element, new LocalValue(element, projected)),
@@ -133,6 +166,7 @@ internal sealed partial class BodyLowering
                 new Copy(expression, new Constant(expression, null, type, ConstantKind.Unit)),
             VoidLiteralExpression { Reading: VoidReading.Absence } =>
                 throw new UnsupportedConstructException("absence: in a union wider than an optional"),
+            CloneExpression { CopiesOwnedFields: false, IsLifted: false } clone => CopyValue(clone, Snapshot(Value(clone.Source))),
             CoalesceExpression coalesce => LowerCoalesce(coalesce),
             MemberAccessExpression { Member: EnumMemberResult variant } => EnumRead(expression, type, variant.Member),
             DefaultExpression when TypeClasses.Unaliased(type) is EnumType => StorageInitial(expression, type),
@@ -200,12 +234,14 @@ internal sealed partial class BodyLowering
                 ConversionCall(conversion, slot),
             ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } widened => Entering(widened.Operand, type),
             CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
-                when TypeClasses.IsNumber(TypeOf(cast.Operand)) && TypeClasses.IsNumber(type) && Same(type, Close(cast.TargetType)) =>
+                when NumericCast(TypeOf(cast.Operand)) && NumericCast(type) && Same(type, Close(cast.TargetType)) =>
                 Same(TypeOf(cast.Operand), type)
                     ? Lower(cast.Operand)
                     : new Convert(cast, ConvertKind.Number, Value(cast.Operand), type),
             CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
                 when ProgramFacts.ToSource(TypeOf(cast.Operand), type) is { } copy => CopyCall(copy, Value(cast.Operand), type, cast),
+            CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
+                when ConversionFacts.Route(facts.Clones, TypeOf(cast.Operand), type) is not null => Entering(cast.Operand, type),
             IsPatternExpression test => LowerIsPattern(test),
             SwitchExpression selection => LowerSwitch(selection),
             MemberAccessExpression access => throw new UnsupportedConstructException(DescribeAccess(access)),
@@ -247,12 +283,13 @@ internal sealed partial class BodyLowering
             return Complement(unary, flags);
         }
 
-        if(unary.OperatorKind is not (UnaryOperatorKind.Negate or UnaryOperatorKind.LogicalNot or UnaryOperatorKind.BitwiseNot) || !TypeClasses.IsPrimitive(TypeOf(unary.Operand)))
+        if(unary.OperatorKind is not (UnaryOperatorKind.Negate or UnaryOperatorKind.LogicalNot or UnaryOperatorKind.BitwiseNot) || !Intrinsic(TypeOf(unary.Operand)))
         {
             throw new UnsupportedConstructException($"operator: unary {unary.OperatorKind}");
         }
 
-        return new UnaryOperation(unary, unary.OperatorKind, Value(unary.Operand), TypeOf(unary));
+        var input = Unwrapped(Value(unary.Operand), unary.Operand);
+        return Wrapped(unary, TypeOf(unary), result => new UnaryOperation(unary, unary.OperatorKind, input, result));
     }
 
     private Operation LowerBinary(BinaryExpression binary)
@@ -276,7 +313,9 @@ internal sealed partial class BodyLowering
             return operation;
         }
 
-        if(!joins && (!TypeClasses.IsPrimitive(TypeOf(binary.Left)) || !TypeClasses.IsPrimitive(TypeOf(binary.Right))))
+        var referenceComparison = binary.OperatorKind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
+            && ClassOf(TypeOf(binary.Left)) == TypeClass.Reference && Same(TypeOf(binary.Left), TypeOf(binary.Right));
+        if(!joins && !referenceComparison && (!Intrinsic(TypeOf(binary.Left)) || !Intrinsic(TypeOf(binary.Right))))
         {
             throw new UnsupportedConstructException("operator: built-in operator over a non-primitive");
         }
@@ -300,10 +339,11 @@ internal sealed partial class BodyLowering
                 value = Converted(value, TypeOf(operand), facts.Values.Canonical(parameter), operand);
             }
 
-            evaluated.Add(Snapshot(value));
+            evaluated.Add(Snapshot(Unwrapped(value, operand)));
         }
 
-        return new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind, evaluated[0], evaluated[1], type);
+        return Wrapped(binary, type, result => new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind,
+            evaluated[0], evaluated[1], result));
     }
 
     private Operation LowerShortCircuit(BinaryExpression binary, GuardedValue choice)
@@ -326,7 +366,8 @@ internal sealed partial class BodyLowering
             return TextOfOptional(choice, value, payload, origin, text);
         }
 
-        return TypeClasses.Is(TypeOf(origin), WellKnownTypes.String) || value is Constant { Kind: ConstantKind.SourceText }
+        value = Unwrapped(value, origin);
+        return TypeClasses.Is(value.Type, WellKnownTypes.String) || value is Constant { Kind: ConstantKind.SourceText }
             ? value
             : Hold(new Convert(origin, ConvertKind.Text, value, text));
     }

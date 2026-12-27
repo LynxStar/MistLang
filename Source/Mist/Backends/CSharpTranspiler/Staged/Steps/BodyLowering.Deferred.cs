@@ -178,7 +178,7 @@ internal sealed partial class BodyLowering
 
     private Operation LowerValueCall(InvocationExpression invocation, MemberRun plan)
     {
-        if(TypeClasses.Unaliased(TypeOf(invocation.Receiver)) is not FunctionType function || plan.Forwarded.Count() != function.ParameterTypes.Count)
+        if(ProgramFacts.Function(TypeClasses.Unaliased(TypeOf(invocation.Receiver))) is not { } function || plan.Forwarded.Count() != function.ParameterTypes.Count)
         {
             throw new UnsupportedConstructException("call: through a value that is not a function");
         }

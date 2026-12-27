@@ -42,6 +42,11 @@ internal sealed partial class BodyLowering
             return new Invoke(invocation, localTarget, Inputs(plan, null), TypeOf(invocation));
         }
 
+        if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && TypeClasses.FlatCopy(TypeOf(original)))
+        {
+            return new Clone(invocation, Snapshot(Value(original)));
+        }
+
         if(callee is { ClrReceiver: not null, SequenceLengthOperation: SequenceLengthOperation.Preserved, Name: "AsSpan" }
             && plan is { ReceiverExpression: { } source, Inputs.Length: 0, Conditional: false }
             && TypeClasses.SpanElement(TypeOf(invocation)) is not null)
@@ -123,7 +128,8 @@ internal sealed partial class BodyLowering
 
     private bool OnSelf(Operand? receiver)
     {
-        return (receiver is LocalPlace place && place.Local == self) || (receiver is LocalValue value && value.Local == self);
+        return self is { Kind: LoweredLocalKind.Self }
+            && ((receiver is LocalPlace place && place.Local == self) || (receiver is LocalValue value && value.Local == self));
     }
 
     private static bool Parameterized(Method callee)
@@ -303,12 +309,12 @@ internal sealed partial class BodyLowering
             return input.Value;
         }
 
-        if(input.Value is Place || copy.CopiesOwnedFields || copy.IsLifted || !Same(input.Value.Type, TypeOf(copy)) || !TypeClasses.FlatCopy(input.Value.Type))
+        if(input.Value is Place || copy.CopiesOwnedFields || copy.IsLifted || !Same(input.Value.Type, TypeOf(copy)))
         {
             throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
         }
 
-        var value = Hold(AfterEvaluation(copy, new Clone(copy, input.Value)));
+        var value = Hold(AfterEvaluation(copy, CopyValue(copy, input.Value)));
         MarkOwnership(copy, atArgument: true);
         return value;
     }

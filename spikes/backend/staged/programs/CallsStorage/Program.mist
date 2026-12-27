@@ -1,0 +1,17 @@
+public struct Cell<N:int> where N >= 0
+{
+    public int Count;
+    public int Size() { return N; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Cell<4> first = new Cell<4>();
+        first.Count = 7;
+        Cell<unknown> second = first;
+        first.Count = 9;
+        Console.WriteLine($"{second.Size()} {second.Count} {first.Count}");
+    }
+}

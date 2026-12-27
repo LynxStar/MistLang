@@ -63,6 +63,15 @@ internal sealed partial class BodyLowering
                 return ChosenPlaceOf(selection, plan);
 
             default:
+                if(plan.Hops is [.., { Member: Field or Property } aggregate, { Kind: HopKind.Pack, Position: { } position }]
+                    && !plan.StaticMember && plan.Conditional == (opened is not null) && SupportedAccess(plan.Site))
+                {
+                    var owner = opened ?? (plan.Receiver is { } target ? Holder(target, retain, plan.ReceiverStorage) : SelfHolder(source));
+                    var tuple = ProgramFacts.StorageType(owner.Type, aggregate.Member);
+                    var stored = new MemberPlace(source, owner, aggregate.Member, tuple) { Storage = aggregate.Kind == HopKind.Backing };
+                    return Projection(source, stored, position).Place;
+                }
+
                 if(!SupportedAccess(plan.Site) || (!plan.Tuple && !ProgramFacts.Stored(plan.Member!) && plan.Hops is not [.., { Kind: HopKind.Backing }])
                     || plan.Conditional != (opened is not null))
                 {
@@ -118,7 +127,8 @@ internal sealed partial class BodyLowering
 
     private IMistType StaticHolder(MemberType declaring, Expression? named, string what)
     {
-        var holder = Holder(declaring);
+        var holder = self is { Kind: LoweredLocalKind.Parameter } && TypeClasses.Declaration(self.Type) == declaring
+            ? self.Type : Holder(declaring);
         var written = named switch
         {
             TypeReferenceExpression reference => Close(reference.ReferencedType),
@@ -216,7 +226,7 @@ internal sealed partial class BodyLowering
 
     private static bool SupportedAccess(object site)
     {
-        return site is BackingFieldReferenceExpression or FieldReferenceExpression { Through: null } or PropertyReferenceExpression { Through: null }
+        return site is BackingFieldReferenceExpression or FieldReferenceExpression or PropertyReferenceExpression
             or MemberAccessExpression { Captures.Count: 0, MovesReceiver: false };
     }
 }

@@ -7,8 +7,8 @@ internal sealed partial class TreeBuilder
 {
     private static IEnumerable<CsMethod> Forwarders(Forwarder forward)
     {
-        var method = Forward(forward);
-        var slot = forward.Slot;
+        var slot = forward.Slot with { Attributes = [] };
+        var method = Forward(forward with { Slot = slot });
         if(slot.Contract is { } contractSlot)
         {
             yield return PropertyMethod(method, contractSlot with

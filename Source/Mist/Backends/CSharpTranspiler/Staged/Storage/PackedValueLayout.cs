@@ -20,7 +20,8 @@ internal sealed record PackedValueLayout(int Size, int Pack, CsConstructed Contr
         }
 
         var equality = key.Declaration.Name == "Equals";
-        if(equality ? signature.Parameters is not [var other] || other.RuntimeType != ObjectType : !signature.Parameters.IsEmpty)
+        var matches = equality ? signature.Parameters is [var other] && other.RuntimeType == ObjectType : signature.Parameters.IsEmpty;
+        if(!matches)
         {
             return signature;
         }

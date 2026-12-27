@@ -48,7 +48,9 @@ public sealed class AttributeTargetTests
     public void OnlyTheOperatorCarriesTheWrittenMetadata()
     {
         var type = HandBuiltModel.Struct("Quantity");
-        var key = MethodKey.Plain(new Method("Add", type, [], default) { DeclaringType = type });
+        var key = MethodKey.Plain(new Operator(OperatorKind.Plus, type, [new Parameter("input", type)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = type });
         var layout = new TypeLayout(CsKind.Struct, [], [], [])
         {
             Operators = ImmutableDictionary<MethodKey, OperatorLayout>.Empty.Add(key, new OperatorLayout("+", false)),

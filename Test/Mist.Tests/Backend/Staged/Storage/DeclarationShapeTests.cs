@@ -185,7 +185,8 @@ public sealed class DeclarationShapeTests
             Assembly = new MistAssembly("Runtime", MistAssemblyKind.Ambient),
         };
         var slot = new Method("Show", text, [new Parameter("first", text) { ClrDeclaresNullable = true },
-            new Parameter("second", count) { ClrDeclaresNullable = true }], default) { DeclaringType = contract };
+            new Parameter("second", count) { ClrDeclaresNullable = true }], default)
+        { DeclaringType = contract };
         var render = Member(answer, new Method("Render", text, [new Parameter("a", text), new Parameter("b", count)], default) { DeclaringType = answer });
         var ordinary = Member(answer, new Method("Ordinary", text, render.Signature.Key.Declaration.ParametersList, default) { DeclaringType = answer });
         var owner = Type(answer, members: [render, ordinary]);

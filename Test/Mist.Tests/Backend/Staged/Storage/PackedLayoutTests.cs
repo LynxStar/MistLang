@@ -23,7 +23,7 @@ public sealed class PackedLayoutTests
         Assert.Equal(packed.Contract, Assert.Single(packet.Contracts));
         Assert.Equal(new CsNamed("System", "IEquatable"), packed.Contract.Definition);
         Assert.Equal(Assert.Single(packed.Contract.Arguments), Assert.Single(packed.Typed!.Parameters));
-        Assert.IsType<CsNullable>(Assert.Single(packed.ObjectEquality!.Parameters));
+        _ = Assert.IsType<CsNullable>(Assert.Single(packed.ObjectEquality!.Parameters));
         Assert.NotNull(packed.Hash);
         Assert.Null(group.Packed);
         Assert.Empty(group.Contracts);
@@ -49,7 +49,8 @@ public sealed class PackedLayoutTests
         var packet = HandBuiltModel.Struct("Packet");
         packet.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, 1, null));
         var key = MethodKey.Plain(new Method("Equals", new HandBuiltModel().Type("Boolean"),
-            [new Parameter("other", UnknownType.Instance)], default) { DeclaringType = packet });
+            [new Parameter("other", UnknownType.Instance)], default)
+        { DeclaringType = packet });
         var owner = new CsNamed("Probe", "Packet");
         var method = new CsSignature(owner, "Equals", new CsNamed("System", "Boolean"), false, [new CsNamed("System", "Object")])
         {

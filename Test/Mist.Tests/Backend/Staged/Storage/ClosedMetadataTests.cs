@@ -4,7 +4,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -25,7 +24,7 @@ public sealed class ClosedMetadataTests
 
         var result = Choose(Type(definition, closing), Type(argument, argument));
 
-        Assert.IsType<CsNamed>(result.Types[closing]);
+        _ = Assert.IsType<CsNamed>(result.Types[closing]);
     }
 
     [Fact]

@@ -18,7 +18,7 @@ using Model = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
-internal sealed class ProgramFacts(Model model)
+internal sealed class ProgramFacts(Model model, SlotRefinements? refinements = null)
 {
     public IEnumerable<Method> Overrides(ConcreteType type)
     {
@@ -33,7 +33,7 @@ internal sealed class ProgramFacts(Model model)
         var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
         var duties = new ReleaseDuties(method, body, closing, plan, model.Clones, owner, sources,
             Scoped<IMistType>(DropSynthesis.Droppable), Scoped<ConcreteType>(Synthesizes), content);
-        return (new BodyContent(content), duties);
+        return (new BodyContent(content, refinements), duties);
     }
 
     public static bool SameContext(IMistType left, IMistType right)
@@ -213,6 +213,16 @@ internal sealed class ProgramFacts(Model model)
         return FlowContent.DeclarationOf(sub);
     }
 
+    public static bool NamesType(Expression expression)
+    {
+        return RuntimeValues.NamesType(expression);
+    }
+
+    public static IMistType? ClosingArgument(IMistType? written, TypeParameter slot)
+    {
+        return RuntimeValues.ClosingArgument(written, slot);
+    }
+
     public static IMistType? RuntimeDomain(IMistType type, TypeParameter? slot = null)
     {
         return RuntimeValues.RuntimeDomain(type, slot);
@@ -221,6 +231,16 @@ internal sealed class ProgramFacts(Model model)
     public static IEnumerable<TypeParameter> Parameters(Method method, TypeSubstitution closing)
     {
         return RuntimeValues.Parameters(method, closing);
+    }
+
+    public static IEnumerable<TypeParameter> ValueParameters(Method method, TypeSubstitution closing)
+    {
+        return Parameters(method, closing).Concat(RuntimeValues.OwnerParameters(method, closing));
+    }
+
+    public static IMistType Argument(ConcreteType owner, TypeParameter slot)
+    {
+        return RuntimeValues.Argument(owner, slot);
     }
 
     public static IMistType Domain(TypeParameter slot)

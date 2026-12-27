@@ -36,11 +36,11 @@ internal sealed record BodyRequest(
     public ValueClosings Values { get; init; } = new();
 }
 
-internal sealed class AnalysisHandoff(Model model)
+internal sealed class AnalysisHandoff(Model model, ProgramFacts? facts = null)
 {
     public IMistType Unit => Required(WellKnownTypes.Void);
 
-    public ProgramFacts Facts { get; } = new(model);
+    public ProgramFacts Facts { get; } = facts ?? new(model);
 
     public BodyRequest Request(Method method, TypeSubstitution closing)
     {

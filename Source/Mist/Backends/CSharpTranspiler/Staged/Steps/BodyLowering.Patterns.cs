@@ -222,7 +222,7 @@ internal sealed partial class BodyLowering
 
     private static bool Plain(TypeTestPattern typed)
     {
-        return typed is { Refinement: null, Captures.Count: 0, TupleSlotConstituents.Count: 0, MovesScrutinee: false };
+        return typed is { Refinement: null, TupleSlotConstituents.Count: 0, MovesScrutinee: false };
     }
 
     private void Bind(LocalVariable binding, Operand value, object origin)
@@ -277,6 +277,17 @@ internal sealed partial class BodyLowering
     private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject, bool opened = false)
     {
         var match = facts.Content.Match(typed, subject.Type);
+        if(facts.Content.SlotTests(subject.Type, match.Target) is { } tests)
+        {
+            ReadCaptures(facts.Content.Of(typed));
+            return (TestSlots(typed, subject, tests, match.Local), null);
+        }
+
+        if(typed.Captures.Count > 0)
+        {
+            throw new UnsupportedConstructException("pattern: type test through a union, a refinement or dependent captures");
+        }
+
         var target = facts.Values.Canonical(match.Target);
         switch(ClassOf(subject.Type))
         {

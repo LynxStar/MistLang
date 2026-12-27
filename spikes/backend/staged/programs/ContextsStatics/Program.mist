@@ -1,0 +1,24 @@
+public class Counter<N:ZeroOrPositiveInt>
+{
+    public static int Hits;
+    public static int[N] Data = new int[N];
+    public static int Next() { Hits = Hits + 1; return Hits; }
+    public int Read() { return Hits; }
+}
+
+public class Program
+{
+    public static void Bump(ZeroOrPositiveInt n)
+    {
+        var counter = new Counter<n>();
+        Console.WriteLine($"{Counter<n>.Next()} {Counter<n>.Data.Length} {counter.Read()}");
+    }
+    public static void Main()
+    {
+        Counter<3>.Hits = 7;
+        Bump(3);
+        Bump(4);
+        Bump(3);
+        Console.WriteLine(Counter<3>.Hits);
+    }
+}

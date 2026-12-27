@@ -171,6 +171,7 @@ internal sealed partial class FlowContent
             FlowStepKind.Declare when node is LocalDeclarationStatement local => result with { Operands = Captures(local.Captures) },
             FlowStepKind.Run when node is ForEachStatement each => result with { Round = Round(each, result), Operands = Captures(each.Captures) },
             FlowStepKind.Run when node is WithBlockStatement scope => result with { Source = scope.Value, ContextKey = Close(scope.KeyType), Operands = Captures(scope.Captures) },
+            FlowStepKind.Run when node is TypeTestPattern test => result with { Pattern = Reads(node), Operands = Captures(test.Captures) },
             FlowStepKind.Run when node is IsPatternExpression or SwitchArm or Pattern or PropertySubpattern or ListPatternElement
                 => result with { Pattern = Reads(node) },
             FlowStepKind.Evaluate when node is SwitchExpression => result with { Pattern = Reads(node) },

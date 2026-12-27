@@ -399,10 +399,6 @@ internal sealed class CloseDeclarations(
             var ancestor = values.Canonical(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null));
             Reach(ancestor);
             parent = declarations.GetValueOrDefault(ancestor)?.Table ?? throw new UnsupportedConstructException($"base {ancestor.Name}");
-            if(concrete is StructType && parent.Fields.Any(field => InheritedMembers.Inherited(field) && field.Initializer is not null))
-            {
-                throw new UnsupportedConstructException($"inherited field initializer on {ancestor.Name}");
-            }
         }
 
         return MemberTable.Create(type, concrete, parent, InheritedMembers.Answers(type, parent, census, unit), census, values, unit);

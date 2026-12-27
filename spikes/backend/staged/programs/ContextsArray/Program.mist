@@ -1,14 +1,18 @@
 public class Program
 {
-    public static void Grow(ZeroOrPositiveInt n)
+    private (int | void)[] items;
+
+    public Program() { this.items = [4, 7]; }
+
+    public void Grow(ZeroOrPositiveInt n)
     {
-        if (n > 2)
+        if (this.items.Length < n)
         {
-            int[2] items = [4, 7];
-            var copy = Array<int, n>.FromSource(items);
-            Console.WriteLine($"{copy.Length} {copy[1]}");
+            this.items = Array<int | void, n>.FromSource(this.items);
+            Console.WriteLine(this.items.Length);
+            if (this.items.Length > 1) { Console.WriteLine(this.items[1] ?? 0); }
         }
     }
 
-    public static void Main() { Grow(5); }
+    public static void Main() { new Program().Grow(5); }
 }

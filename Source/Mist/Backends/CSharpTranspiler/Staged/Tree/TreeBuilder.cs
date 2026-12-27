@@ -29,7 +29,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             files.Add(builder.ContextFile());
         }
 
-        return new CsProgram(main, [.. files]);
+        return new CsProgram(main, [.. files, .. builder.stores]);
     }
 
     private CsFile FileOf(ClosedType type)
@@ -42,15 +42,21 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         var modifiers = ((MemberType)declared).Modifiers;
-        var fields = type.Fields.Select(field => new CsField(FieldAccess(field.Declaration),
+        var dynamicSlots = ValueClosings.Fields(type.Type).Any();
+        if(dynamicSlots && type.Fields.Any(field => field.Declaration.Modifiers.IsStatic))
+        {
+            stores.Add(StoreFile(type));
+        }
+
+        var fields = type.Fields.Where(field => !dynamicSlots || !field.Declaration.Modifiers.IsStatic).Select(field => new CsField(FieldAccess(field.Declaration),
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
-            field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type)));
+            !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type)));
         var owner = (CsNamed)representation.Types[type.Type];
         var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) })
             .Concat(type.Signatures.Select(SignatureOf))
             .Concat(layout.Forwarders.Select(Forward)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
-        if(layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic && field.Initializer is null
-            && EnumInitializer(field.Type) is not null) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
+        if(layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic
+            && ((!dynamicSlots && field.Initializer is not null) || EnumInitializer(field.Type) is not null)) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
         {
             methods = methods.Append(new CsMethod(Accessibility.Public,
                 new CsSignature(owner, owner.Name, null, false, []), [], null, new CsBlock([])));
@@ -99,7 +105,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var signature = representation.Signatures[member.Signature.Key];
         return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null,
-            Block(member.Body.Block), method is MemberBody { Origin: Property, DeclaringBlock: null });
+            Block(member.Body.Block), signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null });
     }
 
     internal static bool CapturesOwnStorage(LoweredBody body)
@@ -304,6 +310,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
+            StaticPlace { Keys.Count: > 0, Holder: { } holder } keyed =>
+                Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),
             StaticPlace { Member: ContextCell cell } place => ContextValue(cell, place),
             StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), property.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),

@@ -1,6 +1,9 @@
+using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -17,6 +20,45 @@ internal sealed partial class BodyLowering
             TypeParameter slot => Hold(ReadParameter(site, slot)),
             _ => throw new UnsupportedConstructException($"missing run-time argument for {argument.Name}"),
         };
+    }
+
+    private Operand TestSlots(object site, Operand subject, IReadOnlyList<SlotTest> tests, LocalVariable? binding)
+    {
+        Operand test(SlotTest test)
+        {
+            var value = Hold(ReadSlot(site, subject, test.Slot));
+            Operand compare(BinaryOperatorKind kind, BigInteger bound)
+            {
+                object literal = TypeClasses.Is(value.Type, WellKnownTypes.Boolean) ? !bound.IsZero : bound;
+                return Hold(new BinaryOperation(site, kind, value, new Constant(site, literal, value.Type), Truth));
+            }
+
+            Operand inside(SlotInterval range)
+            {
+                if(range.Low is { } single && single == range.High)
+                {
+                    return compare(BinaryOperatorKind.Equal, single);
+                }
+
+                var checks = new List<Func<Operand>>();
+                if(range.Low is { } low)
+                {
+                    checks.Add(() => compare(BinaryOperatorKind.GreaterThanOrEqual, low));
+                }
+
+                if(range.High is { } high)
+                {
+                    checks.Add(() => compare(BinaryOperatorKind.LessThanOrEqual, high));
+                }
+
+                return All(site, checks, null);
+            }
+
+            return Any(site, [.. test.Intervals.Select<SlotInterval, Func<Operand>>(range => () => inside(range))]);
+        }
+
+        return All(site, [.. tests.Select<SlotTest, Func<Operand>>(slot => () => test(slot))],
+            binding is null ? null : () => Bind(binding, subject, site));
     }
 
     private Operation Relocate(InvocationExpression call, MemberRun run, IMistType length)

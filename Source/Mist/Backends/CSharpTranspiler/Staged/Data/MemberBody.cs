@@ -31,7 +31,7 @@ internal sealed partial class MemberBody(object origin, string name, IMistType r
             return null;
         }
 
-        var modifiers = new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Private };
+        var modifiers = new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Internal };
         var method = new MemberBody(origin, $"Initialize_{name}", type, modifiers)
         {
             DeclaringType = declaring,

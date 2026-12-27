@@ -93,7 +93,7 @@ internal sealed partial class BodyLowering
             lowering.locals[value] = parameters[^1];
         }
 
-        foreach(var slot in ProgramFacts.Parameters(method, request.Closing))
+        foreach(var slot in ProgramFacts.ValueParameters(method, request.Closing))
         {
             var local = new LoweredLocal(slot.Name, ProgramFacts.Domain(slot), LoweredLocalKind.ValueParameter, slot);
             lowering.locals.Add(slot, local);
@@ -105,6 +105,11 @@ internal sealed partial class BodyLowering
             lowering.Check(lowering.HoldParameters);
             void statements()
             {
+                if(method is Constructor initializing)
+                {
+                    lowering.Check(() => lowering.InstallFields(initializing));
+                }
+
                 lowering.Check(lowering.HoldStorage);
                 lowering.Check(lowering.BindContexts);
                 lowering.LowerStatements(body.Statements);

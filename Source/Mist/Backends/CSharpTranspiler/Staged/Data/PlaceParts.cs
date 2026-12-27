@@ -6,6 +6,13 @@ internal static class PlaceParts
     {
         switch(place)
         {
+            case StaticPlace { Keys.Count: > 0 } storage:
+                return new StaticPlace(storage.Origin, storage.Member, storage.Type, storage.Holder)
+                {
+                    Storage = storage.Storage,
+                    Keys = [.. storage.Keys.Select(map)],
+                };
+
             case LocalPlace or StaticPlace or ChosenPlace:
                 return place;
 

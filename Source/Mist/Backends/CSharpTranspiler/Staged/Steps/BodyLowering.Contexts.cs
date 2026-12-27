@@ -44,10 +44,22 @@ internal sealed partial class BodyLowering
         else
         {
             Emit(new Declare(scope, local, null));
-            WithLoans(scope.Value, loans, () => Emit(new Store(scope, place, Hold(Entering(scope.Value, type)))));
+            if(release.IsOwed)
+            {
+                HoldUntilExit(scope, owner, place, guarded: true, acquired: false);
+            }
+
+            WithLoans(scope.Value, loans, () =>
+            {
+                Emit(new Store(scope, place, Hold(Entering(scope.Value, type))));
+                if(release.IsOwed)
+                {
+                    Emit(new Store(scope, new LocalPlace(scope, flags[owner]), Answer(scope, true)));
+                }
+            });
         }
 
-        if(release.IsOwed)
+        if(release.IsOwed && loans.Count == 0)
         {
             HoldUntilExit(scope, owner, place, release.IsGuarded, true);
         }

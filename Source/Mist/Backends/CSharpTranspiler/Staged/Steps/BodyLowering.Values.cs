@@ -21,7 +21,7 @@ internal sealed partial class BodyLowering
         }
 
         slot = source.Slot;
-        if(!source.OnReceiver && locals.TryGetValue(slot, out var local))
+        if(locals.TryGetValue(slot, out var local))
         {
             return new Copy(origin, new LocalValue(origin, local));
         }
@@ -132,58 +132,71 @@ internal sealed partial class BodyLowering
         return new Copy(array, result!);
     }
 
-    private Operation InitializeSlots(Expression initial, Operation storage)
+    private List<LoweredArgument> ClosingArguments(object site, IMistType owner, IMistType? written)
     {
-        if(initial.Type is not ConstructedType { Definition: ConcreteType declaration } || declaration.DefaultBlock is not null
-            || declaration.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null))
+        var arguments = new List<LoweredArgument>();
+        foreach(var field in ValueClosings.Fields(owner))
         {
-            throw new UnsupportedConstructException($"dependent initializer on {initial.Type.Name}");
+            var value = ProgramFacts.ClosingArgument(written, field.Slot!) is { } source
+                ? SlotValue(site, source) : Hold(new StorageDefault(site, field.Type));
+            arguments.Add(new LoweredArgument(value, ArgumentPassing.Value, null, field.Type));
         }
 
-        var values = new Dictionary<object, Operand>();
-        LocalValue? result = null;
-        var step = facts.Content.Of(initial);
-        var fields = ValueClosings.Fields(storage.Type).ToArray();
-        foreach(var action in step.Construction)
+        return arguments;
+    }
+
+    private Operation InitializeSlots(Expression site, IMistType type)
+    {
+        var content = facts.Content.Of(site);
+        if(type is not ConstructedType { Definition: ConcreteType owner } || owner.DefaultBlock is not null)
         {
-            switch(action.Phase)
-            {
-                case ConstructionPhase.Capture:
-                    var source = (SlotCapture)action.Site;
-                    var destination = step.InstallationOf(source);
-                    if(fields.FirstOrDefault(field => field.Slot == destination) is { } target)
-                    {
-                        values[source] = Capture(Entering(source.Initializer, target.Type));
-                    }
-
-                    break;
-                case ConstructionPhase.Forward:
-                    if(fields.FirstOrDefault(field => field.Slot == action.Site) is { } slot)
-                    {
-                        values[slot] = Hold(ReadParameter(initial, (TypeParameter)action.Argument!));
-                    }
-
-                    break;
-                case ConstructionPhase.Construct or ConstructionPhase.Zero:
-                    result = Capture(storage);
-                    break;
-                case ConstructionPhase.Install:
-                    if(fields.FirstOrDefault(field => field.Slot == action.Site) is { } stored)
-                    {
-                        var capture = (action.Argument as CapturedValue)?.Capture;
-                        if(!values.TryGetValue((object?)capture ?? stored, out var value))
-                        {
-                            throw new UnsupportedConstructException($"missing value for {stored.Slot!.Name}");
-                        }
-
-                        Operand holder = declaration is StructType ? new LocalPlace(initial, result!.Local) : result!;
-                        Emit(new Store(initial, new MemberPlace(initial, holder, stored.Declaration, stored.Type), value));
-                    }
-
-                    break;
-            }
+            throw new UnsupportedConstructException($"dependent default block on {type.Name}");
         }
 
-        return new Copy(initial, result!);
+        foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Capture))
+        {
+            var source = (SlotCapture)action.Site;
+            locals[source] = Capture(Lower(source.Initializer)).Local;
+        }
+
+        var creation = site as NewExpression;
+        var target = creation?.Constructor ?? facts.Values.Implicit(owner);
+        var slots = ClosingArguments(site, type, site.Type);
+        var arguments = creation is null ? [] : LowerArguments(facts.Content.Call(creation), target.ParametersList, creation.ParameterTypes, true);
+        return InitializeMembers(content, new Construct(site, type, target, [.. arguments, .. slots]));
+    }
+
+    private void InstallFields(Constructor constructor)
+    {
+        if(self is null || facts.Writer is not { } table || !ValueClosings.Fields(self.Type).Any())
+        {
+            return;
+        }
+
+        if(constructor.DeclaringType is not ConcreteType owner || constructor.ChainedConstructor is not null
+            || (owner is ClassType && table.Base is { } parent && ValueClosings.Fields(parent.Owner).Any()))
+        {
+            throw new UnsupportedConstructException("delegation on a run-time closing");
+        }
+
+        Operand value(TypeParameter slot)
+        {
+            return SlotValue(constructor, ProgramFacts.Argument(owner, slot));
+        }
+
+        foreach(var field in table.Fields.Where(field => field.Slot is not null))
+        {
+            var stored = new MemberPlace(constructor, SelfHolder(constructor), field.Declaration, field.Type);
+            Emit(new Store(constructor, stored, value(field.Slot!)));
+        }
+
+        foreach(var field in table.Fields.Where(field => !field.Declaration.Modifiers.IsStatic && field.Initializer is not null))
+        {
+            var key = field.Initializer!;
+            var arguments = ValueClosings.Fields(key.Owner).Select(input =>
+                new LoweredArgument(value(input.Slot!), ArgumentPassing.Value, null, input.Type)).ToArray();
+            var initial = Hold(new Call(constructor, key, null, arguments, field.Type));
+            Emit(new Store(constructor, new MemberPlace(constructor, SelfHolder(constructor), field.Declaration, field.Type), initial));
+        }
     }
 }

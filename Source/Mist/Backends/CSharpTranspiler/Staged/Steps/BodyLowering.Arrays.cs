@@ -88,8 +88,7 @@ internal sealed partial class BodyLowering
             return allocation;
         }
 
-        if(slots.Count > 0 && (TypeClasses.Declaration(element) is not StructType shape || shape.DefaultBlock is not null
-            || shape.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null)))
+        if(slots.Count > 0 && (TypeClasses.Declaration(element) is not StructType shape || shape.DefaultBlock is not null))
         {
             throw new UnsupportedConstructException("dependent stamp with an explicit initializer");
         }
@@ -101,14 +100,11 @@ internal sealed partial class BodyLowering
         }
 
         var result = Capture(allocation);
-        var stamp = Capture(StorageInitial(site, element));
-        foreach(var (field, value) in slots)
-        {
-            Emit(new Store(site, new MemberPlace(site, new LocalPlace(site, stamp.Local), field.Declaration, field.Type), value));
-        }
-
+        var stamp = slots.Count == 0 ? StorageInitial(site, element)
+            : new Construct(site, element, facts.Values.Implicit((StructType)TypeClasses.Declaration(element)),
+                [.. slots.Select(pair => new LoweredArgument(pair.Value, ArgumentPassing.Value, null, pair.Field.Type))]);
         IndexedLoop(site, Hold(new ArrayLength(site, result, facts.Integer)), position =>
-            Emit(new Store(site, new ElementPlace(site, result, position, element), stamp)));
+            Emit(new Store(site, new ElementPlace(site, result, position, element), Hold(stamp))));
         return new Copy(site, Converted(result, result.Type, type, site));
     }
 

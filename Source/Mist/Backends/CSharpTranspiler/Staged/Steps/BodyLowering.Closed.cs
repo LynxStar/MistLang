@@ -227,6 +227,11 @@ internal sealed partial class BodyLowering
                     _ = fields.Add(storage);
                 }
 
+                foreach(var key in held.Keys)
+                {
+                    CheckClosed(key);
+                }
+
                 CheckClosed(held.Holder);
                 break;
 

@@ -117,6 +117,11 @@ internal sealed partial class BodyLowering
         }
 
         passed.AddRange(extra);
+        if(holder is not null && !callee.IsSupplied)
+        {
+            passed.AddRange(ClosingArguments(invocation, holder, WrittenOwner((invocation.Receiver as MemberAccessExpression)?.Receiver)));
+        }
+
         return new Call(invocation, target, receiver, passed, result);
     }
 
@@ -331,15 +336,16 @@ internal sealed partial class BodyLowering
 
         if(TypeClasses.SpanElement(type) is null && ValueClosings.Fields(type).Any())
         {
-            if(creation.Constructor is not null || creation.Arguments.Count != 0 || creation.ContextTypes.Count != 0)
-            {
-                throw new UnsupportedConstructException($"dependent constructor on {type.Name}");
-            }
-
-            return InitializeMembers(content, InitializeSlots(creation, new Construct(creation, type, null, [])));
+            return InitializeSlots(creation, type);
         }
 
-        if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0)
+        foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Capture))
+        {
+            var capture = (SlotCapture)action.Site;
+            locals[capture] = Capture(Lower(capture.Initializer)).Local;
+        }
+
+        if(creation.EmptySpreads.Count > 0)
         {
             Refuse("construction: closing, spread or context machinery");
         }

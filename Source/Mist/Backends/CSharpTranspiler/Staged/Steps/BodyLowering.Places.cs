@@ -69,12 +69,22 @@ internal sealed partial class BodyLowering
                     return null;
                 }
 
+                ReadCaptures(facts.Content.Of(source));
                 var member = plan.Member!;
                 var receiver = plan.Receiver;
                 if(plan.StaticMember)
                 {
-                    return receiver is not null && !NamesType(receiver) ? null
-                        : new StaticPlace(source, member, TypeOf(source), StaticHolder(DeclaringOf(member), receiver, "access")) { Storage = plan.Access == Acquisition.Backing };
+                    if(receiver is not null && !NamesType(receiver))
+                    {
+                        return null;
+                    }
+
+                    var owner = StaticHolder(DeclaringOf(member), receiver, "access");
+                    return new StaticPlace(source, member, TypeOf(source), owner)
+                    {
+                        Storage = plan.Access == Acquisition.Backing,
+                        Keys = [.. ClosingArguments(source, owner, WrittenOwner(receiver)).Select(input => input.Value)],
+                    };
                 }
 
                 if(plan.Tuple && (receiver is null || TypeOf(receiver) is not TupleType shape || !shape.PositionalFields.Contains((Field)member)))
@@ -102,7 +112,7 @@ internal sealed partial class BodyLowering
 
     private static bool NamesType(Expression expression)
     {
-        return expression is TypeReferenceExpression or MemberAccessExpression { Member: TypeResult };
+        return ProgramFacts.NamesType(expression);
     }
 
     private static MemberType DeclaringOf(object member)
@@ -116,15 +126,20 @@ internal sealed partial class BodyLowering
             || ProgramFacts.DeclaringReceiver(holder, declaring) is not null);
     }
 
+    private static IMistType? WrittenOwner(Expression? named)
+    {
+        return named switch
+        {
+            TypeReferenceExpression reference => reference.ReferencedType,
+            MemberAccessExpression { Member: TypeResult found } => found.Type,
+            _ => null,
+        };
+    }
+
     private IMistType StaticHolder(MemberType declaring, Expression? named, string what)
     {
         var holder = Holder(declaring);
-        var written = named switch
-        {
-            TypeReferenceExpression reference => Close(reference.ReferencedType),
-            MemberAccessExpression { Member: TypeResult found } => Close(found.Type),
-            _ => null,
-        };
+        var written = WrittenOwner(named) is { } source ? Close(source) : null;
         if(written is not null && ReferenceEquals(TypeClasses.Declaration(written), declaring))
         {
             holder = written;
@@ -151,11 +166,14 @@ internal sealed partial class BodyLowering
 
     private Operation LowerGetter(Expression read, Property property, Expression? receiver, Operand? opened = null)
     {
+        ReadCaptures(facts.Content.Of(read));
         var type = opened is null ? TypeOf(read) : Present((MemberAccessExpression)read);
         if(property.Modifiers.IsStatic)
         {
             var owner = StaticHolder(property.DeclaringType!, receiver, "access");
-            return new GetProperty(read, MemberBody.Getter(property, owner), null, type);
+            var target = MemberBody.Getter(property, owner);
+            var keys = ClosingArguments(read, owner, WrittenOwner(receiver));
+            return keys.Count == 0 ? new GetProperty(read, target, null, type) : new Call(read, target, null, keys, type);
         }
 
         if(receiver is null && self is null)
@@ -217,6 +235,6 @@ internal sealed partial class BodyLowering
     private static bool SupportedAccess(object site)
     {
         return site is BackingFieldReferenceExpression or FieldReferenceExpression { Through: null } or PropertyReferenceExpression { Through: null }
-            or MemberAccessExpression { Captures.Count: 0, MovesReceiver: false };
+            or MemberAccessExpression { MovesReceiver: false };
     }
 }

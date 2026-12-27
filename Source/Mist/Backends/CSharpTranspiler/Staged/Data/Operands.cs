@@ -70,6 +70,8 @@ internal sealed class StaticPlace(object? origin, object member, IMistType type,
 
     public IMistType? Holder { get; } = holder;
 
+    public IReadOnlyList<Operand> Keys { get; init; } = [];
+
     public Field? Field => Member as Field;
 
     public Property? Property => Member as Property;

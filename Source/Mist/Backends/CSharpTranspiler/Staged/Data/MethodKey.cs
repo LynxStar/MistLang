@@ -61,7 +61,7 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
         return new ClosedSignature(this, closing, result,
             [.. receiver is null ? Array.Empty<IMistType>() : [apply(receiver.Type)],
                 .. Declaration.ParametersList.Select(parameter => apply(parameter.Type)),
-                .. ProgramFacts.Parameters(Declaration, closing).Select(ProgramFacts.Domain)], writer);
+                .. ProgramFacts.ValueParameters(Declaration, closing).Select(ProgramFacts.Domain)], writer);
     }
 }
 

@@ -344,6 +344,14 @@ internal sealed partial class BodyPaths
                 Read(member.Holder, cells);
                 break;
 
+            case StaticPlace storage:
+                foreach(var key in storage.Keys)
+                {
+                    Read(key, cells);
+                }
+
+                break;
+
             case ElementPlace element:
                 Read(element.Holder, cells);
                 Read(element.Index, cells);

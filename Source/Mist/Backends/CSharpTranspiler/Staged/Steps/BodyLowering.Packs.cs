@@ -96,6 +96,10 @@ internal sealed partial class BodyLowering
             var write = facts.Content.Introduction(tuple, target);
             var part = Projection(tuple, value, index);
             BindElement(frame, tuple, write, target, part);
+            if(duties.Element(target) is { IsOwed: true } release)
+            {
+                HoldUntilExit(frame, tuple, target, new LocalPlace(tuple, LocalOf(target)), release.IsGuarded, true);
+            }
         }
     }
 }

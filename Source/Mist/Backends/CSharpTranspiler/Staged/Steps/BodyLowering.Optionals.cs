@@ -117,9 +117,28 @@ internal sealed partial class BodyLowering
             return new Copy(narrowed, read);
         }
 
-        return Opens(read) is { } payload && Same(payload, type)
-            ? new Convert(narrowed, ConvertKind.Unwrap, read, type)
-            : throw new UnsupportedConstructException($"local: narrowed read of {Describe(read.Type)} as {Describe(type)}");
+        var payload = NarrowedPayload(read.Type, type);
+        return new Convert(narrowed, ConvertKind.Unwrap, read, payload);
+    }
+
+    private IMistType NarrowedPayload(IMistType storage, IMistType target)
+    {
+        return TypeClasses.Payload(storage) is { } payload && Same(facts.Values.Canonical(payload), target)
+            ? target : throw new UnsupportedConstructException("optional narrowing requiring a change of payload storage");
+    }
+
+    private Place NarrowedPlace(LocalReferenceExpression source, LocalPlace whole)
+    {
+        var type = TypeOf(source);
+        if(Same(whole.Type, type))
+        {
+            return whole;
+        }
+
+        var payload = NarrowedPayload(whole.Type, type);
+        var present = Asked(source, TestKind.IsPresent, new LocalValue(source, whole.Local));
+        Emit(new Branch(source, present, new LoweredBlock(source), Scope(source, () => Emit(new Unreachable(source)))));
+        return new PayloadPlace(source, whole, payload);
     }
 
     private Operand TextOfOptional(GuardedValue choice, Operand value, IMistType payload, Expression origin, IMistType text)

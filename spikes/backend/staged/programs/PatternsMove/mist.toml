@@ -1,0 +1,4 @@
+name = "PatternsMove"
+
+[global_usings]
+namespaces = ["Standard"]

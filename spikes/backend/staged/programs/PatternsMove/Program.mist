@@ -1,0 +1,19 @@
+public linear class Token
+{
+    public int Id;
+    public Token(int id) { Id = id; }
+    public void Drop() { Console.WriteLine($"end {Id}"); }
+}
+
+public class Program
+{
+    public static void Use(owned Token token) { Console.WriteLine($"use {token.Id}"); }
+    public static void Main()
+    {
+        owned Token? a = new Token(1);
+        if (a is owned Token first) { Use(first); }
+        owned Token? b = new Token(2);
+        if (b is owned Token second) { Console.WriteLine(second.Id); }
+        Console.WriteLine("done");
+    }
+}

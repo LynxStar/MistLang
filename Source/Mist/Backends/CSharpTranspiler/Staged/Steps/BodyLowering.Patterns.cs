@@ -67,6 +67,21 @@ internal sealed partial class BodyLowering
         }
 
         var arm = arms[index];
+        if(duties.Bindings(arm).Any())
+        {
+            Emit(Scope(arm, () =>
+            {
+                HoldBindings(frame, arm);
+                LowerArm(frame, selection, subject, index, take, arm);
+            }));
+            return;
+        }
+
+        LowerArm(frame, selection, subject, index, take, arm);
+    }
+
+    private void LowerArm(StepScope frame, SwitchExpression selection, Subject subject, int index, Action<SwitchArm> take, SwitchArm arm)
+    {
         var steps = facts.Content.Of(arm).Pattern!.Tests.Select<object, Func<StepScope, Operand>>(test =>
             test is Pattern pattern ? nested => Matches(nested, pattern, subject) : nested => Value(nested, (Expression)test)).ToList();
 
@@ -186,9 +201,6 @@ internal sealed partial class BodyLowering
             case TuplePattern tuple:
                 return TupleMatch(frame, tuple, subject, reads);
 
-            case TypeTestPattern { MovesScrutinee: true }:
-                throw new UnsupportedConstructException("pattern: moving an owned scrutinee");
-
             case TypeTestPattern:
                 throw new UnsupportedConstructException("pattern: type test through a union, a refinement or dependent captures");
 
@@ -214,7 +226,18 @@ internal sealed partial class BodyLowering
 
     private static bool Plain(TypeTestPattern typed)
     {
-        return typed is { TupleSlotConstituents.Count: 0, MovesScrutinee: false };
+        return typed.TupleSlotConstituents.Count == 0;
+    }
+
+    private LocalPlace BindingPlace(StepScope frame, LocalVariable binding, object origin)
+    {
+        var local = LocalOf(binding, patternBinding: true);
+        if(!frame.Bindings.Contains(local))
+        {
+            frame.Bindings.Add(local);
+        }
+
+        return new LocalPlace(origin, local);
     }
 
     private void Bind(StepScope frame, LocalVariable binding, Operand value, object origin)
@@ -224,19 +247,12 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(Owned(Close(binding.Type)) && ClassOf(Close(binding.Type)) != TypeClass.Reference)
+        var place = BindingPlace(frame, binding, origin);
+        Emit(new Store(origin, place, Converted(value, value.Type, place.Type, origin)));
+        if(duties.Binding(origin) is { } move)
         {
-            throw new UnsupportedConstructException("pattern: binding of an owned value");
+            TransferBinding(move);
         }
-
-        var local = LocalOf(binding, patternBinding: true);
-        if(!frame.Bindings.Contains(local))
-        {
-            frame.Bindings.Add(local);
-        }
-
-        var place = new LocalPlace(origin, local);
-        Emit(new Store(origin, place, Converted(value, value.Type, local.Type, origin)));
     }
 
     private Operand Compared(StepScope frame, ComparisonPattern comparison, Operand subject)

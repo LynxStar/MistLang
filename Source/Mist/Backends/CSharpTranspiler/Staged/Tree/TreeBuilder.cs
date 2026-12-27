@@ -413,7 +413,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsLiteral(value, representation.Types[literal.Type]),
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
-            PayloadPlace payload => Optional(payload.Optional).Unwrap(Value(payload.Optional)),
+            PayloadPlace payload => Optional(payload.Optional).Address(Value(payload.Optional)),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
             StaticPlace { Keys.Count: > 0, Holder: { } holder } keyed =>
                 Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),

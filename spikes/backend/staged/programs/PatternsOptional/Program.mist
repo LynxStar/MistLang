@@ -1,0 +1,18 @@
+public struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Value;
+    public void Set(int value) { Value = value; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Cell<5>? slot = void;
+        slot ??= new Cell<5>();
+        slot.Set(12);
+        Cell<5> copy = slot;
+        copy.Set(21);
+        Console.WriteLine($"{slot.Value} {copy.Value}");
+    }
+}

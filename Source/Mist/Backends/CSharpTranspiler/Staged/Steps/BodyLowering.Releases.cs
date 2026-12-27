@@ -15,6 +15,41 @@ internal sealed partial class BodyLowering
 
     private readonly List<LoweredLocal> filled = [];
 
+    private void HoldBindings(StepScope frame, object scope)
+    {
+        foreach(var move in duties.Bindings(scope))
+        {
+            if(move.Resumes)
+            {
+                throw new UnsupportedConstructException("pattern: resuming a temporary after a failed guard");
+            }
+
+            if(move.Release.IsOwed)
+            {
+                var place = BindingPlace(frame, move.Binding, move.Pattern);
+                HoldUntilExit(frame, move.Pattern, move.Binding, place, move.Release.IsGuarded, false);
+            }
+        }
+    }
+
+    private void TransferBinding(PatternHold move)
+    {
+        if(move.Source is { } source && flags.TryGetValue(source, out var flag))
+        {
+            Emit(new Store(move.Pattern, new LocalPlace(move.Pattern, flag), Answer(move.Pattern, false)));
+        }
+
+        if(move.Release.IsGuarded)
+        {
+            if(!flags.ContainsKey(move.Binding))
+            {
+                throw new UnsupportedConstructException("pattern: release outside the binding scope");
+            }
+
+            Acquired(move.Pattern, move.Binding);
+        }
+    }
+
     private void HoldParameters(StepScope frame)
     {
         foreach(var (owner, release, state) in duties.Entry())

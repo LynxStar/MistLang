@@ -36,14 +36,9 @@ internal sealed partial class BodyLowering
                 Emit(new Declare(source, reference, read));
                 return new LocalPlace(source, reference);
 
-            case LocalReferenceExpression:
+            case LocalReferenceExpression local:
                 var whole = new LocalPlace(source, LocalOf(plan.Root.Binding!));
-                if(!plan.Payload)
-                {
-                    return whole;
-                }
-
-                throw new UnsupportedConstructException("a narrowed optional used by reference");
+                return plan.Payload ? NarrowedPlace(local, whole) : whole;
 
             case IndexExpression index when plan.Element
                 && TypeClasses.SequenceElement(TypeOf(index.Receiver)) is { } element:

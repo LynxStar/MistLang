@@ -1,0 +1,32 @@
+public struct Packet<N:ZeroOrPositiveInt>
+{
+    public int Value;
+    public int Size() { return N; }
+}
+
+public readonly class Label
+{
+    private int value;
+    public Label(int x) { value = x; }
+    public int Read() { return value; }
+}
+
+public type Caption = new Label;
+
+public class Program
+{
+    public static void Main()
+    {
+        var original = new Packet<5> { Value = 7 };
+        Packet<unknown>? held = original;
+        original.Value = 8;
+        if (held is Packet<unknown> copy)
+        {
+            Console.WriteLine($"{copy.Size()} {copy.Value} {original.Value}");
+        }
+
+        Caption? named = (Caption)new Label(12);
+        Label? restored = named;
+        Console.WriteLine(restored?.Read() ?? 0);
+    }
+}

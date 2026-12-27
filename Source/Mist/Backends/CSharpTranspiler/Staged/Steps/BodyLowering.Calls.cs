@@ -47,7 +47,7 @@ internal sealed partial class BodyLowering
             return new Invoke(invocation, localTarget, Inputs(frame, plan, null), TypeOf(invocation));
         }
 
-        if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && TypeClasses.FlatCopy(TypeOf(original)))
+        if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && FlatCopy(TypeOf(original)))
         {
             return new Clone(invocation, Snapshot(Value(frame, original)));
         }
@@ -202,13 +202,15 @@ internal sealed partial class BodyLowering
         var arguments = LowerArguments(frame, plan, target.ParametersList, chain.ChainParameterTypes, false);
         if(sibling)
         {
-            Emit(new DelegateConstruction(new MethodKey(target, Self!.Type, []), arguments));
+            arguments.AddRange(ClosingArguments(chain, Self!.Type, null));
+            Emit(new DelegateConstruction(new MethodKey(target, Self.Type, []), arguments));
             return;
         }
 
         var parent = facts.Writer?.Base ?? throw new UnsupportedConstructException("base constructor without a layout");
         if(TypeClasses.Declaration(parent.Owner) is ClassType)
         {
+            arguments.AddRange(ClosingArguments(chain, parent.Owner, (chain.DeclaringType as ClassType)?.BaseType));
             Emit(new DelegateConstruction(new MethodKey(target, parent.Owner, []), arguments));
             return;
         }
@@ -307,7 +309,7 @@ internal sealed partial class BodyLowering
             return input.Value;
         }
 
-        if(input.Value is Place || copy.CopiesOwnedFields || copy.IsLifted || !Same(input.Value.Type, TypeOf(copy)))
+        if(input.Value is Place || copy.CopiesOwnedFields || !Same(input.Value.Type, TypeOf(copy)))
         {
             throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
         }

@@ -1,0 +1,24 @@
+public class Offset<N:ZeroOrPositiveInt>
+{
+    public int Value;
+    public static explicit operator Offset<N>(int input)
+    {
+        return new Offset<N> { Value = input };
+    }
+    public static explicit operator int(Offset<N> item)
+    {
+        return item.Value + N;
+    }
+}
+
+public class Program
+{
+    static void Show(ZeroOrPositiveInt n)
+    {
+        var a = (Offset<3>)8;
+        var b = (Offset<n>)8;
+        Console.WriteLine($"{(int)a} {(int)b}");
+    }
+
+    public static void Main() { Show(5); }
+}

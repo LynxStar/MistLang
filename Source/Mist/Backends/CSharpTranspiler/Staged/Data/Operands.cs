@@ -53,6 +53,8 @@ internal sealed class MemberPlace(object? origin, Operand holder, object member,
 {
     public bool Storage { get; init; }
 
+    public bool Transfer { get; init; }
+
     public Operand Holder { get; } = holder;
 
     public object Member { get; } = member;

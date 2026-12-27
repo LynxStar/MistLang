@@ -54,13 +54,9 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private Operand MapPresent(object? origin, Operand value, IMistType from, IMistType to)
+    private Copy MapPresent(object? origin, Operand value, IMistType to, Func<Operand, Operand>? apply = null)
     {
-        if(ConversionFacts.PresentSource(facts.Clones, from, to) is not { } payload)
-        {
-            throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
-        }
-
+        var payload = Opens(value) ?? throw new UnsupportedConstructException("conversion: missing optional payload");
         var subject = Snapshot(value);
         var result = Temporary(to, origin);
         Emit(new Declare(origin, result, new Copy(origin, new Constant(origin, null, to, ConstantKind.Absent))));
@@ -68,9 +64,33 @@ internal sealed partial class BodyLowering
         Emit(new Branch(origin, test, Scope(origin, () =>
         {
             var opened = Hold(new Convert(origin, ConvertKind.Unwrap, subject, payload));
-            Emit(new Store(origin, new LocalPlace(origin, result), Converted(opened, payload, to, origin)));
+            var converted = apply?.Invoke(opened) ?? Converted(opened, payload, to, origin);
+            Emit(new Store(origin, new LocalPlace(origin, result), converted));
         }), null));
-        return new LocalValue(origin, result);
+        return new Copy(origin, new LocalValue(origin, result));
+    }
+
+    private Copy MapUnion(object? origin, Operand value, IMistType to)
+    {
+        var subject = Snapshot(value);
+        var result = Temporary(to, origin);
+        Emit(new Declare(origin, result, new StorageDefault(origin, to)));
+        foreach(var part in TypeClasses.Constituents(value.Type))
+        {
+            if(OptionalUnionIsUnit(part))
+            {
+                continue;
+            }
+
+            var test = Hold(new Test(origin, TestKind.Entry, subject, part, Truth));
+            Emit(new Branch(origin, test, Scope(origin, () =>
+            {
+                var opened = Hold(new Convert(origin, ConvertKind.Take, subject, part));
+                Emit(new Store(origin, new LocalPlace(origin, result), Converted(opened, part, to, origin)));
+            }), null));
+        }
+
+        return new Copy(origin, new LocalValue(origin, result));
     }
 
     private Operation CheckedView(StepScope frame, Expression site, IMistType type, ValueAction.View view)

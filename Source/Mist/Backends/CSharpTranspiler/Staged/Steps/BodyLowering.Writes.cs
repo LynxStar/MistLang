@@ -162,7 +162,7 @@ internal sealed partial class BodyLowering
                 var slot = input.Target ?? operand.Type;
                 return new LoweredArgument(Converted(operand, operand.Type, slot, compound), ArgumentPassing.Value, input.Formal, slot);
             });
-            return Hold(new Call(compound, OperatorKey(run), null, [.. arguments], target));
+            return Hold(OperatorCall(compound, OperatorKey(run), [.. arguments], target, run));
         }
 
         var joins = TypeClasses.Is(target, ProgramModel.WellKnownTypes.String);

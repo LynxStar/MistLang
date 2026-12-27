@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
@@ -9,7 +10,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
-internal sealed class ValueClosings
+internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = null)
 {
     private readonly TypeInterner types = new();
 
@@ -81,7 +82,8 @@ internal sealed class ValueClosings
         if(type is ConstructedType construction)
         {
             var parameters = (construction.Definition as MemberType)?.TypeParametersList;
-            var keyed = construction.Definition is ConcreteType { IsSupplied: false } declared
+            var keyed = (construction.Definition is AbstractType contract && forwarded?.Contains(contract) == true)
+                || construction.Definition is ConcreteType { IsSupplied: false } declared
                 && (declared is ClassType || declared.FieldsList.Exists(field => field.Modifiers.IsStatic)
                     || declared.PropertiesList.Exists(property => property.Modifiers.IsStatic && property.HasBackingStorage));
             var arguments = construction.TypeArguments.Select((argument, i) =>

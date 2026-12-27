@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -16,16 +17,10 @@ internal sealed partial class BodyLowering
         return TypeClasses.IsPrimitive(ProgramFacts.Backing(type)?.Type ?? type);
     }
 
-    private Operand Unwrapped(Operand operand, IMistType type, IMistType source, object? origin)
-    {
-        var key = ProgramFacts.ToSource(type, source) ?? throw new UnsupportedConstructException("operator without a conversion to its intrinsic source");
-        return Hold(CopyCall(key, operand, source, origin));
-    }
-
     private Operand Unwrapped(Operand operand, object? origin)
     {
         return ProgramFacts.Backing(operand.Type) is { } backing
-            ? Unwrapped(operand, operand.Type, backing.Type, origin) : operand;
+            ? Converted(operand, operand.Type, backing.Type, origin) : operand;
     }
 
     private Operation Wrapped(Expression origin, IMistType type, Func<IMistType, Operation> operation)
@@ -39,35 +34,30 @@ internal sealed partial class BodyLowering
         return CopyCall(key, Hold(operation(backing.Type)), type, origin);
     }
 
-    private static bool NumericCast(IMistType type)
-    {
-        return TypeClasses.IsNumber(type) || TypeClasses.Is(type, ProgramModel.WellKnownTypes.Char);
-    }
-
-    private Operation CopyValue(CloneExpression clone, Operand value)
-    {
-        if(TypeClasses.FlatCopy(value.Type))
-        {
-            return new Clone(clone, value);
-        }
-
-        if(facts.Content.Of(clone).Runs is [{ Kind: RunKind.Clone, Member: Method { Body: not null } selected, Conditional: false }])
-        {
-            var target = ProgramFacts.Resolve(new MethodKey(selected, TypeClasses.Unaliased(value.Type), []), null);
-            return new Call(clone, target, value, [], TypeOf(clone));
-        }
-
-        throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
-    }
-
-    private Call ConversionCall(StepScope frame, Expression origin, IMistType slot)
+    private Operation ConversionCall(StepScope frame, Expression origin, IMistType slot)
     {
         if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } or CastOperator { CopiesClone: true } } plan)
         {
-            throw new UnsupportedConstructException("conversion without a declared body");
+            throw new UnsupportedConstructException("conversion: declared step without a body");
         }
 
-        return DeclaredCall(frame, origin, plan, [slot]);
+        if(!plan.Conditional)
+        {
+            return DeclaredCall(frame, origin, plan, [slot]);
+        }
+
+        if(plan.Inputs is not [{ Source: { } source, Mode: InputMode.Value }] || SlotCapture.Of(origin).Count != 0
+            || TypeClasses.Payload(TypeOf(origin)) is not { } result)
+        {
+            throw new UnsupportedConstructException("conversion: conditional transfer with captures or a loan");
+        }
+
+        var key = OperatorKey(plan);
+        return MapPresent(origin, Value(frame, source), TypeOf(origin), opened =>
+        {
+            var copy = Hold(CopyCall(key, opened, result, origin));
+            return Converted(copy, result, TypeOf(origin), origin);
+        });
     }
 
     private MethodKey OperatorKey(MemberRun plan)
@@ -78,11 +68,6 @@ internal sealed partial class BodyLowering
         }
 
         var holder = plan.Closing.EnclosingInstantiation(owner, interner: null);
-        if(holder is not null && ValueClosings.Fields(Close(holder)).Any())
-        {
-            throw new UnsupportedConstructException("operator on a run-time closing");
-        }
-
         var types = op.TypeParametersList.Select(parameter => Close(plan.Closing.Apply(parameter, interner: null)));
         return new MethodKey(op, holder is null ? owner : Close(holder), [.. types]);
     }
@@ -90,43 +75,26 @@ internal sealed partial class BodyLowering
     private Call DeclaredCall(StepScope frame, Expression origin, MemberRun plan, IReadOnlyList<IMistType>? slots)
     {
         var target = OperatorKey(plan);
-        var arguments = LowerArguments(frame, plan, target.Declaration.ParametersList, slots, Parameterized(target.Declaration));
-        return new Call(origin, target, null, arguments, TypeOf(origin));
+        var extra = new List<LoweredArgument>();
+        var arguments = LowerArguments(frame, plan, target.Declaration.ParametersList, slots, Parameterized(target.Declaration),
+            values: () => ValueArguments(frame, origin, plan.TypeArguments, target.Declaration, target.Arguments, extra));
+        arguments.AddRange(extra);
+        return OperatorCall(origin, target, arguments, TypeOf(origin), plan);
     }
 
-    private void CopyStorage(CastOperator conversion, LoweredLocal source, IMistType delivered)
+    private Call OperatorCall(object? origin, MethodKey target, List<LoweredArgument> arguments, IMistType result, MemberRun? plan)
     {
-        var input = new LocalValue(conversion, source);
-        if(ProgramFacts.Backing(source.Type) is { } backing)
+        foreach(var field in ValueClosings.Fields(target.Owner))
         {
-            Emit(new Return(conversion, Capture(new Read(conversion, new MemberPlace(conversion, input, backing, delivered)))));
-            return;
+            var slot = field.Slot!;
+            var value = ProgramFacts.OperatorCarrier(target.Declaration, slot) is { } index
+                ? Hold(ReadSlot(origin, arguments[index].Value, slot))
+                : plan is not null ? SlotValue(plan.Site, plan.Closing.Apply(slot, null))
+                : throw new UnsupportedConstructException("conversion: missing dependent argument");
+            arguments.Add(new LoweredArgument(value, ArgumentPassing.Value, null, field.Type));
         }
 
-        if(ProgramFacts.Backing(delivered) is not null)
-        {
-            var argument = new LoweredArgument(input, ArgumentPassing.Value, conversion.SourceParameter, source.Type);
-            Emit(new Return(conversion, Capture(new Construct(conversion, delivered, null, [argument]))));
-            return;
-        }
-
-        var fields = ProgramFacts.CopyFields(source.Type, delivered);
-        if(fields.Any(pair => pair.To is Field { Modifiers.IsReadonly: true } || Owned(pair.Type))
-            || ValueClosings.Fields(source.Type).Any() || ValueClosings.Fields(delivered).Any())
-        {
-            throw new UnsupportedConstructException("newtype conversion with readonly, owned or dependent storage");
-        }
-
-        var result = Capture(TypeClasses.Declaration(delivered) is ClassType
-            ? new Construct(conversion, delivered, null, []) { Uninitialized = true }
-            : new StorageDefault(conversion, delivered));
-        foreach(var (from, to, type) in fields)
-        {
-            var value = Capture(new Read(conversion, new MemberPlace(conversion, input, from, type) { Storage = true }));
-            Emit(new Store(conversion, new MemberPlace(conversion, result, to, type) { Storage = true }, value));
-        }
-
-        Emit(new Return(conversion, result));
+        return new Call(origin, target, null, arguments, result);
     }
 
     private Call Indexed(object origin, Indexer indexer, Operand receiver, Operand index, IMistType type)

@@ -22,6 +22,15 @@ public class Program
         Console.WriteLine(alias.Item);
         var dynamicCell = new Cell<int, n>(2);
         Write(dynamicCell);
+        Cell<int, unknown> view = dynamicCell;
+        if (view is Cell<int, 5> five)
+        {
+            five.Item = 50;
+            Console.WriteLine(dynamicCell.Item);
+            view.Item = 51;
+            Console.WriteLine(five.Item);
+        }
+
         Console.WriteLine(dynamicCell.Item);
     }
 

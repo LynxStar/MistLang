@@ -29,52 +29,51 @@ internal sealed partial class BodyLowering
         return Hold(Conversion(new Copy(value.Origin, value), from, to, origin));
     }
 
-    private Operation Conversion(Operation operation, IMistType from, IMistType to, object? origin)
+    private Operation Conversion(Operation operation, IMistType from, IMistType to, object? origin, bool explicitCast = false)
     {
+        from = facts.Values.Canonical(from);
+        to = facts.Values.Canonical(to);
         if(Same(from, to))
         {
             return operation;
         }
 
-        var value = Hold(operation);
-        if(ConversionFacts.IntegerLiteral(operation.Origin, from, to))
+        foreach(var (kind, target) in ConversionFacts.Route(facts.Clones, from, to, operation.Origin, explicitCast))
         {
-            return new Convert(origin, ConvertKind.Number, value, to);
+            var value = Hold(operation);
+            operation = kind switch
+            {
+                ValueConversion.Storage => TransferStorage(origin, value, target),
+                ValueConversion.Delegate => new Construct(origin, target, null, [new LoweredArgument(value, ArgumentPassing.Value, null)]),
+                ValueConversion.Clone => CopyCall(ProgramFacts.ToSource(value.Type, target)!, value, target, origin),
+                ValueConversion.Tuple => ConvertTuple(origin, value, target),
+                ValueConversion.Absent => new Copy(origin, new Constant(origin, null, target, ConstantKind.Absent)),
+                ValueConversion.MapPresent => MapPresent(origin, value, target),
+                ValueConversion.MapUnion => MapUnion(origin, value, target),
+                _ => new Convert(origin, ConversionFacts.Kind(kind), value, target),
+            };
         }
 
-        if(ProgramFacts.WidensStorage(from, to))
-        {
-            return WidenStorage(origin, value, to);
-        }
-
-        if(ProgramFacts.AdaptsDelegate(from, to))
-        {
-            return new Construct(origin, to, null, [new LoweredArgument(value, ArgumentPassing.Value, null)]);
-        }
-
-        if(ProgramFacts.ToSource(from, to) is { } copy)
-        {
-            return CopyCall(copy, value, to, origin);
-        }
-
-        if(ProgramFacts.Backing(from) is { } backing && TypeClasses.IsNumber(to))
-        {
-            value = Unwrapped(value, from, backing.Type, origin);
-            from = backing.Type;
-        }
-
-        if(ConversionFacts.Route(facts.Clones, from, to) is not { } route)
-        {
-            return new Copy(origin, MapPresent(origin, value, from, to));
-        }
-
-        return new Convert(origin, route[^1].Kind, Along(route[..^1], value, origin), to);
+        return operation;
     }
 
-    private static Call CopyCall(MethodKey key, Operand value, IMistType result, object? origin)
+    private Construct ConvertTuple(object? origin, Operand value, IMistType target, Func<Operand, Operand>? copy = null)
+    {
+        var tuple = Snapshot(value);
+        var arguments = new List<LoweredArgument>();
+        foreach(var (index, type) in ((ITupleType)TypeClasses.Unaliased(target)).ElementTypes.Index())
+        {
+            var part = Hold(Projection(origin, tuple, index));
+            arguments.Add(new LoweredArgument(copy?.Invoke(part) ?? Converted(part, part.Type, type, origin), ArgumentPassing.Value, null, type));
+        }
+
+        return new Construct(origin, target, null, arguments);
+    }
+
+    private Call CopyCall(MethodKey key, Operand value, IMistType result, object? origin)
     {
         var argument = new LoweredArgument(value, ArgumentPassing.Value, key.Declaration.ParametersList[0], value.Type);
-        return new Call(origin, key, null, [argument], result);
+        return OperatorCall(origin, key, [argument], result, null);
     }
 
     private string Describe(IMistType type)
@@ -138,7 +137,7 @@ internal sealed partial class BodyLowering
                 new Copy(expression, new Constant(expression, null, type, ConstantKind.Absent)),
             VoidLiteralExpression { Reading: VoidReading.Singleton } when OptionalUnionIsUnit(type) =>
                 new Copy(expression, new Constant(expression, null, type, ConstantKind.Unit)),
-            CloneExpression { CopiesOwnedFields: false } clone when facts.Content.Of(clone).Runs is [{ Kind: RunKind.Clone, Conditional: false }] =>
+            CloneExpression { CopiesOwnedFields: false } clone when facts.Content.Of(clone).Runs is [{ Kind: RunKind.Clone }] =>
                 CopyValue(clone, Snapshot(Value(frame, clone.Source))),
             CoalesceExpression coalesce => LowerCoalesce(frame, coalesce),
             MemberAccessExpression { Member: EnumMemberResult variant } => EnumRead(expression, type, variant.Member),
@@ -197,24 +196,16 @@ internal sealed partial class BodyLowering
             InterpolatedStringExpression interpolated => LowerInterpolation(frame, interpolated),
             CastExpression { Operator: null, IsConditional: false, AmbiguousOperators.Count: 0, Captures.Count: 0 } cast
                 when TypeClasses.Unaliased(Close(cast.TargetType)) is EnumType target => EnumCast(frame, cast, target, type),
-            CastExpression { Operator: null, IsConditional: false, AmbiguousOperators.Count: 0, Captures.Count: 0 } cast
-                when TypeClasses.Unaliased(TypeOf(cast.Operand)) is EnumType => EnumConversion(frame, cast, type),
-            CastExpression { Operator: not null, ParameterType: { } slot, IsConditional: false, Captures.Count: 0 } cast =>
+            CastExpression { Operator: not null, ParameterType: { } slot } cast =>
                 ConversionCall(frame, cast, slot),
             ImplicitConversionExpression unit when OptionalUnionIsUnit(TypeOf(unit.Operand)) && TypeClasses.Is(type, WellKnownTypes.Type) =>
                 Entering(frame, unit.Operand, type),
             ImplicitConversionExpression { Operator: not null, ParameterType: { } slot } conversion =>
                 ConversionCall(frame, conversion, slot),
             ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } widened => Entering(frame, widened.Operand, type),
-            CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
-                when NumericCast(TypeOf(cast.Operand)) && NumericCast(type) && Same(type, Close(cast.TargetType)) =>
-                Same(TypeOf(cast.Operand), type)
-                    ? Lower(frame, cast.Operand)
-                    : new Convert(cast, ConvertKind.Number, Value(frame, cast.Operand), type),
-            CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
-                when ProgramFacts.ToSource(TypeOf(cast.Operand), type) is { } copy => CopyCall(copy, Value(frame, cast.Operand), type, cast),
-            CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
-                when ConversionFacts.Route(facts.Clones, TypeOf(cast.Operand), type) is not null => Entering(frame, cast.Operand, type),
+            CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast =>
+                Conversion(Lower(frame, cast.Operand), TypeOf(cast.Operand), type, cast, explicitCast: true),
+            CastExpression => throw new UnsupportedConstructException("conversion: conditional or captured cast"),
             IsPatternExpression test => LowerIsPattern(frame, test),
             SwitchExpression selection => LowerSwitch(frame, selection),
             MemberAccessExpression access => throw new UnsupportedConstructException(DescribeAccess(access)),

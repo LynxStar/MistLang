@@ -17,15 +17,41 @@ internal sealed partial class TreeBuilder(Representation representation)
 {
     private readonly Dictionary<LoweredLocal, CsLocal> locals = [];
     private readonly HashSet<MethodKey> cloneCalls = [.. Copies(representation).SelectMany(member => member.Body.References.Calls)];
-    private readonly HashSet<(MemberType?, string)> copiedProperties = [.. Copies(representation)
-        .SelectMany(member => StepWalk.Statements(member.Body.Block)).SelectMany(StepWalk.Operands)
-        .OfType<MemberPlace>().Select(place => place.Property).OfType<Property>().Select(property => (property.DeclaringType, property.Name))];
-    private readonly HashSet<Field> copiedFields = [.. Copies(representation).SelectMany(member => member.Body.References.Fields)];
+    private readonly ImmutableDictionary<(MemberType?, string), bool> copied = CopiedStorage(representation);
+
+    private static ImmutableDictionary<(MemberType?, string), bool> CopiedStorage(Representation representation)
+    {
+        var seen = ImmutableDictionary.CreateBuilder<(MemberType?, string), bool>();
+        void visit(LoweredBlock body, bool custom)
+        {
+            foreach(var step in StepWalk.Statements(body))
+            {
+                if(StepWalk.FunctionOf(StepWalk.OperationOf(step)) is { } function)
+                {
+                    visit(function.Block, custom);
+                }
+
+                foreach(var place in StepWalk.Operands(step).OfType<MemberPlace>().Where(place => custom || place.Transfer))
+                {
+                    var key = place.Field is { } field ? (field.DeclaringType, field.Name) : (place.Property!.DeclaringType, place.Property.Name);
+                    var writes = step is Store store && store.Target == place && place.Transfer;
+                    seen[key] = writes || (seen.TryGetValue(key, out var initialized) && initialized);
+                }
+            }
+        }
+
+        foreach(var member in representation.Analysis.Program.Declarations.SelectMany(type => type.Members))
+        {
+            visit(member.Body.Block, member.Signature.Key.Declaration is CastOperator { ClonesThrough: not null });
+        }
+
+        return seen.ToImmutable();
+    }
 
     private static IEnumerable<ClosedMember> Copies(Representation representation)
     {
         return representation.Analysis.Program.Declarations.SelectMany(type => type.Members)
-            .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null });
+            .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null } or { IsDerivedClone: true });
     }
 
     public static CsProgram Build(WaitSafeProgram safe)
@@ -72,7 +98,8 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         var fields = type.Fields.Where(field => !dynamicSlots || !field.Declaration.Modifiers.IsStatic).Select(field => new CsField(FieldAccess(field.Declaration),
-            field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
+            field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly && !copied.GetValueOrDefault((field.Declaration.DeclaringType, field.Declaration.Name)),
+            Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
             !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type))
         {
             Property = layout.Automatic.GetValueOrDefault(field.Declaration.Name),
@@ -130,7 +157,7 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         var access = field.Modifiers.Accessibility;
         if((field.DeclaringType is StructType && access == Accessibility.Protected)
-            || ((copiedFields.Contains(field) || copiedProperties.Contains((field.DeclaringType, field.Name)))
+            || (copied.ContainsKey((field.DeclaringType, field.Name))
                 && access is Accessibility.Private or Accessibility.Protected))
         {
             return Accessibility.Internal;
@@ -274,7 +301,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Conversion { Kind: ConvertKind.AsSpan } view =>
                 new CsCall(new CsMember(new CsTypeName(new CsNamed("System", "MemoryExtensions")), "AsSpan"), [Value(view.Value)]),
             Conversion { Kind: ConvertKind.Retype } alias => Value(alias.Value),
-            Conversion { Kind: ConvertKind.Upcast } cast when TypeClasses.Unaliased(cast.Type) is UnknownType => Boxed(cast.Value),
+            Conversion { Kind: ConvertKind.Upcast } cast when representation.Types[cast.Type] == ObjectType => Boxed(cast.Value),
             Conversion { Kind: ConvertKind.Widen or ConvertKind.Number or ConvertKind.Upcast } cast =>
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),

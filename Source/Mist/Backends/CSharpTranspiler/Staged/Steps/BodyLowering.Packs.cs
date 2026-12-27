@@ -76,7 +76,7 @@ internal sealed partial class BodyLowering
         passed.Insert(pack.Ordinal, new LoweredArgument(value, ArgumentPassing.Value, pack.Formal, type));
     }
 
-    private static Read Projection(object origin, Operand value, int index)
+    private static Read Projection(object? origin, Operand value, int index)
     {
         var type = TypeClasses.Unaliased(value.Type);
         if(((type as NamedTupleType)?.Underlying ?? type as TupleType) is not { } tuple || index >= tuple.ElementTypes.Count)

@@ -47,20 +47,9 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return ContextKeys.Same(left, right);
     }
 
-    public static bool WidensStorage(IMistType from, IMistType to)
-    {
-        return CloneConversions.WidensStorage(from, to);
-    }
-
     public static IFunctionType? Function(IMistType type)
     {
         return DelegateShape.UsesReferences(type) ? null : DelegateShape.Of(type);
-    }
-
-    public static bool AdaptsDelegate(IMistType source, IMistType target)
-    {
-        return (source is not FunctionType || target is not FunctionType)
-            && Function(source) is { } left && Function(target) is { } right && DelegateShape.SameShape(left, right);
     }
 
     public static IMistType StorageType(IMistType owner, object member)
@@ -89,9 +78,25 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return CloneConversions.ToSource(from, to) is { } copy ? new MethodKey(copy, from, []) : null;
     }
 
-    public static IReadOnlyList<(object From, object To, IMistType Type)> CopyFields(IMistType from, IMistType to)
+    public static bool Shares(IMistType type, CloneDerivation clones)
     {
-        return CloneConversions.Fields(from, to) ?? throw new UnsupportedConstructException("newtype conversion with incompatible storage");
+        return CloneConversions.Shares(type, clones);
+    }
+
+    public static MethodKey CopyMember(IMistType type)
+    {
+        return PurityJudge.CloneOf(type) is { } copy ? Resolve(new MethodKey(copy, TypeClasses.Unaliased(type), []), null)
+            : throw new UnsupportedConstructException("clone: field without a selected copy");
+    }
+
+    public static bool NeedsDispatch(IMistType type, CloneDerivation clones)
+    {
+        return CloneConversions.NeedsDispatch(type, clones);
+    }
+
+    public static IReadOnlyList<(object From, object To, IMistType Type, IMistType Destination)> CopyFields(IMistType from, IMistType to)
+    {
+        return CloneConversions.Fields(from, to) ?? throw new UnsupportedConstructException("conversion: storage copy without matching fields");
     }
 
     public static LocalVariable? ExtensionReceiver(Method method)
@@ -275,6 +280,16 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return RuntimeValues.NamesType(expression);
     }
 
+    public ValueClosings Closings()
+    {
+        return new ValueClosings([.. RuntimeValues.ForwardedContracts(model.Clones.Concretes)]);
+    }
+
+    public static int? OperatorCarrier(Method method, TypeParameter slot)
+    {
+        return RuntimeValues.OperatorCarrier(method, slot);
+    }
+
     public static IMistType? ClosingArgument(IMistType? written, TypeParameter slot)
     {
         return RuntimeValues.ClosingArgument(written, slot);
@@ -293,6 +308,16 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
     public static IEnumerable<TypeParameter> ValueParameters(Method method, TypeSubstitution closing)
     {
         return Parameters(method, closing).Concat(RuntimeValues.OwnerParameters(method, closing));
+    }
+
+    public static Constructor ImplicitBase(ClassType owner, ValueClosings values)
+    {
+        return ImplicitChains.Of(owner) switch
+        {
+            Constructor { ParametersList.Count: 0 } called => called,
+            ConcreteType parent => values.Implicit(parent),
+            _ => throw new UnsupportedConstructException("implicit delegation with dependent arguments"),
+        };
     }
 
     public static IMistType Argument(ConcreteType owner, TypeParameter slot)

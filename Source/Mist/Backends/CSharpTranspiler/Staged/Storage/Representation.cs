@@ -137,6 +137,12 @@ internal sealed record Representation(
 
         foreach(var supplied in program.Supplied)
         {
+            if(!supplied.Key.Arguments.IsEmpty && supplied.Key.Declaration.ParametersList.Zip(supplied.Parameters)
+                .Any(pair => pair.First.Modifier.IsRef && TypeClasses.Payload(pair.Second) is not null && Holds(pair.Second) == Held.ByValue))
+            {
+                throw new UnsupportedConstructException("optional value storage by reference to a supplied generic method");
+            }
+
             if(supplied.Parameters.Append(supplied.Result).Any(yields))
             {
                 throw new UnsupportedConstructException($"a function value that waits handed to supplied code ({supplied.Key.Declaration.Name})");
@@ -172,6 +178,19 @@ internal sealed record Representation(
                 TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
         });
+        foreach(var type in program.Declarations.Where(type => type.Type is ConstructedType))
+        {
+            foreach(var group in type.Members.Select(member => member.Signature.Key)
+                .Where(key => key.Declaration is not Constructor && key.Declaration.ParametersList.All(parameter => !parameter.Modifier.IsRef))
+                .Select(key => signatures[key]).GroupBy(signature => signature.Name))
+            {
+                if(group.Any(left => group.Any(right => left != right && left.Parameters.SequenceEqual(right.Parameters))))
+                {
+                    throw new UnsupportedConstructException("overloads with identical closed signatures");
+                }
+            }
+        }
+
         var slots = program.Declarations.SelectMany(type => type.Signatures).Select(item => item.Signature.Key)
             .OrderBy(key => key.DeclarationOrder).ToLookup(key => key.Owner, Defaultability.ClosingComparer);
         var defaults = DefaultConstructor.Uses(program);
@@ -179,7 +198,8 @@ internal sealed record Representation(
             type =>
             {
                 var layout = TypeLayout.Choose(type, typeOf, signatures, slots) with { Default = DefaultConstructor.Choose(type, defaults[type.Type]) };
-                return typeOf(type.Type) is CsNamed owner && TypeClasses.FlatCopy(type.Type)
+                return typeOf(type.Type) is CsNamed owner && (TypeClasses.FlatCopy(type.Type)
+                    || (type.Declaration is ClassType && type.Members.Any(member => member.Signature.Key.Declaration.IsDerivedClone)))
                     ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }
                     : layout;
             }, Defaultability.ClosingComparer);

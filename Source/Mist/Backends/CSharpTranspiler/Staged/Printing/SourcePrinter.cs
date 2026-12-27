@@ -16,16 +16,25 @@ internal sealed record Sources(string? MainType, ImmutableArray<SourceFile> File
 
 internal sealed class SourcePrinter
 {
-    private StringBuilder source = new();
-    private readonly Dictionary<CsLocal, string> names = [];
-    private readonly HashSet<string> used = [];
-    private readonly HashSet<CsNamed> imports = [];
-    private int depth;
+    private readonly StringBuilder source;
+    private readonly int depth;
+    private readonly Dictionary<CsLocal, string> names;
+    private readonly HashSet<string> used;
+    private readonly HashSet<CsNamed> imports;
+
+    private SourcePrinter(StringBuilder source, int depth, HashSet<CsNamed> imports, SourcePrinter? enclosing = null)
+    {
+        this.source = source;
+        this.depth = depth;
+        this.imports = imports;
+        names = enclosing?.names ?? [];
+        used = enclosing?.used ?? [];
+    }
 
     public static Sources Print(CsProgram program)
     {
         var main = program.Main is { } type ? Qualified(type) : null;
-        return new Sources(main, [.. program.Files.Select(file => new SourcePrinter().PrintFile(file))]);
+        return new Sources(main, [.. program.Files.Select(file => new SourcePrinter(new StringBuilder(), 0, []).PrintFile(file))]);
     }
 
     private SourceFile PrintFile(CsFile file)
@@ -64,7 +73,13 @@ internal sealed class SourcePrinter
         var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(Type));
         var parameters = declaration.Arity == 0 ? "" : "<" + string.Join(", ", Enumerable.Range(0, declaration.Arity).Select(index => $"T{index}")) + ">";
         Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{parameters}{contracts}");
-        Open();
+        Braced(inner => inner.Members(declaration));
+        var suffix = declaration.Arity == 0 ? "" : $"`{declaration.Arity}";
+        return new SourceFile(Qualified(type) + suffix + ".g.cs", file.Origin, source.ToString());
+    }
+
+    private void Members(CsDeclaration declaration)
+    {
         foreach(var field in declaration.Fields)
         {
             if(field.Offset is { } offset)
@@ -95,12 +110,13 @@ internal sealed class SourcePrinter
 
         foreach(var method in declaration.Methods)
         {
-            Method(method);
+            new SourcePrinter(source, depth, imports).Method(method);
         }
+    }
 
-        Close();
-        var suffix = declaration.Arity == 0 ? "" : $"`{declaration.Arity}";
-        return new SourceFile(Qualified(type) + suffix + ".g.cs", file.Origin, source.ToString());
+    private string Parameters(IEnumerable<CsLocal> parameters)
+    {
+        return string.Join(", ", parameters.Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
     }
 
     private static string Prefix(ArgumentPassing passing)
@@ -127,8 +143,6 @@ internal sealed class SourcePrinter
 
     private void Method(CsMethod method)
     {
-        names.Clear();
-        used.Clear();
         used.UnionWith(imports.Select(type => type.Name));
         Attributes(method.Signature.Attributes);
 
@@ -138,7 +152,7 @@ internal sealed class SourcePrinter
         }
 
         var signature = method.Signature;
-        var parameters = string.Join(", ", method.Parameters.Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
+        var parameters = Parameters(method.Parameters);
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
         var resultPrefix = signature.ReadonlyResult ? "ref readonly " : signature.RefResult ? "ref " : "";
@@ -167,10 +181,11 @@ internal sealed class SourcePrinter
         if(method.Getter)
         {
             Line(declaration);
-            Open();
-            Line("get");
-            Block(method.Body);
-            Close();
+            Braced(inner =>
+            {
+                inner.Line("get");
+                inner.Block(method.Body);
+            });
             return;
         }
 
@@ -181,7 +196,11 @@ internal sealed class SourcePrinter
 
     private void Block(CsBlock block)
     {
-        Open();
+        Braced(inner => inner.Statements(block));
+    }
+
+    private void Statements(CsBlock block)
+    {
         foreach(var step in block.Statements)
         {
             switch(step)
@@ -190,7 +209,7 @@ internal sealed class SourcePrinter
                     Block(nested);
                     break;
                 case CsDeclarationStatement { Initial: CsLambda { LocalResult: { } resultType } function } named:
-                    var parameters = string.Join(", ", function.Parameters.Select(parameter => $"{Prefix(parameter.Passing)}{Type(parameter.Type)} {Name(parameter)}"));
+                    var parameters = Parameters(function.Parameters);
                     Line($"{(function.Async ? "async " : "")}{Type(resultType)} {Name(named.Local)}({parameters})");
                     Block(function.Body);
                     break;
@@ -250,8 +269,6 @@ internal sealed class SourcePrinter
                     throw new UnsupportedConstructException(step.GetType().Name);
             }
         }
-
-        Close();
     }
 
     private string Top(CsExpression expression)
@@ -262,11 +279,9 @@ internal sealed class SourcePrinter
     private string Lambda(CsLambda lambda)
     {
         var parameters = string.Join(", ", lambda.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
-        var enclosing = source;
-        source = new StringBuilder();
-        Block(lambda.Body);
-        var body = source.ToString().TrimEnd();
-        source = enclosing;
+        var buffer = new StringBuilder();
+        new SourcePrinter(buffer, depth, imports, this).Block(lambda.Body);
+        var body = buffer.ToString().TrimEnd();
         return $"{(lambda.Async ? "async " : "")}({parameters}) =>{Environment.NewLine}{body}";
     }
 
@@ -441,15 +456,10 @@ internal sealed class SourcePrinter
         };
     }
 
-    private void Open()
+    private void Braced(Action<SourcePrinter> fill)
     {
         Line("{");
-        depth++;
-    }
-
-    private void Close()
-    {
-        depth--;
+        fill(new SourcePrinter(source, depth + 1, imports, this));
         Line("}");
     }
 

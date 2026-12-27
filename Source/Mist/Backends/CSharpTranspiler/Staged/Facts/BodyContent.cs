@@ -24,19 +24,29 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
         return content.Of(site);
     }
 
-    private RefLocalScopes? scopes;
+    private readonly Dictionary<Block, RefLocalScopes> scopes = new(ReferenceEqualityComparer.Instance);
+
+    private RefLocalScopes Scopes(Block body)
+    {
+        if(!scopes.TryGetValue(body, out var reading))
+        {
+            reading = RefLocalScopes.Of(body);
+            scopes.Add(body, reading);
+        }
+
+        return reading;
+    }
 
     public bool Scoped(Block body, LocalVariable local)
     {
-        scopes ??= RefLocalScopes.Of(body);
-        return scopes.RequiresScoped(local);
+        return Scopes(body).RequiresScoped(local);
     }
 
     public bool Escapes(Block body, RefRebindStatement rebind)
     {
-        scopes ??= RefLocalScopes.Of(body);
-        return scopes.OutlivesSource(rebind) || (rebind.Source is InvocationExpression call
-            && Call(call).Inputs.Any(input => scopes.OutlivesInput(rebind, input)));
+        var reading = Scopes(body);
+        return reading.OutlivesSource(rebind) || (rebind.Source is InvocationExpression call
+            && Call(call).Inputs.Any(input => reading.OutlivesInput(rebind, input)));
     }
 
     public int? PackLength(MemberAccessExpression access)

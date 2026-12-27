@@ -200,7 +200,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
-            Loop loop => new CsWhile(new CsLiteral(true, new CsNamed("System", "Boolean")), Block(loop.Body)),
+            Loop loop => new CsWhile(new CsLiteral(true, BooleanType), Block(loop.Body)),
             Break => new CsBreak(),
             Unreachable => new CsThrow(new CsNamed("System.Diagnostics", "UnreachableException")),
             Return { ByReference: true, Value: { } value } => new CsReturn(new CsReference(Value(value), ArgumentPassing.Reference)),
@@ -285,7 +285,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var size = Value(array.Size);
         if(array.OnStack && representation.Types[array.Size.Type] is not CsNamed { Namespace: "System", Name: "Int32" })
         {
-            size = new CsCast(new CsNamed("System", "Int32"), size, Checked: true);
+            size = new CsCast(IntegerType, size, Checked: true);
         }
 
         return new CsNewArray(Representation.Stored(representation.Types[array.Element]), size, array.OnStack);
@@ -339,7 +339,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var place = Value(chosen.Places[^1]);
         for(var i = chosen.Places.Count - 2; i >= 0; i--)
         {
-            var picked = new CsBinary(CsBinaryKind.Equal, choice, new CsLiteral(i, new CsNamed("System", "Int32")));
+            var picked = new CsBinary(CsBinaryKind.Equal, choice, new CsLiteral(i, IntegerType));
             place = new CsChoose(picked, Value(chosen.Places[i]), place);
         }
 

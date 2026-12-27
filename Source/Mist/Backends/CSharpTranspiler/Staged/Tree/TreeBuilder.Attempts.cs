@@ -16,7 +16,7 @@ internal sealed partial class TreeBuilder
         var error = new CsLocal("error", new CsNamed("System", "Exception"), false);
         CsBlock result(bool success, CsExpression value)
         {
-            var tag = new CsLiteral(success, new CsNamed("System", "Boolean"));
+            var tag = new CsLiteral(success, BooleanType);
             return new CsBlock([new CsReturn(new CsNew(storage, [tag, new CsDefault(TextType), value]))]);
         }
 

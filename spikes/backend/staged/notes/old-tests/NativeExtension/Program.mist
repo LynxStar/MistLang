@@ -1,0 +1,7 @@
+namespace NativeExtension;
+
+extension(int self)
+{
+    [System.Obsolete("marker")]
+    public int Twice() { return self + self; }
+}

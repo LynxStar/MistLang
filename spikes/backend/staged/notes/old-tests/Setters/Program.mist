@@ -1,0 +1,14 @@
+namespace Setters;
+
+public class Options
+{
+    public int Size { get; private set; }
+    public int Limit { get; init; }
+    public readonly int Rate { get; set; }
+
+    public Options(int rate)
+    {
+        Rate = rate;
+        Size = rate;
+    }
+}

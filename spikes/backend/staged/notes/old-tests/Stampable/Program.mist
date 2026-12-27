@@ -1,0 +1,12 @@
+namespace Stampable;
+
+public stampable struct Cell<T> where T : stampable
+{
+    public T Current;
+    public Cell(T value) { Current = value; }
+}
+
+public class Use
+{
+    public static Cell<int> Make() { return new Cell<int>(4); }
+}

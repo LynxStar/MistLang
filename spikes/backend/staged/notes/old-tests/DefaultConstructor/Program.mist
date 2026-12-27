@@ -1,0 +1,13 @@
+namespace DefaultConstructor;
+
+public class Settings
+{
+    public int Value;
+    public Settings(int input) { Value = input; }
+    default { Value = 4 }
+}
+
+public class Use
+{
+    public static Settings Make() { return default(Settings); }
+}

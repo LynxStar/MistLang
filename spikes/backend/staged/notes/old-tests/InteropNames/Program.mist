@@ -1,0 +1,7 @@
+namespace InteropNames;
+
+public class Table
+{
+    public int Item;
+    public int this[int key] { get { return Item + key; } }
+}

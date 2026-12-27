@@ -1,0 +1,11 @@
+using Standard;
+namespace Startup;
+
+public class First
+{
+    public static void Main() { Console.WriteLine("first"); }
+}
+public class Second
+{
+    public static void Main() { Console.WriteLine("second"); }
+}

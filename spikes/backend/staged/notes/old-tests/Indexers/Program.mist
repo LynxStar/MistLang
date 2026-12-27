@@ -1,0 +1,11 @@
+namespace Indexers;
+
+public class Table
+{
+    private int value;
+    public int this[int index]
+    {
+        get { return value + index; }
+        set { this.value = value; }
+    }
+}

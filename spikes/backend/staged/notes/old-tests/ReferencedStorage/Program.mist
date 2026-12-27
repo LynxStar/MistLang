@@ -1,0 +1,11 @@
+using Standard;
+using Storage;
+
+public class Program
+{
+    public static void Main()
+    {
+        var meter = new Meter(4);
+        Console.WriteLine(meter.Number);
+    }
+}

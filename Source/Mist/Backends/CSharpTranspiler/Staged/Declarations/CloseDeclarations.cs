@@ -32,7 +32,7 @@ internal sealed class CloseDeclarations(
             Reach(start);
         }
 
-        foreach(var root in roots)
+        foreach(var root in roots.SelectMany(WithNested))
         {
             if(root is TypeAlias { AliasedType: not null })
             {
@@ -92,6 +92,18 @@ internal sealed class CloseDeclarations(
             Signatures = [.. byType[type.Type]],
         });
         return new ClosedProgram(start, [.. closed], [.. types], [.. supplied]);
+    }
+
+    private static IEnumerable<DeclaredType> WithNested(DeclaredType root)
+    {
+        yield return root;
+        if(root is MemberType { TypeParametersList.Count: 0 })
+        {
+            foreach(var nested in root.NestedTypes.OfType<DeclaredType>().SelectMany(WithNested))
+            {
+                yield return nested;
+            }
+        }
     }
 
     private void Reach(MethodKey key)
@@ -329,12 +341,12 @@ internal sealed class CloseDeclarations(
         }
 
         MemberTable? parent = null;
-        if(concrete is StructType { BaseType: { } baseType })
+        if(concrete.BaseType is { } baseType && TypeClasses.Declaration(baseType).Assembly.Kind != MistAssemblyKind.Ambient)
         {
-            var ancestor = TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null);
+            var ancestor = values.Canonical(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null));
             Reach(ancestor);
             parent = declarations.GetValueOrDefault(ancestor)?.Table ?? throw new UnsupportedConstructException($"base {ancestor.Name}");
-            if(parent.Fields.Any(field => InheritedMembers.Inherited(field) && field.Initializer is not null))
+            if(concrete is StructType && parent.Fields.Any(field => InheritedMembers.Inherited(field) && field.Initializer is not null))
             {
                 throw new UnsupportedConstructException($"inherited field initializer on {ancestor.Name}");
             }

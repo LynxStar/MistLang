@@ -9,6 +9,11 @@ namespace Mist.ProgramAnalysis;
 
 internal static class MemberInheritance
 {
+    public static IMistType? DeclaringReceiver(IMistType receiver, MemberType? declaring)
+    {
+        return ConformanceAnalyzer.ReceiverChain(receiver).FirstOrDefault(link => link.Type == declaring).Reached;
+    }
+
     public static bool Inherited(Method method)
     {
         return !method.Modifiers.IsStatic && method is not Constructor;
@@ -62,13 +67,13 @@ internal static class MemberInheritance
 
             foreach(var slot in contract.MethodsList)
             {
-                var answer = ConformanceAnswers.Method(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver);
+                var answer = ConformanceAnswers.Method(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver, closing: contract);
                 yield return (slot, answer?.Member ?? (slot.Body is not null ? slot : null));
             }
 
             foreach(var slot in contract.PropertiesList)
             {
-                var answer = ConformanceAnswers.Property(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: receiver);
+                var answer = ConformanceAnswers.Property(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: receiver, closing: contract);
                 yield return (slot, answer?.Member ?? slot);
             }
 

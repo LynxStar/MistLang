@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
@@ -38,7 +39,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             methods = methods.Append(CopyMethod(copy));
         }
 
-        var declaration = new CsDeclaration(owner, modifiers.Accessibility, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
+        var access = declared.DeclaringType is null || modifiers.Accessibility == Accessibility.Public ? modifiers.Accessibility : Accessibility.Internal;
+        var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
             layout.Contracts, [.. fields], [.. methods]);
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
     }

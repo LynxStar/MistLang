@@ -183,6 +183,12 @@ internal sealed partial class BodyLowering
         }
 
         var parent = facts.Writer?.Base ?? throw new UnsupportedConstructException("base constructor without a layout");
+        if(TypeClasses.Declaration(parent.Owner) is ClassType)
+        {
+            Emit(new DelegateConstruction(new MethodKey(target, parent.Owner, []), arguments));
+            return;
+        }
+
         var source = Hold(new Construct(chain, parent.Owner, target, arguments));
         foreach(var field in parent.Fields.Where(InheritedMembers.Inherited))
         {

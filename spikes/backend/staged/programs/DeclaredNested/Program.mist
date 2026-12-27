@@ -1,0 +1,31 @@
+public class Box<T>
+{
+    public class Item
+    {
+        private T value;
+        public Item(T input) { value = input; }
+        public T Read() { return value; }
+    }
+}
+
+public class Other
+{
+    public struct Item
+    {
+        public int Value;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var first = new Box<string>.Item("nested");
+        var second = new Box<int>.Item(42);
+        var third = new Other.Item();
+        third.Value = 7;
+        Console.WriteLine(first.Read());
+        Console.WriteLine(second.Read());
+        Console.WriteLine(third.Value);
+    }
+}

@@ -60,7 +60,7 @@ internal sealed record Representation(
         foreach(var item in program.Declarations)
         {
             var declaration = item.Declaration;
-            var name = item.Type is ConstructedType ? unique(declaration.Name) : declaration.Name;
+            var name = item.Type is ConstructedType || declaration.DeclaringType is not null ? unique(declaration.Name) : declaration.Name;
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
             reserved.UnionWith(declaration.MethodsList.Select(method => method.Name));
             reserved.UnionWith(item.Fields.Select(field => field.Declaration.Name));
@@ -130,7 +130,8 @@ internal sealed record Representation(
             var key = signature.Key;
             var method = key.Declaration;
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
-            var name = copy || !key.Arguments.IsEmpty || method is Operator or CastOperator or MemberBody { Origin: Field or PropertyAccessor or MemberType or Indexer }
+            var qualified = method.ImplementedClosing is not null || method is MemberBody { Origin: Property { ImplementedClosing: not null } };
+            var name = copy || qualified || !key.Arguments.IsEmpty || method is Operator or CastOperator or MemberBody { Origin: Field or PropertyAccessor or MemberType or Indexer }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
             var result = typeOf(signature.Result);

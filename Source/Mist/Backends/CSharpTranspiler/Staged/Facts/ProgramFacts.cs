@@ -99,6 +99,11 @@ internal sealed class ProgramFacts(Model model)
         return table is null ? null : InheritedMembers.Writer(table, method);
     }
 
+    public static IMistType? DeclaringReceiver(IMistType receiver, MemberType? declaring)
+    {
+        return MemberInheritance.DeclaringReceiver(TypeClasses.Unaliased(receiver), declaring);
+    }
+
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
     {
         Method? binding()
@@ -109,6 +114,11 @@ internal sealed class ProgramFacts(Model model)
 
         var (method, owner) = FlowContent.Select(selected.Declaration, selected.Owner, writer is null ? null : binding)
             ?? throw new UnsupportedConstructException($"unresolved slot {selected.Declaration.Name}");
+        if(method.DeclaringType is ClassType)
+        {
+            owner = DeclaringReceiver(owner, method.DeclaringType) ?? owner;
+        }
+
         return new MethodKey(method, owner, selected.Arguments);
     }
 

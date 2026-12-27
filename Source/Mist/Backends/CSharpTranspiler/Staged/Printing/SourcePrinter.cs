@@ -49,7 +49,7 @@ internal sealed class SourcePrinter
         }
 
         var modifier = declaration.Static ? "static " : declaration.Sealed && declaration.Kind == CsKind.Class ? "sealed " : "";
-        var kind = declaration.Kind.ToString().ToLowerInvariant();
+        var kind = declaration.Kind == CsKind.RefStruct ? "ref struct" : declaration.Kind.ToString().ToLowerInvariant();
         var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(Type));
         Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{contracts}");
         Open();
@@ -113,7 +113,7 @@ internal sealed class SourcePrinter
             return;
         }
 
-        var chain = method.Initializer is { } initializer ? $" : this({Arguments(initializer.Arguments)})" : "";
+        var chain = method.Initializer is { } initializer ? $" : {(initializer.Target.Owner == signature.Owner ? "this" : "base")}({Arguments(initializer.Arguments)})" : "";
         Line($"{declaration}({parameters}){chain}");
         Block(method.Body);
     }

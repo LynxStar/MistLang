@@ -1,0 +1,4 @@
+name = "DeclaredNested"
+
+[global_usings]
+namespaces = ["Standard"]

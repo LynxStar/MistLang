@@ -55,12 +55,12 @@ internal static class InheritedMembers
             {
                 if(MemberTable.Getter(property.DeclaringType!, property, census) is { } source && MemberTable.Getter(owner, getter, census) is { } destination)
                 {
-                    yield return new SlotBinding(source, destination);
+                    yield return new SlotBinding(source, ProgramFacts.Resolve(destination, null));
                 }
             }
             else if(target is Method method)
             {
-                yield return new SlotBinding(MethodKey.Plain((Method)slot), new MethodKey(method, owner, []));
+                yield return new SlotBinding(MethodKey.Plain((Method)slot), ProgramFacts.Resolve(new MethodKey(method, owner, []), null));
             }
             else
             {

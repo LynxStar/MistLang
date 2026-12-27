@@ -1,0 +1,36 @@
+public class Root<T>
+{
+    private T held;
+    public Root(T value) { held = value; }
+    public T Read() { return held; }
+    public void Set(T value) { held = value; }
+    public int Name() { return 1; }
+    public int FromRoot() { return Name(); }
+}
+
+public class Middle : Root<int>
+{
+    public Middle(int value) : base(value) { }
+    public int Other() { return Name() + 1; }
+}
+
+public class Leaf : Middle
+{
+    public Leaf(int value) : base(value) { }
+    public Leaf() : this(12) { }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var leaf = new Leaf();
+        Root<int> root = leaf;
+        Console.WriteLine(leaf.Read());
+        root.Set(27);
+        Console.WriteLine(leaf.Read());
+        Console.WriteLine(leaf.Other());
+        Console.WriteLine(root.Name());
+        Console.WriteLine(leaf.FromRoot());
+    }
+}

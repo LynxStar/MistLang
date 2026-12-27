@@ -12,6 +12,7 @@ internal enum CsKind
 {
     Class,
     Struct,
+    RefStruct,
     Interface,
 }
 
@@ -28,12 +29,13 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
     {
         var kind = type.Declaration switch
         {
+            StructType { IsRef: true } => CsKind.RefStruct,
             StructType => CsKind.Struct,
             AbstractType => CsKind.Interface,
             _ => CsKind.Class,
         };
         var conversions = ImmutableArray.CreateBuilder<BaseConversion>();
-        for(var ancestor = type.Table.Base; ancestor is not null; ancestor = ancestor.Base)
+        for(var ancestor = type.Declaration is StructType ? type.Table.Base : null; ancestor is not null; ancestor = ancestor.Base)
         {
             var fields = ancestor.Fields.Where(InheritedMembers.Inherited).ToArray();
             if(fields.Any(field => field.Declaration.Modifiers is { IsReadonly: true } or { Accessibility: Accessibility.Private })
@@ -50,7 +52,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
         var bases = type.Table.Contracts.Select(contract => (CsNamed)represent(contract));
         if(type.Declaration is ClassType { BaseType: { } parent })
         {
-            bases = bases.Prepend((CsNamed)represent(parent));
+            bases = bases.Prepend((CsNamed)represent(type.Table.Base?.Owner ?? parent));
         }
 
         return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable());

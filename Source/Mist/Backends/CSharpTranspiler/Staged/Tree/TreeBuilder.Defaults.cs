@@ -11,7 +11,7 @@ internal sealed partial class TreeBuilder
     private CsNew DefaultInstance(Construct creation)
     {
         var shape = representation.Layouts[creation.Type].Default!;
-        return new CsNew(representation.Types[creation.Type], [.. Enumerable.Repeat(new CsDefault(DefaultTag), shape.Tags), .. Arguments(creation.Arguments)]);
+        return new CsNew(InstanceType(creation.Type), [.. Enumerable.Repeat(new CsDefault(DefaultTag), shape.Tags), .. Arguments(creation.Arguments)]);
     }
 
     private static CsMethod StorageConstructor(CsNamed owner, DefaultConstructor shape, IEnumerable<CsField> fields)

@@ -23,6 +23,23 @@ public sealed class FlowContentTests
     private readonly FlowContent content = new(CloneDerivation.Empty, FlowGraphBuilder.Build(Block()));
 
     [Theory]
+    [InlineData("Success", true)]
+    [InlineData("Failure", false)]
+    public void ExplicitResultFactoriesSelectTheCaseEvenForOverlappingPayloads(string name, bool success)
+    {
+        var owner = new ClassType("Result<,>", "Standard", null, null, null);
+        var result = new ConstructedType(owner, [type, type]);
+        var method = new Method(name, result, [new Parameter("item", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var payload = Literal(type);
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [payload], result, method, [type]);
+
+        var wrap = Assert.IsType<ValueAction.Wrap>(content.Of(call).Value);
+
+        Assert.Same(payload, wrap.Source);
+        Assert.Equal(success, wrap.Success);
+    }
+
+    [Theory]
     [InlineData(0, OwnershipKind.Unrestricted)]
     [InlineData(3, OwnershipKind.Unrestricted)]
     [InlineData(0, OwnershipKind.Frozen)]

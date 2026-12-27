@@ -1,0 +1,32 @@
+using Standard;
+
+public class Label<T>
+{
+    public string Text;
+
+    public Label(string text)
+    {
+        Text = text;
+    }
+
+    public readonly string Read()
+    {
+        return Text;
+    }
+}
+
+public class Program
+{
+    static Label<T> Make<T>(string text)
+    {
+        return new Label<T>(text);
+    }
+
+    public static void Main(string[] args)
+    {
+        Label<unknown> first = Make<unknown>("first");
+        Label<unknown> second = Make<int>("second");
+        Console.WriteLine(first.Read());
+        Console.WriteLine(second.Read());
+    }
+}

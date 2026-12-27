@@ -237,6 +237,6 @@ internal sealed partial class BodyLowering
     private static bool SupportedAccess(object site)
     {
         return site is BackingFieldReferenceExpression or FieldReferenceExpression or PropertyReferenceExpression
-            or MemberAccessExpression { MovesReceiver: false };
+            or MemberAccessExpression;
     }
 }

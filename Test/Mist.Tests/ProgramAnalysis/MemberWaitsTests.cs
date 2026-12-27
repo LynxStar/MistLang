@@ -224,6 +224,65 @@ public sealed class MemberWaitsTests
     }
 
     [Fact]
+    public void ReassignmentChangesWhichCallWaitsWithoutChangingDelegateStorage()
+    {
+        var shape = new FunctionType([], type);
+        var value = new LocalVariable("callback", shape);
+        var slow = new LambdaExpression(Node(), [], Wait(), null, false, shape);
+        var fast = new LambdaExpression(Node(), [], Literal(type), null, false, shape);
+        LocalReferenceExpression read()
+        {
+            return new LocalReferenceExpression(Node(), value);
+        }
+
+        var first = new InvocationExpression(Node(), read(), [], type, null, []);
+        var second = new InvocationExpression(Node(), read(), [], type, null, []);
+        var method = Method("Use");
+        method.Body!.Statements = [new LocalDeclarationStatement(value, slow), new ExpressionStatement(first),
+            new ExpressionStatement(new AssignmentExpression(Node(), read(), fast, shape)), new ExpressionStatement(second)];
+        var owner = WaitMember.Of(method);
+
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [owner]);
+
+        Assert.True(waits.Suspends(owner, first, shape));
+        Assert.False(waits.Suspends(owner, second, shape));
+        Assert.True(waits.Suspends(shape));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void AParameterCallFollowsTheInputAndReachableReplacements(bool passSlow, bool mayReplace)
+    {
+        var shape = new FunctionType([], type);
+        var parameter = new Parameter("f", shape);
+        var local = new LocalVariable("f", shape) { Parameter = parameter };
+        var invoke = new InvocationExpression(Node(), new LocalReferenceExpression(Node(), local), [], type, null, []);
+        var use = new Method("Apply", type, [parameter], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = type,
+            Body = Block(new ReturnStatement(invoke, type)),
+        };
+        var slow = new LambdaExpression(Node(), [], Wait(), null, false, shape);
+        var fast = new LambdaExpression(Node(), [], Literal(type), null, false, shape);
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), use, []), [passSlow ? slow : fast], type, use, []);
+        var caller = WaitMember.Of(Method("Caller", slow, call));
+        if(mayReplace)
+        {
+            var replacement = new LambdaExpression(Node(), [], Wait(), null, false, shape);
+            var assignment = new AssignmentExpression(Node(), new LocalReferenceExpression(Node(), local), replacement, shape);
+            var branch = new IfStatement(new LifetimeFragments().Condition(), Block(new ExpressionStatement(assignment)), null);
+            use.Body.Statements = [branch, new ReturnStatement(invoke, type)];
+        }
+
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [caller]);
+
+        Assert.Equal(passSlow || mayReplace, waits.Waits(caller));
+        Assert.Equal(passSlow || mayReplace, waits.Waits(WaitMember.Of(use)));
+    }
+
+    [Fact]
     public void AsyncMethodAndFunctionHandBackTheirTasksAndLiftedWorkRunsSeparately()
     {
         var asyncMethod = new Method("Fetch", task, [], new MemberModifiers { IsAsync = true, IsStatic = true }) { Body = Block() };
@@ -236,6 +295,7 @@ public sealed class MemberWaitsTests
         var declared = WaitMember.Of(asyncMethod);
         var waits = MemberWaits.Analyze(new FlowGraphs(), [member, declared]);
         Assert.True(waits.Waits(declared));
+        Assert.False(waits.CanWait(declared));
         Assert.False(waits.Suspends(declared));
         Assert.True(waits.Waits(member, lambda, shape));
         Assert.False(waits.Suspends(shape));

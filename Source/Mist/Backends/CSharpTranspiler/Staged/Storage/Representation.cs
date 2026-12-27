@@ -40,6 +40,13 @@ internal sealed record Representation(
         };
     }
 
+    internal static bool CompletesSynchronously(MethodKey key)
+    {
+        var method = key.Declaration;
+        return !method.Modifiers.IsAsync && (method is Constructor or MemberBody { Origin: Property }
+            || (!method.Modifiers.IsStatic && method.DeclaringBlock is null && Holds(key.Owner) == Held.ByValue));
+    }
+
     public static Representation Choose(AnalyzedProgram analysis)
     {
         var program = analysis.Program;
@@ -162,8 +169,10 @@ internal sealed record Representation(
         }
 
         CsNamed? exchanges = null;
+        var instances = program.Declarations.Where(item => item.InstantiatedView).ToDictionary(item => item.Type,
+            item => new CsNamed(item.Declaration.NamespaceName, unique(item.Declaration.Name)), Defaultability.ClosingComparer);
         var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)
-            .Concat(type.Signatures.Select(item => item.Signature))).Concat(program.Supplied);
+            .Concat(type.Bodyless.Select(item => item.Signature))).Concat(program.Supplied);
         var signatures = methods.ToImmutableDictionary(signature => signature.Key, signature =>
         {
             var key = signature.Key;
@@ -174,13 +183,13 @@ internal sealed record Representation(
                 : copy || key.Qualified || !key.Retained.IsEmpty || !key.Arguments.IsEmpty || method is Operator or CastOperator
                 or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
-            var waits = analysis.Waiting.Contains(key);
-            var blocks = waits && !method.Modifiers.IsAsync && (method is MemberBody { Origin: Property }
-                || (!method.Modifiers.IsStatic && method.DeclaringBlock is null && Holds(key.Owner) == Held.ByValue));
+            var waits = analysis.Waiting.Contains(key) || method is { Modifiers.IsAsync: true, Body: not null };
+            var blocks = waits && CompletesSynchronously(key);
             waits &= !blocks;
             var result = typeOf(signature.Result);
             var companion = external ? null : hosts.GetValueOrDefault(key.Owner);
-            var owner = companion ?? typeOf(key.Owner);
+            var owner = (method is Constructor || method.Modifiers.IsStatic) && instances.TryGetValue(key.Owner, out var concrete)
+                ? concrete : companion ?? typeOf(key.Owner);
             var exchange = external && SuppliedTypes.NeedsExchangeBridge(key);
             if(exchange)
             {
@@ -209,7 +218,7 @@ internal sealed record Representation(
         var names = signatures.ToBuilder();
         foreach(var type in program.Declarations)
         {
-            var keys = type.Members.Select(member => member.Signature.Key).Concat(type.Signatures.Select(item => item.Signature.Key));
+            var keys = type.Members.Select(member => member.Signature.Key).Concat(type.Bodyless.Select(item => item.Signature.Key));
             foreach(var group in keys.Where(key => key.Declaration is not Constructor && !signatures[key].External)
                 .GroupBy(key => signatures[key].Name))
             {
@@ -235,7 +244,11 @@ internal sealed record Representation(
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
             {
-                var layout = TypeLayout.Choose(type, typeOf, signatures, slots) with { Default = DefaultConstructor.Choose(type, defaults[type.Type]) };
+                var layout = TypeLayout.Choose(type, typeOf, signatures, slots) with
+                {
+                    Default = DefaultConstructor.Choose(type, defaults[type.Type]),
+                    Instance = instances.GetValueOrDefault(type.Type),
+                };
                 return typeOf(type.Type) is CsNamed owner && (TypeClasses.FlatCopy(type.Type)
                     || (type.Declaration is ClassType && type.Members.Any(member => member.Signature.Key.Declaration.IsDerivedClone)))
                     ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }

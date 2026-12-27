@@ -75,7 +75,7 @@ internal sealed partial class BodyLowering
 
             case RefRebindStatement rebind:
                 if(facts.Content.Of(rebind).Writes is not [{ Kind: WriteKind.RefRebind, Destination.Root.Binding: { } binding, Referent: { } source }]
-                    || facts.Content.Escapes(facts.Body, rebind) || Acquire(frame, source) is not { } place)
+                    || Acquire(frame, source) is not { } place)
                 {
                     throw new UnsupportedConstructException("reference rebind without a surviving place");
                 }

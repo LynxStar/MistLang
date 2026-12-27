@@ -44,6 +44,12 @@ internal static partial class TypeClasses
         return type;
     }
 
+    public static bool IsView(IMistType type)
+    {
+        return type is ConstructedType { Definition: ClassType { IsSupplied: false } } closed
+            && closed.TypeArguments.Any(argument => argument is UnknownType);
+    }
+
     public static bool IsOpen(IMistType type)
     {
         return TypeParameterOccurrences.In(type).Count > 0 || Unaliased(type) is MemberType { TypeParametersList.Count: > 0 };

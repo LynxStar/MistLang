@@ -1,0 +1,23 @@
+using Standard;
+
+public class Program
+{
+    public static ref int Pick<params T>(params T unused, ref int value)
+    {
+        return ref value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var outer = 1;
+        var other = 3;
+        ref int result = outer;
+        if (args.Length >= 0)
+        {
+            ref result = ref Pick(ref other);
+        }
+
+        other = 13;
+        Console.WriteLine(result);
+    }
+}

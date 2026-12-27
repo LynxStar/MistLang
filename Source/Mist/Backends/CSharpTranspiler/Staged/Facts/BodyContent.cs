@@ -57,13 +57,6 @@ internal sealed partial class BodyContent(FlowContent content, CompoundAssignmen
         return Scopes(body).RequiresScoped(local);
     }
 
-    public bool Escapes(Block body, RefRebindStatement rebind)
-    {
-        var reading = Scopes(body);
-        return reading.OutlivesSource(rebind) || (rebind.Source is InvocationExpression call
-            && Call(call).Inputs.Any(input => reading.OutlivesInput(rebind, input)));
-    }
-
     public int? PackLength(MemberAccessExpression access)
     {
         return content.PackLength(access);

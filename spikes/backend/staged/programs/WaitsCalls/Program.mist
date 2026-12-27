@@ -1,0 +1,27 @@
+using Standard;
+
+public class Program
+{
+    static async int Read(int value)
+    {
+        return value;
+    }
+
+    static int Run(func<int, int> f)
+    {
+        return f(42);
+    }
+
+    static int Quiet(func<int, int> f)
+    {
+        return f(7);
+    }
+
+    public static void Main(string[] args)
+    {
+        func<int, int> slow = x => Read(x);
+        func<int, int> quick = x => x;
+        Console.WriteLine(Quiet(quick));
+        Console.WriteLine(Run(slow));
+    }
+}

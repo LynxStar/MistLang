@@ -28,7 +28,7 @@ internal sealed class WaitFacts : IWaitFacts
         }
 
         waits = MemberWaits.Analyze(flowGraphs, readings.Values);
-        Members = [.. readings.Where(pair => waits.Waits(pair.Value)).Select(pair => pair.Key)];
+        Members = [.. readings.Where(pair => waits.CanWait(pair.Value)).Select(pair => pair.Key)];
         Types = waits.WaitingTypes.ToImmutableHashSet(Defaultability.ClosingComparer);
     }
 
@@ -43,8 +43,8 @@ internal sealed class WaitFacts : IWaitFacts
             Call call => readings.TryGetValue(call.Target, out var target) && waits.Suspends(target),
             Invoke { Function: Constant { Kind: ConstantKind.LocalFunction, Value: LoweredLocal { Origin: Method method } } } =>
                 waits.Suspends(readings[owner] with { Declaration = method }),
-            Attempt attempt => waits.Suspends(attempt.Function.Type),
-            Invoke invoke => waits.Suspends(invoke.Function.Type),
+            Attempt attempt => waits.Suspends(readings[owner], attempt.Origin!, attempt.Function.Type),
+            Invoke invoke => waits.Suspends(readings[owner], invoke.Origin!, invoke.Function.Type),
             _ => false,
         };
     }

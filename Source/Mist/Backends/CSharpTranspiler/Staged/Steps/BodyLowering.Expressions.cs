@@ -125,6 +125,7 @@ internal sealed partial class BodyLowering
     {
         return expression switch
         {
+            InvocationExpression when facts.Content.Of(expression).Value is ValueAction.Wrap => LowerAction(frame, expression, type),
             ResultConstructionExpression or ResultIdentityExpression or ResultPropagationExpression or TypeLiteralExpression or AsExpression =>
                 LowerAction(frame, expression, type),
             RegexLiteralExpression regex => new Construct(regex, type, null,

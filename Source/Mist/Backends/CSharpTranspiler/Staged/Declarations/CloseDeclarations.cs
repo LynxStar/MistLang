@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -164,7 +165,7 @@ internal sealed partial class CloseDeclarations(
             return;
         }
 
-        if(declarations.GetValueOrDefault(key.Owner) is { IsView: true } view)
+        if(declarations.GetValueOrDefault(key.Owner) is { IsView: true } view && method is not MemberBody { Origin: Field or DefaultValueEntry })
         {
             ReachViewSlot(view, signature);
             return;
@@ -345,7 +346,7 @@ internal sealed partial class CloseDeclarations(
 
         var table = Table(type, declaration);
         var closed = new ClosedType(type, declaration, table, [], []);
-        if(type is ConstructedType viewType && declaration is ClassType && viewType.TypeArguments.Any(argument => argument is UnknownType))
+        if(TypeClasses.IsView(type))
         {
             if(table.Base is not null || !table.Contracts.IsEmpty)
             {

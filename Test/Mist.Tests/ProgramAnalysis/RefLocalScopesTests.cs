@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -8,6 +9,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -16,6 +18,25 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class RefLocalScopesTests
 {
     private readonly FrameFragments frames = new();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EmptyPackDoesNotHideAnEscapingRefReturn(bool nested)
+    {
+        var inner = FrameFragments.Local("value", frames.Integer);
+        var alias = FrameFragments.Local("alias", frames.Integer, isRef: true);
+        var declaration = FrameFragments.Declare(inner, HandBuiltModel.Literal(frames.Integer, 1L));
+        var pack = new Parameter("unused", new TupleType([])) { IsFlattened = true };
+        var suffix = new Parameter("last", frames.Integer, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var method = new Method("Pick", frames.Integer, [pack, suffix], new MemberModifiers { IsRef = true, IsStatic = true });
+        var rebind = Rebind(alias, FrameFragments.Call(method, null, 0, FrameFragments.Ref(inner)));
+        var body = nested
+            ? HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(declaration, rebind))
+            : HandBuiltModel.Block(AliasOfCallerStorage(alias), declaration, rebind);
+
+        Assert.Same(nested ? rebind : null, RefLocalScopes.EscapingRebind(body, new FlowGraphs()));
+    }
 
     [Theory]
     [InlineData(true)]

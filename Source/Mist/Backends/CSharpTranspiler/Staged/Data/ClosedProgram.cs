@@ -43,6 +43,11 @@ internal sealed record ClosedType(IMistType Type, DeclaredType Declaration, Memb
 
     public bool IsView { get; init; }
 
+    public bool InstantiatedView { get; init; }
+
+    public IEnumerable<SignatureOnly> Bodyless => InstantiatedView
+        ? Signatures.Where(slot => slot.Signature.Key.Declaration is MemberBody { Automatic: true }) : Signatures;
+
     public ImmutableArray<ClosedType> Views { get; init; } = [];
 
     public EnumDefinition? Enumeration { get; init; }

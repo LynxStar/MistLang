@@ -1,0 +1,4 @@
+name = "WaitsCalls"
+
+[global_usings]
+namespaces = ["Standard"]

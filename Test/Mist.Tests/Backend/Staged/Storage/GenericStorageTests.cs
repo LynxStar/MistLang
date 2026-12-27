@@ -26,6 +26,16 @@ public sealed class GenericStorageTests
     }
 
     [Fact]
+    public void AWaitingConstructorCompletesBeforeItsInstanceIsReturned()
+    {
+        var owner = HandBuiltModel.Class("Checkpoint");
+        var constructor = new Constructor("Checkpoint", owner, [], default) { DeclaringType = owner };
+
+        Assert.True(Representation.CompletesSynchronously(MethodKey.Plain(constructor)));
+        Assert.False(Representation.CompletesSynchronously(MethodKey.Plain(new Method("Read", owner, [], default) { DeclaringType = owner })));
+    }
+
+    [Fact]
     public void AStorageProjectionUsesItsOriginalMetadataName()
     {
         var source = new ClassType("List<>", "Standard", null, null, null) { StoredByTarget = true };

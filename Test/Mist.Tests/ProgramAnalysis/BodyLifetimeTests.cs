@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -176,6 +177,26 @@ public sealed class BodyLifetimeTests
         Assert.True(reading.Loans.Lends(argument));
         Assert.True(reading.Loans.Lends(receiver));
         Assert.False(reading.Loans.Lends(initial));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATemporaryResultLivesThroughTheBindingOfItsBorrowedPayload(bool binds)
+    {
+        var definition = new ClassType("Result<,>", "Standard", null, null, null) { Modifiers = f.Token.Modifiers };
+        var result = new ConstructedType(definition, [f.Token, f.Boolean]);
+        var carrier = Literal(result);
+        var property = new Property("Value", f.Token, default);
+        var value = new MemberAccessExpression(Node(), carrier, "Value", f.Token, member: new PropertyResult(property, result, []));
+        var pattern = new TypeTestPattern(Node(), f.Token, binds ? f.Local("held", f.Token, OwnershipKind.Borrowed) : null);
+        var test = new IsPatternExpression(Node(), value, pattern, f.Boolean);
+        var branch = new IfStatement(test, Block(), null);
+        var sources = new LoanSources(_ => [], _ => [carrier], _ => [], _ => []);
+        var loans = Read(f.Function("Use", Block(branch)), LifetimePlan.Empty, sources: sources).Loans.At(test);
+
+        Assert.Same(carrier, Assert.Single(binds ? loans.Scope : loans.Evaluation));
+        Assert.Empty(binds ? loans.Evaluation : loans.Scope);
     }
 
     [Fact]

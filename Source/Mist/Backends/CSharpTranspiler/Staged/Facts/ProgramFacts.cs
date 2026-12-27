@@ -26,6 +26,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
 
     public static (string Start, string End) FullMatch => (LiteralBinder.Quoted(RegexSyntax.Start), LiteralBinder.Quoted(RegexSyntax.End));
 
+    public RefRebindStatement? EscapingRebind()
+    {
+        return SourceBodies.Of(model).Select(body => RefLocalScopes.EscapingRebind(body.Root, flowGraphs)).FirstOrDefault(rebind => rebind is not null);
+    }
+
     public IEnumerable<object> Overrides(ConcreteType type)
     {
         return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member);

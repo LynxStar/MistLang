@@ -171,13 +171,14 @@ internal sealed partial class BodyLowering
     private Operation LowerCoalesce(CoalesceExpression coalesce)
     {
         var type = TypeOf(coalesce);
-        var left = TypeOf(coalesce.Left);
-        if(TypeParameterOccurrences.In(coalesce.Left.Type).Count > 0 && ClassOf(left) is TypeClass.Primitive or TypeClass.Reference or TypeClass.Value)
+        var choice = facts.Content.Choice(coalesce)!;
+        var left = TypeOf(choice.Guard);
+        if(choice.AlwaysPresent)
         {
-            return Entering(coalesce.Left, type);
+            return Entering(choice.Guard, type);
         }
 
-        var subject = Value(coalesce.Left);
+        var subject = Value(choice.Guard);
         if(Opens(subject) is not { } payload)
         {
             throw new UnsupportedConstructException($"coalescing: over {Describe(left)}");
@@ -192,7 +193,7 @@ internal sealed partial class BodyLowering
             var opened = Hold(new Convert(coalesce, ConvertKind.Unwrap, subject, payload));
             Emit(new Store(coalesce, place, Converted(opened, payload, type, coalesce)));
         });
-        var otherwise = Scope(coalesce.Right, () => Emit(new Store(coalesce, place, Hold(Entering(coalesce.Right, type)))));
+        var otherwise = Scope(choice.Fallback, () => Emit(new Store(coalesce, place, Hold(Entering(choice.Fallback, type)))));
         Emit(new Branch(coalesce, present, held, otherwise));
         return new Copy(coalesce, new LocalValue(coalesce, result));
     }
@@ -209,7 +210,7 @@ internal sealed partial class BodyLowering
 
     private Operation LowerConditionalRead(MemberAccessExpression access)
     {
-        return WherePresent(access, access.Receiver, TypeOf(access), opened =>
+        return WherePresent(access, TypeOf(access), opened =>
         {
             if(PlaceOf(access, opened) is { } place)
             {
@@ -224,8 +225,7 @@ internal sealed partial class BodyLowering
 
     private Operation LowerConditionalCall(InvocationExpression call)
     {
-        var access = (MemberAccessExpression)call.Receiver;
-        return WherePresent(call, access.Receiver, TypeOf(call), opened =>
+        return WherePresent(call, TypeOf(call), opened =>
         {
             var declared = call.Method?.ReturnType ?? call.Type;
             if(TypeClasses.Unaliased(opened.Type) is ConstructedType closed)
@@ -243,8 +243,10 @@ internal sealed partial class BodyLowering
         });
     }
 
-    private Operation WherePresent(Expression origin, Expression receiver, IMistType type, Func<Operand, Operation> present)
+    private Operation WherePresent(Expression origin, IMistType type, Func<Operand, Operation> present)
     {
+        var choice = facts.Content.Choice(origin)!;
+        var receiver = choice.Guard;
         var plan = facts.Content.Location(receiver);
         var stored = plan.OpensStorage ? Acquire(plan) : null;
         if(stored is not null)
@@ -258,7 +260,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"access: conditional through {Describe(subject.Type)}");
         }
 
-        var unit = OptionalUnionIsUnit(type);
+        var unit = choice.Unit;
         if(!unit && ClassOf(type) != TypeClass.Optional)
         {
             throw new UnsupportedConstructException($"access: conditional that yields {Describe(type)}");
@@ -285,8 +287,8 @@ internal sealed partial class BodyLowering
                 Emit(new Evaluate(origin, value));
             }
         });
-        var otherwise = result is null ? null
-            : Scope(origin, () => Emit(new Store(origin, new LocalPlace(origin, result), new Constant(origin, null, type, ConstantKind.Absent))));
+        var otherwise = !choice.SuppliesAbsence ? null
+            : Scope(origin, () => Emit(new Store(origin, new LocalPlace(origin, result!), new Constant(origin, null, type, ConstantKind.Absent))));
         Emit(new Branch(origin, holds, held, otherwise));
         return new Copy(origin, result is null ? new Constant(origin, null, type, ConstantKind.Unit) : new LocalValue(origin, result));
     }

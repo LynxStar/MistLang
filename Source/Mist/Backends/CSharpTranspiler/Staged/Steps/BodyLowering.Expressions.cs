@@ -134,13 +134,13 @@ internal sealed partial class BodyLowering
             FunctionReferenceExpression { Method.Modifiers.IsStatic: true } reference => LowerReference(reference),
             FunctionReferenceExpression group => LowerGroup(group),
             StackallocExpression { Captures.Count: 0 } stack when TypeClasses.SpanElement(type) is { } element =>
-                new AllocateArray(stack, element, Value(stack.Size), type) { OnStack = true },
+                LowerAllocation(stack, type, element),
             TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerTuple(tuple, shape),
             LambdaExpression lambda => LowerLambda(lambda),
             AsyncExpression started => LowerAsync(started),
             ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element && (array.Captures.Count == 0
                 || (array.Captures is [var length] && ReferenceEquals(length.Initializer, array.Size))) =>
-                new AllocateArray(array, element, Value(array.Size), type),
+                LowerAllocation(array, type, element),
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
             DefaultExpression initial when ClassOf(type) == TypeClass.Optional =>
                 new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent)),
@@ -224,34 +224,37 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("operator: declared operator");
         }
 
-        var joins = TypeClasses.Is(type, WellKnownTypes.String)
-            && binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate;
+        var operands = facts.Content.Operands(binary);
+        var joins = operands is [{ Format: true }, ..];
         if(!joins && (!TypeClasses.IsPrimitive(TypeOf(binary.Left)) || !TypeClasses.IsPrimitive(TypeOf(binary.Right))))
         {
             throw new UnsupportedConstructException("operator: built-in operator over a non-primitive");
         }
 
+        if(facts.Content.Choice(binary) is { } choice)
+        {
+            return LowerShortCircuit(binary, choice);
+        }
+
         switch(binary.OperatorKind)
         {
-            case BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr:
-                return LowerShortCircuit(binary);
-
             case BinaryOperatorKind.BitwiseAnd or BinaryOperatorKind.BitwiseOr or BinaryOperatorKind.ExclusiveOr
                 or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.SetFlags:
                 throw new UnsupportedConstructException("operator: bitwise");
         }
 
         var evaluated = new List<Operand>(2);
-        foreach(var (operand, index) in new[] { (binary.Left, 0), (binary.Right, 1) })
+        foreach(var input in operands)
         {
+            var operand = input.Source;
             var value = Value(operand);
-            if(joins)
+            if(input.Format)
             {
                 value = Text(value, operand, type);
             }
-            else if(binary.ParameterTypes?.ElementAtOrDefault(index) is { } parameter)
+            else if(input.Target is { } parameter)
             {
-                value = Converted(value, TypeOf(operand), Close(parameter), operand);
+                value = Converted(value, TypeOf(operand), facts.Values.Canonical(parameter), operand);
             }
 
             evaluated.Add(Snapshot(value));
@@ -260,19 +263,16 @@ internal sealed partial class BodyLowering
         return new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind, evaluated[0], evaluated[1], type);
     }
 
-    private Operation LowerShortCircuit(BinaryExpression binary)
+    private Operation LowerShortCircuit(BinaryExpression binary, ChoicePlan choice)
     {
         var result = Temporary(TypeOf(binary), binary);
         Emit(new Declare(binary, result, null));
-        var left = Value(binary.Left);
-        var conjunction = binary.OperatorKind == BinaryOperatorKind.LogicalAnd;
-        var decided = Scope(binary, () => Emit(new Store(binary, new LocalPlace(binary, result), new Constant(binary, !conjunction, result.Type))));
-        var undecided = Scope(binary.Right, () =>
-        {
-            var right = Value(binary.Right);
-            Emit(new Store(binary, new LocalPlace(binary, result), right));
-        });
-        Emit(new Branch(binary, left, conjunction ? undecided : decided, conjunction ? decided : undecided));
+        var left = Value(choice.Guard);
+        var place = new LocalPlace(binary, result);
+        var (positive, negative) = choice.Logical(
+            value => Scope(binary, () => Emit(new Store(binary, place, new Constant(binary, value, result.Type)))),
+            right => Scope(right, () => Emit(new Store(binary, place, Value(right)))));
+        Emit(new Branch(binary, left, positive, negative));
         return new Copy(binary, new LocalValue(binary, result));
     }
 
@@ -292,14 +292,11 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(interpolated);
         var evaluated = new List<Operand>();
-        foreach(var part in interpolated.Parts)
+        foreach(var part in facts.Content.Operands(interpolated))
         {
-            evaluated.Add(Snapshot(part switch
-            {
-                InterpolatedStringText text => new Constant(interpolated, text.Text, type, ConstantKind.SourceText),
-                InterpolatedStringHole hole => Text(Value(hole.Expression), hole.Expression, type),
-                _ => throw new UnsupportedConstructException("interpolation: unknown part"),
-            }));
+            evaluated.Add(Snapshot(part.Text is { } text ? new Constant(interpolated, text, type, ConstantKind.SourceText)
+                : part.Format ? Text(Value(part.Source), part.Source, type)
+                : throw new UnsupportedConstructException("interpolation: unknown part")));
         }
 
         Operand? joined = null;

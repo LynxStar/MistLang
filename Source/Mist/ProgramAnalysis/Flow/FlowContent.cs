@@ -70,6 +70,10 @@ internal sealed record MemberRun(object Site, RunKind Kind, object? Member, RunR
 
 internal sealed record StepContent(ImmutableArray<MemberRun> Runs)
 {
+    public ImmutableArray<OperandAction> Operands { get; init; } = [];
+
+    public GuardedValue? Choice { get; init; }
+
     public object? ProjectionPath { get; init; }
 
     public FlowPlace? Place { get; init; }
@@ -210,6 +214,11 @@ internal sealed partial class FlowContent
             Inputs = [.. run.Inputs.Select(Located)],
             Order = [.. Schedule(run)],
         })]));
+        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression })
+        {
+            result = result with { Operands = [.. Operands(expression, result)], Choice = Choice(expression) };
+        }
+
         return step.Kind switch
         {
             FlowStepKind.Run when node is WithBlockStatement scope => result with { Source = scope.Value, ContextKey = Close(scope.KeyType) },

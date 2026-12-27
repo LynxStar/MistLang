@@ -97,12 +97,7 @@ internal sealed partial class BodyLowering
         if(scrutinee is TupleLiteralExpression { UnionEntry: null } tuple && TypeClasses.Unaliased(TypeOf(tuple)) is ITupleType shape
             && shape.ElementTypes.Count == tuple.Elements.Count)
         {
-            var parts = new List<Operand>();
-            for(var i = 0; i < tuple.Elements.Count; i++)
-            {
-                parts.Add(Snapshot(Hold(Entering(tuple.Elements[i], shape.ElementTypes[i]))));
-            }
-
+            var parts = TupleInputs(tuple);
             return new Subject(null, parts, TypeParameterOccurrences.In(tuple.Type).Count > 0);
         }
 

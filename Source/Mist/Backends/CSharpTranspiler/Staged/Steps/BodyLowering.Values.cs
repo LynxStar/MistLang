@@ -105,28 +105,49 @@ internal sealed partial class BodyLowering
         };
     }
 
-    private Operation LowerTuple(TupleLiteralExpression tuple, ITupleType shape)
+    private List<Operand> TupleInputs(TupleLiteralExpression tuple)
     {
         var elements = new List<Operand>();
-        for(var i = 0; i < tuple.Elements.Count; i++)
+        foreach(var input in facts.Content.Operands(tuple))
         {
-            elements.Add(Snapshot(Hold(Entering(tuple.Elements[i], shape.ElementTypes[i]))));
+            elements.Add(Snapshot(Hold(Entering(input.Source, facts.Values.Canonical(input.Target!)))));
         }
 
-        return new Construct(tuple, shape, null, [.. elements.Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
+        return elements;
+    }
+
+    private Operation LowerTuple(TupleLiteralExpression tuple, ITupleType shape)
+    {
+        return new Construct(tuple, shape, null, [.. TupleInputs(tuple).Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
+    }
+
+    private Operation LowerAllocation(Expression site, IMistType type, IMistType element)
+    {
+        if(facts.Content.Operands(site) is [{ Source: var size }, { Allocate: true }])
+        {
+            return new AllocateArray(site, element, Value(size), type) { OnStack = site is StackallocExpression };
+        }
+
+        throw new InvalidOperationException("Missing allocation size.");
     }
 
     private Operation LowerArray(ArrayLiteralExpression array, IMistType type, IMistType element)
     {
-        var size = new Constant(array, array.Elements.Count, facts.Integer);
-        var result = Capture(new AllocateArray(array, element, size, type));
-        foreach(var (i, value) in facts.Content.Elements(array))
+        LocalValue? result = null;
+        foreach(var action in facts.Content.Operands(array))
         {
-            var place = new ElementPlace(array, result, new Constant(array, i, facts.Integer), element);
-            Emit(new Store(array, place, Hold(Entering(value, element))));
+            if(action.Allocate)
+            {
+                var size = new Constant(array, array.Elements.Count, facts.Integer);
+                result = Capture(new AllocateArray(array, element, size, type));
+                continue;
+            }
+
+            var place = new ElementPlace(array, result!, new Constant(array, action.Position!.Value, facts.Integer), element);
+            Emit(new Store(array, place, Hold(Entering(action.Source, facts.Values.Canonical(action.Target!)))));
         }
 
-        return new Copy(array, result);
+        return new Copy(array, result!);
     }
 
     private Operation InitializeSlots(Expression initial, Operation storage)

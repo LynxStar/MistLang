@@ -1,0 +1,33 @@
+using Standard;
+
+public class Sequence
+{
+    public int Length
+    {
+        get
+        {
+            Console.WriteLine("length");
+            return 1;
+        }
+    }
+
+    public int this[int index]
+    {
+        get
+        {
+            Console.WriteLine("index");
+            return index;
+        }
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var s = new Sequence();
+        Console.WriteLine(s is [..]);
+        Console.WriteLine(s is [_]);
+        Console.WriteLine(s is [0]);
+    }
+}

@@ -1,0 +1,23 @@
+using Standard;
+
+public class Program
+{
+    public static void Fill<params T>(params T values, ref int output)
+    {
+        output = T.Length;
+    }
+
+    public static void FromContext() with int label
+    {
+        Fill(ref label);
+        Console.WriteLine(label);
+    }
+
+    public static void Main(string[] args)
+    {
+        with(7)
+        {
+            FromContext();
+        }
+    }
+}

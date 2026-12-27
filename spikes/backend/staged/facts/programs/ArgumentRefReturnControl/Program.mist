@@ -1,0 +1,22 @@
+using Standard;
+
+public class Program
+{
+    public static ref int Pick(ref int value)
+    {
+        return ref value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var outer = 1;
+        ref int result = outer;
+        if (args.Length >= 0)
+        {
+            var inner = 9;
+            ref result = ref Pick(ref inner);
+        }
+
+        Console.WriteLine(result);
+    }
+}

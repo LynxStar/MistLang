@@ -330,51 +330,20 @@ internal sealed partial class BodyPaths
 
     private void Read(Operand? operand, char[] cells)
     {
-        switch(operand)
+        StepWalk.WalkParts(operand, (part, _) =>
         {
-            case LocalValue value:
-                Used(value.Local, cells);
-                break;
-
-            case LocalPlace place:
-                Used(place.Local, cells);
-                break;
-
-            case MemberPlace member:
-                Read(member.Holder, cells);
-                break;
-
-            case StaticPlace storage:
-                foreach(var key in storage.Keys)
-                {
-                    Read(key, cells);
-                }
-
-                break;
-
-            case ElementPlace element:
-                Read(element.Holder, cells);
-                Read(element.Index, cells);
-                break;
-
-            case PayloadPlace payload:
-                Read(payload.Optional, cells);
-                if(!presence.Any(test => Proves(test.Key, payload.Optional) && cells[slots[test.Key]] == (test.Value.Present ? Yes : No)))
-                {
-                    report(BodyRule.DefinedBeforeUse, "the value inside an optional is used as a place on a path where no test proved it is there");
-                }
-
-                break;
-
-            case ChosenPlace chosen:
-                Read(chosen.Choice, cells);
-                foreach(var candidate in chosen.Places)
-                {
-                    Read(candidate, cells);
-                }
-
-                break;
-        }
+            if(StepWalk.LocalOf(part) is { } local)
+            {
+                Used(local, cells);
+            }
+        }, part =>
+        {
+            if(part is PayloadPlace payload && !presence.Any(test =>
+                Proves(test.Key, payload.Optional) && cells[slots[test.Key]] == (test.Value.Present ? Yes : No)))
+            {
+                report(BodyRule.DefinedBeforeUse, "the value inside an optional is used as a place on a path where no test proved it is there");
+            }
+        });
     }
 
     private void Used(LoweredLocal local, char[] cells)

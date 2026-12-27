@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -27,7 +26,7 @@ internal sealed partial class BodyLowering
 
     private void CheckClosed(IMistType? type)
     {
-        if(type is not null && types.Add(type) && (TypeParameterOccurrences.In(type).Count > 0 || TypeClasses.Unaliased(type) is MemberType { TypeParametersList.Count: > 0 }))
+        if(type is not null && types.Add(type) && TypeClasses.IsOpen(type))
         {
             Refuse("type: stays open after the type arguments are applied");
         }
@@ -209,53 +208,29 @@ internal sealed partial class BodyLowering
 
     private void CheckClosed(Operand? operand)
     {
-        CheckClosed(operand?.Type);
-        switch(operand)
+        StepWalk.WalkParts(operand, (part, role) =>
         {
-            case Constant { Kind: ConstantKind.TypeObject, Value: IMistType referent }:
-                CheckClosed(referent);
-                break;
+            CheckClosed(part.Type);
+            switch(part)
+            {
+                case Constant { Kind: ConstantKind.TypeObject, Value: IMistType referent }:
+                    CheckClosed(referent);
+                    break;
 
-            case MemberPlace member:
-                if(member.Field is { } field)
-                {
+                case MemberPlace { Field: { } field }:
                     _ = fields.Add(field);
-                }
+                    break;
 
-                CheckClosed(member.Holder);
-                break;
-
-            case StaticPlace held:
-                if(held.Field is { } storage)
-                {
+                case StaticPlace { Field: { } storage }:
                     _ = fields.Add(storage);
-                }
-
-                foreach(var key in held.Keys)
-                {
-                    CheckClosed(key);
-                }
-
-                CheckClosed(held.Holder);
-                break;
-
-            case PayloadPlace payload:
-                CheckClosed(payload.Optional);
-                break;
-
-            case ElementPlace element:
-                CheckClosed(element.Holder);
-                CheckClosed(element.Index);
-                break;
-
-            case ChosenPlace chosen:
-                CheckClosed(chosen.Choice);
-                foreach(var place in chosen.Places)
-                {
-                    CheckClosed(place);
-                }
-
-                break;
-        }
+                    break;
+            }
+        }, part =>
+        {
+            if(part is StaticPlace storage)
+            {
+                CheckClosed(storage.Holder);
+            }
+        });
     }
 }

@@ -44,6 +44,11 @@ internal static partial class TypeClasses
         return type;
     }
 
+    public static bool IsOpen(IMistType type)
+    {
+        return TypeParameterOccurrences.In(type).Count > 0 || Unaliased(type) is MemberType { TypeParametersList.Count: > 0 };
+    }
+
     public static bool IsPrimitive(IMistType type)
     {
         return Unaliased(type) is MemberType { TypeParametersList.Count: 0 } member && Primitives.Contains(member.FullyQualifiedName);

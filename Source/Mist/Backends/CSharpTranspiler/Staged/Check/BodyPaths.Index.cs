@@ -35,17 +35,17 @@ internal sealed partial class BodyPaths
 
     private readonly Dictionary<object, LoweredLocal> flags = new(ReferenceEqualityComparer.Instance);
 
-    private readonly Dictionary<LoweredLocal, (bool Present, LoweredLocal Subject)> presence = [];
+    private readonly OrderedDictionary<LoweredLocal, (bool Present, LoweredLocal Subject)> presence = [];
 
     private readonly Dictionary<LoweredLocal, LoweredLocal> copies = [];
 
-    private readonly Dictionary<object, Duty> held = new(ReferenceEqualityComparer.Instance);
+    private readonly OrderedDictionary<object, Duty> held = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<LoweredLocal, Duty> own = [];
 
     private readonly Dictionary<LoweredLocal, Place> sources = [];
 
-    private readonly HashSet<LoweredLocal> yielded = [];
+    private readonly ReachOrder<LoweredLocal> yielded = new();
 
     private readonly List<LoweredFunction> functions = [];
 
@@ -213,51 +213,22 @@ internal sealed partial class BodyPaths
 
     private void Mention(Operand? operand, LoweredStatement step, HashSet<LoweredLocal>? loopReads)
     {
-        switch(operand)
+        StepWalk.WalkParts(operand, (part, _) =>
         {
-            case LocalValue value:
-                Mention(value.Local, step, loopReads);
-                break;
-
-            case LocalPlace place:
-                Mention(place.Local, step, loopReads);
-                break;
-
-            case MemberPlace member:
-                Mention(member.Holder, step, loopReads);
-                break;
-
-            case StaticPlace storage:
-                foreach(var key in storage.Keys)
-                {
-                    Mention(key, step, loopReads);
-                }
-
-                break;
-
-            case ElementPlace element:
-                Mention(element.Holder, step, loopReads);
-                Mention(element.Index, step, loopReads);
-                break;
-
-            case PayloadPlace payload:
-                Mention(payload.Optional, step, loopReads);
+            if(StepWalk.LocalOf(part) is { } local)
+            {
+                Mention(local, step, loopReads);
+            }
+        }, part =>
+        {
+            if(part is PayloadPlace payload)
+            {
                 foreach(var proof in presence.Keys.Where(test => Proves(test, payload.Optional)))
                 {
                     Mention(proof, step, loopReads);
                 }
-
-                break;
-
-            case ChosenPlace chosen:
-                Mention(chosen.Choice, step, loopReads);
-                foreach(var candidate in chosen.Places)
-                {
-                    Mention(candidate, step, loopReads);
-                }
-
-                break;
-        }
+            }
+        });
     }
 
     private bool Proves(LoweredLocal test, Place optional)
@@ -378,7 +349,7 @@ internal sealed partial class BodyPaths
             return ReferenceEquals(key, body.Self) && duties.OfReceiver() is { IsOwed: true } owned ? ExpectedHold(owned.IsGuarded, receiver) : null;
         }
 
-        if(key is LoweredLocal yield && yielded.Contains(yield))
+        if(key is LoweredLocal yield && yielded.Items.Contains(yield))
         {
             return new Expected(null, null, false);
         }
@@ -426,7 +397,7 @@ internal sealed partial class BodyPaths
 
     private void Omissions()
     {
-        foreach(var local in yielded.Where(local => !held.ContainsKey(local)))
+        foreach(var local in yielded.Items.Where(local => !held.ContainsKey(local)))
         {
             report(BodyRule.ReleasedExactlyOnce, $"{local.Name} is never released");
         }

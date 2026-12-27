@@ -91,12 +91,7 @@ internal static class StepWalk
 
     public static IEnumerable<LoweredLocal> Locals(LoweredStatement statement)
     {
-        var read = Operands(statement).Select(operand => operand switch
-        {
-            LocalValue value => value.Local,
-            LocalPlace place => place.Local,
-            _ => null,
-        }).OfType<LoweredLocal>();
+        var read = Operands(statement).Select(LocalOf).OfType<LoweredLocal>();
         return FunctionOf(OperationOf(statement)) is { } function ? read.Concat(function.Captures) : read;
     }
 
@@ -123,17 +118,71 @@ internal static class StepWalk
         };
     }
 
-    private static IEnumerable<Operand> Parts(Operand operand)
+    public static LoweredLocal? LocalOf(Operand operand)
     {
-        var inner = operand switch
+        return operand switch
         {
-            MemberPlace member => Parts(member.Holder),
-            PayloadPlace payload => Parts(payload.Optional),
-            StaticPlace storage => storage.Keys.SelectMany(Parts),
-            ElementPlace element => Parts(element.Holder).Concat(Parts(element.Index)),
-            ChosenPlace chosen => Parts(chosen.Choice).Concat(chosen.Places.SelectMany(Parts)),
-            _ => [],
+            LocalValue value => value.Local,
+            LocalPlace place => place.Local,
+            _ => null,
         };
-        return inner.Prepend(operand);
+    }
+
+    public static IEnumerable<Operand> Parts(Operand operand)
+    {
+        var parts = new List<Operand>();
+        WalkParts(operand, (part, _) => parts.Add(part));
+        return parts;
+    }
+
+    internal enum Part
+    {
+        Root,
+        Holder,
+        Value,
+    }
+
+    public static void WalkParts(Operand? operand, Action<Operand, Part> visit, Action<Operand>? leave = null, Part role = Part.Root)
+    {
+        if(operand is null)
+        {
+            return;
+        }
+
+        visit(operand, role);
+        switch(operand)
+        {
+            case MemberPlace member:
+                WalkParts(member.Holder, visit, leave, Part.Holder);
+                break;
+
+            case PayloadPlace payload:
+                WalkParts(payload.Optional, visit, leave, Part.Holder);
+                break;
+
+            case StaticPlace storage:
+                foreach(var key in storage.Keys)
+                {
+                    WalkParts(key, visit, leave, Part.Value);
+                }
+
+                break;
+
+            case ElementPlace element:
+                WalkParts(element.Holder, visit, leave, Part.Value);
+                WalkParts(element.Index, visit, leave, Part.Value);
+                break;
+
+            case ChosenPlace chosen:
+                WalkParts(chosen.Choice, visit, leave, Part.Value);
+                foreach(var place in chosen.Places)
+                {
+                    WalkParts(place, visit, leave, Part.Holder);
+                }
+
+                break;
+        }
+
+        leave?.Invoke(operand);
     }
 }

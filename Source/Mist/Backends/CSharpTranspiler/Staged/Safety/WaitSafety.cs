@@ -155,12 +155,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         var seen = new HashSet<LoweredLocal>();
         foreach(var operand in after)
         {
-            var local = operand switch
-            {
-                LocalValue value => value.Local,
-                LocalPlace place => place.Local,
-                _ => null,
-            };
+            var local = StepWalk.LocalOf(operand);
             if(local is not null && scope.Contains(local) && seen.Add(local))
             {
                 survivors.Add(new Survivor(operand, Keep(local)));
@@ -186,16 +181,6 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
 
     private static IEnumerable<LoweredLocal> Parts(Operand operand)
     {
-        return operand switch
-        {
-            LocalValue value => [value.Local],
-            LocalPlace place => [place.Local],
-            MemberPlace member => Parts(member.Holder),
-            PayloadPlace payload => Parts(payload.Optional),
-            StaticPlace storage => storage.Keys.SelectMany(Parts),
-            ElementPlace element => Parts(element.Holder).Concat(Parts(element.Index)),
-            ChosenPlace chosen => Parts(chosen.Choice).Concat(chosen.Places.SelectMany(Parts)),
-            _ => [],
-        };
+        return StepWalk.Parts(operand).Select(StepWalk.LocalOf).OfType<LoweredLocal>();
     }
 }

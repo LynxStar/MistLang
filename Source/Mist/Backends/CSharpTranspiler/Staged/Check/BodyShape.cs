@@ -1,10 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Check;
@@ -275,6 +273,22 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
     private void Operand(Operand operand, Use use, string site)
     {
+        StepWalk.WalkParts(operand, (part, role) => CheckPart(part, role switch
+        {
+            StepWalk.Part.Holder => Use.Holder,
+            StepWalk.Part.Value => Use.Value,
+            _ => use,
+        }, site), part =>
+        {
+            if(part is StaticPlace storage)
+            {
+                Closed(storage.Holder, $"a static place in {site}");
+            }
+        });
+    }
+
+    private void CheckPart(Operand operand, Use use, string site)
+    {
         Closed(operand.Type, $"an operand in {site}");
         if(operand is Constant { Kind: ConstantKind.TypeObject, Value: IMistType referent })
         {
@@ -297,12 +311,6 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
             case StaticPlace held:
                 Read(held, use, site);
                 Storage(held.Member, held.Storage, site);
-                foreach(var key in held.Keys)
-                {
-                    Operand(key, Use.Value, site);
-                }
-
-                Closed(held.Holder, $"a static place in {site}");
                 break;
 
             case MemberPlace member:
@@ -313,28 +321,10 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
                     report(BodyRule.SettledOperands, $"{site} reaches a member through a place that holds a reference; a Read must bind that holder first");
                 }
 
-                Operand(member.Holder, Use.Holder, site);
                 break;
 
-            case ElementPlace element:
-                Read(element, use, site);
-                Operand(element.Holder, Use.Value, site);
-                Operand(element.Index, Use.Value, site);
-                break;
-
-            case PayloadPlace payload:
-                Read(payload, use, site);
-                Operand(payload.Optional, Use.Holder, site);
-                break;
-
-            case ChosenPlace chosen:
-                Read(chosen, use, site);
-                Operand(chosen.Choice, Use.Value, site);
-                foreach(var candidate in chosen.Places)
-                {
-                    Operand(candidate, Use.Holder, site);
-                }
-
+            case ElementPlace or PayloadPlace or ChosenPlace:
+                Read((Place)operand, use, site);
                 break;
 
             default:
@@ -385,7 +375,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
     private void Closed(IMistType? type, string site)
     {
-        if(type is not null && (TypeParameterOccurrences.In(type).Count > 0 || TypeClasses.Unaliased(type) is MemberType { TypeParametersList.Count: > 0 }))
+        if(type is not null && TypeClasses.IsOpen(type))
         {
             report(BodyRule.NoOpenType, $"{site} mentions the open type {type.Name}");
         }

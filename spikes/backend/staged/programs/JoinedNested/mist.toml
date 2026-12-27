@@ -1,0 +1,4 @@
+name = "JoinedNested"
+
+[global_usings]
+namespaces = ["Standard"]

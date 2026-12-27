@@ -46,7 +46,7 @@ internal sealed partial class TreeBuilder
         var owner = (CsNamed)representation.Types[type.Type];
         var definition = type.Enumeration!;
         var payload = representation.Types[definition.Payload];
-        var access = enumeration.Modifiers.Accessibility;
+        var access = TypeAccess(enumeration, enumeration.Modifiers.Accessibility);
         var origin = FacadeTypeSelection.OriginOf(enumeration.Assembly);
         if(layout.Kind == CsKind.Enum)
         {

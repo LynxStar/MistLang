@@ -129,7 +129,7 @@ internal sealed record CsReference(CsExpression Value, ArgumentPassing Passing) 
 
 internal sealed record CsUnary(CsUnaryKind Kind, CsExpression Value) : CsExpression;
 
-internal sealed record CsBinary(CsBinaryKind Kind, CsExpression Left, CsExpression Right) : CsExpression;
+internal sealed record CsBinary(CsBinaryKind Kind, CsExpression Left, CsExpression Right, bool Wrap = false) : CsExpression;
 
 internal enum CsUnaryKind
 {

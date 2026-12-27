@@ -60,10 +60,15 @@ internal sealed partial class TreeBuilder(Representation representation)
             methods = methods.Append(WrapperConstructor(owner, backing, fields.Single().Type));
         }
 
-        var access = declared.DeclaringType is null || modifiers.Accessibility == Accessibility.Public ? modifiers.Accessibility : Accessibility.Internal;
+        var access = TypeAccess(declared, modifiers.Accessibility);
         var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
             layout.Contracts, [.. fields], [.. methods]);
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
+    }
+
+    private static Accessibility TypeAccess(DeclaredType declared, Accessibility access)
+    {
+        return declared.DeclaringType is null || access == Accessibility.Public ? access : Accessibility.Internal;
     }
 
     private Accessibility FieldAccess(Field field)
@@ -219,7 +224,9 @@ internal sealed partial class TreeBuilder(Representation representation)
             return operation.Kind == BinaryOperatorKind.NotEqual ? new CsUnary(CsUnaryKind.Not, equal) : equal;
         }
 
-        var expression = new CsBinary(Operator(operation.Kind), Value(operation.Left), Value(operation.Right));
+        var wrap = TypeClasses.IsInteger(operation.Type)
+            && operation.Kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply;
+        var expression = new CsBinary(Operator(operation.Kind), Value(operation.Left), Value(operation.Right), wrap);
         var result = representation.Types[operation.Type];
         return result is CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" }
             ? new CsCast(result, expression) : expression;

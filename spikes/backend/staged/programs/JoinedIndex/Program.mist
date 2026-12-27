@@ -1,0 +1,36 @@
+public class Table
+{
+    private int[] cells;
+
+    public Table(int[] data) { cells = data; }
+
+    public int this[int key]
+    {
+        get
+        {
+            if (key >= 0 && key < cells.Length) { return cells[key]; }
+            return -1;
+        }
+        set
+        {
+            if (key >= 0 && key < cells.Length) { cells[key] = value; }
+        }
+    }
+}
+
+public class Scores : Table
+{
+    public Scores(int[] data) : base(data) { }
+    public int Total { get { return this[0] + this[1]; } }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var scores = new Scores([3, 7]);
+        Table table = scores;
+        scores[1] += 5;
+        Console.WriteLine($"{table[1]} {scores.Total}");
+    }
+}

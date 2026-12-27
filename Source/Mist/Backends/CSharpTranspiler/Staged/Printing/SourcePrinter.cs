@@ -258,7 +258,7 @@ internal sealed class SourcePrinter
             CsReference reference => Prefix(reference.Passing) + Expression(reference.Value),
             CsUnary { Kind: CsUnaryKind.Complement } unary => $"(~{Expression(unary.Value)})",
             CsUnary unary => $"({(unary.Kind == CsUnaryKind.Not ? "!" : "-")}{Expression(unary.Value)})",
-            CsBinary binary => $"({Expression(binary.Left)} {Operator(binary.Kind)} {Expression(binary.Right)})",
+            CsBinary binary => $"{(binary.Wrap ? "unchecked" : "")}({Expression(binary.Left)} {Operator(binary.Kind)} {Expression(binary.Right)})",
             _ => throw new UnsupportedConstructException(expression.GetType().Name),
         };
     }

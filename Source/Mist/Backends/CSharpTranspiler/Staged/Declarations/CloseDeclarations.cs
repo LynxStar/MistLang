@@ -346,7 +346,7 @@ internal sealed class CloseDeclarations(
 
     private void ReachEnum(EnumType type)
     {
-        if(type.DeclaringType is not null || type.TypeParametersList.Count != 0)
+        if(TypeClasses.Enclosing(type) || type.TypeParametersList.Count != 0)
         {
             throw new UnsupportedConstructException($"nested or generic enum {type.Name}");
         }

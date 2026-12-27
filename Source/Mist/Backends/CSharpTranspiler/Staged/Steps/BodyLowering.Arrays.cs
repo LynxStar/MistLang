@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -81,13 +82,13 @@ internal sealed partial class BodyLowering
             throw new InvalidOperationException("Missing allocation action.");
         }
 
-        if(slots.Count == 0)
+        if(slots.Count == 0 && EnumFacts.Default(element) is null)
         {
             return allocation;
         }
 
-        if(TypeClasses.Declaration(element) is not StructType shape || shape.DefaultBlock is not null
-            || shape.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null))
+        if(slots.Count > 0 && (TypeClasses.Declaration(element) is not StructType shape || shape.DefaultBlock is not null
+            || shape.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null)))
         {
             throw new UnsupportedConstructException("dependent stamp with an explicit initializer");
         }
@@ -99,7 +100,7 @@ internal sealed partial class BodyLowering
         }
 
         var result = Capture(allocation);
-        var stamp = Capture(new StorageDefault(site, element));
+        var stamp = Capture(StorageInitial(site, element));
         foreach(var (field, value) in slots)
         {
             Emit(new Store(site, new MemberPlace(site, new LocalPlace(site, stamp.Local), field.Declaration, field.Type), value));

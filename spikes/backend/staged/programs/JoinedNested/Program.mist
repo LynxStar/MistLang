@@ -1,0 +1,19 @@
+public class Board
+{
+    public enum State { Off, default Ready, Busy }
+
+    public class Cell
+    {
+        public State Mode { get; set; }
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var cells = [new Board.Cell(), new Board.Cell()];
+        cells[1].Mode = Board.State.Busy;
+        Console.WriteLine($"{cells[0].Mode} {cells[1].Mode}");
+    }
+}

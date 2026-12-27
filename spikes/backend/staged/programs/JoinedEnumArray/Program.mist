@@ -1,0 +1,15 @@
+public enum Signal { Stop, default Wait, Go }
+
+public class Program
+{
+    public static void Main()
+    {
+        var signals = new Signal[3];
+        signals[0] = Signal.Go;
+        signals[^1] = Signal.Stop;
+        foreach (var signal in signals)
+        {
+            Console.WriteLine(signal);
+        }
+    }
+}

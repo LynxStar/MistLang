@@ -183,7 +183,7 @@ internal static partial class TypeClasses
         };
     }
 
-    private static bool Enclosing(MemberType member)
+    public static bool Enclosing(DeclaredType member)
     {
         for(var outer = member.DeclaringType; outer is not null; outer = outer.DeclaringType)
         {

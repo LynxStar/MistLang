@@ -1,0 +1,4 @@
+name = "JoinedEnumArray"
+
+[global_usings]
+namespaces = ["Standard"]

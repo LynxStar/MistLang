@@ -320,7 +320,7 @@ internal sealed class CloseDeclarations(
             var slots = census is null
                 ? contract.MethodsList.Select(MethodKey.Plain).Concat(MemberTable.Getters(type, contract.PropertiesList, null))
                 : CensusRoots.Slots(type, contract, census);
-            return new MemberTable(type, null, [], [.. slots], [.. MemberTable.ContractsOf(contract, census)], []);
+            return new MemberTable(type, null, [], [.. slots], [.. InheritedMembers.ContractsOf(contract, census)], []);
         }
 
         if(declaration is not ConcreteType concrete)
@@ -334,12 +334,12 @@ internal sealed class CloseDeclarations(
             var ancestor = TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null);
             Reach(ancestor);
             parent = declarations.GetValueOrDefault(ancestor)?.Table ?? throw new UnsupportedConstructException($"base {ancestor.Name}");
-            if(parent.Fields.Any(field => !field.Declaration.Modifiers.IsStatic && field.Initializer is not null))
+            if(parent.Fields.Any(field => InheritedMembers.Inherited(field) && field.Initializer is not null))
             {
                 throw new UnsupportedConstructException($"inherited field initializer on {ancestor.Name}");
             }
         }
 
-        return MemberTable.Create(type, concrete, parent, ProgramFacts.Answers(type, concrete, parent, census), census, values);
+        return MemberTable.Create(type, concrete, parent, ProgramFacts.Answers(type, parent, census), census, values);
     }
 }

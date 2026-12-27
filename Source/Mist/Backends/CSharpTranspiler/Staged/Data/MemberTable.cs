@@ -34,30 +34,8 @@ internal sealed record MemberTable(
         var bindings = ProgramFacts.Bindings(parent, owner, answers);
         var indexers = declaration.IndexersList.Where(MemberBody.Supports).Select(indexer => MemberBody.Index(indexer, owner));
         var methods = inherited.Concat(own).Concat(getters).Concat(indexers).Concat(bindings.Select(binding => binding.Target)).Distinct();
-        return new MemberTable(owner, parent, [.. parent?.Fields.Where(field => !field.Declaration.Modifiers.IsStatic) ?? [], .. fields, .. ValueClosings.Fields(owner)],
-            [.. methods], [.. (parent?.Contracts ?? []).Concat(ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
-    }
-
-    public static IEnumerable<IMistType> ContractsOf(MemberType declaration, StagedCensus? census = null)
-    {
-        var concrete = declaration as ConcreteType;
-        foreach(var contract in declaration.BaseAbstractTypes.Where(type => type != concrete?.DerivedCloneConformance)
-            .Concat(concrete?.ConformancesList.Select(mapping => mapping.AbstractType) ?? []))
-        {
-            if(contract is not AbstractType { IsSupplied: false } supported || !supported.Assembly.HasMistSource)
-            {
-                var reason = $"abstract conformance {contract.Name}";
-                if(census is null)
-                {
-                    throw new UnsupportedConstructException(reason);
-                }
-
-                census.Refuse(declaration.FullyQualifiedName, "", StagedCensus.Origin(declaration), reason);
-                continue;
-            }
-
-            yield return supported;
-        }
+        return new MemberTable(owner, parent, [.. parent?.Fields.Where(InheritedMembers.Inherited) ?? [], .. fields, .. ValueClosings.Fields(owner)],
+            [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
 
     public static IEnumerable<MethodKey> Getters(IMistType owner, IEnumerable<Property> properties, StagedCensus? census)

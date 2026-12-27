@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -34,7 +35,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
         var conversions = ImmutableArray.CreateBuilder<BaseConversion>();
         for(var ancestor = type.Table.Base; ancestor is not null; ancestor = ancestor.Base)
         {
-            var fields = ancestor.Fields.Where(field => !field.Declaration.Modifiers.IsStatic).ToArray();
+            var fields = ancestor.Fields.Where(InheritedMembers.Inherited).ToArray();
             if(fields.Any(field => field.Declaration.Modifiers is { IsReadonly: true } or { Accessibility: Accessibility.Private })
                 || ancestor.Methods.Any(key => key.Declaration is MemberBody { Origin: Property { Getter.IsAuto: true } }))
             {

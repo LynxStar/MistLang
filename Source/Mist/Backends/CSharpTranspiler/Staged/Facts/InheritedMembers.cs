@@ -1,0 +1,101 @@
+using System.Collections.Immutable;
+using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
+
+internal static class InheritedMembers
+{
+    public static bool Inherited(ClosedField field)
+    {
+        return MemberInheritance.Inherited(field.Declaration);
+    }
+
+    public static IEnumerable<AbstractType> ContractsOf(MemberType declaration, StagedCensus? census)
+    {
+        foreach(var contract in MemberInheritance.Contracts(declaration))
+        {
+            if(contract is AbstractType { IsSupplied: false } supported && supported.Assembly.HasMistSource)
+            {
+                yield return supported;
+                continue;
+            }
+
+            var reason = $"abstract conformance {contract.Name}";
+            if(census is null)
+            {
+                throw new UnsupportedConstructException(reason);
+            }
+
+            census.Refuse(declaration.FullyQualifiedName, "", StagedCensus.Origin(declaration), reason);
+        }
+    }
+
+    public static IEnumerable<MethodKey> InheritedMethods(MemberTable? parent, IMistType owner)
+    {
+        return parent?.Methods.Where(key => MemberInheritance.Inherited(key.Declaration))
+            .Select(key => key with { Owner = owner }) ?? [];
+    }
+
+    public static ImmutableArray<SlotBinding> Bindings(MemberTable? parent, IMistType owner, IEnumerable<SlotBinding> answers)
+    {
+        var inherited = (parent?.Bindings ?? []).Select(binding => binding with { Target = binding.Target with { Owner = owner } });
+        return [.. MemberInheritance.Preferred(answers, inherited, binding => Origin(binding.Slot))];
+    }
+
+    public static IEnumerable<SlotBinding> Answers(IMistType owner, MemberTable? parent, StagedCensus? census)
+    {
+        var inherited = (parent?.Contracts ?? []).Cast<AbstractType>();
+        foreach(var (slot, target) in MemberInheritance.Answers(owner, inherited, type => ContractsOf(type, census)))
+        {
+            if(slot is Property property && target is Property getter)
+            {
+                if(MemberTable.Getter(property.DeclaringType!, property, census) is { } source && MemberTable.Getter(owner, getter, census) is { } destination)
+                {
+                    yield return new SlotBinding(source, destination);
+                }
+            }
+            else if(target is Method method)
+            {
+                yield return new SlotBinding(MethodKey.Plain((Method)slot), new MethodKey(method, owner, []));
+            }
+            else
+            {
+                var name = ((Method)slot).Name;
+                var reason = $"unfilled slot {name}";
+                if(census is null)
+                {
+                    throw new UnsupportedConstructException(reason);
+                }
+
+                census.Refuse(owner.FullyQualifiedName, name, StagedCensus.Origin(owner), reason);
+            }
+        }
+    }
+
+    public static MemberTable Writer(MemberTable table, Method method)
+    {
+        if(table.Base is null)
+        {
+            return table;
+        }
+
+        var ancestors = new List<MemberTable>();
+        for(var parent = table.Base; parent is not null; parent = parent.Base)
+        {
+            ancestors.Add(parent);
+        }
+
+        var writer = MemberInheritance.Writer(table.Owner, method.DeclaringType, method is MemberBody body ? body.Origin : method,
+            ancestors.Select(parent => (parent.Owner, parent.Bindings.Select(binding => Origin(binding.Target)))));
+        return writer == table.Owner ? table : ancestors.First(parent => parent.Owner == writer);
+    }
+
+    private static object Origin(MethodKey key)
+    {
+        return key.Declaration is MemberBody body ? body.Origin : key.Declaration;
+    }
+}

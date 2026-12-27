@@ -97,22 +97,22 @@ internal sealed class ProgramFacts(Model model)
 
     public static IEnumerable<MethodKey> InheritedMethods(MemberTable? parent, IMistType owner)
     {
-        return Dispatch.InheritedMethods(parent, owner);
+        return InheritedMembers.InheritedMethods(parent, owner);
     }
 
     public static ImmutableArray<SlotBinding> Bindings(MemberTable? parent, IMistType owner, IEnumerable<SlotBinding> answers)
     {
-        return Dispatch.Bindings(parent, owner, answers);
+        return InheritedMembers.Bindings(parent, owner, answers);
     }
 
-    public static IEnumerable<SlotBinding> Answers(IMistType owner, ConcreteType declaration, MemberTable? parent, StagedCensus? census)
+    public static IEnumerable<SlotBinding> Answers(IMistType owner, MemberTable? parent, StagedCensus? census)
     {
-        return Dispatch.Answers(owner, declaration, parent, census);
+        return InheritedMembers.Answers(owner, parent, census);
     }
 
     public static MemberTable? Writer(MemberTable? table, Method method)
     {
-        return table is null ? null : Dispatch.Writer(table, method);
+        return table is null ? null : InheritedMembers.Writer(table, method);
     }
 
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)

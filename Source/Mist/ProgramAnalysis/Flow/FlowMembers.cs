@@ -78,6 +78,11 @@ internal sealed partial class FlowContent
         };
     }
 
+    private IEnumerable<MemberRun> ExchangeAccess(Expression slot, Expression? value = null)
+    {
+        return PlaceOf(slot).Access == Acquisition.Backing ? [] : Access(slot, value, saved: value is not null);
+    }
+
     private IEnumerable<MemberRun> Access(Expression target, Expression? value = null, bool saved = false)
     {
         if(target is TupleLiteralExpression tuple)
@@ -98,7 +103,7 @@ internal sealed partial class FlowContent
             ExtensionPropertyAccessExpression extension => (extension.Property, extension.Receiver),
             _ => (null, null),
         };
-        if(property is null || property.StorageSource is not null || property.ProjectedParameter is not null || (Stored(property) && !property.Modifiers.IsRef))
+        if(property is null || property.StorageSource is not null || property.ProjectedParameter is not null)
         {
             return [];
         }

@@ -266,9 +266,9 @@ internal sealed partial class FlowContent
             ImplicitConversionExpression conversion => Conversion(conversion),
             AssignmentExpression assignment => Access(assignment.Target, assignment.Value, assignment.IsCoalescing),
             CompoundAssignmentExpression compound => Compound(compound),
-            ReplaceExpression replace => Access(replace.Slot).Concat(Access(replace.Slot, replace.Value, true)),
-            SwapExpression swap => Access(swap.Left).Concat(Access(swap.Right))
-                    .Concat(Access(swap.Left, swap.Right, true)).Concat(Access(swap.Right, swap.Left, true)),
+            ReplaceExpression replace => ExchangeAccess(replace.Slot).Concat(ExchangeAccess(replace.Slot, replace.Value)),
+            SwapExpression swap => ExchangeAccess(swap.Left).Concat(ExchangeAccess(swap.Right))
+                    .Concat(ExchangeAccess(swap.Left, swap.Right)).Concat(ExchangeAccess(swap.Right, swap.Left)),
             CloneExpression clone => Copies(clone),
             BinaryExpression or InterpolatedStringExpression or InterpolatedStringHole => Callbacks(node),
             MemberAccessExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => Access((Expression)node),

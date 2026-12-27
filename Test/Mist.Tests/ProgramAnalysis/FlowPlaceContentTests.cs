@@ -71,6 +71,7 @@ public sealed class FlowPlaceContentTests
         Assert.Equal(WriteKind.Replace, write.Kind);
         Assert.True(write.UsesBacking);
         Assert.Empty(content.Of(replace).Runs);
+        Assert.Equal(RunKind.Get, Assert.Single(content.Of(target).Runs).Kind);
         Assert.Equal(WriteResult.Old, write.Result);
         Assert.Same(target, write.OldRead);
         Assert.Same(receiver, write.Destination.Root.Identity);

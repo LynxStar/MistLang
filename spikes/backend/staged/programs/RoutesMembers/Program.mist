@@ -1,0 +1,20 @@
+using Standard;
+
+namespace RoutesMembers;
+
+public class Dispatch<T>
+{
+    public int Pick(T? item) { return 1; }
+    public int Pick(int? item) { return 2; }
+    public int Invoke(T? item) { return this.Pick(item); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var receiver = new Dispatch<int>();
+        int? value = 8;
+        Console.WriteLine($"{receiver.Invoke(value)} {receiver.Pick(value)}");
+    }
+}

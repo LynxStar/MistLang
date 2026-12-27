@@ -118,7 +118,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Property = layout.Automatic.GetValueOrDefault(field.Declaration.Name),
         });
         var owner = (CsNamed)representation.Types[type.Type];
-        var methods = type.Members.Select(member => (member.Signature.Key, Method: MethodOf(member, type.Overrides)))
+        var methods = type.Members.Where(member => member.Signature.Key.Declaration is not Constructor { Modifiers.IsStatic: true })
+            .Select(member => (member.Signature.Key, Method: MethodOf(member, type.Overrides)))
             .Concat(type.Signatures.Select(item => (item.Signature.Key, Method: SignatureOf(item))))
             .OrderBy(item => item.Key.DeclarationOrder).Select(item => item.Method)
             .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
@@ -343,7 +344,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Test { Kind: TestKind.Holds or TestKind.IsType, Tested: { } held } test =>
                 new CsIs(Boxed(test.Value), representation.Types[held]),
             Test { Kind: TestKind.Entry, Tested: { } entry } test =>
-                new CsBinary(CsBinaryKind.Equal, Tag(test.Value), TagOf(entry)),
+                new CsBinary(CsBinaryKind.Equal, Tag(test.Value), TagOf(test.Entry ?? entry)),
             Conversion { Kind: ConvertKind.PackNumber or ConvertKind.UnpackNumber } packet => PackedCast(packet),
             Conversion { Kind: ConvertKind.EnumValue } payload => EnumPayload(payload),
             Conversion { Kind: ConvertKind.EnumBits } bits => EnumBits(bits),
@@ -363,7 +364,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),
             Conversion { Kind: ConvertKind.AsSpan } view =>
                 new CsCall(new CsMember(new CsTypeName(new CsNamed("System", "MemoryExtensions")), "AsSpan"), [Value(view.Value)]),
-            Conversion { Kind: ConvertKind.Retype } alias => Value(alias.Value),
+            Conversion { Kind: ConvertKind.Retype } alias => Retype(alias.Value, alias.Type),
             Conversion { Kind: ConvertKind.Upcast } cast when representation.Types[cast.Type] == ObjectType => Boxed(cast.Value),
             Conversion { Kind: ConvertKind.Widen or ConvertKind.Number or ConvertKind.Upcast } cast =>
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
@@ -507,6 +508,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             PayloadPlace payload => Optional(payload.Optional).Address(Value(payload.Optional)),
             MemberPlace { Member: LentPart part, Holder: LocalPlace source } => new CsVariable(Local(source.Local).Loans[part.Index]),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
+            StaticPlace { Initializing: true } initial => new CsMember(new CsThis(), $"value_{initial.Property?.Name ?? initial.Field!.Name}"),
             StaticPlace { Keys.Count: > 0, Holder: { } holder } keyed =>
                 Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),
             StaticPlace { Member: ContextCell cell } place => ContextValue(cell, place),

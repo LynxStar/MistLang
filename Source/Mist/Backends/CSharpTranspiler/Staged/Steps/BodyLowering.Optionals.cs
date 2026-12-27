@@ -65,13 +65,14 @@ internal sealed partial class BodyLowering
             return (Answer(typed, true), null);
         }
 
-        if(match.Opens is not { } payload)
+        if(match.Opens is not { } openedType)
         {
             var written = Close(typed.Constituent ?? typed.NarrowedType);
             throw new UnsupportedConstructException($"pattern: type test through a union for {Describe(written)}, which is no constituent of it");
         }
 
-        var holds = match.Test == SubjectTest.Present ? Asked(typed, TestKind.IsPresent, subject) : RuntimeTest(frame, typed, subject, payload);
+        var payload = facts.Values.Canonical(openedType);
+        var holds = match.Test == SubjectTest.Present ? Asked(typed, TestKind.IsPresent, subject) : RuntimeTest(frame, typed, subject, openedType);
         if(OptionalUnionIsUnit(payload))
         {
             if(match.Local is { IsDiscard: false })

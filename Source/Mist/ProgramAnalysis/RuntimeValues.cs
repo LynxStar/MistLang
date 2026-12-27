@@ -27,7 +27,7 @@ internal static class RuntimeValues
         foreach(var group in contracts.GroupBy(pair => (AbstractType)pair.Contract.Definition))
         {
             var slots = group.Key.TypeParametersList.Where(slot => slot.IsDependent && !slot.IsPack).ToArray();
-            if(slots.Length > 0 && group.All(pair => pair.Owner is ClassType && slots.All(slot =>
+            if(slots.Length > 0 && group.All(pair => slots.All(slot =>
                 pair.Contract.TypeArguments.ElementAtOrDefault(slot.Ordinal) is TypeParameter { IsDependent: true })))
             {
                 yield return group.Key;
@@ -35,12 +35,55 @@ internal static class RuntimeValues
         }
     }
 
+    public static LiftedType? FixedArgument(CapturedValue captured, Func<ConstructedType, ConstructedType?> resolve)
+    {
+        if(captured.Capture.Initializer is MemberAccessExpression { Receiver.Type: ConstructedType { Definition: AbstractType } receiver }
+            && Flow.FlowContent.CarrierSlot(captured.Capture) is { } slot && resolve(receiver) is { } exact)
+        {
+            return exact.TypeArguments[slot.Ordinal] as LiftedType;
+        }
+
+        return null;
+    }
+
+    public static ConstructedType? FixedContract(ConstructedType target, IEnumerable<ConstructedType> candidates, SlotRefinements refinements)
+    {
+        if(target.Definition is not AbstractType contract || !target.TypeArguments.Any(argument => argument is UnknownValueType or UnknownType))
+        {
+            return null;
+        }
+
+        bool fits(ConstructedType candidate)
+        {
+            foreach(var slot in contract.TypeParametersList)
+            {
+                var held = candidate.TypeArguments[slot.Ordinal];
+                var requested = target.TypeArguments[slot.Ordinal];
+                if(TypeIdentity.Same(held, requested))
+                {
+                    continue;
+                }
+
+                if(!slot.IsDependent || held is not LiftedType literal || SlotReads.Constant(literal) is not { } value
+                    || (requested is RefinementArgument or CapturedValue ? refinements.Of(requested, slot)?.Contains(value) != true
+                        : requested is not (UnknownType or UnknownValueType)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return candidates.Where(fits).Distinct(Defaultability.ClosingComparer).Take(2).ToArray() is [ConstructedType only] ? only : null;
+    }
+
     public static int? OperatorCarrier(Method method, TypeParameter slot)
     {
         foreach(var (index, parameter) in method.ParametersList.Index())
         {
-            if(Requirement.Unrefined(parameter.Type) is ConstructedType owner && owner.Definition == slot.DeclaringType
-                && owner.TypeArguments.ElementAtOrDefault(slot.Ordinal) == slot)
+            if(Requirement.Unrefined(parameter.Type) is ConstructedType owner && (owner.Definition == slot.DeclaringType
+                && owner.TypeArguments.ElementAtOrDefault(slot.Ordinal) == slot || owner.TypeArguments.Any(arg => arg is TypeParameter { IsDependent: false })))
             {
                 return index;
             }
@@ -49,11 +92,57 @@ internal static class RuntimeValues
         return null;
     }
 
+    private static IEnumerable<(TypeParameter Slot, IMistType Argument)> Witnesses(IMistType? type)
+    {
+        if(type is not ConstructedType { Definition: ConcreteType { IsSupplied: false } owner } construction)
+        {
+            yield break;
+        }
+
+        foreach(var slot in Enclosing(owner))
+        {
+            var argument = TypeSubstitution.ForReceiver(construction).Apply(slot, null);
+            if(slot.IsDependent && !slot.IsPack)
+            {
+                yield return (slot, argument);
+            }
+            else if(!slot.IsDependent)
+            {
+                foreach(var nested in Witnesses(argument))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
+    public static IMistType CallArgument(Method method, IReadOnlyList<IMistType> written, TypeParameter slot)
+    {
+        return method.TypeParametersList.Contains(slot) ? written[slot.Ordinal]
+            : written.SelectMany(Witnesses).FirstOrDefault(pair => pair.Slot == slot).Argument ?? slot;
+    }
+
+    public static IEnumerable<SlotTest> WitnessTests(IMistType target, IMistType written)
+    {
+        foreach(var (slot, argument) in Witnesses(target))
+        {
+            if(argument is LiftedType literal && SlotReads.Constant(literal) is { } number)
+            {
+                yield return new(slot, [new SlotInterval(number, number)]);
+            }
+            else if(argument is UnknownValueType && Witnesses(written).All(pair => pair.Slot != slot))
+            {
+                yield return new(slot, []) { Witness = slot };
+            }
+        }
+    }
+
     public static IMistType? ClosingArgument(IMistType? written, TypeParameter slot)
     {
-        var source = written is null ? slot : TypeSubstitution.ForReceiver(
+        var source = Witnesses(written).FirstOrDefault(pair => pair.Slot == slot).Argument
+            ?? (written is null ? slot : TypeSubstitution.ForReceiver(
             MemberInheritance.StaticReceiver(Ancestry.Unwrap(written), slot.DeclaringType as MemberType) as ConstructedType
-            ?? written as ConstructedType).Apply(slot, null);
+            ?? written as ConstructedType).Apply(slot, null));
         // Requirement 10.4 admits a refinement-only static call only when the member cannot observe this argument.
         return source is RefinementArgument ? null : source;
     }
@@ -121,7 +210,11 @@ internal static class RuntimeValues
 
                 tests.Add(new(slot, [.. values.Intervals.Select(range => new SlotInterval(range.Low, range.High))]));
             }
-            else if(declared is ConcreteType && slot.IsDependent && !slot.IsPack && argument is LiftedType literal
+            else if(slot.IsDependent && argument is UnknownType or UnknownValueType)
+            {
+                continue;
+            }
+            else if((declared is ConcreteType || supplied is UnknownValueType) && slot.IsDependent && !slot.IsPack && argument is LiftedType literal
                 && !TypeIdentity.Same(supplied, argument) && SlotReads.Constant(literal) is { } single)
             {
                 tests.Add(new(slot, [new SlotInterval(single, single)]));
@@ -229,7 +322,24 @@ internal static class RuntimeValues
 
     private static IEnumerable<TypeParameter> Required(IEnumerable<TypeParameter> parameters, TypeSubstitution closing)
     {
-        return parameters.Where(slot => slot.IsDependent && !slot.IsPack && RuntimeDomain(closing.Apply(slot, null), slot) is not null);
+        foreach(var slot in parameters)
+        {
+            var argument = closing.Apply(slot, null);
+            if(slot.IsDependent && !slot.IsPack && RuntimeDomain(argument, slot) is not null)
+            {
+                yield return slot;
+            }
+            else if(!slot.IsDependent && slot.DeclaringType is not (StructType or ConcreteType { IsSupplied: true }))
+            {
+                foreach(var (nested, value) in Witnesses(argument))
+                {
+                    if(RuntimeDomain(value, nested) is not null)
+                    {
+                        yield return nested;
+                    }
+                }
+            }
+        }
     }
 
     public static (bool Length, LiftedType? Literal) Carrier(IMistType owner, TypeParameter slot)

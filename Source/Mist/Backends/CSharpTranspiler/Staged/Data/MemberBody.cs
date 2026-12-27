@@ -44,7 +44,14 @@ internal sealed partial class MemberBody(object origin, string name, IMistType r
 
     public static MethodKey? Initializer(Field field, IMistType owner)
     {
-        return Initializer(field, field.Name, field.Type, field.Initializer, field.DeclaringType, owner);
+        var value = field.Initializer;
+        if(value is null && field.Modifiers.IsStatic && field.Type is ConstructedType { Definition: StructType structure }
+            && structure.TypeParametersList.Any(slot => slot.IsDependent))
+        {
+            value = new DefaultExpression(field.DeclarationNode ?? new BlockNode(), field.Type);
+        }
+
+        return Initializer(field, field.Name, field.Type, value, field.DeclaringType, owner);
     }
 
     private static MethodKey? Initializer(object origin, string name, IMistType type, Expression? value, MemberType? declaring, IMistType owner)

@@ -32,6 +32,11 @@ internal sealed partial class BodyLowering
             return new Copy(origin, new LocalValue(origin, local));
         }
 
+        if(ProgramFacts.ExtensionReceiver(method) is { } receiver && ProgramFacts.ExtensionSlot(method, slot) is { } projected)
+        {
+            return ReadSlot(origin, new LocalValue(origin, locals[receiver]), projected);
+        }
+
         if(Self is not null && facts.Writer is { } writer && TypeClasses.Declaration(writer.Owner) is ConcreteType owner)
         {
             var argument = ProgramFacts.Argument(owner, slot);
@@ -95,7 +100,7 @@ internal sealed partial class BodyLowering
         var closing = TypeSubstitution.ForMethod(method, arguments);
         foreach(var slot in ProgramFacts.Parameters(method, closing))
         {
-            var argument = written[slot.Ordinal];
+            var argument = ProgramFacts.CallArgument(method, written, slot);
             var domain = ProgramFacts.Domain(slot);
             Operand value;
             if(argument is CapturedValue captured && reads.ContainsKey(captured.Capture))
@@ -105,9 +110,7 @@ internal sealed partial class BodyLowering
             }
             else
             {
-                value = argument is TypeParameter parameter
-                    ? Hold(ReadParameter(call, parameter))
-                    : throw new UnsupportedConstructException($"call: missing carrier for {slot.Name}");
+                value = argument is UnknownType or UnknownValueType ? Hold(new StorageDefault(call, domain)) : SlotValue(call, argument);
             }
 
             extra.Add(new LoweredArgument(value, ArgumentPassing.Value, null, domain));
@@ -178,7 +181,7 @@ internal sealed partial class BodyLowering
         var arguments = new List<LoweredArgument>();
         foreach(var field in ValueClosings.Fields(owner))
         {
-            var value = ProgramFacts.ClosingArgument(written, field.Slot!) is { } source
+            var value = ProgramFacts.ClosingArgument(written, field.Slot!) is { } source and not (UnknownValueType or UnknownType)
                 ? SlotValue(site, source) : Hold(new StorageDefault(site, field.Type));
             arguments.Add(new LoweredArgument(value, ArgumentPassing.Value, null, field.Type));
         }
@@ -197,9 +200,9 @@ internal sealed partial class BodyLowering
         ReadConstructionCaptures(frame, content, SaveCapture);
 
         var creation = site as NewExpression;
-        var target = creation?.Constructor ?? facts.Values.Implicit(owner);
+        var target = creation?.Constructor is { DeclaringType: not null } selected ? selected : facts.Values.Implicit(owner);
         var slots = ClosingArguments(site, type, site.Type);
-        var arguments = creation is null ? [] : LowerArguments(frame, facts.Content.Call(creation), target.ParametersList, creation.ParameterTypes, true);
+        var arguments = creation is null || creation.Type is TypeParameter ? [] : LowerArguments(frame, facts.Content.Call(creation), target.ParametersList, creation.ParameterTypes, true);
         return InitializeMembers(frame, content, new Construct(site, type, target, [.. arguments, .. slots]));
     }
 

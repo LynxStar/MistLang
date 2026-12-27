@@ -10,6 +10,7 @@ internal static class PlaceParts
                 return new StaticPlace(storage.Origin, storage.Member, storage.Type, storage.Holder)
                 {
                     Storage = storage.Storage,
+                    Initializing = storage.Initializing,
                     Keys = [.. storage.Keys.Select(map)],
                 };
 

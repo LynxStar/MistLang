@@ -5,7 +5,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -113,14 +112,12 @@ internal sealed partial class BodyLowering
         {
             if(action.Condition == WriteCondition.Absent)
             {
-                return FillAbsent(site, input, target!, old!, () =>
+                return FillAbsent(site, input, old!, () =>
                 {
                     foreach(var guarded in actions.Where(item => item.Condition == WriteCondition.Absent))
                     {
                         lower(guarded.Phase);
                     }
-
-                    return incoming!;
                 });
             }
 
@@ -179,22 +176,10 @@ internal sealed partial class BodyLowering
         return Hold(new BinaryOperation(compound, joins ? BinaryOperatorKind.Concatenate : compound.OperatorKind, before, value, target));
     }
 
-    private Operation FillAbsent(Expression site, Expression input, WriteTarget target, Operand before, Func<Operand> fill)
+    private Operation FillAbsent(Expression site, Expression input, Operand before, Action fill)
     {
-        var type = TypeOf(site);
-        var after = Temporary(target.Type, site);
-        var result = new LocalPlace(site, after);
-        Emit(new Declare(site, after, null));
         var absent = Asked(site, TestKind.IsAbsent, before);
-        var filled = Scope(input, () => Emit(new Store(site, result, fill())));
-        Emit(new Branch(site, absent, filled, Scope(site, () => Emit(new Store(site, result, before)))));
-        if(OptionalUnionIsUnit(type))
-        {
-            return new Copy(site, new Constant(site, null, type, ConstantKind.Unit));
-        }
-
-        return Same(TypeClasses.Payload(target.Type)!, type)
-            ? new Convert(site, ConvertKind.Unwrap, new LocalValue(site, after), type)
-            : new Copy(site, Converted(new LocalValue(site, after), target.Type, type, site));
+        Emit(new Branch(site, absent, Scope(input, fill), null));
+        return new Copy(site, new Constant(site, null, facts.Unit!, ConstantKind.Unit));
     }
 }

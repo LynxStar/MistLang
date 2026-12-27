@@ -10,7 +10,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
-internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = null)
+internal sealed class ValueClosings(ImmutableHashSet<MemberType>? forwarded = null, Func<ConstructedType, ConstructedType?>? fixedContract = null,
+    Func<CapturedValue, LiftedType?>? fixedArgument = null)
 {
     private readonly TypeInterner types = new();
 
@@ -70,9 +71,7 @@ internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = 
                 return type;
             }
 
-            var result = types.GetOrCreateUnionType(parts);
-            return result is UnionType closed && closed.Constituents.Count == parts.Length ? result
-                : throw new UnsupportedConstructException("union alternatives sharing a value closing");
+            return types.GetOrCreateUnionType(parts);
         }
 
         if(type is ITupleType tuple)
@@ -103,10 +102,19 @@ internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = 
 
         if(type is ConstructedType construction)
         {
+            if(construction.Definition is AbstractType && fixedContract?.Invoke(construction) is { } exact)
+            {
+                construction = exact;
+                type = exact;
+            }
+
             var parameters = (construction.Definition as MemberType)?.TypeParametersList;
-            var keyed = (construction.Definition is AbstractType contract && forwarded?.Contains(contract) == true)
+            var keyed = (construction.Definition is MemberType contract && forwarded?.Contains(contract) == true)
                 || (construction.Definition is ConcreteType { IsSupplied: false } declared
-                && (declared is ClassType || declared.FieldsList.Exists(field => field.Modifiers.IsStatic)
+                && (declared is ClassType || (declared is StructType { BaseType: null, DefaultBlock: null }
+                    && (declared.Modifiers.IsStampable || (declared.FieldsList.All(field => field.Initializer is null)
+                        && declared.PropertiesList.All(property => property.Initializer is null))))
+                    || declared.FieldsList.Exists(field => field.Modifiers.IsStatic)
                     || declared.PropertiesList.Exists(property => property.Modifiers.IsStatic && property.HasBackingStorage)));
             var arguments = construction.TypeArguments.Select((argument, i) =>
             {
@@ -118,6 +126,11 @@ internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = 
             var enclosing = construction.Enclosing is { } outer ? (ConstructedType)Canonical(outer) : null;
             return enclosing == construction.Enclosing && arguments.SequenceEqual(construction.TypeArguments) ? type
                 : new ConstructedType(construction.Definition, arguments, enclosing, construction.ClrNonVectorArrayRank);
+        }
+
+        if(type is CapturedValue captured && fixedArgument?.Invoke(captured) is { } literal)
+        {
+            return literal;
         }
 
         return ProgramFacts.RuntimeDomain(type, slot) is { } domain ? types.GetOrCreateUnknownValue(domain) : type;
@@ -137,7 +150,8 @@ internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = 
                 continue;
             }
 
-            var name = $"__value_{declaring.Name.Split('<')[0]}_{slot.Name}";
+            var stem = new string(declaring.FullyQualifiedName.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+            var name = $"__value_{stem}_{slot.Name}";
             while(declaration.FieldsList.Exists(field => field.Name == name) || declaration.MethodsList.Exists(method => method.Name == name)
                 || declaration.PropertiesList.Exists(property => property.Name == name))
             {

@@ -259,9 +259,7 @@ internal static class ValueConversions
             return alternatives.Constituents.SelectMany(part => Probes(source, part));
         }
 
-        var entry = input is UnionType union && tested is FunctionType function
-            && union.Constituents.Select(Requirement.Unrefined).OfType<FunctionType>()
-                .Any(other => other.IsPure != function.IsPure && DelegateShape.SameShape(other, function));
+        var entry = input is UnionType && tested is FunctionType;
         return [new(tested, OptionalUnion.IsVoid(tested), entry, [.. LengthTests(tested)])];
     }
 

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -9,16 +10,27 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
+    private Operation LowerDefault(StepScope frame, DefaultExpression site)
+    {
+        ReadConstructionCaptures(frame, facts.Content.Of(site), SaveCapture);
+        return Default(frame, site, ProgramFacts.Default(facts.Closing.Apply(site.Type, null)));
+    }
+
     private Operation Default(StepScope frame, object origin, DefaultValue plan)
     {
-        var type = plan.Type;
+        var type = facts.Values.Canonical(plan.Type);
+        if(type is ConstructedType { Definition: ConcreteType owner } && ValueClosings.Fields(type).Any() && owner.DefaultBlock is null)
+        {
+            return new Construct(origin, type, facts.Values.Implicit(owner), ClosingArguments(origin, type, plan.Type));
+        }
+
         switch(plan.Kind)
         {
             case DefaultKind.Zero:
                 return new StorageDefault(origin, type);
             case DefaultKind.Tuple:
                 return new Construct(origin, type, null, [.. plan.Fills.Select(part =>
-                    new LoweredArgument(Hold(Default(frame, origin, part.Value!)), ArgumentPassing.Value, null, part.Type))]);
+                    new LoweredArgument(Hold(Default(frame, origin, part.Value!)), ArgumentPassing.Value, null, facts.Values.Canonical(part.Type)))]);
             case DefaultKind.Text:
                 return new Copy(origin, new Constant(origin, "", type));
             case DefaultKind.Enumeration:
@@ -45,8 +57,9 @@ internal sealed partial class BodyLowering
         });
         var result = constructor ? null : Capture(instance);
         var arguments = new List<LoweredArgument>();
-        foreach(var fill in plan.Fills)
+        foreach(var written in plan.Fills)
         {
+            var fill = written with { Type = facts.Values.Canonical(written.Type) };
             if(Owned(fill.Type))
             {
                 throw new UnsupportedConstructException($"default of owned storage on {type.Name}");

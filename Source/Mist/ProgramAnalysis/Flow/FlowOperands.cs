@@ -139,7 +139,7 @@ internal sealed partial class FlowContent
                 if(Ancestry.Unwrap(Close(elementType)) is ConstructedType { Definition: StructType definition } closed
                     && Ancestry.Unwrap(elementType) is ConstructedType written)
                 {
-                    foreach(var slot in RuntimeValues.StoredSlots(definition, closed))
+                    foreach(var slot in definition.TypeParametersList.Where(slot => slot.IsDependent && !slot.IsPack))
                     {
                         yield return new(OperandUse.Stamp, written.TypeArguments[slot.Ordinal], slot);
                     }

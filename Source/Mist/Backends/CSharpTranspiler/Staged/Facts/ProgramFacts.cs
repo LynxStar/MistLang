@@ -107,6 +107,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return CloneConversions.Fields(from, to) ?? throw new UnsupportedConstructException("conversion: storage copy without matching fields");
     }
 
+    public static TypeParameter? ExtensionSlot(Method method, TypeParameter parameter)
+    {
+        return ExtensionReceivers.Slot(method, parameter);
+    }
+
     public static LocalVariable? ExtensionReceiver(Method method)
     {
         return ExtensionReceivers.Input(method);
@@ -320,12 +325,35 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
 
     public ValueClosings Closings()
     {
-        return new ValueClosings([.. RuntimeValues.ForwardedContracts(model.Clones.Concretes)]);
+        var declarations = model.Clones.Concretes;
+        var contracts = declarations.SelectMany(MemberInheritance.Contracts).OfType<ConstructedType>()
+            .Where(type => type.Definition is AbstractType).ToLookup(type => type.Definition);
+        var shared = RuntimeValues.ForwardedContracts(declarations).ToHashSet();
+        var owners = declarations.Where(owner => MemberInheritance.Contracts(owner).Any(type =>
+            TypeClasses.Declaration(type) is AbstractType contract && shared.Contains(contract)));
+        ConstructedType? resolve(ConstructedType target)
+        {
+            var candidates = contracts[target.Definition];
+            return candidates.All(type => type.TypeArguments.All(argument => argument is not TypeParameter))
+                ? RuntimeValues.FixedContract(target, candidates, refinements) : null;
+        }
+
+        return new ValueClosings([.. shared, .. owners], resolve, captured => RuntimeValues.FixedArgument(captured, resolve));
     }
 
     public static int? OperatorCarrier(Method method, TypeParameter slot)
     {
         return RuntimeValues.OperatorCarrier(method, slot);
+    }
+
+    public static IMistType CallArgument(Method method, IReadOnlyList<IMistType> written, TypeParameter slot)
+    {
+        return RuntimeValues.CallArgument(method, written, slot);
+    }
+
+    public static IEnumerable<SlotTest> WitnessTests(IMistType target, IMistType written)
+    {
+        return RuntimeValues.WitnessTests(target, written);
     }
 
     public static IMistType? ClosingArgument(IMistType? written, TypeParameter slot)

@@ -101,6 +101,40 @@ public sealed class RuntimeValuesTests
     }
 
     [Fact]
+    public void AFixedContractNeedsOneDistinctClosingThatFits()
+    {
+        var contract = new AbstractType("Sized", "Test", null, null, null);
+        var slot = new TypeParameter("N", 0, new(null), contract) { IsDependent = true, Domain = number };
+        contract.TypeParametersList.Add(slot);
+        var first = new ConstructedType(contract, [new LiftedType(number, 1L)]);
+        var second = new ConstructedType(contract, [new LiftedType(number, 2L)]);
+        var target = new ConstructedType(contract, [new UnknownValueType(number)]);
+        var proofs = new SlotRefinements();
+
+        Assert.Same(first, RuntimeValues.FixedContract(target, [first, first], proofs));
+        Assert.Null(RuntimeValues.FixedContract(target, [first, second], proofs));
+        Assert.Null(RuntimeValues.FixedContract(target, [], proofs));
+    }
+
+    [Fact]
+    public void AClosedOrdinaryArgumentCarriesTheDependentSlotItContains()
+    {
+        var size = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };
+        holder.TypeParametersList.Add(size);
+        var method = new Method("Blank", number, [], default);
+        var parameter = new TypeParameter("T", 0, new(null), null);
+        method.TypeParametersList.Add(parameter);
+        var hidden = new ConstructedType(holder, [new UnknownValueType(number)]);
+        var literal = new LiftedType(number, 7L);
+        var written = new ConstructedType(holder, [literal]);
+
+        Assert.Equal([size], RuntimeValues.Parameters(method, TypeSubstitution.ForMethod(method, [hidden])));
+        Assert.Same(literal, RuntimeValues.CallArgument(method, [written], size));
+        Assert.Same(size, Assert.Single(RuntimeValues.WitnessTests(hidden, parameter)).Witness);
+        Assert.Empty(RuntimeValues.WitnessTests(hidden, hidden));
+    }
+
+    [Fact]
     public void AConstantNeedsNoInstanceValueAndBelongsOnlyToItsOwnSlot()
     {
         var slot = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };

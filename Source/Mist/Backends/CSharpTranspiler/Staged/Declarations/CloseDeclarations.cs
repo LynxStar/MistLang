@@ -402,6 +402,14 @@ internal sealed partial class CloseDeclarations(
             }
         }
 
+        if(table.Fields.Any(field => field.Slot is not null) && table.Fields.Any(field => field.Declaration.Modifiers.IsStatic))
+        {
+            foreach(var key in table.Methods.Where(key => key.Declaration is Constructor { Modifiers.IsStatic: true }))
+            {
+                Reach(key);
+            }
+        }
+
         if(declaration is AbstractType || table.Base is not null || !table.Contracts.IsEmpty
             || type is ClassType { Assembly.Kind: MistAssemblyKind.Reference })
         {

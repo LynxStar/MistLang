@@ -1,0 +1,28 @@
+using Standard;
+
+namespace RoutesPacked;
+
+public type Delta = int >= -3 and <= 3;
+public packed(2) struct Reading
+{
+    public bool Fresh;
+    public Delta Change;
+    public byte Count;
+    _ : 4;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Reading a = new() { Fresh = true, Change = -2, Count = 165 };
+        var bits = (ushort)a;
+        if ((Reading)bits is Reading b)
+        {
+            Console.WriteLine($"{bits} {b.Change} {b.Count} {a == b}");
+        }
+        Reading? invalid = (Reading)8;
+        Reading? high = (Reading)65536;
+        Console.WriteLine($"{invalid is void} {high is void}");
+    }
+}

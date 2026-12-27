@@ -22,7 +22,7 @@ public sealed record CompilerOptions(
     bool VerboseResolution = false,
     ImmutableArray<CsprojProperty> CsprojProperties = default,
     ProjectOutputType OutputType = ProjectOutputType.Executable,
-    PipelineMode Pipeline = PipelineMode.Standard,
+    PipelineMode Pipeline = PipelineMode.Staged,
     TargetPlatform? Platform = null,
     string? RuntimeIdentifier = null)
 {

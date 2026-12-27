@@ -27,7 +27,7 @@ public sealed record CliArguments(
     bool Quiet = false,
     bool Verbose = false,
     string? InspectTypeName = null,
-    string Pipeline = "standard",
+    string Pipeline = "staged",
     TargetPlatform? Platform = null,
     string? RuntimeIdentifier = null,
     DiagnosticControls? Diagnostics = null);

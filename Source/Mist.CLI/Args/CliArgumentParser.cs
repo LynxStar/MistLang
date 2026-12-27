@@ -38,7 +38,7 @@ public static class CliArgumentParser
         var mode = CompilerMode.Compile;
         var quiet = false;
         var verbose = false;
-        var pipeline = "standard";
+        var pipeline = "staged";
         TargetPlatform? platform = null;
         string? runtimeIdentifier = null;
 

@@ -1,19 +1,24 @@
 using Standard;
 
-namespace Snippet;
+using Snippet;
 
-internal class ValOnly<T>
-    where T : struct
+System.Console.WriteLine(new ValOnly<int>(42).Show());
+
+namespace Snippet
 {
-    public T Item;
-
-    public ValOnly(T item)
+    internal class ValOnly<T>
+        where T : struct
     {
-        MistǀReceiver<T>.Rebind(ref this.Item, item);
-    }
+        public T Item;
 
-    public string Show()
-    {
-        return $"ValOnly: {MistInvariant.Text(this.Item)}";
+        public ValOnly(T item)
+        {
+            MistǀReceiver<T>.Rebind(ref this.Item, item);
+        }
+
+        public string Show()
+        {
+            return $"ValOnly: {MistInvariant.Text(this.Item)}";
+        }
     }
 }

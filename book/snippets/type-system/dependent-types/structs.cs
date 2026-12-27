@@ -1,38 +1,43 @@
 using Standard;
 
-namespace Snippet;
+using Snippet;
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct FixedSpan<TLength>
-    where TLength : IConstIntegral
+System.Console.WriteLine(new FixedSpan<Const_8>().GetLength().ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+namespace Snippet
 {
-    public static int Length => ((int)TLength.Value);
-
-    private FixedSpan(Mist.Emission.CSharp.__StructInit marker)
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    public struct FixedSpan<TLength>
+        where TLength : IConstIntegral
     {
-    }
+        public static int Length => ((int)TLength.Value);
 
-    internal static FixedSpan<TLength> __FromParts(Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new FixedSpan<TLength>(default(Mist.Emission.CSharp.__StructInit));
-    }
+        private FixedSpan(Mist.Emission.CSharp.__StructInit marker)
+        {
+        }
 
-    public readonly int GetLength()
-    {
-        return ((int)TLength.Value);
-    }
+        internal static FixedSpan<TLength> __FromParts(Mist.Emission.CSharp.__StructInit marker)
+        {
+            return new FixedSpan<TLength>(default(Mist.Emission.CSharp.__StructInit));
+        }
 
-    public readonly string Describe()
-    {
-        return System.FormattableString.Invariant($"FixedSpan<{((int)TLength.Value)}>");
-    }
+        public readonly int GetLength()
+        {
+            return ((int)TLength.Value);
+        }
 
-    public FixedSpan()
-    {
-    }
+        public readonly string Describe()
+        {
+            return System.FormattableString.Invariant($"FixedSpan<{((int)TLength.Value)}>");
+        }
 
-    public static FixedSpan<TLength> __CreateDefault()
-    {
-        return new FixedSpan<TLength>();
+        public FixedSpan()
+        {
+        }
+
+        public static FixedSpan<TLength> __CreateDefault()
+        {
+            return new FixedSpan<TLength>();
+        }
     }
 }

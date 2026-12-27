@@ -5,3 +5,5 @@ public struct FixedSpan<Length:int>
     public int GetLength() { return Length; }
     public string Describe() { return $"FixedSpan<{Length}>"; }
 }
+
+Console.WriteLine(new FixedSpan<8>().GetLength());

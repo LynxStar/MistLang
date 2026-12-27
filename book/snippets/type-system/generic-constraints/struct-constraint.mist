@@ -12,3 +12,5 @@ class ValOnly<T> where T : struct
         return $"ValOnly: {Item}";
     }
 }
+
+Console.WriteLine(new ValOnly<int>(42).Show());

@@ -1,21 +1,26 @@
 using Standard;
 
-namespace Snippet;
+using Snippet;
 
-public class TypedBuffer<T, TSize>
-    where TSize : IConstIntegral
+System.Console.WriteLine(new TypedBuffer<int, Const_4>(7).Describe());
+
+namespace Snippet
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T Value;
-    public static int Size => ((int)TSize.Value);
-
-    public TypedBuffer(T value)
+    public class TypedBuffer<T, TSize>
+        where TSize : IConstIntegral
     {
-        MistǀReceiver<T>.Rebind(ref this.Value, value);
-    }
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public T Value;
+        public static int Size => ((int)TSize.Value);
 
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"TypedBuffer<{((int)TSize.Value)}>(value={MistInvariant.Text(this.Value)})");
+        public TypedBuffer(T value)
+        {
+            MistǀReceiver<T>.Rebind(ref this.Value, value);
+        }
+
+        public string Describe()
+        {
+            return System.FormattableString.Invariant($"TypedBuffer<{((int)TSize.Value)}>(value={MistInvariant.Text(this.Value)})");
+        }
     }
 }

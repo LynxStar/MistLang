@@ -1,20 +1,25 @@
 using Standard;
 
-namespace Snippet;
+using Snippet;
 
-internal class RefOnly<T>
-    where T : class
+System.Console.WriteLine(new RefOnly<string>("hello").Show());
+
+namespace Snippet
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T Item;
-
-    public RefOnly(T item)
+    internal class RefOnly<T>
+        where T : class
     {
-        this.Item = item;
-    }
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public T Item;
 
-    public string Show()
-    {
-        return $"RefOnly: {MistInvariant.Text(this.Item)}";
+        public RefOnly(T item)
+        {
+            this.Item = item;
+        }
+
+        public string Show()
+        {
+            return $"RefOnly: {MistInvariant.Text(this.Item)}";
+        }
     }
 }

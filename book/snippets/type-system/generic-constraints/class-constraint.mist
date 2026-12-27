@@ -12,3 +12,5 @@ class RefOnly<T> where T : class
         return $"RefOnly: {Item}";
     }
 }
+
+Console.WriteLine(new RefOnly<string>("hello").Show());

@@ -17,3 +17,20 @@ class MultiFactory<T> where T : new(), new(int), new(bool)
         return new T(flag);
     }
 }
+
+class Setting
+{
+    public int Value;
+    public Setting() { Value = 0; }
+    public Setting(int value) { Value = value; }
+    public Setting(bool flag) { Value = 0; if (flag) { Value = 1; } }
+}
+
+class Program
+{
+    public static void Main()
+    {
+        var factory = new MultiFactory<Setting>();
+        Console.WriteLine(factory.CreateFromBool(true).Value);
+    }
+}

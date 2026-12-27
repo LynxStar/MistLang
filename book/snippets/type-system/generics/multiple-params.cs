@@ -30,3 +30,20 @@ public class KeyValueStore<K, V>
         return $"{MistInvariant.Text(this.key)} => {MistInvariant.Text(this.value)}";
     }
 }
+
+internal class StoreExample
+{
+    public static string Describe()
+    {
+        return new KeyValueStore<string, int>("age", 30).Describe();
+    }
+
+    public StoreExample()
+    {
+    }
+
+    public static StoreExample __CreateDefault()
+    {
+        return new StoreExample();
+    }
+}

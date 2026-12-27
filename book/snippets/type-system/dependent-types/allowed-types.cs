@@ -1,63 +1,70 @@
 using Standard;
 
-namespace Snippet;
+using Snippet;
 
-public class IntParam<TV>
-    where TV : IConstIntegral
+System.Console.WriteLine(new IntParam<Const_3>().GetValue().ToString(System.Globalization.CultureInfo.InvariantCulture));
+System.Console.WriteLine(new BoolParam<Const_True>().Describe());
+System.Console.WriteLine(new CharParam<Const_Char_0x0041>().Describe());
+
+namespace Snippet
 {
-    public static int V => ((int)TV.Value);
-
-    public int GetValue()
+    public class IntParam<TV>
+        where TV : IConstIntegral
     {
-        return ((int)TV.Value);
+        public static int V => ((int)TV.Value);
+
+        public int GetValue()
+        {
+            return ((int)TV.Value);
+        }
+
+        public IntParam()
+        {
+        }
+
+        public static IntParam<TV> __CreateDefault()
+        {
+            return new IntParam<TV>();
+        }
     }
 
-    public IntParam()
+    public class BoolParam<TV>
+        where TV : IConstBool
     {
+        public static bool V => TV.Value;
+
+        public string Describe()
+        {
+            return $"BoolParam<{TV.Value}>";
+        }
+
+        public BoolParam()
+        {
+        }
+
+        public static BoolParam<TV> __CreateDefault()
+        {
+            return new BoolParam<TV>();
+        }
     }
 
-    public static IntParam<TV> __CreateDefault()
+    public class CharParam<TV>
+        where TV : IConstChar
     {
-        return new IntParam<TV>();
-    }
-}
+        public static char V => TV.Value;
 
-public class BoolParam<TV>
-    where TV : IConstBool
-{
-    public static bool V => TV.Value;
+        public string Describe()
+        {
+            return $"CharParam<{TV.Value}>";
+        }
 
-    public string Describe()
-    {
-        return $"BoolParam<{TV.Value}>";
-    }
+        public CharParam()
+        {
+        }
 
-    public BoolParam()
-    {
-    }
-
-    public static BoolParam<TV> __CreateDefault()
-    {
-        return new BoolParam<TV>();
-    }
-}
-
-public class CharParam<TV>
-    where TV : IConstChar
-{
-    public static char V => TV.Value;
-
-    public string Describe()
-    {
-        return $"CharParam<{TV.Value}>";
-    }
-
-    public CharParam()
-    {
-    }
-
-    public static CharParam<TV> __CreateDefault()
-    {
-        return new CharParam<TV>();
+        public static CharParam<TV> __CreateDefault()
+        {
+            return new CharParam<TV>();
+        }
     }
 }

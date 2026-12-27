@@ -17,3 +17,20 @@ public class GenericBox<T> : IGenericContainer<T>
         return this.item;
     }
 }
+
+internal class BoxExample
+{
+    public static IGenericContainer<int> Create()
+    {
+        return new GenericBox<int>(42);
+    }
+
+    public BoxExample()
+    {
+    }
+
+    public static BoxExample __CreateDefault()
+    {
+        return new BoxExample();
+    }
+}

@@ -6,3 +6,5 @@ public class TypedBuffer<T, Size:int>
     public TypedBuffer(T value) { this.Value = value; }
     public string Describe() { return $"TypedBuffer<{Size}>(value={this.Value})"; }
 }
+
+Console.WriteLine(new TypedBuffer<int, 4>(7).Describe());

@@ -44,3 +44,58 @@ internal class MultiFactory<T>
         return new MultiFactory<T>(default(Mist.Emission.CSharp.__DefaultInit), __construct_T_0, __construct_T_1, __construct_T_2);
     }
 }
+
+internal class Setting : Mist.Emission.CSharp.__IConstruct_int<Setting>, Mist.Emission.CSharp.__IConstruct_bool<Setting>
+{
+    public int Value;
+
+    public Setting()
+    {
+        this.Value = default(int);
+        this.Value = 0;
+    }
+
+    public Setting(int value)
+    {
+        this.Value = default(int);
+        this.Value = value;
+    }
+
+    public Setting(bool flag)
+    {
+        this.Value = default(int);
+        this.Value = 0;
+        if (flag)
+        {
+            this.Value = 1;
+        }
+    }
+
+    public static Setting __New(int arg0)
+    {
+        return new Setting(arg0);
+    }
+
+    public static Setting __New(bool arg0)
+    {
+        return new Setting(arg0);
+    }
+}
+
+internal class Program
+{
+    public static void Main()
+    {
+        MultiFactory<Snippet.Setting> factory = new MultiFactory<Snippet.Setting>(() => new Snippet.Setting(), (__arg0_0) => new Snippet.Setting(__arg0_0), (__arg0_0) => new Snippet.Setting(__arg0_0));
+        System.Console.WriteLine(factory.CreateFromBool(true).Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    public Program()
+    {
+    }
+
+    public static Program __CreateDefault()
+    {
+        return new Program();
+    }
+}

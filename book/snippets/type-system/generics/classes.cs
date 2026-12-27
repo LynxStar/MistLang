@@ -1,24 +1,29 @@
 using Standard;
 
-namespace Snippet;
+using Snippet;
 
-public class GenericBox<T>
+System.Console.WriteLine(new GenericBox<int>(42).GetItem().ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+namespace Snippet
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private T item;
-
-    public GenericBox(T item)
+    public class GenericBox<T>
     {
-        MistǀReceiver<T>.Rebind(ref this.item, item);
-    }
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        private T item;
 
-    public T GetItem()
-    {
-        return this.item;
-    }
+        public GenericBox(T item)
+        {
+            MistǀReceiver<T>.Rebind(ref this.item, item);
+        }
 
-    public string Describe()
-    {
-        return $"GenericBox({MistInvariant.Text(this.item)})";
+        public T GetItem()
+        {
+            return this.item;
+        }
+
+        public string Describe()
+        {
+            return $"GenericBox({MistInvariant.Text(this.item)})";
+        }
     }
 }

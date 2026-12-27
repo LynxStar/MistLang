@@ -26,3 +26,8 @@ public class KeyValueStore<K, V>
         return $"{key} => {value}";
     }
 }
+
+class StoreExample
+{
+    public static string Describe() { return new KeyValueStore<string, int>("age", 30).Describe(); }
+}

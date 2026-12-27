@@ -19,3 +19,5 @@ public class GenericBox<T>
         return $"GenericBox({item})";
     }
 }
+
+Console.WriteLine(new GenericBox<int>(42).GetItem());

@@ -4,3 +4,8 @@ abstract IGenericContainer<T>
 {
     T GetItem();
 }
+
+class ContainerReader
+{
+    public static int Read(IGenericContainer<int> items) { return items.GetItem(); }
+}

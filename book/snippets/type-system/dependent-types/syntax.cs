@@ -26,3 +26,20 @@ public class FixedBuffer<TSize>
         return new FixedBuffer<TSize>();
     }
 }
+
+internal class BufferExample
+{
+    public static int Size()
+    {
+        return new FixedBuffer<Const_5>().GetSize();
+    }
+
+    public BufferExample()
+    {
+    }
+
+    public static BufferExample __CreateDefault()
+    {
+        return new BufferExample();
+    }
+}

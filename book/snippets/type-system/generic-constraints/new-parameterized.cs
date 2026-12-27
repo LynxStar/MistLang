@@ -30,3 +30,36 @@ internal class IntFactory<T>
         return new IntFactory<T>(default(Mist.Emission.CSharp.__DefaultInit), __construct_T_0);
     }
 }
+
+internal class Counter : Mist.Emission.CSharp.__IConstruct_int<Counter>
+{
+    public int Value;
+
+    public Counter(int value)
+    {
+        this.Value = default(int);
+        this.Value = value;
+    }
+
+    public static Counter __New(int arg0)
+    {
+        return new Counter(arg0);
+    }
+}
+
+internal class Program
+{
+    public static void Main()
+    {
+        System.Console.WriteLine(new IntFactory<Snippet.Counter>((__arg0_0) => new Snippet.Counter(__arg0_0)).Create(3).Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    public Program()
+    {
+    }
+
+    public static Program __CreateDefault()
+    {
+        return new Program();
+    }
+}

@@ -4,3 +4,5 @@ public class Matrix<Rows:int, Cols:int>
 {
     public string Describe() { return $"Matrix<{Rows},{Cols}>"; }
 }
+
+Console.WriteLine(new Matrix<2, 3>().Describe());

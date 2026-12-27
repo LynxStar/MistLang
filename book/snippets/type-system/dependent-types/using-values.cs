@@ -1,25 +1,30 @@
 using Standard;
 
-namespace Snippet;
+using Snippet;
 
-public class Matrix<TRows, TCols>
-    where TRows : IConstIntegral
-    where TCols : IConstIntegral
+System.Console.WriteLine(new Matrix<Const_2, Const_3>().Describe());
+
+namespace Snippet
 {
-    public static int Rows => ((int)TRows.Value);
-    public static int Cols => ((int)TCols.Value);
-
-    public string Describe()
+    public class Matrix<TRows, TCols>
+        where TRows : IConstIntegral
+        where TCols : IConstIntegral
     {
-        return System.FormattableString.Invariant($"Matrix<{((int)TRows.Value)},{((int)TCols.Value)}>");
-    }
+        public static int Rows => ((int)TRows.Value);
+        public static int Cols => ((int)TCols.Value);
 
-    public Matrix()
-    {
-    }
+        public string Describe()
+        {
+            return System.FormattableString.Invariant($"Matrix<{((int)TRows.Value)},{((int)TCols.Value)}>");
+        }
 
-    public static Matrix<TRows, TCols> __CreateDefault()
-    {
-        return new Matrix<TRows, TCols>();
+        public Matrix()
+        {
+        }
+
+        public static Matrix<TRows, TCols> __CreateDefault()
+        {
+            return new Matrix<TRows, TCols>();
+        }
     }
 }

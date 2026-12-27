@@ -5,3 +5,8 @@ public class FixedBuffer<Size:int>
     public int GetSize() { return Size; }
     public string Describe() { return $"FixedBuffer<{Size}>"; }
 }
+
+class BufferExample
+{
+    public static int Size() { return new FixedBuffer<5>().GetSize(); }
+}

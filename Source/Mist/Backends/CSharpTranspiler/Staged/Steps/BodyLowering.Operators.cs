@@ -105,20 +105,20 @@ internal sealed partial class BodyLowering
         return new Call(origin, target, null, arguments, result);
     }
 
-    private Call Indexed(object origin, Indexer indexer, Operand receiver, Operand index, IMistType type)
+    private Call Indexed(MemberRun run, Indexer indexer, Operand receiver, Operand index, IMistType type)
     {
         var target = MemberBody.Index(indexer, receiver.Type);
-        return ProjectedCall(origin, target, receiver, [index], type);
+        return ProjectedCall(run, target, receiver, [index], type);
     }
 
-    private Call ProjectedCall(object origin, MethodKey target, Operand receiver, Operand[] values, IMistType type)
+    private Call ProjectedCall(MemberRun run, MethodKey target, Operand receiver, Operand[] values, IMistType type)
     {
-        var inputs = facts.Content.Call(origin).Inputs;
+        var origin = run.Site;
         var slots = target.Close().Parameters;
         var arguments = new List<LoweredArgument>();
         foreach(var (index, value) in values.Index())
         {
-            var input = inputs[index];
+            var input = run.Inputs[index];
             var slot = slots[index];
             arguments.Add(new LoweredArgument(Converted(value, value.Type, slot, origin), ProgramFacts.Transport(input.Mode), input.Formal, slot));
         }
@@ -134,7 +134,7 @@ internal sealed partial class BodyLowering
             : new Constant(index, 0, facts.Integer);
         var start = Hold(new RangeOffset(index, range, length, true, facts.Integer));
         var end = Hold(new RangeOffset(index, range, length, false, facts.Integer));
-        return SliceCall(index, slice, receiver, start, Difference(index, end, start), type);
+        return SliceCall(slice, receiver, start, Difference(index, end, start), type);
     }
 
     private Operand Difference(object origin, Operand left, Operand right)
@@ -142,10 +142,10 @@ internal sealed partial class BodyLowering
         return Hold(new BinaryOperation(origin, BinaryOperatorKind.Subtract, left, right, facts.Integer));
     }
 
-    private Call SliceCall(object site, MemberRun run, Operand receiver, Operand start, Operand length, IMistType type)
+    private Call SliceCall(MemberRun run, Operand receiver, Operand start, Operand length, IMistType type)
     {
         var key = ProgramFacts.Resolve(new MethodKey((Method)run.Member!, receiver.Type, []), null);
-        return ProjectedCall(site, key, receiver, [start, length], type);
+        return ProjectedCall(run, key, receiver, [start, length], type);
     }
 
     private Operand Listed(StepScope frame, ListPattern list, Operand subject, Observations? shared)
@@ -183,7 +183,7 @@ internal sealed partial class BodyLowering
                     if(run is { Member: Method })
                     {
                         var width = Difference(element, measured!, new Constant(element, reads.RequiredLength, facts.Integer));
-                        return Matches(nested, element.Subpattern!, Hold(SliceCall(element, run, subject, index, width, type)));
+                        return Matches(nested, element.Subpattern!, Hold(SliceCall(run, subject, index, width, type)));
                     }
 
                     var first = Hold(IndexValue(element, index, false, facts.Index!));
@@ -191,7 +191,7 @@ internal sealed partial class BodyLowering
                     var last = Hold(IndexValue(element, count, true, facts.Index!));
                     var range = Hold(new Construct(element, facts.Range!, null,
                         [new(first, ArgumentPassing.Value, null), new(last, ArgumentPassing.Value, null)]));
-                    Operation slice = run?.Member is Indexer rangeGetter ? Indexed(element, rangeGetter, subject, range, type)
+                    Operation slice = run?.Member is Indexer rangeGetter ? Indexed(run, rangeGetter, subject, range, type)
                         : array is not null ? new Read(element, new ElementPlace(element, subject, range, type))
                         : throw new UnsupportedConstructException("list pattern without a slice accessor");
                     return Matches(nested, element.Subpattern!, Hold(slice));
@@ -204,7 +204,7 @@ internal sealed partial class BodyLowering
                         : Hold(IndexValue(element, index, true, facts.Index!));
                 }
 
-                Operation item = run?.Member is Indexer getter ? Indexed(element, getter, subject, index, type)
+                Operation item = run?.Member is Indexer getter ? Indexed(run, getter, subject, index, type)
                     : array is not null ? new Read(element, new ElementPlace(element, subject, index, array))
                     : throw new UnsupportedConstructException("list pattern without an indexer");
                 return Matches(nested, element.Subpattern!, Hold(item));

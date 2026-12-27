@@ -131,7 +131,12 @@ internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = 
 
         foreach(var slot in ProgramFacts.StoredSlots(declaration, construction))
         {
-            var name = $"__value_{slot.DeclaringType!.Name.Split('<')[0]}_{slot.Name}";
+            if(slot.DeclaringType is not { } declaring)
+            {
+                continue;
+            }
+
+            var name = $"__value_{declaring.Name.Split('<')[0]}_{slot.Name}";
             while(declaration.FieldsList.Exists(field => field.Name == name) || declaration.MethodsList.Exists(method => method.Name == name)
                 || declaration.PropertiesList.Exists(property => property.Name == name))
             {

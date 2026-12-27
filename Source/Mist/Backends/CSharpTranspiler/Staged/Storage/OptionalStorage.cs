@@ -26,6 +26,11 @@ internal abstract record OptionalStorage(CsType Type)
 
     public abstract CsExpression Unwrap(CsExpression optional);
 
+    public CsExpression Address(CsExpression optional)
+    {
+        return this is NullableValue ? throw new UnsupportedConstructException("reference to a nullable payload without writable storage") : Unwrap(optional);
+    }
+
     internal sealed record Slot(CsType Payload, CsNamed Flag) : OptionalStorage(new CsConstructed(new CsNamed("System", "ValueTuple"), [Flag, Payload]))
     {
         public override CsExpression Present(CsExpression value)

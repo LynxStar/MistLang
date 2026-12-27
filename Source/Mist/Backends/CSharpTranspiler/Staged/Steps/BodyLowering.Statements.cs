@@ -213,6 +213,7 @@ internal sealed partial class BodyLowering
     {
         var contained = Scope(branch, () =>
         {
+            HoldBindings(frame, branch);
             var edges = facts.Content.Of(branch).Branch!;
             var (condition, settled) = frame.Evaluate(test => Condition(test, edges.Test));
             var closed = settled && condition is Constant { Value: bool };
@@ -254,7 +255,11 @@ internal sealed partial class BodyLowering
                 LowerStatement(frame, initial);
             }
 
-            Emit(new Loop(loop, Scope(loop, () => FollowRound(frame, plan))));
+            Emit(new Loop(loop, Scope(loop, () =>
+            {
+                HoldBindings(frame, loop);
+                FollowRound(frame, plan);
+            })));
         }
 
         if(loop is ForStatement)

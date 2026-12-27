@@ -54,26 +54,27 @@ internal sealed partial class BodyLowering
         var type = facts.Values.Canonical(pack.Type);
         var count = run.For(pack.Formal).Count();
         var elements = passed.GetRange(pack.Ordinal, count);
-        Operand value;
-        if(TypeClasses.ArrayElement(type) is { } element)
-        {
-            var size = new Constant(run.Site, count, facts.Integer);
-            value = Capture(new AllocateArray(run.Site, element, size, type));
-            foreach(var (index, argument) in elements.Index())
-            {
-                var target = new ElementPlace(run.Site, value, new Constant(run.Site, index, facts.Integer), element);
-                Emit(new Store(run.Site, target, argument.Value));
-            }
-        }
-        else
-        {
-            value = type is ITupleType tuple && tuple.ElementTypes.Count == count
+        var value = TypeClasses.ArrayElement(type) is { } element
+            ? PackArray(run.Site, type, element, elements.Select(argument => argument.Value).ToArray())
+            : type is ITupleType tuple && tuple.ElementTypes.Count == count
                 ? Hold(new Construct(run.Site, type, null, elements))
                 : throw new UnsupportedConstructException("call: open or non-array parameter pack");
-        }
 
         passed.RemoveRange(pack.Ordinal, count);
         passed.Insert(pack.Ordinal, new LoweredArgument(value, ArgumentPassing.Value, pack.Formal, type));
+    }
+
+    private LocalValue PackArray(object site, IMistType type, IMistType element, IReadOnlyList<Operand> elements)
+    {
+        var size = new Constant(site, elements.Count, facts.Integer);
+        var value = Capture(new AllocateArray(site, element, size, type));
+        foreach(var (index, item) in elements.Index())
+        {
+            var target = new ElementPlace(site, value, new Constant(site, index, facts.Integer), element);
+            Emit(new Store(site, target, item));
+        }
+
+        return value;
     }
 
     private static Read Projection(object? origin, Operand value, int index)
@@ -89,17 +90,17 @@ internal sealed partial class BodyLowering
 
     private void Deconstruct(StepScope frame, TupleDeconstructionStatement tuple)
     {
-        if(tuple.Captures.Count > 0)
-        {
-            throw new UnsupportedConstructException("tuple deconstruction with dependent captures");
-        }
-
+        ReadCaptures(frame, facts.Content.Of(tuple));
         var value = Snapshot(Value(frame, tuple.Initializer));
         foreach(var (index, target) in tuple.Targets.Index())
         {
             var write = facts.Content.Introduction(tuple, target);
             var part = Projection(tuple, value, index);
             BindElement(frame, tuple, write, target, part);
+            if(duties.Element(target) is { IsOwed: true } release)
+            {
+                HoldUntilExit(frame, tuple, target, new LocalPlace(tuple, LocalOf(target)), release.IsGuarded, true);
+            }
         }
     }
 }

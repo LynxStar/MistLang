@@ -1,11 +1,12 @@
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -22,11 +23,13 @@ internal sealed partial class BodyLowering
         };
     }
 
-    private Operand TestSlots(StepScope frame, object site, Operand subject, IReadOnlyList<SlotTest> tests, LocalVariable? binding)
+    private Operand TestSlots(StepScope frame, object site, Operand subject, IReadOnlyList<SlotTest> tests, Action? matched, IMistType? boxed = null)
     {
         Operand test(SlotTest test)
         {
-            var value = Hold(ReadSlot(site, subject, test.Slot));
+            var value = boxed is null
+                ? Hold(ReadSlot(site, ProjectPart(site, subject, test.Path), test.Slot))
+                : Hold(new Convert(site, ConvertKind.ClosingSlot, subject, ProgramFacts.Domain(test.Slot)) { Closing = (boxed, test.Slot) });
             Operand compare(BinaryOperatorKind kind, BigInteger bound)
             {
                 object literal = TypeClasses.Is(value.Type, WellKnownTypes.Boolean) ? !bound.IsZero : bound;
@@ -57,8 +60,7 @@ internal sealed partial class BodyLowering
             return Any(site, [.. test.Intervals.Select<SlotInterval, Func<Operand>>(range => () => inside(range))]);
         }
 
-        return All(frame, site, [.. tests.Select<SlotTest, Func<StepScope, Operand>>(slot => _ => test(slot))],
-            binding is null ? null : () => Bind(frame, binding, subject, site));
+        return All(frame, site, [.. tests.Select<SlotTest, Func<StepScope, Operand>>(slot => _ => test(slot))], matched);
     }
 
     private Operation Relocate(StepScope frame, InvocationExpression call, MemberRun run, IMistType length)

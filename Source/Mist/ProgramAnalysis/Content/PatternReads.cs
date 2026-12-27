@@ -18,7 +18,7 @@ internal sealed record PatternReads
     public bool HasSlice { get; init; }
 }
 
-internal sealed record ListPosition(int Offset, ListPatternElement Element);
+internal sealed record ListPosition(int Offset, ListPatternElement Element, bool RelativeToCount = false);
 
 internal sealed record SubjectPath(object Parent, object Part);
 
@@ -33,5 +33,8 @@ internal enum SubjectTest
 
 internal sealed record PatternSuccess(SubjectTest Test, IMistType Target, IMistType? Opens, FlowWrite? Binding, object? Path)
 {
+    public ImmutableArray<IMistType> Candidates { get; init; } = [];
     public LocalVariable? Local => Binding is { Condition: WriteCondition.Match } write ? write.Destination.Root.Binding : null;
 }
+
+internal sealed record TupleRead(bool ByElement, bool ClosedWidth, ImmutableArray<IMistType> Alternatives);

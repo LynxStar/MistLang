@@ -42,6 +42,8 @@ internal sealed class LoweredLocal(string name, IMistType type, LoweredLocalKind
 
     public object? Origin { get; } = origin;
 
+    public bool PatternBinding { get; init; }
+
     public bool Scoped { get; init; }
 
     public ArgumentPassing Passing { get; init; }

@@ -24,6 +24,10 @@ internal sealed partial class FlowContent
             ResultConstructionExpression formed when ResultTypes.Of(Close(formed.Type)) is { } result =>
                 new ValueAction.Wrap(formed.Payload, result.PayloadType(formed.Case), formed.Case == ResultCase.Success,
                     OptionalUnion.IsVoid(Close(formed.Payload.Type)) && OptionalUnion.ContainsVoid(result.PayloadType(formed.Case))),
+            CastExpression { Operator.Modifiers.IsIntrinsic: true } cast when cast.Type.FullyQualifiedName == WellKnownTypes.Regex.FullyQualifiedName =>
+                new ValueAction.RegexConversion(cast.Operand, true),
+            ImplicitConversionExpression { Operator.Modifiers.IsIntrinsic: true } cast when cast.Operand.Type.FullyQualifiedName == WellKnownTypes.Regex.FullyQualifiedName =>
+                new ValueAction.RegexConversion(cast.Operand, false),
             ResultIdentityExpression identity => new ValueAction.Identity(identity.Operand),
             ResultPropagationExpression propagation => new ValueAction.Propagate(propagation.Operand, propagation.ErrorValue, propagation.FailureReturn),
             AsExpression view => new ValueAction.View(view.Operand, Close(view.TargetType),

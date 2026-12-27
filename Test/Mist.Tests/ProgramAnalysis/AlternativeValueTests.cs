@@ -87,6 +87,18 @@ public sealed class AlternativeValueTests
     }
 
     [Fact]
+    public void TupleProbesKeepEachLengthAtItsOwnPosition()
+    {
+        var number = model.Type("Int32");
+        var sized = new ConstructedType(model.Type("Array<,>"), [number, new LiftedType(number, 3L)]);
+        var target = new TupleType([sized, new TupleType([number, sized])]);
+
+        var probe = Assert.Single(ValueConversions.Probes(UnknownType.Instance, target));
+
+        Assert.Collection(probe.Lengths, first => Assert.Equal([0], first.Path), last => Assert.Equal([1, 1], last.Path));
+    }
+
+    [Fact]
     public void OnlyAlternativesThatOweAReleaseAreOpenedOnExit()
     {
         var f = new LifetimeFragments();
@@ -103,6 +115,35 @@ public sealed class AlternativeContentTests
 {
     private readonly HandBuiltModel model = new();
     private readonly FlowContent content = new(CloneDerivation.Empty, TypeSubstitution.Empty);
+
+    [Fact]
+    public void AProvenCorrelationProjectsOnlyTheSelectedPayload()
+    {
+        var number = model.Type("Int32");
+        var text = model.Type("String");
+        var chosen = new TupleType([number, text]);
+        var union = new UnionType([new TupleType([number, number]), chosen]);
+        var any = new CatchAllPattern(Node(), UnknownType.Instance, null);
+        var pattern = new TuplePattern(Node(), [any, any], chosen, null, null) { CorrelatedInput = union, Constituent = chosen };
+
+        Assert.True(TypeIdentity.Same(chosen, Assert.Single(content.Tuple(pattern, union).Alternatives)));
+    }
+
+    [Fact]
+    public void CorrelationPreservesWholeAlternativesOfTheRequestedWidth()
+    {
+        var number = model.Type("Int32");
+        var text = model.Type("String");
+        var first = new TupleType([number, text]);
+        var last = new TupleType([text, number]);
+        var union = new UnionType([first, new TupleType([text, text, text]), last]);
+        var any = new CatchAllPattern(Node(), UnknownType.Instance, null);
+        var pattern = new TuplePattern(Node(), [any, any], union, null, null) { CorrelatedInput = union };
+
+        Assert.Collection(content.Tuple(pattern, union).Alternatives,
+            left => Assert.True(TypeIdentity.Same(first, left)),
+            right => Assert.True(TypeIdentity.Same(last, right)));
+    }
 
     [Fact]
     public void AReleaseCanRecurThroughOneOfSeveralResultAlternatives()

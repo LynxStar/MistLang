@@ -1,0 +1,33 @@
+using System;
+
+public class Row
+{
+    private int[] items = [1, 2, 3, 4];
+
+    public int Length
+    {
+        get { Console.WriteLine("count"); return 4; }
+    }
+
+    public int this[int index]
+    {
+        get { Console.WriteLine($"item {index}"); return index + 1; }
+    }
+
+    public int[] this[Range range]
+    {
+        get { Console.WriteLine("range"); range.GetOffsetAndLength(items.Length); return items[range]; }
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var row = new Row();
+        if (row is [1, .. var middle, 4]) { Console.WriteLine(middle.Length); }
+        if (row is [0, .. var skipped, 4]) { Console.WriteLine(skipped.Length); }
+        var pair = (row, 3);
+        Console.WriteLine(pair switch { ({ Length: 2 }, _) => 2, ({ Length: 4 }, var n) => n, _ => 0 });
+    }
+}

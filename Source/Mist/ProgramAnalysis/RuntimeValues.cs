@@ -1,6 +1,8 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -55,17 +57,50 @@ internal static class RuntimeValues
         return source is RefinementArgument ? null : source;
     }
 
-    public static IReadOnlyList<SlotTest>? Tests(IMistType subject, IMistType target, SlotRefinements? refinements)
+    public static IReadOnlyList<SlotTest>? Tests(IMistType subject, IMistType target, SlotRefinements? refinements, IMistType? written = null)
     {
-        if(Requirement.Unrefined(subject) is not ConstructedType input || target is not ConstructedType { Definition: ConcreteType declared } tested
-            || input.Definition != declared || input.TypeArguments.Count != declared.TypeParametersList.Count
+        var held = Requirement.Unrefined(subject);
+        var asked = Requirement.Unrefined(target);
+        if(held is ITupleType parts && asked is ITupleType tuple && parts.ElementTypes.Count == tuple.ElementTypes.Count)
+        {
+            var checks = new List<SlotTest>();
+            foreach(var (index, element) in tuple.ElementTypes.Index())
+            {
+                var part = parts.ElementTypes[index];
+                if(Tests(part, element, refinements) is { } nested)
+                {
+                    checks.AddRange(nested.Select(test => test with { Path = [index, .. test.Path] }));
+                }
+                else if(!TypeIdentity.Same(part, element))
+                {
+                    return null;
+                }
+            }
+
+            return checks.Count > 0 ? checks : null;
+        }
+
+        if(asked is not ConstructedType { Definition: MemberType declared } tested
             || tested.TypeArguments.Count != declared.TypeParametersList.Count
-            || !tested.TypeArguments.Any(argument => argument is CapturedValue or RefinementArgument || (declared is ClassType { IsSupplied: false } && argument is LiftedType)))
+            || !tested.TypeArguments.Any(argument => argument is CapturedValue or RefinementArgument or LiftedType))
         {
             return null;
         }
 
+        var input = held as ConstructedType;
+        if(input?.Definition != declared && declared is ConcreteType && held is ConstructedType { Definition: ConcreteType })
+        {
+            input = MemberInheritance.DeclaringReceiver(held, declared) as ConstructedType;
+        }
+
+        if(input?.Definition != declared || input.TypeArguments.Count != declared.TypeParametersList.Count)
+        {
+            return null;
+        }
+
+        var source = written is ConstructedType original && original.Definition == declared ? original : null;
         var tests = new List<SlotTest>();
+        var proved = false;
         foreach(var slot in declared.TypeParametersList)
         {
             var argument = tested.TypeArguments[slot.Ordinal];
@@ -77,10 +112,16 @@ internal static class RuntimeValues
                     return null;
                 }
 
+                if(source is not null && refinements.Of(source.TypeArguments[slot.Ordinal], slot) is { } known && known.And(values).Equals(known))
+                {
+                    proved = true;
+                    continue;
+                }
+
                 tests.Add(new(slot, [.. values.Intervals.Select(range => new SlotInterval(range.Low, range.High))]));
             }
-            else if(declared is ClassType { IsSupplied: false } && slot.IsDependent && !slot.IsPack
-                && argument is LiftedType literal && SlotReads.Constant(literal) is { } single)
+            else if(declared is ConcreteType && slot.IsDependent && !slot.IsPack && argument is LiftedType literal
+                && !TypeIdentity.Same(supplied, argument) && SlotReads.Constant(literal) is { } single)
             {
                 tests.Add(new(slot, [new SlotInterval(single, single)]));
             }
@@ -90,7 +131,40 @@ internal static class RuntimeValues
             }
         }
 
-        return tests;
+        return proved || tests.Count > 0 ? tests : null;
+    }
+
+    public static ConstructedType? BoxedClosing(IMistType subject, IMistType target)
+    {
+        if(Requirement.Unrefined(subject) is not UnknownType
+            || Requirement.Unrefined(target) is not ConstructedType { Definition: ConcreteType { IsSupplied: false } owner } asked
+            || !owner.TypeParametersList.Exists(slot => slot is { IsDependent: true, IsPack: false }))
+        {
+            return null;
+        }
+
+        var arguments = owner.TypeParametersList.Select(slot => slot is { IsDependent: true, IsPack: false }
+            ? new UnknownValueType(Domain(slot)!) : asked.TypeArguments[slot.Ordinal]);
+        return new ConstructedType(owner, [.. arguments], asked.Enclosing);
+    }
+
+    public static bool CanHold(IMistType candidate, IMistType target)
+    {
+        if(candidate is not ConstructedType { Definition: ConcreteType owner } stored
+            || target is not ConstructedType asked || owner != asked.Definition
+            || stored.TypeArguments.Count != owner.TypeParametersList.Count || asked.TypeArguments.Count != stored.TypeArguments.Count
+            || !Defaultability.ClosingComparer.Equals(stored.Enclosing, asked.Enclosing))
+        {
+            return false;
+        }
+
+        return owner.TypeParametersList.TrueForAll(slot =>
+        {
+            var held = stored.TypeArguments[slot.Ordinal];
+            var wanted = asked.TypeArguments[slot.Ordinal];
+            return (slot is { IsDependent: true, IsPack: false } && (held is not LiftedType || wanted is not LiftedType))
+                || TypeIdentity.Same(held, wanted);
+        });
     }
 
     public static IMistType? RuntimeDomain(IMistType argument, TypeParameter? slot = null)

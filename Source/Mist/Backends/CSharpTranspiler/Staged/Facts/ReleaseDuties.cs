@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -45,6 +46,11 @@ internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
     public (object Owner, LifetimeRelease Release) Installation(WithBlockStatement scope)
     {
         return lifetimes.Installation(scope);
+    }
+
+    public LifetimeRelease Element(LocalVariable target)
+    {
+        return lifetimes.Element(target);
     }
 
     public LocalHold Local(LocalDeclarationStatement declaration)
@@ -89,6 +95,16 @@ internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
         return lifetimes.Loans.Lends(value);
     }
 
+    public IEnumerable<PatternHold> Bindings(object scope)
+    {
+        return lifetimes.Bindings(scope);
+    }
+
+    public PatternHold? Binding(object site)
+    {
+        return lifetimes.Binding(site);
+    }
+
     public IReadOnlyList<OwnershipMark> MarksAfter(Expression expression, bool atArgument = false)
     {
         return [.. plan.MarksAfter(expression, atArgument).Select(mark => new OwnershipMark(mark.Owner, mark.Owned, mark.Gate, mark.Choice is not null))];
@@ -96,6 +112,11 @@ internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
 
     public bool Marks(object? at, object owner, bool owned)
     {
+        if(at is not null && Binding(at) is { } move)
+        {
+            return ReferenceEquals(owner, owned ? move.Binding : move.Source);
+        }
+
         return at is Expression expression && plan.MarksAfter(expression).Concat(plan.MarksAfter(expression, atArgument: true))
             .Any(mark => ReferenceEquals(mark.Owner, owner) && mark.Owned == owned);
     }

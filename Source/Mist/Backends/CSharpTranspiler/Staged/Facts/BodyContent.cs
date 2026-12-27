@@ -14,6 +14,11 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal sealed partial class BodyContent(FlowContent content, SlotRefinements? refinements = null)
 {
+    public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, PatternSuccess match)
+    {
+        return content.SlotTests(subject, match, refinements);
+    }
+
     public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, IMistType target)
     {
         return RuntimeValues.Tests(subject, target, refinements);
@@ -49,6 +54,11 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
             && Call(call).Inputs.Any(input => reading.OutlivesInput(rebind, input)));
     }
 
+    public LiftedType? TypePack(Expression site)
+    {
+        return content.TypePack(site);
+    }
+
     public int? PackLength(MemberAccessExpression access)
     {
         return content.PackLength(access);
@@ -82,6 +92,16 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
     public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts) SharedPaths(IEnumerable<Pattern> patterns)
     {
         return content.SharedPaths(patterns);
+    }
+
+    public static int? TuplePosition(PropertySubpattern sub, IMistType subject)
+    {
+        return FlowContent.DeclarationOf(sub) is Field field ? FlowContent.TupleField(subject, field)?.Index : null;
+    }
+
+    public TupleRead Tuple(TuplePattern pattern, IMistType subject)
+    {
+        return content.Tuple(pattern, subject);
     }
 
     public PatternSuccess Match(Pattern pattern, IMistType subject)

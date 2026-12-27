@@ -1,0 +1,4 @@
+name = "PatternsTuples"
+
+[global_usings]
+namespaces = ["Standard"]

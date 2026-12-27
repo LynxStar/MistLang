@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Check;
@@ -363,6 +364,12 @@ internal sealed partial class BodyPaths
 
         switch(release.Origin)
         {
+            case TupleDeconstructionStatement tuple when local.Origin is LocalVariable target && tuple.Targets.Contains(target):
+                return duties.Element(target) is { IsOwed: true } element ? ExpectedHold(element.IsGuarded, target) : null;
+
+            case Pattern pattern when duties.Binding(pattern) is { } move && ReferenceEquals(local.Origin, move.Binding):
+                return move.Release.IsOwed ? ExpectedHold(move.Release.IsGuarded, move.Binding) : null;
+
             case WithBlockStatement scope when ReferenceEquals(local.Origin, scope):
                 var installation = duties.Installation(scope);
                 return installation.Release.IsOwed ? ExpectedHold(installation.Release.IsGuarded, installation.Owner) : null;
@@ -421,6 +428,12 @@ internal sealed partial class BodyPaths
             if(declare.Local is { Kind: LoweredLocalKind.Declared, Origin: WithBlockStatement scope } installed && duties.Installation(scope).Release.IsOwed && !held.ContainsKey(installed))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"{installed.Name} is never released");
+            }
+
+            if(declare is { Origin: TupleDeconstructionStatement, Local: { Origin: LocalVariable item } element }
+                && duties.Element(item).IsOwed && !held.ContainsKey(element))
+            {
+                report(BodyRule.ReleasedExactlyOnce, $"{element.Name} is never released");
             }
 
             if(declare is { Origin: LocalDeclarationStatement statement, Local: { Origin: LocalVariable variable } local }

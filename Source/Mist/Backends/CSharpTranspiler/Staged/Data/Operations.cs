@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
@@ -131,11 +132,23 @@ internal enum ConvertKind
     Failure,
 
     UnitType,
+
+    ClosingSlot,
+
+    TakeClosing,
+
+    TupleLength,
+
+    TupleItem,
 }
 
 internal sealed class Convert(object? origin, ConvertKind kind, Operand value, IMistType type) : Operation(origin, type)
 {
     public ConvertKind Kind { get; } = kind;
+
+    public int? Position { get; init; }
+
+    public (IMistType Owner, TypeParameter Slot)? Closing { get; init; }
 
     public Operand Value { get; } = value;
 }
@@ -147,6 +160,12 @@ internal sealed class Clone(object? origin, Operand value) : Operation(origin, v
 
 internal enum TestKind
 {
+    Regex,
+
+    IsTuple,
+
+    Closing,
+
     IsType,
 
     IsPresent,
@@ -165,6 +184,8 @@ internal sealed class Test(object? origin, TestKind kind, Operand value, IMistTy
     public Operand Value { get; } = value;
 
     public IMistType? Tested { get; } = tested;
+
+    public string? Pattern { get; init; }
 }
 
 internal sealed class AllocateArray(object origin, IMistType element, Operand size, IMistType type) : Operation(origin, type)

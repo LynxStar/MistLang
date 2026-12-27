@@ -1,0 +1,23 @@
+public class Source
+{
+    public ZeroOrPositiveInt Length
+    {
+        get { Console.WriteLine("capture"); return 2; }
+    }
+
+    public (int[2], int) Pair()
+    {
+        Console.WriteLine("pair");
+        return (new int[2], 7);
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var source = new Source();
+        (int[source.Length] data, int n) = source.Pair();
+        Console.WriteLine($"{data.Length} {n}");
+    }
+}

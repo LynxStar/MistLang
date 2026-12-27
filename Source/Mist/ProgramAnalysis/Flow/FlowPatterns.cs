@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -115,7 +116,9 @@ internal sealed partial class FlowContent
         {
             if(PatternCalls.TestsOrBinds(element.Subpattern))
             {
-                yield return new ListPosition(suffix ? index - list.Elements.Count : index, element);
+                var getter = list.Indexer ?? list.Reads?.Indexer;
+                var relative = suffix && getter is not null && !Indexability.IsIndex(getter.ParametersList[0].Type);
+                yield return new ListPosition(suffix ? index - list.Elements.Count : index, element, relative);
             }
 
             suffix |= element.IsSlice;

@@ -1,0 +1,4 @@
+name = "PatternsSlots"
+
+[global_usings]
+namespaces = ["Standard"]

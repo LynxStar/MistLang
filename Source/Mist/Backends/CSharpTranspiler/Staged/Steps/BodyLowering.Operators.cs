@@ -36,6 +36,14 @@ internal sealed partial class BodyLowering
 
     private Operation ConversionCall(StepScope frame, Expression origin, IMistType slot)
     {
+        if(facts.Content.Of(origin).Value is ValueAction.RegexConversion conversion)
+        {
+            var input = Value(frame, conversion.Source);
+            return conversion.Compile
+                ? new Construct(origin, TypeOf(origin), null, [new(input, ArgumentPassing.Value, null)])
+                : new Data.Convert(origin, ConvertKind.Text, input, TypeOf(origin));
+        }
+
         if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } or CastOperator { CopiesClone: true } } plan)
         {
             throw new UnsupportedConstructException("conversion: declared step without a body");
@@ -100,21 +108,34 @@ internal sealed partial class BodyLowering
     private Call Indexed(object origin, Indexer indexer, Operand receiver, Operand index, IMistType type)
     {
         var target = MemberBody.Index(indexer, receiver.Type);
-        var input = facts.Content.Call(origin).Inputs[0];
-        var slot = target.Close().Parameters[0];
-        var argument = new LoweredArgument(Converted(index, index.Type, slot, origin), ProgramFacts.Transport(input.Mode), input.Formal, slot);
-        return new Call(origin, target, receiver, [argument], type);
+        return ProjectedCall(origin, target, receiver, [index], type);
+    }
+
+    private Call ProjectedCall(object origin, MethodKey target, Operand receiver, Operand[] values, IMistType type)
+    {
+        var inputs = facts.Content.Call(origin).Inputs;
+        var slots = target.Close().Parameters;
+        var arguments = new List<LoweredArgument>();
+        foreach(var (index, value) in values.Index())
+        {
+            var input = inputs[index];
+            var slot = slots[index];
+            arguments.Add(new LoweredArgument(Converted(value, value.Type, slot, origin), ProgramFacts.Transport(input.Mode), input.Formal, slot));
+        }
+
+        return new Call(origin, target, receiver, arguments, type);
     }
 
     private Operand Listed(StepScope frame, ListPattern list, Operand subject)
     {
         var reads = facts.Content.Of(list).Pattern!;
         var array = TypeClasses.SequenceElement(subject.Type);
-        if(Opens(subject) is not null || (reads.HasSlice && reads.Count && array is null))
+        if(Opens(subject) is { } payload)
         {
-            throw new UnsupportedConstructException("list pattern with a slice or optional input");
+            return WhenPresent(frame, list, subject, payload, (nested, opened) => Listed(nested, list, opened));
         }
 
+        Operand? measured = null;
         var tests = new List<Func<StepScope, Operand>>();
         foreach(var read in reads.Tests)
         {
@@ -127,28 +148,44 @@ internal sealed partial class BodyLowering
                         : array is not null ? new ArrayLength(list, subject, facts.Integer)
                         : throw new UnsupportedConstructException("list pattern without a count");
                     var comparison = reads.HasSlice ? BinaryOperatorKind.GreaterThanOrEqual : BinaryOperatorKind.Equal;
-                    return Hold(new BinaryOperation(list, comparison, Hold(length), size, Truth));
+                    measured = Hold(length);
+                    return Hold(new BinaryOperation(list, comparison, measured, size, Truth));
                 }
 
                 var element = position.Element;
+                var member = facts.Content.Of(element).Runs.FirstOrDefault()?.Member;
+                var type = Close(element.ScrutineeType!);
                 Operand index = new Constant(list, Math.Abs(position.Offset), facts.Integer);
                 if(element.IsSlice)
                 {
+                    if(member is Method method)
+                    {
+                        var key = ProgramFacts.Resolve(new MethodKey(method, TypeClasses.Unaliased(subject.Type), []), null);
+                        var required = new Constant(element, reads.RequiredLength, facts.Integer);
+                        var length = Hold(new BinaryOperation(element, BinaryOperatorKind.Subtract, measured!, required, facts.Integer));
+                        var middle = ProjectedCall(element, key, subject, [index, length], type);
+                        return Matches(nested, element.Subpattern!, Hold(middle));
+                    }
+
                     var first = Hold(IndexValue(element, index, false, facts.Index!));
                     var count = new Constant(element, reads.RequiredLength - position.Offset, facts.Integer);
                     var last = Hold(IndexValue(element, count, true, facts.Index!));
                     var range = Hold(new Construct(element, facts.Range!, null,
                         [new(first, ArgumentPassing.Value, null), new(last, ArgumentPassing.Value, null)]));
-                    var slice = new ElementPlace(element, subject, range, Close(element.ScrutineeType!));
-                    return Matches(nested, element.Subpattern!, Hold(new Read(element, slice)));
+                    Operation slice = member is Indexer rangeGetter ? Indexed(element, rangeGetter, subject, range, type)
+                        : array is not null ? new Read(element, new ElementPlace(element, subject, range, type))
+                        : throw new UnsupportedConstructException("list pattern without a slice accessor");
+                    return Matches(nested, element.Subpattern!, Hold(slice));
                 }
 
                 if(position.Offset < 0)
                 {
-                    index = Hold(IndexValue(element, index, true, facts.Index!));
+                    index = position.RelativeToCount
+                        ? Hold(new BinaryOperation(element, BinaryOperatorKind.Subtract, measured!, index, facts.Integer))
+                        : Hold(IndexValue(element, index, true, facts.Index!));
                 }
 
-                Operation item = facts.Content.Of(element).Runs.FirstOrDefault()?.Member is Indexer getter ? Indexed(element, getter, subject, index, Close(element.ScrutineeType!))
+                Operation item = member is Indexer getter ? Indexed(element, getter, subject, index, type)
                     : array is not null ? new Read(element, new ElementPlace(element, subject, index, array))
                     : throw new UnsupportedConstructException("list pattern without an indexer");
                 return Matches(nested, element.Subpattern!, Hold(item));

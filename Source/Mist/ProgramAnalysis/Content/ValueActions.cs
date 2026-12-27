@@ -5,11 +5,18 @@ using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Content;
 
-internal sealed record ValueProbe(IMistType Type, bool Absent, bool Entry, int? Length);
+internal sealed record LengthTest(IReadOnlyList<int> Path, int Length);
+
+internal sealed record ValueProbe(IMistType Type, bool Absent, bool Entry, IReadOnlyList<LengthTest> Lengths)
+{
+    public int? Length => Lengths is [{ Path.Count: 0 } test] ? test.Length : null;
+}
 
 internal abstract record ValueAction
 {
     public sealed record Wrap(Expression Source, IMistType Payload, bool Success, bool Absent) : ValueAction;
+
+    public sealed record RegexConversion(Expression Source, bool Compile) : ValueAction;
 
     public sealed record Identity(Expression Source) : ValueAction;
 

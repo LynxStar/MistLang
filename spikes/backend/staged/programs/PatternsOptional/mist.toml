@@ -1,0 +1,4 @@
+name = "PatternsOptional"
+
+[global_usings]
+namespaces = ["Standard"]

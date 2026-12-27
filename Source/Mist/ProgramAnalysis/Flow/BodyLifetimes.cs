@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -80,6 +81,11 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
         var (owner, release) = Installation(flowGraphs, scope, Close(scope.KeyType), plan, synthesizes);
         var late = release != LifetimeRelease.None && Loans.At(scope.Value).Evaluation.Count > 0;
         return (owner, late ? LifetimeRelease.Guarded : release);
+    }
+
+    public LifetimeRelease Element(LocalVariable target)
+    {
+        return Closed(Close(target.Type), plan.ReleaseOf(target), target.Type);
     }
 
     public LocalHold Local(LocalDeclarationStatement declaration)
@@ -229,10 +235,35 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
         return state;
     }
 
+    public PatternHold? Binding(object site)
+    {
+        if(plan.BindingAt(site) is not { Site: var match } lifetime)
+        {
+            return null;
+        }
+
+        var release = Element(match.Binding);
+        return new(match.Pattern, match.Binding, (lifetime as PatternHandoff)?.Holder, release, match.ResumesOnFailure);
+    }
+
+    public IEnumerable<PatternHold> Bindings(object scope)
+    {
+        return plan.Bound(scope).Select(lifetime => Binding(lifetime.Site.Pattern)!);
+    }
+
     public LifetimeRelease OfHeld(Expression operand)
     {
-        return plan.HoldsOperand(operand) && ValueEndings.OwesRelease(Close(operand.Type)) && !Loans.Lends(operand)
-            ? plan.ReleaseOf(operand) : LifetimeRelease.None;
+        if(plan.ReleaseOf(operand) is not { IsOwed: true } release || Loans.Lends(operand))
+        {
+            return LifetimeRelease.None;
+        }
+
+        if(plan.Handoffs.Any(move => move.Temporary && ReferenceEquals(move.Holder, operand)))
+        {
+            return Closed(Close(operand.Type), release, operand.Type);
+        }
+
+        return plan.HoldsOperand(operand) && ValueEndings.OwesRelease(Close(operand.Type)) ? release : LifetimeRelease.None;
     }
 
     public bool EndsAtStatement(Expression value)

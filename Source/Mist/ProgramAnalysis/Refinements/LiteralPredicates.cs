@@ -143,7 +143,7 @@ internal static class LiteralPredicates
                 return null;
             }
 
-            return Regex.IsMatch(input, $"\\A(?:{pattern}(?#\n(?#))\\z", RegexOptions.None, matchLimit);
+            return Regex.IsMatch(input, RegexSyntax.Start + pattern + RegexSyntax.End, RegexOptions.None, matchLimit);
         }
         catch(ArgumentException)
         {

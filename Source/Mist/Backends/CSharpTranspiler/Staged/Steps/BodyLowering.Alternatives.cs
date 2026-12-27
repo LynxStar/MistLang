@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -135,13 +136,30 @@ internal sealed partial class BodyLowering
         }
 
         var target = facts.Values.Canonical(probe.Type);
-        var test = Asked(site, probe.Entry ? TestKind.Entry : TestKind.Holds, subject, target);
-        if(probe.Length is not { } length)
+        var kind = TypeClasses.Unaliased(subject.Type) is UnknownType or UnionType || EnumFacts.TestsBox(subject.Type, target)
+            ? TestKind.Holds : TestKind.IsType;
+        var test = Asked(site, probe.Entry ? TestKind.Entry : kind, subject, target);
+        if(probe.Lengths.Count == 0)
         {
             return test;
         }
 
-        return All(frame, site, [_ => test, _ => LengthIs(site, Hold(new Convert(site, ConvertKind.Take, subject, target)), length)], null);
+        return All(frame, site, [_ => test, nested =>
+        {
+            var value = Hold(new Convert(site, ConvertKind.Take, subject, target));
+            return All(nested, site, [.. probe.Lengths.Select<LengthTest, Func<StepScope, Operand>>(check => _ =>
+                LengthIs(site, ProjectPart(site, value, check.Path), check.Length))], null);
+        }], null);
+    }
+
+    private Operand ProjectPart(object site, Operand value, IReadOnlyList<int> path)
+    {
+        foreach(var index in path)
+        {
+            value = Hold(Projection(site, value, index));
+        }
+
+        return value;
     }
 
     private Operand LengthIs(object site, Operand value, int length)

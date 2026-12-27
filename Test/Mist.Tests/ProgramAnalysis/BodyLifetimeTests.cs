@@ -4,7 +4,9 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -29,6 +31,28 @@ public sealed class BodyLifetimeTests
         closing ??= TypeSubstitution.Empty;
         return new BodyLifetimes(new FlowGraphs(), method, method.Body!, closing, plan, new([]), null, sources,
             type => type == f.Token || type == f.Shared, type => type == f.Holder, new FlowContent(CloneDerivation.Empty, closing), storage);
+    }
+
+    [Fact]
+    public void OnlyTheOwningScopeReceivesTheMatchedBindingsRelease()
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var target = f.Local("target", f.Token, OwnershipKind.Owned);
+        var pattern = new TypeTestPattern(Node(), f.Token, target) { MovesScrutinee = true };
+        var held = Ref(source);
+        var test = new IsPatternExpression(Node(), held, pattern, f.Boolean);
+        var branch = new IfStatement(test, Block(), null);
+        var plan = Plan();
+        plan.Bind(new PatternHandoff(new MovingPatternSite(pattern, target, held, test, branch), source, Temporary: false));
+        plan.Owe(target);
+        var answers = Read(f.Function("Match", Block(branch)), plan);
+
+        var move = Assert.Single(answers.Bindings(branch));
+        Assert.Equal(answers.Binding(pattern), move);
+        Assert.Same(source, move.Source);
+        Assert.Same(target, move.Binding);
+        Assert.Equal(LifetimeRelease.Guarded, move.Release);
+        Assert.Empty(answers.Bindings(test));
     }
 
     [Fact]

@@ -1,0 +1,15 @@
+type Word = string `[a-z]+`;
+
+public class Program
+{
+    public static void Main()
+    {
+        var re = `\d+`;
+        Console.WriteLine($"{re.Pattern} {re.IsMatch("a12")} {re.IsFullMatch("a12")}");
+        var line = "a\n";
+        Console.WriteLine(line is `(?m)^a$`);
+        var a = "a";
+        Console.WriteLine(a is `(?x)a # end`);
+        Console.WriteLine(a switch { Word name => name, _ => "failed" });
+    }
+}

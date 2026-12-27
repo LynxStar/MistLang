@@ -171,6 +171,7 @@ internal sealed partial class FlowContent
         {
             FlowStepKind.End when node is IfStatement branch => result with { Branch = new(branch.Condition, branch.ThenBranch, branch.ElseBranch) },
             FlowStepKind.End when node is WhileStatement or ForStatement => result with { Round = Round((Statement)node, result) },
+            FlowStepKind.Evaluate when node is TupleDeconstructionStatement tuple => result with { Operands = Captures(tuple.Captures) },
             FlowStepKind.Declare when node is LocalDeclarationStatement local => result with { Operands = Captures(local.Captures) },
             FlowStepKind.Run when node is ForEachStatement each => result with { Round = Round(each, result), Operands = Captures(each.Captures) },
             FlowStepKind.Run when node is WithBlockStatement scope => result with { Source = scope.Value, ContextKey = Close(scope.KeyType), Operands = Captures(scope.Captures) },

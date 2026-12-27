@@ -1,0 +1,4 @@
+name = "PatternsCorrelation"
+
+[global_usings]
+namespaces = ["Standard"]

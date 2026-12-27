@@ -1,0 +1,19 @@
+type First = int < 2;
+type Second = int >= 2;
+
+public class Program
+{
+    public static string Read((First, string) | (Second, int) pair)
+    {
+        return pair switch { (1, var label) => label, (2, var value) => "second" + value, _ => "unknown" };
+    }
+
+    public static void Main()
+    {
+        First a = 1;
+        Second b = 2;
+        var left = (a, "first");
+        var right = (b, 2);
+        Console.WriteLine($"{Read(left)} {Read(right)}");
+    }
+}

@@ -313,8 +313,7 @@ internal sealed class SourcePrinter
             CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
             CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
             CsCast { Checked: true } narrow => $"checked(({Type(narrow.Type)}){Expression(narrow.Value)})",
-            CsCast { Type: CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" } } small
-                when TemporaryFolding.Constant(small) => $"unchecked(({Type(small.Type)}){Expression(small.Value)})",
+            CsCast { Wrap: true } small when TemporaryFolding.Constant(small) => $"unchecked(({Type(small.Type)}){Expression(small.Value)})",
             CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",
             CsReference reference => Prefix(reference.Passing) + Expression(reference.Value),
             CsUnary { Kind: CsUnaryKind.Complement } unary => $"(~{Expression(unary.Value)})",

@@ -8,7 +8,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Copy WidenStorage(object origin, Operand input, IMistType target)
+    private Copy WidenStorage(object? origin, Operand input, IMistType target)
     {
         var fields = ProgramFacts.CopyFields(input.Type, target);
         if(Owned(input.Type) || fields.Any(pair => pair.To is not Field

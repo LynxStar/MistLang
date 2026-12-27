@@ -141,7 +141,15 @@ internal sealed record CsNew(CsType Type, ImmutableArray<CsExpression> Arguments
 
 internal sealed record CsCall(CsExpression Target, ImmutableArray<CsExpression> Arguments) : CsExpression;
 
-internal sealed record CsCast(CsType Type, CsExpression Value, bool Checked = false) : CsExpression;
+internal sealed record CsCast(CsType Type, CsExpression Value, bool Checked = false) : CsExpression
+{
+    public bool Wrap => !Checked && Narrows(Type);
+
+    public static bool Narrows(CsType type)
+    {
+        return type is CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" };
+    }
+}
 
 internal sealed record CsReference(CsExpression Value, ArgumentPassing Passing) : CsExpression;
 

@@ -314,7 +314,7 @@ internal sealed partial class TreeBuilder(Representation representation)
     private CsExpression Narrow(IMistType type, CsExpression expression)
     {
         var result = representation.Types[type];
-        return result is CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" }
+        return CsCast.Narrows(result)
             ? new CsCast(result, expression) : expression;
     }
 

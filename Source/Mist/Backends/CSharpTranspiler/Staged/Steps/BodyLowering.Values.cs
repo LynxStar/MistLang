@@ -34,7 +34,7 @@ internal sealed partial class BodyLowering
         throw new UnsupportedConstructException($"value parameter {slot.Name} without storage");
     }
 
-    private Operation ReadSlot(object origin, Operand carrier, TypeParameter slot)
+    private Operation ReadSlot(object? origin, Operand carrier, TypeParameter slot)
     {
         var owner = TypeClasses.Unaliased(carrier.Type);
         var source = ProgramFacts.Carrier(owner, slot);

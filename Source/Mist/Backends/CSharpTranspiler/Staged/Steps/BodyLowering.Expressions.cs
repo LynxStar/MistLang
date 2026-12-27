@@ -21,82 +21,54 @@ internal sealed partial class BodyLowering
 
     private Operation Entering(StepScope frame, Expression expression, IMistType slot)
     {
-        var operation = Lower(frame, expression);
-        var type = TypeOf(expression);
-        if(Same(type, slot))
-        {
-            return operation;
-        }
-
-        if(expression is LiteralExpression or UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression }
-            && TypeClasses.IsInteger(type) && TypeClasses.IsInteger(slot))
-        {
-            return new Convert(expression, ConvertKind.Number, Hold(operation), slot);
-        }
-
-        if(ProgramFacts.WidensStorage(type, slot))
-        {
-            return WidenStorage(expression, Hold(operation), slot);
-        }
-
-        if(ProgramFacts.AdaptsDelegate(type, slot))
-        {
-            return new Construct(expression, slot, null, [new LoweredArgument(Hold(operation), ArgumentPassing.Value, null)]);
-        }
-
-        if(ProgramFacts.ToSource(type, slot) is { } copy)
-        {
-            return CopyCall(copy, Hold(operation), slot, expression);
-        }
-
-        if(ProgramFacts.Backing(type) is { } backing && TypeClasses.IsNumber(slot))
-        {
-            operation = CopyCall(UnwrapKey(type, backing.Type), Hold(operation), backing.Type, expression);
-            type = backing.Type;
-        }
-
-        if(ConversionFacts.Route(facts.Clones, type, slot) is not { } route)
-        {
-            return new Copy(expression, MapPresent(expression, Hold(operation), type, slot));
-        }
-
-        return new Convert(expression, route[^1].Kind, Along(route[..^1], Hold(operation), expression), slot);
+        return Conversion(Lower(frame, expression), TypeOf(expression), slot, expression);
     }
 
     private Operand Converted(Operand value, IMistType from, IMistType to, object? origin)
     {
+        return Hold(Conversion(new Copy(value.Origin, value), from, to, origin));
+    }
+
+    private Operation Conversion(Operation operation, IMistType from, IMistType to, object? origin)
+    {
         if(Same(from, to))
         {
-            return value;
+            return operation;
         }
 
-        if(origin is not null && ProgramFacts.WidensStorage(from, to))
+        var value = Hold(operation);
+        if(ConversionFacts.IntegerLiteral(operation.Origin, from, to))
         {
-            return Hold(WidenStorage(origin, value, to));
+            return new Convert(origin, ConvertKind.Number, value, to);
+        }
+
+        if(ProgramFacts.WidensStorage(from, to))
+        {
+            return WidenStorage(origin, value, to);
         }
 
         if(ProgramFacts.AdaptsDelegate(from, to))
         {
-            return Hold(new Construct(origin, to, null, [new LoweredArgument(value, ArgumentPassing.Value, null)]));
+            return new Construct(origin, to, null, [new LoweredArgument(value, ArgumentPassing.Value, null)]);
         }
 
         if(ProgramFacts.ToSource(from, to) is { } copy)
         {
-            return Hold(CopyCall(copy, value, to, origin));
+            return CopyCall(copy, value, to, origin);
         }
 
         if(ProgramFacts.Backing(from) is { } backing && TypeClasses.IsNumber(to))
         {
-            value = Unwrapped(value, origin);
+            value = Hold(CopyCall(UnwrapKey(from, backing.Type), value, backing.Type, origin));
             from = backing.Type;
         }
 
         if(ConversionFacts.Route(facts.Clones, from, to) is not { } route)
         {
-            return MapPresent(origin, value, from, to);
+            return new Copy(origin, MapPresent(origin, value, from, to));
         }
 
-        return Along(route, value, origin);
+        return new Convert(origin, route[^1].Kind, Along(route[..^1], value, origin), to);
     }
 
     private static Call CopyCall(MethodKey key, Operand value, IMistType result, object? origin)

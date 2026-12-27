@@ -11,7 +11,7 @@ internal abstract class Operation(object? origin, IMistType type)
     public IMistType Type { get; } = type;
 }
 
-internal sealed class StorageDefault(object origin, IMistType type) : Operation(origin, type);
+internal sealed class StorageDefault(object? origin, IMistType type) : Operation(origin, type);
 
 internal sealed class Copy(object? origin, Operand value) : Operation(origin, value.Type)
 {
@@ -176,7 +176,7 @@ internal sealed class AllocateArray(object origin, IMistType element, Operand si
     public Operand Size { get; } = size;
 }
 
-internal sealed class ArrayLength(object origin, Operand array, IMistType type) : Operation(origin, type)
+internal sealed class ArrayLength(object? origin, Operand array, IMistType type) : Operation(origin, type)
 {
     public Operand Array { get; } = array;
 }

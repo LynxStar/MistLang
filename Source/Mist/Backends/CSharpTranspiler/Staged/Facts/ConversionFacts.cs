@@ -4,12 +4,20 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal static class ConversionFacts
 {
+    public static bool IntegerLiteral(object? source, IMistType from, IMistType to)
+    {
+        return source is LiteralExpression or UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression }
+            && TypeClasses.IsInteger(from) && TypeClasses.IsInteger(to)
+            && ConstantConversion.IntegerConstant((Expression)source) is { } number && ConstantConversion.Fits(number, from, to);
+    }
+
     public static List<(ConvertKind Kind, IMistType To)>? Route(CloneDerivation clones, IMistType from, IMistType to)
     {
         var route = ValueConversions.Route(from, to);

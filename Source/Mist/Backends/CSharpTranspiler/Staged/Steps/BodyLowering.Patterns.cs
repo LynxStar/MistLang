@@ -1,14 +1,14 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -296,7 +296,8 @@ internal sealed partial class BodyLowering
         }
 
         var varies = varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
-        if(Conversion(subject.Type, target) is ConvertKind.Retype or ConvertKind.Upcast)
+        var known = ProgramFacts.KnownTest(facts.Clones, subject.Type, target, varies);
+        if(known == true)
         {
             if(typed.Binding is { } same)
             {
@@ -311,7 +312,7 @@ internal sealed partial class BodyLowering
             return (Answer(typed, true), null);
         }
 
-        if(varies && ClassOf(subject.Type) is TypeClass.Primitive or TypeClass.Value && ClassOf(target) is TypeClass.Primitive or TypeClass.Value)
+        if(known == false)
         {
             closedTests++;
             return (Answer(typed, false), null);
@@ -429,12 +430,12 @@ internal sealed partial class BodyLowering
             return null;
         }
 
-        if(Stored(member))
+        if(ProgramFacts.Stored(member))
         {
             return Hold(new Read(sub, new MemberPlace(sub, holder, member, type)));
         }
 
-        return !copied && member is Property property && Runs(property) ? Hold(GetterCall(sub, property, holder, type)) : null;
+        return !copied && member is Property property && ProgramFacts.Runs(property) ? Hold(GetterCall(sub, property, holder, type)) : null;
     }
 
     private Operand All(object origin, List<Func<Operand>> steps, Action? matched)

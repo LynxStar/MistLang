@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
-using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.Contracts;
+using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramModel.Model.Enums;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;

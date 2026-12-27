@@ -6,7 +6,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -14,7 +13,7 @@ internal sealed partial class BodyLowering
 {
     private Operation LowerInvocation(InvocationExpression invocation, Operand? opened = null, IMistType? yields = null)
     {
-        if(TaskResult.Dropped(invocation) is { } task)
+        if(ProgramFacts.DroppedTask(invocation) is { } task)
         {
             return LowerWait(invocation, task);
         }

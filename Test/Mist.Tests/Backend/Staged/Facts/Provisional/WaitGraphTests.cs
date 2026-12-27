@@ -1,11 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel.Model;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend.Staged.Facts.Provisional;

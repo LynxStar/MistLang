@@ -1,5 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
-
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
 /// <summary>

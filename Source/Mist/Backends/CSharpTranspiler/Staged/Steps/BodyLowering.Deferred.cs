@@ -23,30 +23,13 @@ internal sealed partial class BodyLowering
                 block.Statements.Insert(i, new Declare(bound[i].Origin, bound[i], null));
             }
 
-            return new LoweredFunction(origin, parameters, block, result, Captured(block, parameters));
+            return new LoweredFunction(origin, parameters, block, result, ProgramFacts.Captured(block, parameters));
         }
         finally
         {
             bound = enclosingBound;
             delivered = enclosingResult;
         }
-    }
-
-    private static List<LoweredLocal> Captured(LoweredBlock block, IReadOnlyList<LoweredLocal> parameters)
-    {
-        var own = new HashSet<LoweredLocal>(parameters);
-        var used = new List<LoweredLocal>();
-        foreach(var step in StepWalk.Statements(block))
-        {
-            if(StepWalk.Declared(step) is { } local)
-            {
-                _ = own.Add(local);
-            }
-
-            used.AddRange(StepWalk.Locals(step));
-        }
-
-        return [.. used.Where(local => !own.Contains(local)).Distinct()];
     }
 
     private Operation LowerGroup(FunctionReferenceExpression group)

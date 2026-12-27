@@ -2,12 +2,12 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel.Model;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -127,8 +127,8 @@ public sealed class BodyStepTests
         var describe = new Method("Describe", text, [], default) { DeclaringType = f.Box, Body = Block(LifetimeFragments.Return(value)) };
         var steps = Lower(describe).Block.Statements;
 
-        Assert.True(steps is [Declare { Initial: Read }, Declare { Initial: Mist.Backends.CSharpTranspiler.Staged.Data.Convert { Kind: ConvertKind.Text } },
-            Declare { Initial: Read }, Declare { Initial: Mist.Backends.CSharpTranspiler.Staged.Data.Convert { Kind: ConvertKind.Text } },
+        Assert.True(steps is [Declare { Initial: Read }, Declare { Initial: Backends.CSharpTranspiler.Staged.Data.Convert { Kind: ConvertKind.Text } },
+            Declare { Initial: Read }, Declare { Initial: Backends.CSharpTranspiler.Staged.Data.Convert { Kind: ConvertKind.Text } },
             Declare { Initial: BinaryOperation { Kind: BinaryOperatorKind.Concatenate } }, Declare { Initial: BinaryOperation }, Return]);
     }
 

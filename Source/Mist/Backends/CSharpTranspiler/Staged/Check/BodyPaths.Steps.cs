@@ -21,7 +21,7 @@ internal sealed partial class BodyPaths
 
             case Evaluate evaluate:
                 Read(evaluate.Operation, cells);
-                if(MayThrow(evaluate.Operation))
+                if(ProgramFacts.MayThrow(evaluate.Operation))
                 {
                     _ = flow[Exit.Throw].Add(new string(cells));
                 }
@@ -98,7 +98,7 @@ internal sealed partial class BodyPaths
         }
 
         Read(initial, cells);
-        if(MayThrow(initial))
+        if(ProgramFacts.MayThrow(initial))
         {
             _ = flow[Exit.Throw].Add(new string(cells));
         }
@@ -176,7 +176,7 @@ internal sealed partial class BodyPaths
             report(BodyRule.DefinedBeforeUse, $"{written.Name} is stored before it is declared");
         }
 
-        if(written is null || store.Value is Place and not LocalPlace)
+        if(ProgramFacts.MayThrow(store))
         {
             _ = flow[Exit.Throw].Add(new string(cells));
         }
@@ -257,18 +257,6 @@ internal sealed partial class BodyPaths
             Constant { Value: bool constant } => constant ? Yes : No,
             LocalValue { Local: var local } when Tracks(local) && cells[slots[local]] is Yes or No => cells[slots[local]],
             _ => Set,
-        };
-    }
-
-    private static bool MayThrow(Operation operation)
-    {
-        return operation switch
-        {
-            StorageDefault => false,
-            Copy { Value: Constant or LocalValue or LocalPlace } => false,
-            Test { Value: Constant or LocalValue or LocalPlace } => false,
-            UnaryOperation { Kind: UnaryOperatorKind.LogicalNot, Operand: Constant or LocalValue or LocalPlace } => false,
-            _ => true,
         };
     }
 

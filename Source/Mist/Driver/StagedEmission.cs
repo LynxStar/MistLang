@@ -1,4 +1,6 @@
-
+using Mist.Backends.Contracts;
+using Mist.Backends.CSharpTranspiler;
+using Mist.Backends.CSharpTranspiler.Staged;
 using Mist.Backends.CSharpTranspiler.Staged.Cleanup;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Printing;
@@ -7,9 +9,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.Backends.CSharpTranspiler.Staged.Tree;
 using Mist.Backends.CSharpTranspiler.Staged.Waits;
-using Mist.Backends.CSharpTranspiler.Staged;
-using Mist.Backends.CSharpTranspiler;
-using Mist.Backends.Contracts;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
 using Model = Mist.ProgramModel.Model.ProgramModel;

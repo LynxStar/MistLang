@@ -1,10 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;

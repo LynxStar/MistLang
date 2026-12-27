@@ -3,10 +3,10 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel.Model;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -75,9 +75,9 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
-        foreach(var slot in ValueClosings.Parameters(method, request.Closing))
+        foreach(var slot in ProgramFacts.Parameters(method, request.Closing))
         {
-            var local = new LoweredLocal(slot.Name, ValueClosings.Domain(slot), LoweredLocalKind.ValueParameter, slot);
+            var local = new LoweredLocal(slot.Name, ProgramFacts.Domain(slot), LoweredLocalKind.ValueParameter, slot);
             lowering.locals.Add(slot, local);
             parameters.Add(local);
         }
@@ -217,7 +217,7 @@ internal sealed partial class BodyLowering
 
     private bool Owned(IMistType type)
     {
-        return TypeClasses.IsOwned(type, facts.Clones);
+        return ProgramFacts.IsOwned(type, facts.Clones);
     }
 
     private TypeClass Supported(IMistType type, string role)

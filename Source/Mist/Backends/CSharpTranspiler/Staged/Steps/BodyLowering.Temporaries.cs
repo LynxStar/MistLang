@@ -16,18 +16,9 @@ internal sealed partial class BodyLowering
             return [];
         }
 
-        var fresh = owners.Fresh(root);
-        if(!repeated)
-        {
-            Reserve(fresh);
-        }
-
-        if(initializer)
-        {
-            Reserve(owners.Initializing(root).Except(owners.InitializerReceivers(root)));
-        }
-
-        return [.. owners.Lent(root).Concat(repeated ? fresh : []).Where(value => !loans.ContainsKey(value))];
+        var loansHere = ProgramFacts.Loans(owners, root, repeated, initializer);
+        Reserve(loansHere.Scope);
+        return [.. loansHere.Expression.Where(value => !loans.ContainsKey(value))];
     }
 
     private void Reserve(IEnumerable<Expression> values)
@@ -35,7 +26,7 @@ internal sealed partial class BodyLowering
         foreach(var value in values)
         {
             var type = TypeOf(value);
-            if(loans.ContainsKey(value) || !Owned(type) || !TypeClasses.OwesRelease(type))
+            if(loans.ContainsKey(value) || !Owned(type) || !ProgramFacts.OwesRelease(type))
             {
                 continue;
             }

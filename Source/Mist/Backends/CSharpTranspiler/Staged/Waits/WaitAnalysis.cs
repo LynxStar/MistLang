@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Waits;

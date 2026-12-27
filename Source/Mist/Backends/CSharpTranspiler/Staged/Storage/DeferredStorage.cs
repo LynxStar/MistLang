@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Mist.Backends.CSharpTranspiler.Staged.Data;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 

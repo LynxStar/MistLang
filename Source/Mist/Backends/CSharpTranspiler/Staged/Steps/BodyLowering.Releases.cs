@@ -1,8 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -253,7 +253,7 @@ internal sealed partial class BodyLowering
 
     private bool KeepsItsStateBeside(Place target)
     {
-        return ClassOf(target.Type) == TypeClass.Value && TypeClasses.OwesRelease(target.Type)
+        return ClassOf(target.Type) == TypeClass.Value && ProgramFacts.OwesRelease(target.Type)
             && target is ElementPlace or StaticPlace { Field.Initializer: null };
     }
 }

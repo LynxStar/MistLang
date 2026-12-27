@@ -9,9 +9,8 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
-namespace Mist.Tests.Backend.Staged.Cleanup;
+namespace Mist.Tests.Backend.Staged.Tree;
 
-[Trait("Tier", "1")]
 public sealed class CleanupTreeTests
 {
     private static readonly CsNamed Integer = new("System", "Int32");
@@ -47,6 +46,7 @@ public sealed class CleanupTreeTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void EveryWayOutOfAHeldRegionPassesThroughItsCleanupAndTheCleanupCanWait()
     {
         var held = Local("held", task);
@@ -64,6 +64,7 @@ public sealed class CleanupTreeTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void NestedRegionsCleanUpInnermostFirstAndAGuardStaysInsideItsCleanup()
     {
         var outer = Local("outer", task);
@@ -88,6 +89,7 @@ public sealed class CleanupTreeTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AWaitDeclaresItsResultFromTheWorkItWaitsFor()
     {
         var owner = HandBuiltModel.Class("Ledger");
@@ -101,6 +103,7 @@ public sealed class CleanupTreeTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AChosenPlaceIsOneExpressionOverTheChoiceAndItsCandidates()
     {
         var left = new Field("Left", number, default, default) { DeclaringType = ledger };

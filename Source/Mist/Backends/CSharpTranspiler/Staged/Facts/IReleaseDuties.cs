@@ -1,15 +1,8 @@
-using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 

@@ -5,7 +5,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
-using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 

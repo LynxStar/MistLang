@@ -1,11 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -32,7 +33,7 @@ internal sealed partial class BodyLowering
             return new Convert(expression, ConvertKind.Number, Hold(operation), slot);
         }
 
-        if(Route(type, slot) is not { } route)
+        if(ProgramFacts.Route(facts.Clones, type, slot) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(type)} to {Describe(slot)}");
         }
@@ -47,42 +48,12 @@ internal sealed partial class BodyLowering
             return value;
         }
 
-        if(Route(from, to) is not { } route)
+        if(ProgramFacts.Route(facts.Clones, from, to) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
         }
 
         return Along(route, value, origin);
-    }
-
-    private ConvertKind? Conversion(IMistType from, IMistType to)
-    {
-        var source = TypeClasses.Unaliased(from);
-        var target = TypeClasses.Unaliased(to);
-        if(Same(source, target) || (TypeClasses.ArrayElement(source) is { } fromElement
-            && TypeClasses.ArrayElement(target) is { } toElement && Same(fromElement, toElement)))
-        {
-            return ConvertKind.Retype;
-        }
-
-        if(TypeClasses.IsNumber(source) && TypeClasses.IsNumber(target)
-            && source is MemberType narrow && target is MemberType wide && ConversionRelation.WidensNumerically(narrow.FullyQualifiedName, wide.FullyQualifiedName))
-        {
-            return ConvertKind.Widen;
-        }
-
-        if(target is UnknownType && ClassOf(source) is TypeClass.Primitive or TypeClass.Reference)
-        {
-            return ConvertKind.Upcast;
-        }
-
-        if(TypeClasses.Declaration(source) is MemberType && TypeClasses.Declaration(target) is MemberType
-            && ConversionRelation.Inherits(source, target))
-        {
-            return ConvertKind.Upcast;
-        }
-
-        return null;
     }
 
     private string Describe(IMistType type)

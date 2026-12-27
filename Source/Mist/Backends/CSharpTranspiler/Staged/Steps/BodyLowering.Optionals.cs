@@ -1,10 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -16,46 +17,6 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 /// </summary>
 internal sealed partial class BodyLowering
 {
-    private List<(ConvertKind Kind, IMistType To)>? Route(IMistType from, IMistType to)
-    {
-        if(Conversion(from, to) is { } direct)
-        {
-            return [(direct, to)];
-        }
-
-        var plain = ClassOf(from) is TypeClass.Primitive or TypeClass.Reference or TypeClass.Value;
-        return ClassOf(to) switch
-        {
-            TypeClass.Optional when plain => Through(from, TypeClasses.Payload(to)!, ConvertKind.Present, to),
-            TypeClass.Union when plain && Entered(from, to) is { } constituent => Through(from, constituent, ConvertKind.Enter, to),
-            TypeClass.Union when ClassOf(from) is TypeClass.Union or TypeClass.Optional
-                && TypeClasses.Constituents(from).All(part => TypeClasses.Constituents(to).Any(held => Same(part, held))) => [(ConvertKind.Spread, to)],
-            _ => null,
-        };
-    }
-
-    private List<(ConvertKind Kind, IMistType To)>? Through(IMistType from, IMistType held, ConvertKind into, IMistType to)
-    {
-        if(Same(from, held))
-        {
-            return [(into, to)];
-        }
-
-        return Conversion(from, held) is { } first ? [(first, held), (into, to)] : null;
-    }
-
-    private IMistType? Entered(IMistType from, IMistType union)
-    {
-        var constituents = TypeClasses.Constituents(union);
-        if(constituents.FirstOrDefault(constituent => Same(from, constituent)) is { } own)
-        {
-            return own;
-        }
-
-        var admitting = constituents.Where(constituent => !OptionalUnionIsUnit(constituent) && Conversion(from, constituent) is not null).ToList();
-        return admitting.Count == 1 ? admitting[0] : null;
-    }
-
     private Operand Along(IReadOnlyList<(ConvertKind Kind, IMistType To)> route, Operand value, object? origin)
     {
         foreach(var (kind, to) in route)
@@ -104,7 +65,7 @@ internal sealed partial class BodyLowering
         }
 
         List<(ConvertKind Kind, IMistType To)> narrows = [(ConvertKind.Unwrap, payload)];
-        if(Conversion(payload, target) is ConvertKind.Retype or ConvertKind.Upcast)
+        if(ProgramFacts.Conversion(facts.Clones, payload, target) is ConvertKind.Retype or ConvertKind.Upcast)
         {
             var present = Asked(typed, TestKind.IsPresent, subject);
             if(typed.Binding is { IsDiscard: false } binding)
@@ -154,7 +115,7 @@ internal sealed partial class BodyLowering
         }
 
         List<(ConvertKind Kind, IMistType To)> narrows = [(ConvertKind.Take, constituent)];
-        if(Conversion(constituent, target) is ConvertKind.Retype or ConvertKind.Upcast)
+        if(ProgramFacts.Conversion(facts.Clones, constituent, target) is ConvertKind.Retype or ConvertKind.Upcast)
         {
             if(typed.Binding is { IsDiscard: false } binding)
             {

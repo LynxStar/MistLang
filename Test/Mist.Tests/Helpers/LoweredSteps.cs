@@ -63,7 +63,7 @@ internal static class LoweredSteps
         {
             Copy copy => Operand(copy.Value),
             Read read => $"read {Operand(read.Place)}",
-            Mist.Backends.CSharpTranspiler.Staged.Data.Convert convert => $"{convert.Kind}({Operand(convert.Value)}) as {convert.Type.Name}",
+            Backends.CSharpTranspiler.Staged.Data.Convert convert => $"{convert.Kind}({Operand(convert.Value)}) as {convert.Type.Name}",
             Test { Tested: null } test => $"{test.Kind}({Operand(test.Value)})",
             Test test => $"{test.Kind}({Operand(test.Value)}, {test.Tested!.Name})",
             Call call => $"call {Receiver(call.Receiver)}{call.Target.Declaration.Name}({string.Join(", ", call.Arguments.Select(argument => Operand(argument.Value)))})",

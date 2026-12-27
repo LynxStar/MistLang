@@ -1,11 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Declarations;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel.Model;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend.Staged.Declarations;
@@ -130,6 +129,4 @@ public sealed class ClosedProgramTests
         Assert.Same(project, Assert.Single(copy.Fields).Type);
         Assert.Equal(2, copy.Members.Length);
     }
-
-
 }

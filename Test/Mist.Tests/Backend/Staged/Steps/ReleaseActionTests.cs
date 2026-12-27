@@ -3,11 +3,11 @@ using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel.Model;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -80,7 +80,7 @@ public sealed class ReleaseActionTests
             && whole.Target is LocalPlace held && held.Local == yielded.Local);
         Assert.True(whole.Action.Statements is [Declare { Initial: Test { Kind: TestKind.IsPresent, Value: LocalPlace tested } }, Branch { Otherwise: null } present]
             && tested.Local == yielded.Local
-            && present.Then.Statements is [Declare { Initial: Mist.Backends.CSharpTranspiler.Staged.Data.Convert { Kind: ConvertKind.Unwrap } } opened, Release { Target: LocalPlace next } again]
+            && present.Then.Statements is [Declare { Initial: Backends.CSharpTranspiler.Staged.Data.Convert { Kind: ConvertKind.Unwrap } } opened, Release { Target: LocalPlace next } again]
             && next.Local == opened.Local && ReferenceEquals(opened.Local.Type, count)
             && again.Action.Statements is [Evaluate { Operation: Call repeated }] && repeated.Target == routine);
     }

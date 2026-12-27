@@ -1,8 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -43,7 +43,7 @@ internal sealed class ReleaseDuties(
         }
 
         var release = plan.ReleaseOf(parameter);
-        if(TypeClasses.IsRelevant(closed) && (!plan.Covers(parameter) || plan.Follows(parameter)) && droppable?.Invoke(closed) != false)
+        if(ProgramFacts.IsRelevant(closed) && (!plan.Covers(parameter) || plan.Follows(parameter)) && droppable?.Invoke(closed) != false)
         {
             release = plan.Narrowed(parameter, LifetimeRelease.AtExit);
         }
@@ -96,7 +96,7 @@ internal sealed class ReleaseDuties(
 
     public bool EndsStorage(IMistType type)
     {
-        return TypeClasses.Declaration(type) is ConcreteType declared && !Declares(declared) && synthesizes?.Invoke(declared) == true;
+        return TypeClasses.Declaration(type) is ConcreteType declared && Endings.DropOf(declared) is null && synthesizes?.Invoke(declared) == true;
     }
 
     public IEnumerable<(InstanceStorage Slot, IMistType Type, ReleaseWhen Release)> OfStorage()
@@ -148,17 +148,17 @@ internal sealed class ReleaseDuties(
 
     public ReleaseWhen OfHeld(Expression operand, IMistType closed)
     {
-        return plan.HoldsOperand(operand) && TypeClasses.OwesRelease(closed) ? When(plan.ReleaseOf(operand)) : ReleaseWhen.None;
+        return plan.HoldsOperand(operand) && ProgramFacts.OwesRelease(closed) ? When(plan.ReleaseOf(operand)) : ReleaseWhen.None;
     }
 
     public bool EndsAtStatement(Expression value, IMistType closed)
     {
-        return plan.EndsAtStatement(value) && TypeClasses.OwesRelease(closed);
+        return plan.EndsAtStatement(value) && ProgramFacts.OwesRelease(closed);
     }
 
     public bool Replaces(AssignmentExpression assignment, IMistType closed, out object? owner)
     {
-        return plan.Replaces(assignment, out owner) && TypeClasses.OwesRelease(closed);
+        return plan.Replaces(assignment, out owner) && ProgramFacts.OwesRelease(closed);
     }
 
     public ConstructionState ConstructionBefore(AssignmentExpression assignment)
@@ -251,7 +251,7 @@ internal sealed class ReleaseDuties(
     /// </summary>
     private IEnumerable<(InstanceStorage Slot, IMistType Type, ReleaseWhen Release)> Built(ConcreteType built)
     {
-        if(droppable is null || !TypeClasses.OwesRelease(built) || !(Declares(built) || synthesizes?.Invoke(built) == true))
+        if(droppable is null || !ProgramFacts.OwesRelease(built) || !(Endings.DropOf(built) is not null || synthesizes?.Invoke(built) == true))
         {
             yield break;
         }
@@ -279,20 +279,15 @@ internal sealed class ReleaseDuties(
         };
     }
 
-    private static bool Declares(ConcreteType type)
-    {
-        return type.MethodsList.Exists(member => member is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false });
-    }
-
     private bool Owes(Expression value)
     {
         var type = closing.Apply(value.Type, interner: null);
-        return TypeClasses.IsOwned(type, clones) && TypeClasses.OwesRelease(type);
+        return ProgramFacts.IsOwned(type, clones) && ProgramFacts.OwesRelease(type);
     }
 
     private bool Planned(IMistType written, IMistType closed)
     {
-        return TypeClasses.IsOwned(closed, clones) || TypeClasses.Awaited(closed) is not null
+        return ProgramFacts.IsOwned(closed, clones) || TypeClasses.Awaited(closed) is not null
             || (TypeParameterOccurrences.In(written).Count > 0 && TypeClasses.Of(closed, clones, owned: true).Class != TypeClass.Unsupported);
     }
 
@@ -303,7 +298,7 @@ internal sealed class ReleaseDuties(
             return release;
         }
 
-        return TypeClasses.OwesRelease(closed) && droppable?.Invoke(closed) != false ? release : LifetimeRelease.None;
+        return ProgramFacts.OwesRelease(closed) && droppable?.Invoke(closed) != false ? release : LifetimeRelease.None;
     }
 
     private HashSet<Expression> Lent()

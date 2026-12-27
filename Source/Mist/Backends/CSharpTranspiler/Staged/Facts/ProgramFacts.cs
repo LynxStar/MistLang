@@ -1,18 +1,19 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
@@ -158,5 +159,136 @@ internal sealed class ProgramFacts(Model model)
     public static IWaitFacts Waits(ClosedProgram program)
     {
         return WaitGraph.Of(program);
+    }
+
+    public static object DeclarationOf(PropertySubpattern sub)
+    {
+        return SwitchReads.DeclarationOf(sub);
+    }
+
+    public static ObservationPaths SharedPaths(IEnumerable<Pattern> patterns)
+    {
+        return SwitchReads.SharedPaths(patterns);
+    }
+
+    public static IMistType? RuntimeDomain(IMistType type)
+    {
+        return RuntimeValues.RuntimeDomain(type);
+    }
+
+    public static bool NeedsDomain(IMistType argument, TypeParameter? slot)
+    {
+        return RuntimeValues.NeedsDomain(argument, slot);
+    }
+
+    public static IEnumerable<TypeParameter> Parameters(Method method, TypeSubstitution closing)
+    {
+        return RuntimeValues.Parameters(method, closing);
+    }
+
+    public static IMistType Domain(TypeParameter slot)
+    {
+        return RuntimeValues.Domain(slot);
+    }
+
+    public static IEnumerable<TypeParameter> StoredSlots(ConcreteType declaration, ConstructedType construction)
+    {
+        return RuntimeValues.StoredSlots(declaration, construction);
+    }
+
+    public static int? CarrierIndex(InvocationExpression call, Expression receiver)
+    {
+        return RuntimeValues.CarrierIndex(call, receiver);
+    }
+
+    public static bool Releases(IMistType type)
+    {
+        return Endings.Releases(type);
+    }
+
+    public static bool OwesRelease(IMistType type)
+    {
+        return Endings.OwesRelease(type);
+    }
+
+    public static bool IsRelevant(IMistType type)
+    {
+        return Endings.IsRelevant(type);
+    }
+
+    public static bool Recurs(IMistType type)
+    {
+        return Endings.Recurs(type);
+    }
+
+    public static Method? DropOf(IMistType type)
+    {
+        return Endings.DropOf(type);
+    }
+
+    public static bool IsOwned(IMistType type, CloneDerivation clones)
+    {
+        return Endings.IsOwned(type, clones);
+    }
+
+    public static List<LoweredLocal> Captured(LoweredBlock block, IReadOnlyList<LoweredLocal> parameters)
+    {
+        return StepEffects.Captured(block, parameters);
+    }
+
+    public static bool MayThrow(Operation operation)
+    {
+        return StepEffects.MayThrow(operation);
+    }
+
+    public static bool MayThrow(Store store)
+    {
+        return StepEffects.MayThrow(store);
+    }
+
+    public static bool Stored(object member)
+    {
+        return MemberReads.Stored(member);
+    }
+
+    public static bool Runs(Property property)
+    {
+        return MemberReads.Runs(property);
+    }
+
+    public static List<(ConvertKind Kind, IMistType To)>? Route(CloneDerivation clones, IMistType from, IMistType to)
+    {
+        return new Conversions(clones).Route(from, to);
+    }
+
+    public static ConvertKind? Conversion(CloneDerivation clones, IMistType from, IMistType to)
+    {
+        return new Conversions(clones).Conversion(from, to);
+    }
+
+    public static (IEnumerable<Expression> Scope, IEnumerable<Expression> Expression) Loans(
+        TemporaryOwners owners, Expression root, bool repeated, bool initializer)
+    {
+        return LoanScopes.Of(owners, root, repeated, initializer);
+    }
+
+    public static bool IsLength(IMistType owner, TypeParameter slot)
+    {
+        return RuntimeValues.IsLength(owner, slot);
+    }
+
+    public static LiftedType? Literal(IMistType owner, TypeParameter slot)
+    {
+        return RuntimeValues.Literal(owner, slot);
+    }
+
+    public static bool? KnownTest(CloneDerivation clones, IMistType source, IMistType target, bool varies)
+    {
+        return new Conversions(clones).KnownTest(source, target, varies);
+    }
+
+    public static Expression? DroppedTask(InvocationExpression call)
+    {
+        return TaskResult.Dropped(call);
     }
 }

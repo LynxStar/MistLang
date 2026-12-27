@@ -1,7 +1,8 @@
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
@@ -22,11 +23,6 @@ internal static partial class TypeClasses
         return TaskResult.Of(TaskResult.Unaliased(Unaliased(type)));
     }
 
-    public static bool Releases(IMistType type)
-    {
-        return Payload(type) is { } payload ? Releases(payload) : Awaited(type) is not null || OwesRelease(type);
-    }
-
     private static (TypeClass Class, string? Refusal)? Deferred(IMistType type, CloneDerivation clones)
     {
         IEnumerable<IMistType> parts;
@@ -45,7 +41,7 @@ internal static partial class TypeClasses
 
         foreach(var part in parts.Where(part => !OptionalUnion.IsVoid(Unaliased(part))))
         {
-            if(Of(part, clones, owned: IsOwned(part, clones)).Refusal is { } refusal)
+            if(Of(part, clones, owned: ProgramFacts.IsOwned(part, clones)).Refusal is { } refusal)
             {
                 return (TypeClass.Unsupported, $"type: {(type is FunctionType ? "function" : "task")} over {refusal["type: ".Length..]}");
             }
@@ -60,7 +56,7 @@ internal static partial class TypeClasses
         var named = optional ? "optional" : "union";
         foreach(var constituent in union.Constituents)
         {
-            var (found, refusal) = Of(constituent, clones, owned: optional && OwesRelease(constituent));
+            var (found, refusal) = Of(constituent, clones, owned: optional && ProgramFacts.OwesRelease(constituent));
             if(refusal is not null)
             {
                 return (TypeClass.Unsupported, $"type: {named} of {refusal["type: ".Length..]}");

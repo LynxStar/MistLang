@@ -4,11 +4,11 @@ using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel.Model;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -123,7 +123,7 @@ public sealed class InheritedMemberTests
         var lowered = Lower(label, writer, invocation);
 
         Assert.Equal(new MethodKey(taking, leaf, []), Assert.Single(lowered.References.Calls));
-        Assert.True(lowered.Block.Statements is [Declare { Initial: Mist.Backends.CSharpTranspiler.Staged.Data.Convert { Kind: ConvertKind.Upcast } }, Declare { Initial: Call }, Return]);
+        Assert.True(lowered.Block.Statements is [Declare { Initial: Backends.CSharpTranspiler.Staged.Data.Convert { Kind: ConvertKind.Upcast } }, Declare { Initial: Call }, Return]);
         Assert.Same(leaf, lowered.Self!.Type);
     }
 

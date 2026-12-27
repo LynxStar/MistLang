@@ -40,12 +40,12 @@ internal sealed partial class BodyLowering
             case SwitchExpression selection:
                 return ChosenPlaceOf(selection);
 
-            case FieldReferenceExpression { Through: null } field when Stored(field.Field):
+            case FieldReferenceExpression { Through: null } field when ProgramFacts.Stored(field.Field):
                 return field.Field.Modifiers.IsStatic
                     ? new StaticPlace(field, field.Field, TypeOf(field), StaticHolder(field.Field.DeclaringType!, null, "access"))
                     : self is null || !Declares(self.Type, field.Field.DeclaringType) ? null : new MemberPlace(field, SelfHolder(field), field.Field, TypeOf(field));
 
-            case PropertyReferenceExpression { Through: null } property when Stored(property.Property):
+            case PropertyReferenceExpression { Through: null } property when ProgramFacts.Stored(property.Property):
                 return property.Property.Modifiers.IsStatic
                     ? new StaticPlace(property, property.Property, TypeOf(property), StaticHolder(property.Property.DeclaringType!, null, "access"))
                     : self is null || !Declares(self.Type, property.Property.DeclaringType) ? null
@@ -59,8 +59,8 @@ internal sealed partial class BodyLowering
 
                 var member = access.Member switch
                 {
-                    FieldResult found when Stored(found.Field) => (object)found.Field,
-                    PropertyResult found when Stored(found.Property) => found.Property,
+                    FieldResult found when ProgramFacts.Stored(found.Field) => (object)found.Field,
+                    PropertyResult found when ProgramFacts.Stored(found.Property) => found.Property,
                     _ => null,
                 };
 
@@ -141,12 +141,7 @@ internal sealed partial class BodyLowering
             _ => (null, null),
         };
 
-        return property is not null && Runs(property) ? (property, receiver) : null;
-    }
-
-    private static bool Runs(Property property)
-    {
-        return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType or AbstractType };
+        return property is not null && ProgramFacts.Runs(property) ? (property, receiver) : null;
     }
 
     private Operation LowerGetter(Expression read, Property property, Expression? receiver, Operand? opened = null)
@@ -181,20 +176,6 @@ internal sealed partial class BodyLowering
     private static bool Static(object member)
     {
         return member is Field { Modifiers.IsStatic: true } or Property { Modifiers.IsStatic: true };
-    }
-
-    private static bool Stored(object member)
-    {
-        return member switch
-        {
-            Field { StorageSource: null, DeclaringType: ClassType or StructType } => true,
-            Property
-            {
-                Getter.IsAuto: true, Setter.IsAuto: true, StorageSource: null, ProjectedParameter: null, IsSupplied: false,
-                DeclaringBlock: null, DeclaringType: ClassType or StructType, UsesBackingField: false,
-            } => true,
-            _ => false,
-        };
     }
 
     private Operand SelfHolder(object? origin)

@@ -1,5 +1,3 @@
-using Mist.ProgramModel.Model.Members;
-
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
 internal enum BodyRule

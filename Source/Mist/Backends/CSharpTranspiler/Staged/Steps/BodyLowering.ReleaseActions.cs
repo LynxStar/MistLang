@@ -1,10 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -40,7 +37,7 @@ internal sealed partial class BodyLowering
         }
         else if(TypeClasses.Awaited(type) is { } awaited)
         {
-            if(TypeClasses.Releases(awaited))
+            if(ProgramFacts.Releases(awaited))
             {
                 var result = Temporary(awaited, origin);
                 Emit(new Suspend(origin, new Copy(origin, held), result));
@@ -51,17 +48,17 @@ internal sealed partial class BodyLowering
                 Emit(new Suspend(origin, new Copy(origin, held), null));
             }
         }
-        else if(!routine && Recurs(type))
+        else if(!routine && ProgramFacts.Recurs(type))
         {
             var unit = facts.Unit ?? throw new UnsupportedConstructException("release: repeating chain without the unit type");
             Emit(new Evaluate(origin, new Call(origin, MemberBody.Routine(type, unit), held, [], unit)));
         }
-        else if(DropOf(type) is { } drop)
+        else if(ProgramFacts.DropOf(type) is { } drop)
         {
             var target = new MethodKey(drop, type, []);
             var yielded = target.Close().Result;
             var call = new Call(origin, target, held, [], yielded);
-            if(TypeClasses.Releases(yielded))
+            if(ProgramFacts.Releases(yielded))
             {
                 EndValue(origin, call);
             }
@@ -90,33 +87,5 @@ internal sealed partial class BodyLowering
     private void EndValue(object origin, Operation value)
     {
         Emit(Ending(origin, new LocalPlace(origin, Capture(value).Local)));
-    }
-
-    private static Method? DropOf(IMistType type)
-    {
-        return TypeClasses.Declaration(type) is ConcreteType declared
-            ? declared.MethodsList.FirstOrDefault(method => method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false })
-            : null;
-    }
-
-    private static IMistType? Yielded(IMistType type)
-    {
-        var next = TypeClasses.Payload(type) ?? TypeClasses.Awaited(type)
-            ?? (DropOf(type) is { } drop ? new MethodKey(drop, type, []).Close().Result : null);
-        return next is not null && TypeClasses.Releases(next) ? TypeClasses.Unaliased(next) : null;
-    }
-
-    private static bool Recurs(IMistType start)
-    {
-        var seen = new HashSet<IMistType>(Defaultability.ClosingComparer);
-        for(var next = Yielded(start); next is not null && seen.Add(next); next = Yielded(next))
-        {
-            if(Defaultability.ClosingComparer.Equals(next, start))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

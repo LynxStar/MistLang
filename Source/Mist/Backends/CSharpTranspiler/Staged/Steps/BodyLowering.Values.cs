@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -33,13 +34,12 @@ internal sealed partial class BodyLowering
     private Operation ReadSlot(object origin, Operand carrier, TypeParameter slot)
     {
         var owner = TypeClasses.Unaliased(carrier.Type);
-        if((TypeClasses.ArrayElement(owner) ?? TypeClasses.SpanElement(owner)) is not null && slot.Ordinal == 1)
+        if(ProgramFacts.IsLength(owner, slot))
         {
             return new ArrayLength(origin, carrier, facts.Integer);
         }
 
-        if(owner is ConstructedType construction && construction.Definition == slot.DeclaringType
-            && construction.TypeArguments[slot.Ordinal] is LiftedType literal)
+        if(ProgramFacts.Literal(owner, slot) is { } literal)
         {
             return new Copy(origin, new Constant(origin, literal.Value, literal.Type));
         }
@@ -67,16 +67,16 @@ internal sealed partial class BodyLowering
 
         var reads = new List<(int Index, TypeParameter Slot, LoweredLocal Result)>();
         var closing = TypeSubstitution.ForMethod(target.Declaration, target.Arguments);
-        foreach(var slot in ValueClosings.Parameters(target.Declaration, closing))
+        foreach(var slot in ProgramFacts.Parameters(target.Declaration, closing))
         {
             var argument = written[slot.Ordinal];
-            var domain = ValueClosings.Domain(slot);
+            var domain = ProgramFacts.Domain(slot);
             Operand value;
             if(argument is CapturedValue captured && call.Captures.Contains(captured.Capture))
             {
                 var initial = captured.Capture.Initializer;
                 if(initial is MemberAccessExpression { Member: TypeResult { Type: TypeParameter source } } read
-                    && CarrierIndex(call, read.Receiver) is { } index)
+                    && ProgramFacts.CarrierIndex(call, read.Receiver) is { } index)
                 {
                     var local = Temporary(domain, initial);
                     reads.Add((index, source, local));
@@ -107,20 +107,6 @@ internal sealed partial class BodyLowering
                 }
             }
         };
-    }
-
-    private static int? CarrierIndex(InvocationExpression call, Expression receiver)
-    {
-        for(var i = 0; i < call.Arguments.Count; i++)
-        {
-            var argument = call.Arguments[i];
-            if(ReferenceEquals(argument, receiver) || (argument is ImplicitConversionExpression conversion && ReferenceEquals(conversion.Operand, receiver)))
-            {
-                return i;
-            }
-        }
-
-        return null;
     }
 
     private Operation LowerTuple(TupleLiteralExpression tuple, ITupleType shape)

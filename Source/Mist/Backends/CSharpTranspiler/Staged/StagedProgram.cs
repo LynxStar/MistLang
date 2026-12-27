@@ -1,15 +1,9 @@
-using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Check;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Declarations;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 using Mist.ProgramModel.Model;
 
 namespace Mist.Backends.CSharpTranspiler.Staged;

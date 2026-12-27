@@ -1,10 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Check;
@@ -139,7 +139,7 @@ internal sealed partial class BodyPaths
 
     private void Yield(LoweredLocal local, bool ending)
     {
-        if(ending && (TypeClasses.Releases(local.Type) || duties.EndsInStorage(local.Type)))
+        if(ending && (ProgramFacts.Releases(local.Type) || duties.EndsInStorage(local.Type)))
         {
             _ = yielded.Add(local);
         }

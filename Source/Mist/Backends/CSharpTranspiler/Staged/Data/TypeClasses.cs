@@ -1,11 +1,11 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
-using Mist.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
@@ -132,30 +132,8 @@ internal static partial class TypeClasses
     public static bool FlatCopy(IMistType type)
     {
         return Unaliased(type) is ClassType { IsOwned: true, BaseType: null, DerivedClone: not null, SynthesizedDrop: null } owner
-            && !OwesRelease(type) && owner.FieldsList.All(field => field.Modifiers.IsStatic || IsPrimitive(field.Type))
+            && !ProgramFacts.OwesRelease(type) && owner.FieldsList.All(field => field.Modifiers.IsStatic || IsPrimitive(field.Type))
             && owner.PropertiesList.All(property => !property.UsesBackingField && property.Getter is not { IsAuto: true });
-    }
-
-    public static bool IsOwned(IMistType type, CloneDerivation clones)
-    {
-        var unaliased = Unaliased(type);
-        if(Payload(unaliased) is { } payload)
-        {
-            return OwesRelease(payload);
-        }
-
-        return Kind(unaliased) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)
-            && (ProgramFacts.Discipline(unaliased) != SubstructuralDiscipline.None || ProgramFacts.OwnedValue(unaliased, clones));
-    }
-
-    public static bool OwesRelease(IMistType type)
-    {
-        return ProgramFacts.Discipline(Unaliased(type)) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
-    }
-
-    public static bool IsRelevant(IMistType type)
-    {
-        return ProgramFacts.Discipline(Unaliased(type)) == SubstructuralDiscipline.Relevant;
     }
 
     public static IMistType Declaration(IMistType type)
@@ -178,7 +156,7 @@ internal static partial class TypeClasses
         return constructed.Definition is ConcreteType { IsSupplied: false } ? null : $"type: generic construction {constructed.FullyQualifiedName}";
     }
 
-    private static string? Kind(IMistType type)
+    internal static string? Kind(IMistType type)
     {
         return type switch
         {

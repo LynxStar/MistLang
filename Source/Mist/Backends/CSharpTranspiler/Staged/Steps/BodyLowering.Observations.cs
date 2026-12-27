@@ -1,7 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -13,7 +13,7 @@ internal sealed partial class BodyLowering
     {
         public Observation? Member(PropertySubpattern sub)
         {
-            return Members.Find(path => path.Declaration == DeclarationOf(sub));
+            return Members.Find(path => path.Declaration == ProgramFacts.DeclarationOf(sub));
         }
 
         public Observations? Part(int index)
@@ -22,33 +22,11 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private static object DeclarationOf(PropertySubpattern sub)
-    {
-        return sub.Member switch
-        {
-            PropertyResult property => property.Property,
-            FieldResult field => field.Field,
-            _ => sub,
-        };
-    }
-
-    private static IEnumerable<Pattern> Alternatives(Pattern pattern)
-    {
-        return pattern switch
-        {
-            ConjunctionPattern and => and.Operands.SelectMany(Alternatives),
-            DisjunctionPattern or => or.Operands.SelectMany(Alternatives),
-            NegatedPattern negation => Alternatives(negation.Operand),
-            _ => [pattern],
-        };
-    }
-
     private Observations Observe(IEnumerable<Pattern> patterns)
     {
-        var alternatives = patterns.SelectMany(Alternatives).ToList();
+        var paths = ProgramFacts.SharedPaths(patterns);
         var members = new List<Observation>();
-        var paths = alternatives.OfType<PropertyPattern>().SelectMany(pattern => pattern.Subpatterns).GroupBy(DeclarationOf);
-        foreach(var path in paths.Where(group => group.Skip(1).Any()))
+        foreach(var path in paths.Members)
         {
             var first = path.First();
             var type = Close(first.MemberType);
@@ -59,8 +37,7 @@ internal sealed partial class BodyLowering
             members.Add(new Observation(path.Key, value, ready, Observe(path.Select(sub => sub.Pattern))));
         }
 
-        var parts = alternatives.OfType<TuplePattern>().SelectMany(tuple => tuple.Elements.Index()).GroupBy(item => item.Index);
-        return new Observations(members, [.. parts.Select(part => Observe(part.Select(item => item.Item)))]);
+        return new Observations(members, [.. paths.Parts.Select(Observe)]);
     }
 
     private Operand Observed(PropertySubpattern sub, Operand held, Observation? path)

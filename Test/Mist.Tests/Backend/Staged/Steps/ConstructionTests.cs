@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Check;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
-using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
@@ -14,7 +13,7 @@ using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.Backend.Staged.Steps;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class ConstructionTests
 {
     private readonly LifetimeFragments f = new();

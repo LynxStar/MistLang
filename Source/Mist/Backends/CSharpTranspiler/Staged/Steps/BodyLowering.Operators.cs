@@ -77,7 +77,9 @@ internal sealed partial class BodyLowering
 
         var holder = plan.Closing.EnclosingInstantiation(owner, interner: null);
         var types = op.TypeParametersList.Select(parameter => Close(plan.Closing.Apply(parameter, interner: null)));
-        return new MethodKey(op, Close(holder ?? (IMistType)owner), [.. types]);
+        var host = op.Body is not null && TypeClasses.IsPrimitive(owner)
+            ? facts.Values.Carriers.Operators(owner) : Close(holder ?? (IMistType)owner);
+        return new MethodKey(op, host, [.. types]);
     }
 
     private Call DeclaredCall(StepScope frame, Expression origin, MemberRun plan, IReadOnlyList<IMistType>? slots)

@@ -23,10 +23,17 @@ internal static class StagedEmission
     public static Emission Emit(FlowGraphs flowGraphs, Model model, PipelineInput input, string? censusPath, SlotRefinements refinements)
     {
         var diagnostics = input.Diagnostics;
+        var facts = new ProgramFacts(model, flowGraphs, refinements);
+        if(facts.EscapingRebind() is { } rebind)
+        {
+            diagnostics.ReportAtNodeTyped(ProgramAnalysisDiagnostics.RefRebindEscapes, rebind.Source.Node, null, new NameValue(rebind.Local!.Name));
+            return new Emission(new CompilerResult(false, null, diagnostics.ToImmutableArray()), 0);
+        }
+
         diagnostics.Stage = PipelineStage.Backend;
         try
         {
-            var analysis = new AnalysisHandoff(model, new ProgramFacts(model, flowGraphs, refinements));
+            var analysis = new AnalysisHandoff(model, facts);
             var census = string.IsNullOrEmpty(censusPath) ? null : new StagedCensus();
             var closed = StagedProgram.Build(model.SelfAssembly!, analysis, census, model.Assemblies);
             var analyzed = WaitAnalysis.Run(closed, analysis.Facts.Waits(closed));

@@ -139,6 +139,20 @@ internal sealed class RefLocalScopes
         return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && SourceDepth(rebind.Source) > depth;
     }
 
+    public static RefRebindStatement? EscapingRebind(object root, FlowGraphs graphs)
+    {
+        var scopes = Of(root, graphs.Compounds);
+        if(scopes == Empty)
+        {
+            return null;
+        }
+
+        var content = new FlowContent(graphs.Clones, graphs.GraphOf(root));
+        return BodyWalker.DescendantsAndSelf(root).OfType<RefRebindStatement>().FirstOrDefault(rebind =>
+            scopes.OutlivesSource(rebind) || (rebind.Source is InvocationExpression call
+                && content.Of(call).Runs.Any(run => run.Inputs.Any(input => scopes.OutlivesInput(rebind, input)))));
+    }
+
     public bool OutlivesInput(RefRebindStatement rebind, BoundInput input)
     {
         return rebind.Local is { } local && declarations.TryGetValue(local, out var depth)

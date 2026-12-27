@@ -28,6 +28,19 @@ public sealed class AccessorTests
     }
 
     [Fact]
+    public void ConsumingAProjectionStillReadsItsField()
+    {
+        var parameter = new Parameter("projection", f.Box);
+        var field = new Field("Payload", f.Int32, default, default) { DeclaringType = f.Box };
+        var access = new MemberAccessExpression(Node(), LifetimeFragments.Ref(parameter), field.Name, field.Type,
+            member: new FieldResult(field, f.Box, [])) { MovesReceiver = true };
+
+        var steps = Steps(access, parameter);
+
+        Assert.Contains(steps, step => step is Declare { Initial: Read { Place: MemberPlace member } } && member.Field == field);
+    }
+
+    [Fact]
     public void CompoundIndexerSharesReceiverAndIndexAcrossTheIncomingCall()
     {
         var parameter = new Parameter("box", f.Box);

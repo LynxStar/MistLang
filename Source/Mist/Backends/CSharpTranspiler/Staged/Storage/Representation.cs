@@ -40,6 +40,13 @@ internal sealed record Representation(
         };
     }
 
+    internal static bool CompletesSynchronously(MethodKey key)
+    {
+        var method = key.Declaration;
+        return !method.Modifiers.IsAsync && (method is Constructor or MemberBody { Origin: Property }
+            || (!method.Modifiers.IsStatic && method.DeclaringBlock is null && Holds(key.Owner) == Held.ByValue));
+    }
+
     public static Representation Choose(AnalyzedProgram analysis)
     {
         var program = analysis.Program;
@@ -166,6 +173,17 @@ internal sealed record Representation(
             _ = typeOf(type);
         }
 
+        foreach(var host in program.Declarations)
+        {
+            var operators = host.Members.Select(member => member.Signature.Key.Declaration).OfType<Operator>()
+                .Where(op => op.DeclaringType is { } owner && TypeClasses.IsPrimitive(owner)).ToArray();
+            if(operators.GroupBy(op => op.Name).Any(group => group.Count() > 1))
+            {
+                var first = operators[0];
+                throw new UnsupportedConstructException($"missing signature for {first.DeclaringType!.Name}.{first.Name}");
+            }
+        }
+
         var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)
             .Concat(type.Signatures.Select(item => item.Signature))).Concat(program.Supplied);
         var signatures = methods.ToImmutableDictionary(signature => signature.Key, signature =>
@@ -179,8 +197,7 @@ internal sealed record Representation(
                 or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
-            var blocks = waits && !method.Modifiers.IsAsync && (method is MemberBody { Origin: Property }
-                || (!method.Modifiers.IsStatic && method.DeclaringBlock is null && Holds(key.Owner) == Held.ByValue));
+            var blocks = waits && CompletesSynchronously(key);
             waits &= !blocks;
             var result = typeOf(signature.Result);
             var owner = typeOf(key.Owner);

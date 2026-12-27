@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -90,6 +91,11 @@ internal sealed class BodyLoans(Block body, TypeSubstitution closing, CloneDeriv
         }
 
         var evaluation = sources.Lent(root).Concat(repeated ? fresh : []);
+        var carriers = BodyWalker.DescendantsAndSelf(root).OfType<IsPatternExpression>()
+            .Where(test => ResultPatterns.Matched(test.Scrutinee) is not null
+                && BodyWalker.DescendantsAndSelf(test.Pattern).OfType<Pattern>().Any(pattern => pattern.Binding is not null))
+            .Select(test => ResultTransfers.Source(test.Scrutinee)).OfType<Expression>();
+        scope = scope.Concat(evaluation.Intersect(carriers));
         var held = scope.Where(Owes).Distinct().ToArray();
         var brief = evaluation.Where(Owes).Except(held).ToArray();
         loans.Add(root, new(held, brief));

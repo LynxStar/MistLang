@@ -12,6 +12,23 @@ internal sealed class ExtensionCarriers
     private readonly Dictionary<ExtensionBlock, ClassType> carriers = [];
     private readonly Dictionary<Method, Method> projected = [];
 
+    private readonly Dictionary<ConcreteType, ClassType> operators = [];
+
+    public ClassType Operators(ConcreteType owner)
+    {
+        if(!operators.TryGetValue(owner, out var carrier))
+        {
+            carrier = new ClassType($"{owner.Name}Operators", owner.NamespaceName, null, null, null)
+            {
+                Assembly = owner.Assembly,
+                Modifiers = new MemberModifiers { Accessibility = Accessibility.Internal, IsStatic = true },
+            };
+            operators.Add(owner, carrier);
+        }
+
+        return carrier;
+    }
+
     public MethodKey Supplied(Method method, ExtensionBlock block, TypeSubstitution closing)
     {
         if(!projected.TryGetValue(method, out var target))

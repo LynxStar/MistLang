@@ -19,11 +19,20 @@ internal sealed partial class FlowContent
 
     private ValueAction? ValueOf(Expression expression)
     {
+        ValueAction.Wrap wrap(Expression source, ResultTypes result, ResultCase selected)
+        {
+            var payload = result.PayloadType(selected);
+            return new ValueAction.Wrap(source, payload, selected == ResultCase.Success,
+                OptionalUnion.IsVoid(Close(source.Type)) && OptionalUnion.ContainsVoid(payload));
+        }
+
         return expression switch
         {
             ResultConstructionExpression formed when ResultTypes.Of(Close(formed.Type)) is { } result =>
-                new ValueAction.Wrap(formed.Payload, result.PayloadType(formed.Case), formed.Case == ResultCase.Success,
-                    OptionalUnion.IsVoid(Close(formed.Payload.Type)) && OptionalUnion.ContainsVoid(result.PayloadType(formed.Case))),
+                wrap(formed.Payload, result, formed.Case),
+            InvocationExpression { Method: { } factory } call when ResultTypes.Of(Close(call.Type)) is { } result
+                && ResultTransfers.Source(call) is { } source =>
+                wrap(source, result, factory.Name == "Success" ? ResultCase.Success : ResultCase.Failure),
             CastExpression { Operator.Modifiers.IsIntrinsic: true } cast when cast.Type.FullyQualifiedName == WellKnownTypes.Regex.FullyQualifiedName =>
                 new ValueAction.RegexConversion(cast.Operand, true),
             ImplicitConversionExpression { Operator.Modifiers.IsIntrinsic: true } cast when cast.Operand.Type.FullyQualifiedName == WellKnownTypes.Regex.FullyQualifiedName =>

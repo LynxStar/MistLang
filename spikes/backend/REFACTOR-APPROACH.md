@@ -4,6 +4,68 @@ Written 2026-12-26, after [backend-restructure-map.md](backend-restructure-map.m
 
 It comes from a design round run the same day: three readers inventoried the emitter, three designers each made the strongest case for one approach, and two critics opened the code to break each design. Nothing was built for this document. Sizes are estimates unless they say measured.
 
+## Where this stands (2026-12-27)
+
+The owner ruled on the design on 2026-12-27, and it differs from what the sections below proposed. Read this section first; the rest is kept as the record of how the design was reached.
+
+**The owner's rulings:**
+
+- **Lowering belongs to the emitter.** Rewriting a program into steps exists because C# cannot say the Mist program directly. There is no lowering stage in the compiler. The stage table below, with four compiler stages, is superseded.
+- **Facts belong in analysis.** What a program does (order, writes, releases, which body a call runs, which members wait) is answered in analysis, which may get substages. The emitter reads facts and decides none.
+- **Closed copies of generics are the C# emitter's own rule**, not a Mist rule. There is no outside caller to protect: Mist distributes as source and recompiles everything.
+- **Standard is emitted only where a program uses it.**
+- **Mist is frozen** while this is done. The work stays on `spike/staged-emitter`; nothing lands on main until the switch, and the old emitter is not singled out for a freeze.
+- **Each step's content goes on the flow graph analysis already builds.**
+
+**The plan the owner accepted, and where it is:**
+
+| Step | What | State |
+|---|---|---|
+| 1 | Reshape the new emitter to the design and list the facts it needs | Done, verified |
+| 2 | Move those facts into analysis, once | Done, verified |
+| 3 | Bring the rest of the language over, by kind of construct | Next |
+| 4 | Switch, and delete the old `Emitter` and `Lowering` folders | |
+| 5 | Move analysis's own rules onto the same facts | |
+
+All coding work runs on Carbonek, locked to Codex at the owner's direction.
+
+### Step 1: reshape and list
+
+The compiler-side folder is gone. The new emitter is one tree under `Backends/CSharpTranspiler/Staged/`, a folder per stage: `Requests`, `Declarations`, `Steps`, `Check`, `Waits`, `Storage`, `Safety`, `Tree`, `Cleanup`, `Printing`, with shared `Data` and the door, `Facts`. Every question the emitter asks about what a program does was listed: 91 of them. At that point 23 were answered by analysis, 51 by the emitter itself behind the door, and 17 were tangled into the step-building. All 17 were about order.
+
+### Step 2: the facts move into analysis
+
+Analysis already built an ordered account of every body, the flow graph, read by 60 of its own files. A step said when something happens but carried only the node, so every reader worked out for itself what the node does. Four groundwork tasks counted the separate answers: 60 for "what does this write", 40 for "what place is this", 21 for "which members does this run", 35 for "which parameter does this argument fill". Eighteen of those answers are wrong, each with a program that shows it: fifteen in analysis and three in the new emitter.
+
+Step 2 kept the graph and its order and added each step's content, worked out once: the members it runs, how each argument is bound and passed, what it writes, what place it names, what a pattern reads and when. One graph is read once per set of type arguments, so analysis knows nothing about the emitter's copies. Answers that are about more than one site also moved: what a body owes, which members wait, what a type inherits, how run-time values travel, which conversion carries a value.
+
+| Where the answer comes from | Start of step 2 | End |
+|---|---:|---:|
+| Analysis | 23 | 88 |
+| The emitter, behind the door | 51 | 2 |
+| Decided in the step-building | 17 | 1 |
+
+The three left concern locals and operations the emitter itself introduces, so they are lowering.
+
+| | After step 1 | After step 2 |
+|---|---:|---:|
+| New emitter, lines | 10,963 | 10,405 |
+| of which the step-building | 3,927 | 3,995 |
+| of which the door | 1,529 | 851 |
+| Added to analysis | 0 | about 4,100 |
+| Tests in the whole suite | 39,568 | 39,701 |
+
+No existing flow step changed, no existing analysis rule decides differently, and no emitted C# changed for any program that ran before. The three defects in the new emitter (a getter and an indexer run for a discarded pattern, a switch property read before its guard) are fixed by the content.
+
+**What step 2 found:**
+
+- **Moving facts does not shrink the emitter.** Following an order takes about as much step-building code as deciding it. The saving in lines comes at step 4, when the old emitter goes, and at step 5, when analysis's own 156 separate answers are replaced by reads of the content.
+- **A rule of mine cost 646 lines.** "Only the door may import analysis" made the door keep a copy of every data type. It was replaced by "only the door asks analysis a question; a stage may read the plain data", checked by a search, and the copies were deleted.
+- **The check on the emitter's steps is still not independent.** It reads what a body owes from the same solver the step-building reads. It now also compares against the ownership state recorded at each exit, but a wrong duty shared by both can still pass. The comparison with the standard pipeline is the only independent test of that.
+- **"Does a call through a function value wait" is decided by the function's type, program-wide.** One waiting function of a given type marks every call through that type. It is safe and coarse, and it will make more emitted C# async than needed once whole samples run.
+- **Three slot answers differ from analysis's own rule** in one sample, and 233 conversions the assignability rule accepts have no route in the new emitter yet. Both are recorded for step 3.
+- **None of the results that would have stopped the design showed up** in any of the six tasks that moved facts. In particular the content did not turn into a second copy of the step-building: it names actions and their order, and only the emitter makes locals and branches.
+
 ## The approach
 
 **Build a second emitter beside the old one, made of stages that hand data to each other. A whole program is emitted by one or the other, never both. Bring the samples over group by group against the baseline that already exists. When the new one prints the whole baseline, make it the default and delete the old `Emitter` and `Lowering` folders in one commit.**

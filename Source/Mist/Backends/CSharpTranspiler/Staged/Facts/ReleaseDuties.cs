@@ -64,6 +64,21 @@ internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
         return lifetimes.EndsYield(type);
     }
 
+    public static ElementChange? Change(Method method)
+    {
+        return ValueEndings.Change(method, method is MemberBody { SetterFor: Indexer });
+    }
+
+    public static ValueEnding.Elements? Collection(IMistType type)
+    {
+        return ValueEndings.Collection(type);
+    }
+
+    public IEnumerable<ConcreteType> CollectionSubtypes(IMistType type)
+    {
+        return ValueEndings.CollectionSubtypes(type, clones);
+    }
+
     public ValueEnding? Ending(IMistType type)
     {
         return lifetimes.Ending(type);

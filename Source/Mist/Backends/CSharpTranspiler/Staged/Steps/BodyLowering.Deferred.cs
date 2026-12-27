@@ -51,19 +51,20 @@ internal sealed partial class BodyLowering
 
         var parameters = type.ParameterTypes.Select((part, index) =>
             new LoweredLocal($"arg{index}", part, LoweredLocalKind.Parameter, group)).ToArray();
-        var function = Function(frame, group, parameters, type.ReturnType, _ =>
+        var function = Function(frame, group, parameters, type.ReturnType, nested =>
         {
             var arguments = plan.Forwarded.Select(index =>
                 new LoweredArgument(new LocalValue(group, parameters[index]), ArgumentPassing.Value, plan.Inputs[index].Formal, parameters[index].Type)).ToArray();
             var call = block is null ? new Call(group, target, held, arguments, type.ReturnType)
                 : new Call(group, target, null, [new LoweredArgument(held, ArgumentPassing.Value, null), .. arguments], type.ReturnType);
+            var run = InvokeMember(nested, call);
             if(OptionalUnionIsUnit(type.ReturnType))
             {
-                Emit(new Evaluate(group, call));
+                Emit(new Evaluate(group, run));
             }
             else
             {
-                Emit(new Return(group, Hold(call)));
+                Emit(new Return(group, Hold(run)));
             }
         });
         return new MakeFunction(group, function, type);

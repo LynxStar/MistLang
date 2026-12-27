@@ -99,7 +99,9 @@ internal sealed partial class BodyLowering
                             incoming = Snapshot(incoming!);
                         }
 
-                        Emit(target.Store(site, incoming!));
+                        Emit(target.Access is { } access
+                            ? new Evaluate(site, InvokeMember(frame, access.Store(site, incoming!)))
+                            : target.Store(site, incoming!));
                     }
 
                     break;

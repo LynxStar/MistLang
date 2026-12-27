@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -73,6 +74,12 @@ internal sealed partial class BodyLowering
 
     private void HoldStorage(StepScope frame)
     {
+        if(Self is not null && method is MemberBody { Origin: MemberType } && ReleaseDuties.Collection(Self.Type) is { } elements)
+        {
+            var source = new ReleasedInput(method);
+            output.Protect(method, Scope(method, () => EndStatic(frame, source, SelfHolder(method), elements, true)));
+        }
+
         var storage = Self is null ? [] : duties.Storage.Reverse().ToList();
         foreach(var field in duties.ReplacedFields.Where(field => !storage.Exists(slot => ReferenceEquals(slot.Slot.Member, field))))
         {

@@ -1,0 +1,20 @@
+public type Code = new ushort;
+
+public class Ticket
+{
+    public Code Id;
+
+    default {
+        Id = 17
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var ticket = new Ticket();
+        var other = new Code(31);
+        Console.WriteLine($"{ticket.Id.Value} {other.Value}");
+    }
+}

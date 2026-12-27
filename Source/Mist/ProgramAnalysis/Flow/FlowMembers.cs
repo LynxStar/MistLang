@@ -41,7 +41,7 @@ internal sealed partial class FlowContent
 
     public static (Method Method, IMistType Owner)? Select(Method selected, IMistType receiver, Func<Method?>? binding)
     {
-        if(selected.DeclaringType is { Assembly.Kind: MistAssemblyKind.Ambient, TypeParametersList.Count: 0 } supplied)
+        if(selected.DeclaringType is { Assembly.Kind: MistAssemblyKind.Ambient, TypeParametersList.Count: 0, DeclaringType: null } supplied)
         {
             return (selected, supplied);
         }

@@ -59,8 +59,9 @@ internal sealed class ValueClosings
                 return keyed && argument is LiftedType && parameter is { IsDependent: true, IsPack: false }
                     ? types.GetOrCreateUnknownValue(ProgramFacts.Domain(parameter)) : Canonical(argument, parameter);
             }).ToArray();
-            return arguments.SequenceEqual(construction.TypeArguments) ? type
-                : new ConstructedType(construction.Definition, arguments, construction.Enclosing, construction.ClrNonVectorArrayRank);
+            var enclosing = construction.Enclosing is null ? null : (ConstructedType)Canonical(construction.Enclosing);
+            return enclosing == construction.Enclosing && arguments.SequenceEqual(construction.TypeArguments) ? type
+                : new ConstructedType(construction.Definition, arguments, enclosing, construction.ClrNonVectorArrayRank);
         }
 
         return ProgramFacts.RuntimeDomain(type, slot) is { } domain ? types.GetOrCreateUnknownValue(domain) : type;
@@ -75,7 +76,7 @@ internal sealed class ValueClosings
 
         foreach(var slot in ProgramFacts.StoredSlots(declaration, construction))
         {
-            var name = $"__value_{declaration.Name.Split('<')[0]}_{slot.Name}";
+            var name = $"__value_{slot.DeclaringType!.Name.Split('<')[0]}_{slot.Name}";
             while(declaration.FieldsList.Exists(field => field.Name == name) || declaration.MethodsList.Exists(method => method.Name == name)
                 || declaration.PropertiesList.Exists(property => property.Name == name))
             {

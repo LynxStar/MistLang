@@ -146,6 +146,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
             : MemberInheritance.DeclaringReceiver(TypeClasses.Unaliased(receiver), declaring);
     }
 
+    public static IMistType? StaticReceiver(IMistType receiver, MemberType declaring)
+    {
+        return MemberInheritance.StaticReceiver(TypeClasses.Unaliased(receiver), declaring);
+    }
+
     public static IMistType? SelectedClosing(AbstractType contract, InvocationExpression invocation, Method callee, MemberRun plan, TypeSubstitution caller)
     {
         return MemberInheritance.SelectedClosing(contract, invocation.DefaultClosing, callee, plan.Closing, caller);
@@ -192,10 +197,23 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return Resolve(selected, writer);
     }
 
-    public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
+    public static MethodKey Resolve(MethodKey selected, MemberTable? writer, TypeSubstitution? context = null)
     {
         var contract = selected.Declaration.DeclaringType as AbstractType;
-        var closing = contract is null ? null : MemberInheritance.ContractOf(selected.Owner, contract, selected.Contract);
+        var closing = contract is null ? null : MemberInheritance.ContractOf(selected.Owner, contract, selected.Contract ?? context?.EnclosingInstantiation(contract, null));
+        if(writer is null && closing is not null && TypeClasses.Declaration(selected.Owner) is ConcreteType)
+        {
+            var origin = selected.Declaration is MemberBody body ? body.SetterFor ?? body.Origin : selected.Declaration;
+            if(QualifiedAnswers.At(CloneDerivation.Empty, selected.Owner, closing, origin) is { Qualified: true } answer)
+            {
+                var target = answer.Member is Method implementation ? new MethodKey(implementation, selected.Owner, selected.Arguments)
+                    : selected.Declaration is MemberBody { SetterFor: not null }
+                        ? MemberBody.Setter(answer.Member, selected.Owner, selected.Declaration.ReturnType)
+                        : MemberBody.Getter((Property)answer.Member, selected.Owner);
+                return Resolve(target, null);
+            }
+        }
+
         Method? binding()
         {
             var slot = new MethodKey(selected.Declaration, closing ?? contract!, []);
@@ -305,7 +323,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return RuntimeValues.Domain(slot) ?? throw new UnsupportedConstructException($"value domain of {slot.Name}");
     }
 
-    public static IEnumerable<TypeParameter> StoredSlots(ConcreteType declaration, ConstructedType construction)
+    public static IEnumerable<TypeParameter> StoredSlots(MemberType declaration, ConstructedType construction)
     {
         return RuntimeValues.StoredSlots(declaration, construction);
     }

@@ -146,6 +146,10 @@ internal sealed partial class BodyLowering
             MemberAccessExpression { IsConditional: true } conditional => LowerConditionalRead(frame, conditional),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(frame, conditional),
             ThisExpression when Self is not null => new Copy(expression, new LocalValue(expression, Self)),
+            TypeReferenceExpression { ReferencedType: LiftedType literal } =>
+                new Copy(expression, SlotValue(expression, literal)),
+            MemberAccessExpression or PropertyReferenceExpression when facts.Content.ProjectedValue(expression) is { } projected =>
+                ReadProjection(frame, expression, projected),
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot } =>
                 ReadParameter(expression, slot),
             MemberAccessExpression { IsConditional: false, Member: TypeResult found } access

@@ -12,6 +12,12 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
+    private Copy ReadProjection(StepScope frame, Expression access, IMistType projected)
+    {
+        ReadCaptures(frame, facts.Content.Of(access));
+        return new Copy(access, SlotValue(access, projected));
+    }
+
     private Operation ReadParameter(object origin, TypeParameter slot)
     {
         var source = facts.Content.ValueOf(slot, method);
@@ -26,9 +32,18 @@ internal sealed partial class BodyLowering
             return new Copy(origin, new LocalValue(origin, local));
         }
 
-        if(Self is not null && facts.Writer?.Fields.FirstOrDefault(field => field.Slot == slot) is { } field)
+        if(Self is not null && facts.Writer is { } writer && TypeClasses.Declaration(writer.Owner) is ConcreteType owner)
         {
-            return new Read(origin, new MemberPlace(origin, SelfHolder(origin), field.Declaration, field.Type));
+            var argument = ProgramFacts.Argument(owner, slot);
+            if(argument is LiftedType literal)
+            {
+                return new Copy(origin, SlotValue(origin, literal));
+            }
+
+            if(writer.Fields.FirstOrDefault(field => field.Slot == argument) is { } field)
+            {
+                return new Read(origin, new MemberPlace(origin, SelfHolder(origin), field.Declaration, field.Type));
+            }
         }
 
         throw new UnsupportedConstructException($"value parameter {slot.Name} without storage");
@@ -46,6 +61,11 @@ internal sealed partial class BodyLowering
         if(source.Literal is { } literal)
         {
             return new Copy(origin, new Constant(origin, literal.Value, literal.Type));
+        }
+
+        if(owner is ConstructedType { Definition: AbstractType contract } closed && ProgramFacts.StoredSlots(contract, closed).Contains(slot))
+        {
+            return new Call(origin, MemberBody.ValueSlot(slot, owner), carrier, [], ProgramFacts.Domain(slot));
         }
 
         if(ValueClosings.Fields(owner).FirstOrDefault(field => field.Slot == slot) is { } field)

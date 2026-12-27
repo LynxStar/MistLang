@@ -34,7 +34,7 @@ internal static class DefaultValues
             return new(type, DefaultKind.Enumeration);
         }
 
-        if(OptionalUnion.IsOptional(type) || declaration is StructType { IsSupplied: true })
+        if(OptionalUnion.IsOptional(type) || declaration is StructType { IsSupplied: true } or StructType { Assembly.Kind: MistAssemblyKind.Ambient })
         {
             return new(type, DefaultKind.Zero);
         }

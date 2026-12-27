@@ -1,6 +1,8 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,6 +18,22 @@ internal sealed partial class FlowContent
         var parameter = slot.EnclosingParameter ?? slot;
         return new(parameter, Close(slot) as LiftedType, owner?.TypeParametersList.Contains(parameter) != true
             && parameter.DeclaringMethod is null && parameter.DeclaringType is not null);
+    }
+
+    public IMistType? ProjectedValue(Expression site)
+    {
+        if(site is PropertyReferenceExpression { Property.ProjectedParameter: { } parameter } bare)
+        {
+            return TypeSubstitution.ForPath(null, bare.BaseConstructions, interner).Apply(parameter, interner);
+        }
+
+        if(site is not MemberAccessExpression access || access.Member is not PropertyResult { Property.ProjectedParameter: { } slot } found)
+        {
+            return null;
+        }
+
+        var receiver = Ancestry.Unwrap(access.Receiver.Type);
+        return TypeSubstitution.ForMember(receiver as ConstructedType, found, interner).Apply(slot, interner);
     }
 
     public static TypeParameter? CarrierSlot(SlotCapture capture)

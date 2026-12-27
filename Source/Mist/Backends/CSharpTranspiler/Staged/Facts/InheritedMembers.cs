@@ -56,7 +56,11 @@ internal static class InheritedMembers
         var inherited = parent?.Contracts ?? [];
         foreach(var (closing, slot, target) in MemberInheritance.Answers(CloneDerivation.Empty, owner, inherited, type => ContractsOf(type, census)))
         {
-            if(slot is Property or Indexer && target is not null)
+            if(slot is TypeParameter value)
+            {
+                yield return Bind(MemberBody.ValueSlot(value, closing), MemberBody.ValueSlot(value, owner));
+            }
+            else if(slot is Property or Indexer && target is not null)
             {
                 foreach(var source in MemberBody.Accessors(slot, closing, unit))
                 {

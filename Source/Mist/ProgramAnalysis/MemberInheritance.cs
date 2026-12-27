@@ -15,6 +15,21 @@ internal static class MemberInheritance
         return ConformanceAnalyzer.ReceiverChain(receiver).FirstOrDefault(link => link.Type == declaring).Reached;
     }
 
+    public static IMistType? StaticReceiver(IMistType receiver, MemberType? declaring)
+    {
+        if(PurityJudge.DefinitionOf(receiver) == declaring)
+        {
+            return receiver;
+        }
+
+        if(PurityJudge.DefinitionOf(receiver) is ConcreteType { CloneSourceType: { } source } && PurityJudge.DefinitionOf(source) == declaring)
+        {
+            return TypeSubstitution.ForReceiver(receiver as ConstructedType).Apply(source, null);
+        }
+
+        return DeclaringReceiver(receiver, declaring);
+    }
+
     public static bool Inherited(Method method)
     {
         return !method.Modifiers.IsStatic && method is not Constructor;
@@ -107,6 +122,14 @@ internal static class MemberInheritance
             }
 
             var substitution = TypeSubstitution.ForReceiver(closing as ConstructedType);
+            if(closing is ConstructedType constructed)
+            {
+                foreach(var slot in RuntimeValues.StoredSlots(contract, constructed))
+                {
+                    yield return (closing, slot, slot);
+                }
+            }
+
             foreach(var slot in contract.MethodsList.Where(method => !method.Modifiers.IsStatic))
             {
                 var answer = ConformanceAnswers.Method(clones, slot, substitution, fillers, mapping, interner: null, receiver, closing);

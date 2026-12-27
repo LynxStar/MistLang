@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -19,6 +20,11 @@ internal sealed partial class MemberBody(object origin, string name, IMistType r
             ?? throw new UnsupportedConstructException($"missing initializer for {owner.Name}.{member.Name}");
     }
 
+    public static MethodKey Initializer(DefaultValueEntry entry, IMistType owner, IMistType type)
+    {
+        return Initializer(entry, entry.FieldName, type, entry.Value, (MemberType)TypeClasses.Declaration(owner), owner)!;
+    }
+
     public static MethodKey? Initializer(Field field, IMistType owner)
     {
         return Initializer(field, field.Name, field.Type, field.Initializer, field.DeclaringType, owner);
@@ -36,6 +42,16 @@ internal sealed partial class MemberBody(object origin, string name, IMistType r
         {
             DeclaringType = declaring,
             Body = Returning(value, type, name),
+        };
+        return new MethodKey(method, owner, []);
+    }
+
+    public static MethodKey ValueSlot(TypeParameter slot, IMistType owner)
+    {
+        var method = new MemberBody(slot, $"Read_{slot.Name}", slot.Domain!, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = (MemberType)slot.DeclaringType!,
+            Body = new Block(new BlockNode()),
         };
         return new MethodKey(method, owner, []);
     }

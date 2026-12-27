@@ -120,6 +120,12 @@ internal sealed partial class BodyLowering
         return PrepareAccess(frame, plan, use, opened).Read(plan.Source, type);
     }
 
+    private MethodKey ResolveAccessor(MethodKey key, Operand? holder)
+    {
+        var writer = OnSelf(holder) ? facts.Writer : null;
+        return ProgramFacts.Resolve(key, writer, writer is null ? null : facts.Closing);
+    }
+
     private AccessTarget PrepareAccess(StepScope frame, FlowPlace plan, AccessorUse use, Operand? opened = null)
     {
         var run = use.Get ?? use.Set!;
@@ -170,18 +176,17 @@ internal sealed partial class BodyLowering
         run.Follow(receive, read, (_, _) => { });
         var owner = holder?.Type ?? StaticHolder(DeclaringOf(member), plan.Receiver, "access");
         member = ProgramFacts.Accessor(member, plan.Receiver, owner);
-        var writer = OnSelf(holder) ? facts.Writer : null;
         MethodKey? getter = null;
         MethodKey? setter = null;
         if(use.Get is not null)
         {
-            getter = ProgramFacts.Resolve(member is Property property ? MemberBody.Getter(property, owner)
-                : MemberBody.Index((Indexer)member, owner), writer);
+            getter = ResolveAccessor(member is Property property ? MemberBody.Getter(property, owner)
+                : MemberBody.Index((Indexer)member, owner), holder);
         }
 
         if(use.Set is not null)
         {
-            setter = ProgramFacts.Resolve(MemberBody.Setter(member, owner, facts.Unit!), writer);
+            setter = ResolveAccessor(MemberBody.Setter(member, owner, facts.Unit!), holder);
         }
 
         return new AccessTarget(holder, index, getter, setter)

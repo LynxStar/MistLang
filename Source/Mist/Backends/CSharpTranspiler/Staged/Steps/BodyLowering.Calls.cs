@@ -206,11 +206,17 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        var parent = facts.Writer?.Base ?? throw new UnsupportedConstructException("base constructor without a layout");
-        if(TypeClasses.Declaration(parent.Owner) is ClassType)
+        var parent = facts.Writer?.Base;
+        var owner = parent?.Owner ?? (target.DeclaringType is ClassType supplied ? ProgramFacts.DeclaringReceiver(Self!.Type, supplied) : null);
+        if(owner is not null && TypeClasses.Declaration(owner) is ClassType)
         {
-            Emit(new DelegateConstruction(new MethodKey(target, parent.Owner, []), arguments));
+            Emit(new DelegateConstruction(new MethodKey(target, owner, []), arguments));
             return;
+        }
+
+        if(parent is null)
+        {
+            throw new UnsupportedConstructException("base constructor without a layout");
         }
 
         var source = Hold(new Construct(chain, parent.Owner, target, arguments));
@@ -351,6 +357,11 @@ internal sealed partial class BodyLowering
         }
 
         var plan = facts.Content.Call(creation);
+        if(plan.Kind == RunKind.Conversion)
+        {
+            return DeclaredCall(frame, creation, plan, creation.ParameterTypes);
+        }
+
         var constructor = plan.Member as Constructor;
         if(constructor is { DeclaringType: null } && TypeClasses.Unaliased(creation.Type) is TypeParameter)
         {

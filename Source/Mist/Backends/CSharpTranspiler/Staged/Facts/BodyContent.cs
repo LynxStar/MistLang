@@ -94,6 +94,11 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
         return content.Formatting(site);
     }
 
+    public IMistType? ProjectedValue(Expression access)
+    {
+        return content.ProjectedValue(access);
+    }
+
     public DependentValue ValueOf(TypeParameter slot, Method owner)
     {
         return content.ValueOf(slot, owner);

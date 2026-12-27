@@ -28,7 +28,7 @@ internal sealed class SourcePrinter
         this.depth = depth;
         this.imports = imports;
         names = enclosing?.names ?? [];
-        used = enclosing?.used ?? [];
+        used = enclosing?.used ?? ["_"];
     }
 
     public static Sources Print(CsProgram program)
@@ -228,7 +228,7 @@ internal sealed class SourcePrinter
                     Line($"{Expression(write.Target)} = {Expression(write.Value)};");
                     break;
                 case CsEvaluate evaluate:
-                    Line($"{Top(evaluate.Value)};");
+                    Line($"{(evaluate.Value is CsCall or CsNew or CsAwait ? "" : "_ = ")}{Top(evaluate.Value)};");
                     break;
                 case CsCatch attempt:
                     Line("try");

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -23,6 +24,14 @@ internal static class CensusRoots
 
     public static IEnumerable<MethodKey> Slots(IMistType type, AbstractType contract, StagedCensus? census, IMistType? unit)
     {
+        if(type is ConstructedType closed)
+        {
+            foreach(var slot in ProgramFacts.StoredSlots(contract, closed))
+            {
+                yield return MemberBody.ValueSlot(slot, type);
+            }
+        }
+
         foreach(var method in contract.MethodsList.Where(method => !method.Modifiers.IsStatic && method.TypeParametersList.Count == 0))
         {
             yield return new MethodKey(method, type, []);

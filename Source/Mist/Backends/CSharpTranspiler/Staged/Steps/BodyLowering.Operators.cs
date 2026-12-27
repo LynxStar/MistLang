@@ -84,7 +84,7 @@ internal sealed partial class BodyLowering
         }
 
         var types = op.TypeParametersList.Select(parameter => Close(plan.Closing.Apply(parameter, interner: null)));
-        return new MethodKey(op, holder is null ? owner : Close(holder), [.. types]);
+        return new MethodKey(op, Close(holder ?? (IMistType)owner), [.. types]);
     }
 
     private Call DeclaredCall(StepScope frame, Expression origin, MemberRun plan, IReadOnlyList<IMistType>? slots)

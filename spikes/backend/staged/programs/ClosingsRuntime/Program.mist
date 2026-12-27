@@ -1,0 +1,30 @@
+public abstract Sized<N:ZeroOrPositiveInt>
+{
+    int Size() { return N; }
+}
+
+public sealed class Box<N:ZeroOrPositiveInt> : Sized<N>
+{
+    public class Item
+    {
+        public int Read() { return N; }
+    }
+
+    public Item Make() { return new Item(); }
+}
+
+public class Program
+{
+    public static void Show(ZeroOrPositiveInt n)
+    {
+        var box = new Box<n>();
+        Sized<unknown> view = box;
+        Console.WriteLine($"{view.N} {view.Size()} {box.Make().Read()}");
+    }
+
+    public static void Main()
+    {
+        Show(4);
+        Show(8);
+    }
+}

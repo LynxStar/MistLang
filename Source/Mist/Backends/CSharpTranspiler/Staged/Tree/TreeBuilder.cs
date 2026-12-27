@@ -16,16 +16,17 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 internal sealed partial class TreeBuilder(Representation representation)
 {
     private readonly Dictionary<LoweredLocal, CsLocal> locals = [];
-    private readonly HashSet<MethodKey> cloneCalls = [.. Copies(representation).SelectMany(member => member.Body.References.Calls)];
-    private readonly HashSet<(MemberType?, string)> copiedProperties = [.. Copies(representation)
+    private readonly HashSet<MethodKey> sharedCalls = [.. SeparateBodies(representation).SelectMany(member => member.Body.References.Calls)];
+    private readonly HashSet<(MemberType?, string)> copiedProperties = [.. SeparateBodies(representation)
         .SelectMany(member => StepWalk.Statements(member.Body.Block)).SelectMany(StepWalk.Operands)
         .OfType<MemberPlace>().Select(place => place.Property).OfType<Property>().Select(property => (property.DeclaringType, property.Name))];
-    private readonly HashSet<Field> copiedFields = [.. Copies(representation).SelectMany(member => member.Body.References.Fields)];
+    private readonly HashSet<Field> copiedFields = [.. SeparateBodies(representation).SelectMany(member => member.Body.References.Fields)];
 
-    private static IEnumerable<ClosedMember> Copies(Representation representation)
+    private static IEnumerable<ClosedMember> SeparateBodies(Representation representation)
     {
         return representation.Analysis.Program.Declarations.SelectMany(type => type.Members)
-            .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null });
+            .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null }
+                or { DeclaringType.DeclaringType: not null });
     }
 
     public static CsProgram Build(WaitSafeProgram safe)
@@ -149,7 +150,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var signature = representation.Signatures[member.Signature.Key];
         var access = method.Modifiers.Accessibility;
-        if(cloneCalls.Contains(member.Signature.Key) && access is Accessibility.Private or Accessibility.Protected)
+        if(member.Signature.Key.Qualified || (sharedCalls.Contains(member.Signature.Key) && access is Accessibility.Private or Accessibility.Protected))
         {
             access = Accessibility.Internal;
         }
@@ -225,6 +226,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Read read => Value(read.Place),
             Construct { Uninitialized: true } copy => Uninitialized(representation.Types[copy.Type]),
             Construct { DefaultFields.Count: > 0 } creation => DefaultInstance(creation),
+            Construct { Type: ITupleType } tuple => TupleStorage.Construct(representation.Types[tuple.Type], Arguments(tuple.Arguments)),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
             MakeFunction made => Lambda(made.Function),

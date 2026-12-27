@@ -236,6 +236,16 @@ internal sealed partial class CloseDeclarations(
             return;
         }
 
+        if(type is AnonymousType anonymous)
+        {
+            foreach(var field in anonymous.Fields)
+            {
+                Reach(field.Type);
+            }
+
+            return;
+        }
+
         if(type is ITupleType tuple)
         {
             foreach(var part in tuple.ElementTypes)

@@ -218,6 +218,11 @@ internal sealed record Representation(
             return new CsNamed("System", "Object");
         }
 
+        if(type is AnonymousType anonymous)
+        {
+            return new CsAnonymous([.. anonymous.MemberNames]);
+        }
+
         if(type is ITupleType tuple)
         {
             return TupleStorage.Of([.. tuple.ElementTypes.Select(represent).Select(Stored)]);

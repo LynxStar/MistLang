@@ -178,7 +178,8 @@ internal sealed partial class BodyLowering
             FunctionReferenceExpression group => LowerGroup(frame, group),
             StackallocExpression stack when TypeClasses.SpanElement(type) is { } element =>
                 LowerAllocation(frame, stack, type, element),
-            TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerTuple(frame, tuple, shape),
+            AnonymousObjectExpression anonymous => LowerAggregate(frame, anonymous, type),
+            TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerAggregate(frame, tuple, shape),
             LambdaExpression lambda => LowerLambda(frame, lambda),
             AsyncExpression started => LowerAsync(frame, started),
             ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element =>
@@ -193,6 +194,8 @@ internal sealed partial class BodyLowering
                 new Read(index, IndexedPlace(frame, slice, type)),
             IndexExpression { Indexer: null, Slice: null, FromEnd: null } index when TypeClasses.Is(TypeOf(index.Receiver), WellKnownTypes.String) =>
                 new Read(index, IndexedPlace(frame, facts.Content.Location(index), type)),
+            IndexExpression index when facts.Content.Of(index).Runs.LastOrDefault() is { Kind: RunKind.Call, Member: Method } slice =>
+                LowerSlice(frame, index, slice, type),
             IndexExpression index when PlaceOf(frame, index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Slice: null } index when facts.Content.Location(index) is { Member: Indexer } plan =>
                 AccessorRead(frame, plan, type),
@@ -273,7 +276,7 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(binary);
         if(binary.OperatorKind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
-            && ((OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
+            && (TypeOf(binary.Left) is AnonymousType || (OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
                 || (TypeClasses.Is(TypeOf(binary.Left), WellKnownTypes.Type) && TypeClasses.Is(TypeOf(binary.Right), WellKnownTypes.Type))))
         {
             return new BinaryOperation(binary, binary.OperatorKind, Snapshot(Value(frame, binary.Left)), Value(frame, binary.Right), type) { ValueEquality = true };

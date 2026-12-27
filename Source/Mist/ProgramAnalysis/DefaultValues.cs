@@ -34,6 +34,11 @@ internal static class DefaultValues
             return new(type, DefaultKind.Enumeration);
         }
 
+        if(type is ITupleType tuple)
+        {
+            return new(type, DefaultKind.Tuple, [.. tuple.ElementTypes.Select(element => new DefaultFill(element, element, Read(element, [], path), null))]);
+        }
+
         if(OptionalUnion.IsOptional(type) || declaration is StructType { IsSupplied: true } or StructType { Assembly.Kind: MistAssemblyKind.Ambient })
         {
             return new(type, DefaultKind.Zero);

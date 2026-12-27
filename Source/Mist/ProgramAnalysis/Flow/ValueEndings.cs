@@ -76,8 +76,19 @@ internal static class ValueEndings
             return new ValueEnding.Call(drop, result, Releases(result), Recurs(value, result));
         }
 
-        return PurityJudge.DefinitionOf(value) is ConcreteType declared && synthesizes?.Invoke(declared) == true
-            ? new ValueEnding.Storage(declared) : null;
+        if(PurityJudge.DefinitionOf(value) is not ConcreteType declared || synthesizes?.Invoke(declared) != true)
+        {
+            return null;
+        }
+
+
+        if(declared.IsTargetStored && declared.PropertiesList.Find(property => property.Name == "Count" && property.Getter is not null) is { } count
+            && value is ConstructedType { TypeArguments: [var element] })
+        {
+            return new ValueEnding.Elements(count, element);
+        }
+
+        return new ValueEnding.Storage(declared);
     }
 
     private static IMistType ResultOf(IMistType receiver, Method drop)

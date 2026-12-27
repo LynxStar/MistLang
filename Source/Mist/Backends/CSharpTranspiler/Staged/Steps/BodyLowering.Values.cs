@@ -63,9 +63,10 @@ internal sealed partial class BodyLowering
             return new Copy(origin, new Constant(origin, literal.Value, literal.Type));
         }
 
-        if(owner is ConstructedType { Definition: AbstractType contract } closed && ProgramFacts.StoredSlots(contract, closed).Contains(slot))
+        if(slot.DeclaringType is AbstractType contract
+            && ProgramFacts.DeclaringReceiver(owner, contract) is ConstructedType closed && ProgramFacts.StoredSlots(contract, closed).Contains(slot))
         {
-            return new Call(origin, MemberBody.ValueSlot(slot, owner), carrier, [], ProgramFacts.Domain(slot));
+            return new Call(origin, MemberBody.ValueSlot(slot, closed), carrier, [], ProgramFacts.Domain(slot));
         }
 
         if(ValueClosings.Fields(owner).FirstOrDefault(field => field.Slot == slot) is { } field)
@@ -117,7 +118,7 @@ internal sealed partial class BodyLowering
         };
     }
 
-    private List<Operand> TupleInputs(StepScope frame, TupleLiteralExpression tuple)
+    private List<Operand> AggregateInputs(StepScope frame, Expression tuple)
     {
         var elements = new List<Operand>();
         foreach(var input in facts.Content.Of(tuple).Operands)
@@ -128,9 +129,9 @@ internal sealed partial class BodyLowering
         return elements;
     }
 
-    private Operation LowerTuple(StepScope frame, TupleLiteralExpression tuple, ITupleType shape)
+    private Operation LowerAggregate(StepScope frame, Expression tuple, IMistType shape)
     {
-        return new Construct(tuple, shape, null, [.. TupleInputs(frame, tuple).Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
+        return new Construct(tuple, shape, null, [.. AggregateInputs(frame, tuple).Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
     }
 
     private Operation LowerArray(StepScope frame, ArrayLiteralExpression array, IMistType type, IMistType element)

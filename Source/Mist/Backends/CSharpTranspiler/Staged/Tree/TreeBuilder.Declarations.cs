@@ -59,7 +59,25 @@ internal sealed partial class TreeBuilder
 
         var parameters = Parameters(forward.Slot);
         var target = new CsMember(new CsThis(), forward.Target.Name);
-        CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.Select(parameter => new CsVariable(parameter))]);
+        var arguments = parameters.Select<CsLocal, CsExpression>(parameter => new CsVariable(parameter)).ToList();
+        if(forward.Input != forward.Output)
+        {
+            if(forward.Input is { } input)
+            {
+                var tuple = arguments[input.Position];
+                arguments.RemoveAt(input.Position);
+                arguments.InsertRange(input.Position, Enumerable.Range(1, input.Width).Select(i => new CsMember(tuple, $"Item{i}")));
+            }
+
+            if(forward.Output is { } output)
+            {
+                var tuple = TupleStorage.Construct(forward.Target.Parameters[output.Position], [.. arguments.GetRange(output.Position, output.Width)]);
+                arguments.RemoveRange(output.Position, output.Width);
+                arguments.Insert(output.Position, tuple);
+            }
+        }
+
+        CsExpression value = forward.Getter ? target : new CsCall(target, [.. arguments]);
         if(forward.Slot.RefResult)
         {
             value = new CsReference(value, ArgumentPassing.Reference);

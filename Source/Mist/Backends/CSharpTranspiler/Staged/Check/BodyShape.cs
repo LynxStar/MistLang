@@ -226,6 +226,11 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
                 Operand(allocation.Size, Use.Value, site);
                 break;
 
+            case RangeOffset offset:
+                Operand(offset.Range, Use.Value, site);
+                Operand(offset.Length, Use.Value, site);
+                break;
+
             case ArrayLength length:
                 Operand(length.Array, Use.Value, site);
                 break;

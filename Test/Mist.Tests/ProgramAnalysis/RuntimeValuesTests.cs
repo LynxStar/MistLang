@@ -99,4 +99,21 @@ public sealed class RuntimeValuesTests
         Assert.False(RuntimeValues.Carrier(new ConstructedType(holder, type.TypeArguments), length).Length);
         Assert.Equal([length], RuntimeValues.StoredSlots(sequence, type));
     }
+
+    [Fact]
+    public void AnInnerCarrierKeepsTheOuterValueEvenWhenOrdinalsCoincide()
+    {
+        var outer = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };
+        holder.TypeParametersList.Add(outer);
+        var nested = new ClassType("Inner", "Test", null, holder, null);
+        var inner = new TypeParameter("M", 0, new(null), nested) { IsDependent = true, Domain = number };
+        nested.TypeParametersList.Add(inner);
+        var enclosing = new ConstructedType(holder, [new UnknownValueType(number)]);
+        var literal = new LiftedType(number, 7L);
+        var receiver = new ConstructedType(nested, [literal], enclosing);
+
+        Assert.Equal([outer], RuntimeValues.StoredSlots(nested, receiver));
+        Assert.Same(literal, RuntimeValues.ClosingArgument(receiver, inner));
+        Assert.IsType<UnknownValueType>(RuntimeValues.ClosingArgument(receiver, outer));
+    }
 }

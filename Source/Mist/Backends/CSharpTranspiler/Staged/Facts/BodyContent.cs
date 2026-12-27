@@ -79,7 +79,7 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
         return Of(site).Runs.FirstOrDefault(run => run.Kind == RunKind.Get)?.Member as Property;
     }
 
-    public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts) SharedPaths(IEnumerable<Pattern> patterns)
+    public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts, IEnumerable<Property> Counts) SharedPaths(IEnumerable<Pattern> patterns)
     {
         return content.SharedPaths(patterns);
     }

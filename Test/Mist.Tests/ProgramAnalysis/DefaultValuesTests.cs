@@ -37,4 +37,17 @@ public sealed class DefaultValuesTests
         Assert.Same(entry, Assert.Single(nested.Value.Fills).Entry);
         Assert.Equal(DefaultKind.Text, other.Value!.Kind);
     }
+
+    [Fact]
+    public void TupleStoragePreservesNonzeroElementDefaults()
+    {
+        var text = new HandBuiltModel().Type("String");
+        var number = HandBuiltModel.Struct("Number");
+        number.Assembly = MistAssembly.Ambient;
+
+        var plan = DefaultValues.Of(new TupleType([number, text]));
+
+        Assert.Equal(DefaultKind.Tuple, plan.Kind);
+        Assert.Equal([DefaultKind.Zero, DefaultKind.Text], plan.Fills.Select(fill => fill.Value!.Kind));
+    }
 }

@@ -149,6 +149,8 @@ internal enum TestKind
 {
     IsType,
 
+    HasProperty,
+
     IsPresent,
 
     IsAbsent,
@@ -162,6 +164,8 @@ internal sealed class Test(object? origin, TestKind kind, Operand value, IMistTy
 {
     public TestKind Kind { get; } = kind;
 
+    public string? Property { get; init; }
+
     public Operand Value { get; } = value;
 
     public IMistType? Tested { get; } = tested;
@@ -174,6 +178,15 @@ internal sealed class AllocateArray(object origin, IMistType element, Operand si
     public bool OnStack { get; init; }
 
     public Operand Size { get; } = size;
+}
+
+internal sealed class RangeOffset(object origin, Operand range, Operand length, bool start, IMistType type) : Operation(origin, type)
+{
+    public Operand Range { get; } = range;
+
+    public Operand Length { get; } = length;
+
+    public bool Start { get; } = start;
 }
 
 internal sealed class ArrayLength(object? origin, Operand array, IMistType type) : Operation(origin, type)

@@ -94,4 +94,20 @@ public sealed class MemberInheritanceTests
         Assert.Same(filler, first.First().Target);
         Assert.Collection(other, answer => Assert.Same(slot, answer.Target), answer => Assert.Null(answer.Target));
     }
+
+    [Fact]
+    public void OnlyARuntimeClosingRequiresAValueReader()
+    {
+        var number = model.Type("Int32");
+        var slot = new TypeParameter("N", 0, new(null), contract) { IsDependent = true, Domain = number };
+        contract.TypeParametersList.Add(slot);
+        var runtime = new ConstructedType(contract, [new UnknownValueType(number)]);
+        var literal = new ConstructedType(contract, [new LiftedType(number, 7L)]);
+
+        var answer = Assert.Single(MemberInheritance.Answers(CloneDerivation.Empty, leaf, [literal, runtime]));
+
+        Assert.Same(runtime, answer.Closing);
+        Assert.Same(slot, answer.Slot);
+        Assert.Same(slot, answer.Target);
+    }
 }

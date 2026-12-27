@@ -245,6 +245,8 @@ public sealed class FlowContentTests
         Assert.Equal(InputRole.Generated, body.Of(take).Runs[0].Inputs[0].Role);
         var bare = new ListPattern(Node(), [new ListPatternElement(null, true, null)], type) { Reads = read };
         Assert.Empty(content.Of(bare).Runs);
+        Assert.Empty(body.SharedPaths([list, bare]).Counts);
+        Assert.Same(count, Assert.Single(body.SharedPaths([list, list]).Counts));
         Assert.False(content.Of(bare).Pattern!.Count);
         var counted = new IndexExpression(Node(), Literal(type), Literal(type), type) { FromEnd = read };
         Assert.Equal([count, index], content.Of(counted).Runs.Select(run => run.Member));
@@ -441,5 +443,20 @@ public sealed class FlowContentTests
         Assert.Same(value, run.Receiver.Source);
         Assert.Equal([InputRole.Generated, InputRole.Generated], run.Inputs.Select(input => input.Role));
         Assert.Same(method, Assert.Single(content.Of(hole).Runs).Member);
+    }
+
+    [Fact]
+    public void AnAbsoluteSliceSkipsTheCountAndAnOpenEndMeasuresOnceBeforeCalling()
+    {
+        var count = new Property("Length", type, default) { Getter = new() };
+        var slice = new Method("Slice", type, [new Parameter("start", type), new Parameter("length", type)], default);
+        var plan = new CountedSlice(count, null, slice);
+        var closed = new RangeExpression(Node(), null, Literal(type), type);
+        var open = new RangeExpression(Node(), Literal(type), null, type);
+        var first = new IndexExpression(Node(), Literal(type), closed, type) { Slice = plan };
+        var second = new IndexExpression(Node(), Literal(type), open, type) { Slice = plan };
+
+        Assert.Same(slice, Assert.Single(content.Of(first).Runs).Member);
+        Assert.Equal([count, slice], content.Of(second).Runs.Select(run => run.Member));
     }
 }

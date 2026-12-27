@@ -65,6 +65,11 @@ internal sealed partial class BodyLowering
                     return Projection(source, stored, position).Place;
                 }
 
+                if(plan.Receiver is { } instance && TypeOf(instance) is AnonymousType && plan.Member is Field field)
+                {
+                    return new MemberPlace(source, Snapshot(Value(frame, instance)), field, TypeOf(source));
+                }
+
                 if(!SupportedAccess(plan.Site) || (!plan.Tuple && !ProgramFacts.Stored(plan.Member!) && plan.Hops is not [.., { Kind: HopKind.Backing }])
                     || plan.Conditional != (opened is not null))
                 {

@@ -1,0 +1,18 @@
+public abstract Measure<params Args, Result>
+{
+    Result Read(params Args args);
+}
+
+public class Offset<Type[1]:Tail> : Measure<int, Tail..., int>
+{
+    public int Read(int first, params Tail rest) { return first + 100; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Measure<int, string, int> item = new Offset<string>();
+        Console.WriteLine(item.Read(7, "end"));
+    }
+}

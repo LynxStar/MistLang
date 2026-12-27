@@ -139,6 +139,12 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return table is null ? null : InheritedMembers.Writer(table, method);
     }
 
+    public static (int Position, int Width)? TuplePack(MethodKey key)
+    {
+        return ValuePack.FlattenedSlot(key.Declaration.ParametersList) is { } index && key.Close().Parameters[index] is ITupleType tuple
+            ? (index, tuple.ElementTypes.Count) : null;
+    }
+
     public static IMistType? DeclaringReceiver(IMistType receiver, MemberType? declaring)
     {
         return declaring is AbstractType contract && TypeClasses.Declaration(receiver) is AbstractType
@@ -361,6 +367,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
     public static IEnumerable<Property> BackingSlots(ConcreteType type)
     {
         return FlowContent.BackingSlots(type);
+    }
+
+    public static bool RuntimeMember(IMistType subject, PropertySubpattern sub)
+    {
+        return FlowContent.RuntimeMember(subject, sub);
     }
 
     public static bool Runs(Property property)

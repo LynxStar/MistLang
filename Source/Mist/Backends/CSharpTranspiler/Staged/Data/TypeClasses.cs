@@ -78,7 +78,7 @@ internal static partial class TypeClasses
             return (TypeClass.Unit, null);
         }
 
-        if(unaliased is UnknownType)
+        if(unaliased is UnknownType or AnonymousType)
         {
             return (TypeClass.Reference, null);
         }

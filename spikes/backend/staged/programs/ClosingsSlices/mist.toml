@@ -1,0 +1,4 @@
+name = "ClosingsSlices"
+
+[global_usings]
+namespaces = ["Standard"]

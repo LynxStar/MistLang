@@ -310,6 +310,8 @@ internal sealed class SourcePrinter
             CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}{ArgumentsOf(member.TypeArguments)}",
             CsElement element => $"{Expression(element.Array)}[{Expression(element.Index)}]",
             CsNewArray array => Allocation(array),
+            CsNew { Type: CsAnonymous shape } creation =>
+                "new { " + string.Join(", ", shape.Names.Zip(creation.Arguments, (name, value) => $"{Identifier(name)} = {Expression(value)}")) + " }",
             CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
             CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
             CsCast { Checked: true } narrow => $"checked(({Type(narrow.Type)}){Expression(narrow.Value)})",
@@ -406,6 +408,7 @@ internal sealed class SourcePrinter
             CsVoid => "void",
             CsConstructed closed => Type(closed.Definition) + ArgumentsOf(closed.Arguments),
             CsNested nested => $"{Type(nested.Owner)}.{Identifier(nested.Name)}{ArgumentsOf(nested.Arguments)}",
+            CsAnonymous => "object",
             CsArray array => Type(array.Element) + "[]",
             CsNamed { Namespace: "System", Name: "Int32" } => "int",
             CsNamed { Namespace: "System", Name: "Boolean" } => "bool",

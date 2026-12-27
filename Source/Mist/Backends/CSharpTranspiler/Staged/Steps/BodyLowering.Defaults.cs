@@ -16,6 +16,9 @@ internal sealed partial class BodyLowering
         {
             case DefaultKind.Zero:
                 return new StorageDefault(origin, type);
+            case DefaultKind.Tuple:
+                return new Construct(origin, type, null, [.. plan.Fills.Select(part =>
+                    new LoweredArgument(Hold(Default(frame, origin, part.Value!)), ArgumentPassing.Value, null, part.Type))]);
             case DefaultKind.Text:
                 return new Copy(origin, new Constant(origin, "", type));
             case DefaultKind.Enumeration:

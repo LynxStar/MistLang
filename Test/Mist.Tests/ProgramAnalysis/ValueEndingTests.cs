@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -62,5 +63,20 @@ public sealed class ValueEndingTests
 
         Assert.False(Assert.IsType<ValueEnding.Call>(ValueEndings.Action(f.Holder, null)).Recursive);
         Assert.True(Assert.IsType<ValueEnding.Call>(ValueEndings.Action(f.Token, null)).Recursive);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void SuppliedStorageEndsItsClosedElementsOnlyWhenCleanupIsRequired()
+    {
+        var list = new ClassType("List<>", "Standard", null, null, null) { StoredByTarget = true };
+        var count = new Property("Count", f.Int32, default) { Getter = new() };
+        list.PropertiesList.Add(count);
+        var closed = new ConstructedType(list, [f.Token]);
+
+        Assert.Null(ValueEndings.Action(closed, _ => false));
+        var action = Assert.IsType<ValueEnding.Elements>(ValueEndings.Action(closed, _ => true));
+        Assert.Same(count, action.Count);
+        Assert.Same(f.Token, action.Element);
     }
 }

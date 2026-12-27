@@ -1,0 +1,4 @@
+name = "ClosingsPack"
+
+[global_usings]
+namespaces = ["Standard"]

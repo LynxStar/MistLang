@@ -133,6 +133,20 @@ internal static class MemberInheritance
             foreach(var slot in contract.MethodsList.Where(method => !method.Modifiers.IsStatic))
             {
                 var answer = ConformanceAnswers.Method(clones, slot, substitution, fillers, mapping, interner: null, receiver, closing);
+                if(answer is null && receiver is ConstructedType && ValuePack.FlattenedSlot(slot.ParametersList) is not null)
+                {
+                    foreach(var link in QualifiedAnswers.Reached(declaration).Where(link => link.Abstract == contract
+                        && Defaultability.ClosingComparer.Equals(chain.Apply(link.Closing, null), closing)))
+                    {
+                        answer = ConformanceAnswers.Method(clones, slot, link.Substitution, ConformanceAnalyzer.Fillers(declaration).ToList(),
+                            link.Conformance, interner: null, declaration, link.Closing);
+                        if(answer is not null)
+                        {
+                            break;
+                        }
+                    }
+                }
+
                 yield return (closing, slot, answer?.Member ?? (slot.Body is not null ? slot : null));
             }
 

@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
@@ -202,6 +203,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
+            Loop { FinishOnFailure: true } loop => CompleteLoop(Block(loop.Body)),
             Loop loop => new CsWhile(new CsLiteral(true, BooleanType), Block(loop.Body)),
             Break => new CsBreak(),
             Unreachable => new CsThrow(new CsNamed("System.Diagnostics", "UnreachableException")),
@@ -234,6 +236,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Attempt attempt => Catch(attempt),
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
             AllocateArray array => Allocation(array),
+            RangeOffset offset => new CsCall(new CsMember(new CsMember(Value(offset.Range), offset.Start ? "Start" : "End"), "GetOffset"),
+                [Value(offset.Length)]),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call { Target.Declaration: MemberBody { External: true, Origin: Indexer indexer } } getter => ExternalAccess(getter, indexer),
             Call { Target.Declaration: { Modifiers.IsIntrinsic: true, Name: "Of" }, Arguments: [var input] } intrinsic
@@ -254,6 +258,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Complement, Value(unary.Operand))),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Negate, Value(unary.Operand))),
+            Test { Kind: TestKind.HasProperty, Property: { } name } test =>
+                new CsBinary(CsBinaryKind.AndAlso, new CsNotNull(Value(test.Value)), new CsNotNull(PropertyInfo(test.Value, name))),
             Test { Kind: TestKind.Holds or TestKind.IsType, Tested: { } held } test =>
                 new CsIs(Boxed(test.Value), representation.Types[held]),
             Test { Kind: TestKind.Entry, Tested: { } entry } test =>
@@ -336,6 +342,18 @@ internal sealed partial class TreeBuilder(Representation representation)
         return new CsLambda([.. function.Parameters.Select(Local)], Block(function.Block), function.Waits, result);
     }
 
+    private CsCall PropertyInfo(Operand holder, string name)
+    {
+        var type = new CsCall(new CsMember(Value(holder), "GetType"), []);
+        return new CsCall(new CsMember(type, "GetProperty"), [new CsLiteral(name, TextType)]);
+    }
+
+    private CsCast PropertyValue(MemberPlace member, string name)
+    {
+        var read = new CsMember(PropertyInfo(member.Holder, name), "GetValue");
+        return new CsCast(Representation.Stored(representation.Types[member.Type]), new CsCall(read, [Value(member.Holder)]));
+    }
+
     private CsExpression Chosen(ChosenPlace chosen)
     {
         var choice = Value(chosen.Choice);
@@ -404,6 +422,8 @@ internal sealed partial class TreeBuilder(Representation representation)
                 Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),
             StaticPlace { Member: ContextCell cell } place => ContextValue(cell, place),
             StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName(representation.Types[owner]), property.Name),
+            MemberPlace { Member: PropertySubpattern sub } member => PropertyValue(member, sub.MemberName),
+            MemberPlace { Holder.Type: AnonymousType, Field: { } field } member => PropertyValue(member, field.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Member: EnumMember member, Holder: { } owner } =>
                 new CsMember(new CsTypeName(representation.Types[owner]), member.Name),

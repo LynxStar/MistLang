@@ -135,6 +135,11 @@ internal sealed partial class BodyLowering
                 CheckClosed(allocation.Size);
                 break;
 
+            case RangeOffset offset:
+                CheckClosed(offset.Range);
+                CheckClosed(offset.Length);
+                break;
+
             case ArrayLength length:
                 CheckClosed(length.Array);
                 break;

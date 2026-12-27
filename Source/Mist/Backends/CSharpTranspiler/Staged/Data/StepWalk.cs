@@ -79,7 +79,7 @@ internal static class StepWalk
 
                 case Loop loop:
                     var body = child(loop.Body);
-                    return rewrite is null ? loop : new Loop(loop.Origin, body);
+                    return rewrite is null ? loop : new Loop(loop.Origin, body) { FinishOnFailure = loop.FinishOnFailure };
 
                 case OnExit held:
                     var during = child(held.During);
@@ -172,6 +172,7 @@ internal static class StepWalk
             Clone clone => [clone.Value],
             Test test => [test.Value],
             AllocateArray allocation => [allocation.Size],
+            RangeOffset offset => [offset.Range, offset.Length],
             ArrayLength length => [length.Array],
             _ => null,
         };

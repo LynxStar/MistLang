@@ -4,7 +4,6 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -54,7 +53,7 @@ internal static class StaticStorage
                 pending.RemoveAt(position);
             }
 
-            remaining.Remove(all[index].Declaration.Name);
+            _ = remaining.Remove(all[index].Declaration.Name);
         }
 
         return all;
@@ -76,7 +75,7 @@ internal static class StaticStorage
             };
             if(name is not null)
             {
-                names.Add(name);
+                _ = names.Add(name);
             }
         }
 

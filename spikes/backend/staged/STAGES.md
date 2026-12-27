@@ -17,7 +17,10 @@ what it releases, which body it calls and when it waits are language facts.
    `Mist.Backends.CSharpTranspiler.Lowering`.
 2. Declare no thread-static fields and keep no mutable static state.
 3. Never decide by where an expression sits.
-4. Ask the facts interface what the program does. A provisional answer belongs
+4. Only `Facts/` asks analysis a question, builds a body reading or chooses
+   the type arguments for that reading. A stage may read the plain answers
+   in `Mist.ProgramAnalysis.Content`. It never derives a language fact.
+   Check this boundary with the search below. A provisional answer belongs
    under `Facts/Provisional/` and has a row in [FACTS.md](FACTS.md).
 5. A stage consumes only inputs available from earlier stages.
 6. Emit the whole program or stop. The first unsupported construct raises
@@ -28,14 +31,29 @@ what it releases, which body it calls and when it waits are language facts.
 
 ## The facts interface
 
-Stages read the bound nodes, types and selected declarations directly.
-Questions about what the program does go through `Facts/`. `ProgramFacts`
-provides the program-level entry points. Per-body `BodyContent` projects
-ordered flow steps and `IReleaseDuties` projects lifetime and loan answers.
-The door also adapts inheritance and slot selection, dependent value
-carriers, conversion routes and `MemberWaits` for the reached program.
-Only this folder imports `Mist.ProgramAnalysis`. Stages receive model
-identities and emitter data.
+Stages read bound nodes, types and selected declarations directly.
+`ProgramFacts.Read` opens the graph scope and gives `BodyContent` and
+`ReleaseDuties` the same reading for the requested closing. The door
+keeps the graph, analysis services and mutable plans private. It also
+translates between analysis answers and closed keys, lowered operands,
+local variables and operations that exist only in the emitter.
+
+The records and enums in `ProgramAnalysis/Content/` describe answers.
+A helper that walks those records in order lives beside them. A helper
+that builds steps from them lives in the emitter. For example,
+`MemberRun.Follow` visits the input actions and `BodyLowering.Inputs`
+chooses where to save each operand. Keep queries and builders out of the
+data namespace.
+
+From the repository root, the first search must print only
+`using Mist.ProgramAnalysis.Content;`. It checks qualified references as
+well as imports. The second must print nothing.
+
+```sh
+staged=Source/Mist/Backends/CSharpTranspiler/Staged
+rg --no-filename -g '*.cs' -g '!**/Facts/**' 'ProgramAnalysis' "$staged" | sort -u
+rg 'CSharpTranspiler\.(Emitter|Lowering)\b|\bThreadStatic(Attribute)?\b' "$staged"
+```
 
 `Facts/Provisional/StepEffects.cs` supplies captures and throw tests over
 lowered steps. The constructor handover still comes from where lowering
@@ -75,10 +93,11 @@ writer and program-local `ValueClosings`. The door supplies native overrides
 for the class table through `ProgramFacts.Overrides`.
 
 **Step content.** `BodyRequest.Content` is the door to the [flow step
-content](facts/CONTENT.md) for this substitution. `CallPlan.Follow` reads
-its ordered input actions. The door also projects pattern tests and observation
-groups. A reader shares the same graph with other closings. Each closing
-has its own answers for bound slots and transport.
+content](facts/CONTENT.md) for this substitution. `BodyContent.Of` returns
+the original `StepContent`, including ordered inputs, writes and pattern
+tests. The door supplies the observation groups for a switch. Readings
+share the graph across closings. Each closing has its own answers for
+bound slots and transport.
 
 **Release duties.** `BodyRequest.Duties` is built once, when the door
 prepares the request, and copies of the request share it. It answers which
@@ -90,20 +109,21 @@ body still owns the value). The same object supplies ownership changes
 for handoffs, re-arms and swaps so lowering can update its flags. It also
 answers three questions about storage:
 
-* **Which slots a release ends.** `OfStorage` lists the slots of a declared
+* **Which slots a release ends.** `ReleaseDuties.Storage` lists the slots of a declared
   release member, and the slots of `MemberBody.Routine` for a type whose
   release is made from its storage (`AtExit`).
 * **Which slots a constructor owes until it returns.** For a type that owes
-  a release, `OfStorage` lists the slots the constructor fills or finds
+  a release, `ReleaseDuties.Storage` lists the slots the constructor fills or finds
   filled (`Guarded`).
 * **Whether the target of an assignment was already constructed.**
-  `ConstructionBefore` gives empty, constructed or path-dependent.
+  `ReplacementDuty` describes an old value to end and whether its
+  construction depends on the path.
 
 Stage 3 and the check share this object. `BodyLoans` classifies each
 loan as lasting through scope or through evaluation, and indexes lent
 occurrences for the whole body. `LifetimeExits` supplies ownership state
-at scope exits and at exceptional edges. `ReleaseSchedule` and
-`ExitSchedule` project those results. Constructor chain arguments use
+at scope exits and at exceptional edges. `ExitSchedule` pairs the holdings
+with the failure answer for the lowered operation. Constructor chain arguments use
 the call order but lack a packaged cleanup schedule for a failed later
 argument.
 

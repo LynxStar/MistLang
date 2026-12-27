@@ -47,7 +47,8 @@ Holds and existing step fields still distinguish the paths. Look up associated
 sites through the same view, including constructor clauses outside the block,
 nested graphs and synthesized roots. For a switch, the view also owns the
 observation identities shared across its arms. The staged facts interface
-projects the answers into stage vocabulary. Keep analysis objects behind it.
+keeps the view and its queries private. Stages read the returned
+`Mist.ProgramAnalysis.Content` data directly under [rule 4](../STAGES.md).
 
 No field participates in step equality, no step is inserted, and no successor
 changes. Existing readers need never request a view. For example a Run on a

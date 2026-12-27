@@ -3343,3 +3343,104 @@ cover all 17 files added since the step 2 starting commit `82ddcc50c`.
   hand-built Tier 1 and Tier 2 coverage and the Tier 6 baseline.
   The ledger is `TestResults/ledger/20261227-051658-1-4LlTXr/`.
   The test run used `DOTNET_USE_POLLING_FILE_WATCHER=1`.
+
+## MIST-4603 — Stages read analysis content directly
+
+Compared `94566d4db` with code revision `2d0c42136`. The door lost 646
+lines. Step-building gained 51, mainly where lowering maps construction
+actions to closed fields. Across the staged emitter and analysis together
+the change removes 341 lines.
+
+### Source lines
+
+Physical C# lines count blanks and the last line of each file. The door
+includes the unchanged 41 lines of `Facts/Provisional/StepEffects.cs`.
+Rows overlap.
+
+| Scope | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| `Staged/Facts/` including subfolders | 1,497 | 851 | −646 |
+| `Staged/Facts/` directly | 1,456 | 810 | −646 |
+| `Staged/Steps/` | 3,944 | 3,995 | +51 |
+| All of `Staged/` | 11,004 | 10,405 | −599 |
+| The same 17 analysis files listed under MIST-4602 | 2,587 | 2,356 | −231 |
+| New `ProgramAnalysis/Content/` files | 0 | 634 | +634 |
+| All analysis files added since `82ddcc50c` (17 then 26) | 2,587 | 2,990 | +403 |
+| Those files plus seven older analysis files touched here | 3,844 | 4,102 | +258 |
+
+The last row counts both ends of moves out of older files such as
+`FlowContent.cs` and `FlowInputs.cs`. The added-file list comes from
+`git diff --name-only --diff-filter=A 82ddcc50c <revision> -- Source/Mist/ProgramAnalysis`.
+
+### The two questions
+
+* No stage needed a new analysis question. `BodyContent.Of` supplies
+  `StepContent` from the existing reading. `MemberRun.Follow`,
+  `StepContent.FollowRound` and the two `GuardedValue` walks follow
+  the recorded order. Lowering still supplies the operands and locals.
+* `BoundInput` mixed data with parameter classification. `FlowContent`
+  now owns `Declared` and `Passing`. `PlaceConstruction` builds and
+  projects places, classifies value holders and supplies root stability.
+  `FlowPlace` reads the results. The nested graph behind `FlowActivation`
+  stays on `FlowContent`, where analysis can still retrieve it by site.
+  One projection remains deliberate. `LifetimeMark.Choice.Selection`
+  reaches `ArgumentSelection.Choose`, which assigns owner indices and
+  mutates the leaf table. Lowering needs only the flag update and whether
+  it depends on that choice. `OwnershipMark` cuts off the mutable object
+  without changing the lifetime plan shared with standard.
+
+### Types kept in the door
+
+| Type | Work |
+| --- | --- |
+| `ProgramFacts` | Opens the model graph scope, binds the closing and loan sources, shares one reading across both body consumers and resolves writer bindings to closed keys. |
+| `BodyContent` | Queries that reading by site, refuses unresolved calls and settles lowered operands using source place stability. |
+| `ReleaseDuties` | Joins the lifetime plan with closed duties, maps release routines to their storage owner and checks flag writes and constructor handover by origin. |
+| `OwnershipMark` | Restricts argument selection to the information needed for a flag store or refusal, as described above. |
+| `ExitSchedule` | Pairs source holdings with the failure answer for an emitted operation, including generated cleanup. |
+| `ConversionFacts` | Checks representation support and translates a route to step conversion kinds. |
+| `InheritedMembers` | Rebinds inherited method and getter keys, builds slot bindings and finds the writer's table. |
+| `LoweredReads`, `ReadAnswer` | Classify constants, introduced locals and places as fixed, copied or needing their parts settled, then settle them. |
+| `WaitFacts`, `IWaitFacts` | Adapt the wait fixed point to closed keys, operations and nested lowered functions. The interface also lets stage 4 tests supply those answers directly. |
+| `StepEffects` | Finds captures and possible failures in generated steps, including introduced temporaries. |
+
+### Verification
+
+The searches in [rule 4](STAGES.md#the-facts-interface) ran from the
+repository root.
+
+```sh
+staged=Source/Mist/Backends/CSharpTranspiler/Staged
+rg --no-filename -g '*.cs' -g '!**/Facts/**' 'ProgramAnalysis' "$staged" | sort -u
+rg 'CSharpTranspiler\.(Emitter|Lowering)\b|\bThreadStatic(Attribute)?\b' "$staged"
+```
+
+The first printed only `using Mist.ProgramAnalysis.Content;` (17 imports).
+The second had zero matches. The only flow types named inside the data
+namespace are the existing enums `Holding`, `LifetimeRelease` and
+`ConstructionFact`, imported individually in `LifetimeAnswers.cs`.
+
+* Fresh staged runs covered all 51 projects in `programs/`,
+  `CallDiscardedProperty`, `CallDiscardedIndex`, `CallSwitchObservation`,
+  `HelloMist`, `GenericOptionals`, `AsyncDropChaining`, `StructInheritance`
+  and `AbstractTypes`. All 59 matched exit status and both output streams.
+  Fifty exited 0, eight returned identical MIST0736 refusals with no C#,
+  and `ConstructorThatThrows` printed the same cleanup trace and exited
+  134 with the same exception. All 152 C# paths and file contents across
+  the 51 emitting projects matched byte for byte.
+* Standard `AllFeaturesV2` exited 0 with empty stderr both times and
+  matched all 112,314 bytes of `samples/__baselines__/AllFeaturesV2.out`.
+* Both the [census](CENSUS.md) TSV and the output of `measure.py` matched
+  byte for byte. Of 2,148 bodies, 1,486 lowered and 662 were refused.
+  Of 10,436 statements, 3,473 lowered and 6,963 were refused. There were
+  71 waiting members, 291 distinct body blockers, 344 distinct declaration
+  refusals, zero check rejections and zero crashes.
+* With SDK 10.0.113 and macOS background priority, `dotnet build Mist.slnx`
+  reported zero warnings and errors. `dotnet format Mist.slnx --verify-no-changes`
+  exited 0 with no diagnostics.
+* The full `dotnet test Mist.slnx` run passed all 39,701 cases in four
+  assemblies with no failures or skips. It includes the Tier 1 lowering
+  and check tests, Tier 2 flow content and lifetime tests and the Tier 6
+  baseline. The ledger is `TestResults/ledger/20261227-053416-1-umyhCP/`.
+  The run used `DOTNET_USE_POLLING_FILE_WATCHER=1` and took 123 seconds
+  after the build.

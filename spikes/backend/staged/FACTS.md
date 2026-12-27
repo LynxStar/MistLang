@@ -18,8 +18,8 @@ Stage numbers are local to the staged emitter. Reader paths refer to
 
 [CONTENT.md](facts/CONTENT.md) describes the flow boundary. The producers
 below live in `Source/Mist/ProgramAnalysis/Flow/`. `Facts/BodyContent.cs`
-projects ordered flow steps. `Facts/ReleaseDuties.cs` and its related
-projections expose lifetime and loan answers. `Facts/WaitFacts.cs` adapts
+and `Facts/ReleaseDuties.cs` supply step, lifetime and loan answers from
+`Mist.ProgramAnalysis.Content`. `Facts/WaitFacts.cs` adapts
 `MemberWaits` to closed member and function keys. The use column records where lowering still needs a representation
 check or builds the corresponding steps.
 
@@ -27,16 +27,16 @@ check or builds the corresponding steps.
 | --- | --- | --- | --- |
 | A23 | Does this invocation explicitly wait for a task and which operand is it? | `FlowContent.Invocation` | TaskResult.Dropped supplies the operand for a Wait action. |
 | P05 | Which body does this call or property read run on this receiver? | `FlowContent.Select` | MemberRun preserves selection and receiver. ProgramFacts.Resolve supplies writer bindings and builds the key. |
-| P06 | How is the parameter explicitly passed? | `BoundInput.Declared` | The declared direction distinguishes readonly, writable and output. |
-| P07 | Does borrowing the closed parameter require the storage of its lender? | `BoundInput.Passing` | LendingConvention at the substituted destination decides whether to borrow storage. |
+| P06 | How is the parameter explicitly passed? | `FlowContent.Declared` | The declared direction distinguishes readonly, writable and output. |
+| P07 | Does borrowing the closed parameter require the storage of its lender? | `FlowContent.Passing` | LendingConvention at the substituted destination decides whether to borrow storage. |
 | P08 | Does the settled operand actually pass by reference? | `BoundInput.Mode` | The same effective transport drives the read and the transferred argument. A loan without a place is materialized in lowering. |
 | P09 | Does the receiver denote the caller’s storage? | `FlowContent.ReceiverByValue` | Class and abstract receivers travel by value. |
-| P10 | Is the read fixed now, copied or a location? | `FlowPlace.FixedValue, FixedRoot and HasStorage` | The location and source value stability come through BodyContent. LoweredReads settles introduced locals and supplies the check. |
+| P10 | Is the read fixed now, copied or a location? | `PlaceConstruction.FixedRoot, FlowPlace.FixedValue and HasStorage` | The location and source value stability come through BodyContent. LoweredReads settles introduced locals and supplies the check. |
 | P11 | Which parts of a place must be fixed to preserve its identity? | `FlowPlace.Parts and PlaceHop.Parts` | Acquire follows receiver and index occurrences in order. Storage parts retain their address. PlaceParts maps already lowered operands. |
-| P12 | Does this access read storage directly? | `FlowContent.MemberPlace, IndexPlace and Stored` | PlacePlan distinguishes direct fields and elements, backing storage, accessor endpoints, returned addresses and copies. |
+| P12 | Does this access read storage directly? | `FlowContent.MemberPlace, IndexPlace and Stored` | FlowPlace distinguishes direct fields and elements, backing storage, accessor endpoints, returned addresses and copies. |
 | P13 | Can this read run a getter? | `FlowContent.Access, Getter and HasGetter` | The selected getter and its place distinguish an ordinary setter from a write through a returned address. An exchange of automatic storage has no separate getter call. |
 | P14 | When do two subpatterns name the same observation? | `FlowContent.DeclarationOf` | A resolved declaration within a subject path and tuple position identifies the observation. |
-| P15 | Which property paths are shared across alternatives at this tuple position? | `FlowContent.SharedPaths` | Only demanded paths enter the shared set. BodyContent projects the groups to ObservationPaths. |
+| P15 | Which property paths are shared across alternatives at this tuple position? | `FlowContent.SharedPaths` | Only demanded paths enter the shared set. BodyContent returns the member groups and tuple positions directly. |
 | P20 | Which argument supplies this captured read, through an implicit conversion too? | `FlowContent.Carrier and Schedule` | A dependent read names its supplying input through a conversion and follows its read. |
 | P28 | Which loans last to scope exit and which end with the expression? | `BodyLoans.At` | Scope loans include fresh receivers and retained initializer inputs. Repeated tests and iterators end their fresh receivers on each evaluation. |
 | P29 | Does the closed value need ownership handling here? | `ValueEndings.IsOwned` | Reads the substituted discipline and ownership, including the optional payload. Type representation stays in TypeClasses. |
@@ -63,11 +63,11 @@ check or builds the corresponding steps.
 | P51 | Does this call suspend here or merely return a task? | `MemberWaits.Suspends` | WaitFacts maps a call or invocation to its target or function type. WaitAnalysis inserts a suspension for a positive answer. |
 | T01 | In what order are eager operands read? | `FlowContent.Operands` | Each eager occurrence carries its read and conversion or formatting target. A size precedes allocation. A literal allocates before its ordered element stores. Only normal completion reaches the next occurrence. |
 | T02 | When does a logical or optional expression skip work? | `GuardedValue, FlowContent.Choice and Formatting` | Logical truth and presence edges select a read, payload, access, constant, absent text, absence or no work. Conditional writes use the guarded store actions of T08. |
-| T03 | Which receiver and arguments run before transfer or a caught call? | `FlowContent.Schedule, MemberRun.Order` | CallPlan.Follow supplies receiver, capture, read and transfer order up to invocation. A caught invocation protects only the operation. |
+| T03 | Which receiver and arguments run before transfer or a caught call? | `FlowContent.Schedule, MemberRun.Order` | MemberRun.Follow supplies receiver, capture, read and transfer order up to invocation. A caught invocation protects only the operation. |
 | T04 | Which input supplies storage and which supplies a temporary? | `BoundInput.Location, FlowPlace and FlowWrite.Referent` | The source identifies storage, a loan of a copy, a payload or a returned address. Lowering supplies locals. |
 | T05 | What does a switch lend? | `FlowPlace.Alternatives and FlowContent.Reads` | An arm links its tests and guard to one candidate. Only the chosen path supplies its parts. Lowering holds the choice and components. |
 | T06 | When is a dependent value obtained? | `FlowContent.Schedule, ValueOf and Constructing` | Stated captures precede inputs. A carrier supplies its read at the input. Forwarded values name a parameter or receiver slot. Installation follows allocation. Carrier layout stays in lowering. |
-| T07 | What happens on each write or exchange? | `FlowContent.Actions and WriteOrder` | Early and late phases share one write. StorePlan supplies the target, incoming occurrence, old read, peer and result. TransferState follows both swap stores. |
+| T07 | What happens on each write or exchange? | `FlowContent.Actions and WriteOrder` | Early and late phases share one write. FlowWrite supplies the target, incoming occurrence, old read, peer and result. TransferState follows both swap stores. |
 | T08 | Which value survives a failed replacement? | `FlowWrite.Condition and BodyLifetimes.Replacement` | The write identifies the incoming value. The duty specifies the old value test and installation even if ending the old value throws. |
 | T09 | Which exits and iterations execute each statement? | `FlowContent.IndexControl, Round, ExitOf and BranchEdges` | The loop header, successful introduction, latch and exit steps identify collection, move, current, body, iteration and selected disposal. Branch edges select the statements. BodyLoans.At supplies the loan boundaries (P28). |
 | T10 | Which pattern reads and guards actually execute? | `FlowContent.Reads, ListTests and SharedPaths` | The graph supplies arm and guard edges. Pattern reads sequence the projected tests, first-demand paths and length before demanded elements. Lowering stores the subject and cached observations. |
@@ -75,7 +75,7 @@ check or builds the corresponding steps.
 | T12 | What value does default construction produce? | `FlowContent.Constructing and Default` | Default selects absence, zero or construction with its selected block. Ordered entries refer to their own writes and calls on the same receiver. Dependent fills use T06. |
 | T13 | When do base and sibling construction transfer storage? | `ConstructionAction and the delegation MemberRun` | Constructor entry distinguishes base from sibling, the initializer sites and the body. Chain arguments use the call order. BodyLifetimes supplies failed-construction obligations. Lowering clears its flags at handover (P44). |
 | T14 | Where do holds begin and end? | `BodyLifetimes.Entry, Storage, Local, OfHeld, BodyLoans.At and LifetimePlan.MarksAfter` | Entry order, acquisition, loan boundaries, guarded handoffs and scope exits determine holds. Lowering nests cleanup and writes flags. |
-| T15 | What is the ordered action of a release? | `ValueEndings.Action and BodyLifetimes.Storage` | ReleaseAction projects a presence test, await, declared call with its next result, or storage in release order. Nested cleanup preserves the remaining releases on failure. |
+| T15 | What is the ordered action of a release? | `ValueEndings.Action and BodyLifetimes.Storage` | ValueEnding describes a presence test, await, declared call with its next result, or storage in release order. Nested cleanup preserves the remaining releases on failure. |
 | T16 | Which work runs now and which runs inside a function or task? | `FlowContent.Activation and FlowActivation` | A function captures its receiver at formation and forwards arguments on activation. Nested bodies, lifted work, existing tasks and explicit wait actions keep their distinct execution sites. MemberWaits supplies transitive waits (P49–P51). |
 | T17 | Where can control leave the checked body exceptionally? | `LifetimeExits and LifetimePlan.CanFail` | Solver replay records holdings on scope exits, returns, breaks and failures after transfer. ExitSchedule projects them for the check. P27 covers additional generated operations and stores. |
 
@@ -108,7 +108,7 @@ vocabulary.
 | A18 | Which side of a swap receives which ownership state or source? | 3, check · `BodyLowering.Exchange.cs`, `BodyPaths.Index.cs` | LifetimePlan.SwappedAt (`Flow/LifetimePlan.Swaps.cs`) | LocalLifetimes.Swaps records it. |
 | A19 | Which owner is rearmed by replacement? | check · `BodyPaths.Index.cs` | `BodyLifetimes.Replacement` via `LifetimePlan.Replaces` | The checker matches the owner by identity. |
 | A20 | Did delegation hand a parameter on? | 3 · `BodyLowering.Calls.cs` | `BodyLifetimes.ChainHandsOn` via `ChainLifetimes.Of` and `AtBody` | ChainLifetimes.Hands also gives an argument view. |
-| A21 | Does storage itself require a drop? | 1, check · `AnalysisHandoff.cs`, `BodyPaths.Index.cs` | ProgramFacts.Duties scopes ProgramModel/Construction/DropSynthesis.Droppable (`ProgramModel/Construction/DropSynthesis.cs`) | FlowGraphs.SynthesizesDrop and SlotFillers.HasSynthesizedDrop concern synthesis. |
+| A21 | Does storage itself require a drop? | 1, check · `AnalysisHandoff.cs`, `BodyPaths.Index.cs` | ProgramFacts.Read scopes ProgramModel/Construction/DropSynthesis.Droppable (`ProgramModel/Construction/DropSynthesis.cs`) | FlowGraphs.SynthesizesDrop and SlotFillers.HasSynthesizedDrop concern synthesis. |
 | A22 | Would analysis supply a drop member for this type? | 1 · `AnalysisHandoff.cs` | FlowGraphs.SynthesizesDrop via ProgramFacts.Synthesizes (`Flow/FlowGraphs.cs`) | SlotFillers.HasSynthesizedDrop also queries synthesis. |
 | P01 | Which instance methods carry over to the derived owner? | 2 · `MemberTable.cs` | `MemberInheritance.Inherited` | Selects instance members and excludes constructors. InheritedMembers changes the owner of the key. |
 | P02 | Which binding wins when the parent also has an answer? | 2 · `MemberTable.cs` | `MemberInheritance.Preferred` | Current answers precede inherited answers by slot declaration identity. |

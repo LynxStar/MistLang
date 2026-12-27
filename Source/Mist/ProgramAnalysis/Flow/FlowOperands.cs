@@ -92,6 +92,15 @@ internal sealed partial class FlowContent
 
                 break;
 
+            case TypeReferenceExpression reference when Close(reference.Type) is LiftedType { Value: TypePackValue pack }:
+                yield return new(OperandUse.Allocate, reference);
+                foreach(var (index, referent) in pack.Elements.Index())
+                {
+                    yield return new(OperandUse.StoreElement, new ValueAction.TypeObject(referent), Position: index);
+                }
+
+                break;
+
             case ArrayLiteralExpression array:
                 yield return new(OperandUse.Allocate, array);
                 foreach(var write in result.Writes)

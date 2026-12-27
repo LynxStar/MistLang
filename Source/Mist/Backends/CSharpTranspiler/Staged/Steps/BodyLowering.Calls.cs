@@ -202,7 +202,8 @@ internal sealed partial class BodyLowering
         var arguments = LowerArguments(frame, plan, target.ParametersList, chain.ChainParameterTypes, false);
         if(sibling)
         {
-            Emit(new DelegateConstruction(new MethodKey(target, Self!.Type, []), arguments));
+            arguments.AddRange(ClosingArguments(chain, Self!.Type, null));
+            Emit(new DelegateConstruction(new MethodKey(target, Self.Type, []), arguments));
             return;
         }
 
@@ -210,6 +211,7 @@ internal sealed partial class BodyLowering
         var owner = parent?.Owner ?? (target.DeclaringType is ClassType supplied ? ProgramFacts.DeclaringReceiver(Self!.Type, supplied) : null);
         if(owner is not null && TypeClasses.Declaration(owner) is ClassType)
         {
+            arguments.AddRange(ClosingArguments(chain, owner, (chain.DeclaringType as ClassType)?.BaseType));
             Emit(new DelegateConstruction(new MethodKey(target, owner, []), arguments));
             return;
         }

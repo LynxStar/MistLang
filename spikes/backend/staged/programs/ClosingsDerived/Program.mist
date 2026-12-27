@@ -1,0 +1,25 @@
+public class Base<N:int>
+{
+    public int Read() { return N; }
+    public static int Get() { return N; }
+}
+
+public sealed class Child<M:int, N:int> : Base<N>
+{
+    public int Other() { return M; }
+}
+
+public class Program
+{
+    public static void Show(int n)
+    {
+        var item = new Child<3, n>();
+        Console.WriteLine($"{item.Other()} {item.Read()} {Child<3, n>.Get()}");
+    }
+
+    public static void Main()
+    {
+        Show(8);
+        Show(11);
+    }
+}

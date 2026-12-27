@@ -114,6 +114,6 @@ public sealed class RuntimeValuesTests
 
         Assert.Equal([outer], RuntimeValues.StoredSlots(nested, receiver));
         Assert.Same(literal, RuntimeValues.ClosingArgument(receiver, inner));
-        Assert.IsType<UnknownValueType>(RuntimeValues.ClosingArgument(receiver, outer));
+        _ = Assert.IsType<UnknownValueType>(RuntimeValues.ClosingArgument(receiver, outer));
     }
 }

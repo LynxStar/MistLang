@@ -36,10 +36,15 @@ internal static class ElementComparisons
         };
     }
 
+    public static bool IsAnonymous(BinaryExpression comparison)
+    {
+        return comparison is { Operator: null, OperatorKind: BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual }
+            && (comparison.Left.Type is AnonymousType || comparison.Right.Type is AnonymousType);
+    }
+
     public static IReadOnlyList<Method>? OfAnonymous(BinaryExpression comparison)
     {
-        if(comparison is not { Operator: null, OperatorKind: BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual }
-            || (comparison.Left.Type is not AnonymousType && comparison.Right.Type is not AnonymousType))
+        if(!IsAnonymous(comparison))
         {
             return [];
         }

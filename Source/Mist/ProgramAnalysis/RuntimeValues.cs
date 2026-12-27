@@ -103,7 +103,7 @@ internal static class RuntimeValues
 
     private static IEnumerable<TypeParameter> Enclosing(MemberType declaration)
     {
-        for(MemberType? current = declaration; current is not null; current = current.DeclaringType as MemberType)
+        for(var current = declaration; current is not null; current = current.DeclaringType as MemberType)
         {
             foreach(var slot in current.TypeParametersList)
             {

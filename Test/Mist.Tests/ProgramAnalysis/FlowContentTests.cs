@@ -56,6 +56,22 @@ public sealed class FlowContentTests
     }
 
     [Fact]
+    public void APackValueAllocatesBeforeItsOrderedTypeObjects()
+    {
+        var pack = new TypeParameter("Items", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        var reference = new TypeReferenceExpression(Node(), pack);
+        var other = Class("Other");
+        var closing = TypeSubstitution.ForParameters([pack], [new LiftedType(type, new TypePackValue([other, type]))]);
+        var reading = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(reference), closing);
+
+        var actions = reading.Of(reference).Operands;
+
+        Assert.Equal([OperandUse.Allocate, OperandUse.StoreElement, OperandUse.StoreElement], actions.Select(action => action.Use));
+        Assert.Same(other, Assert.IsType<ValueAction.TypeObject>(actions[1].Source).Referent);
+        Assert.Same(type, Assert.IsType<ValueAction.TypeObject>(actions[2].Source).Referent);
+    }
+
+    [Fact]
     public void AForwardedPackReadsOnceAtEachWidthAndKeepsItsDeclaredIdentity()
     {
         var pack = new TypeParameter("Items", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };

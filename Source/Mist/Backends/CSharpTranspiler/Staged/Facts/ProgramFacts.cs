@@ -152,6 +152,17 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
             : MemberInheritance.DeclaringReceiver(TypeClasses.Unaliased(receiver), declaring);
     }
 
+    public static MethodKey ImplicitBase(IMistType parent, ValueClosings values)
+    {
+        var target = FlowContent.ImplicitBase(parent) switch
+        {
+            Constructor constructor => constructor,
+            ClassType declaration => values.Implicit(declaration),
+            _ => throw new UnsupportedConstructException($"implicit constructor of {parent.Name}"),
+        };
+        return new MethodKey(target, parent, []);
+    }
+
     public static IMistType? StaticReceiver(IMistType receiver, MemberType declaring)
     {
         return MemberInheritance.StaticReceiver(TypeClasses.Unaliased(receiver), declaring);
@@ -367,6 +378,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
     public static IEnumerable<Property> BackingSlots(ConcreteType type)
     {
         return FlowContent.BackingSlots(type);
+    }
+
+    public static bool AnonymousEquality(BinaryExpression comparison)
+    {
+        return ElementComparisons.IsAnonymous(comparison);
     }
 
     public static bool RuntimeMember(IMistType subject, PropertySubpattern sub)

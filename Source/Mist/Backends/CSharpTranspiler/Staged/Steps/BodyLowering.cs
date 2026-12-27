@@ -254,7 +254,7 @@ internal sealed partial class BodyLowering
         }
 
         var type = expression is ThisExpression && Self is not null ? Self.Type : Close(expression.Type);
-        return type is LiftedType { Value: not TypePackValue } literal ? literal.Type : type;
+        return type is LiftedType literal ? literal.Type : type;
     }
 
     private bool IsSequenceLength(MemberAccessExpression access)

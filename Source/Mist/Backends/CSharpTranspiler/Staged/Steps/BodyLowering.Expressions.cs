@@ -146,6 +146,8 @@ internal sealed partial class BodyLowering
             MemberAccessExpression { IsConditional: true } conditional => LowerConditionalRead(frame, conditional),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(frame, conditional),
             ThisExpression when Self is not null => new Copy(expression, new LocalValue(expression, Self)),
+            TypeReferenceExpression reference when TypeClasses.ArrayElement(type) is { } item
+                && facts.Content.Of(reference).Operands is [{ Use: OperandUse.Allocate }, ..] => LowerArray(frame, reference, type, item),
             TypeReferenceExpression { ReferencedType: LiftedType literal } =>
                 new Copy(expression, SlotValue(expression, literal)),
             MemberAccessExpression or PropertyReferenceExpression when facts.Content.ProjectedValue(expression) is { } projected =>
@@ -276,7 +278,7 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(binary);
         if(binary.OperatorKind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
-            && (TypeOf(binary.Left) is AnonymousType || (OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
+            && (ProgramFacts.AnonymousEquality(binary) || (OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
                 || (TypeClasses.Is(TypeOf(binary.Left), WellKnownTypes.Type) && TypeClasses.Is(TypeOf(binary.Right), WellKnownTypes.Type))))
         {
             return new BinaryOperation(binary, binary.OperatorKind, Snapshot(Value(frame, binary.Left)), Value(frame, binary.Right), type) { ValueEquality = true };

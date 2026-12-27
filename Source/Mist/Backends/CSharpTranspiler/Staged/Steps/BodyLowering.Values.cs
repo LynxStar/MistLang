@@ -134,20 +134,24 @@ internal sealed partial class BodyLowering
         return new Construct(tuple, shape, null, [.. AggregateInputs(frame, tuple).Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
     }
 
-    private Operation LowerArray(StepScope frame, ArrayLiteralExpression array, IMistType type, IMistType element)
+    private Operation LowerArray(StepScope frame, Expression array, IMistType type, IMistType element)
     {
         LocalValue? result = null;
-        foreach(var action in facts.Content.Of(array).Operands)
+        var actions = facts.Content.Of(array).Operands;
+        foreach(var action in actions)
         {
             if(action.Use == OperandUse.Allocate)
             {
-                var size = new Constant(array, array.Elements.Count, facts.Integer);
+                var size = new Constant(array, actions.Count(input => input.Use == OperandUse.StoreElement), facts.Integer);
                 result = Capture(new AllocateArray(array, element, size, type));
                 continue;
             }
 
             var place = new ElementPlace(array, result!, new Constant(array, action.Position!.Value, facts.Integer), element);
-            Emit(new Store(array, place, Hold(Entering(frame, (Expression)action.Source, element))));
+            var value = action.Source is ValueAction.TypeObject literal
+                ? new Constant(array, Close(literal.Referent), element, ConstantKind.TypeObject)
+                : Hold(Entering(frame, (Expression)action.Source, element));
+            Emit(new Store(array, place, value));
         }
 
         return new Copy(array, result!);
@@ -190,10 +194,18 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(constructor.DeclaringType is not ConcreteType owner || constructor.ChainedConstructor is not null
-            || (owner is ClassType && table.Base is { } parent && ValueClosings.Fields(parent.Owner).Any()))
+        var construction = facts.Content.Of(constructor).Construction;
+        if(construction.Any(action => action.Phase == ConstructionPhase.Sibling))
         {
-            throw new UnsupportedConstructException("delegation on a run-time closing");
+            return;
+        }
+
+        var owner = (ConcreteType)constructor.DeclaringType!;
+        if(owner is ClassType && table.Base is { } parent && !construction.Any(action => action.Phase == ConstructionPhase.Base)
+            && ValueClosings.Fields(parent.Owner).Any())
+        {
+            var target = ProgramFacts.ImplicitBase(parent.Owner, facts.Values);
+            Emit(new DelegateConstruction(target, ClosingArguments(constructor, parent.Owner, owner.BaseType)));
         }
 
         Operand value(TypeParameter slot)

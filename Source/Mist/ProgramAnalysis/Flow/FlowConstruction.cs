@@ -41,6 +41,18 @@ internal sealed partial class FlowContent
         return capture.Initializer is MemberAccessExpression { Member: TypeResult { Type: TypeParameter parameter } } ? parameter : null;
     }
 
+    public static object? ImplicitBase(IMistType parent)
+    {
+        if(PurityJudge.DefinitionOf(parent) is not ClassType declared)
+        {
+            return null;
+        }
+
+        return declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic)
+            ? declared.ConstructorsList.Find(constructor => !constructor.Modifiers.IsStatic && constructor.ParametersList.Count == 0)
+            : declared;
+    }
+
     private IEnumerable<ConstructionAction> Constructing(object node)
     {
         if(node is Constructor chain)

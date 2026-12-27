@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 
@@ -26,7 +27,7 @@ internal sealed partial class BodyLowering
     {
         var paths = facts.Content.SharedPaths(patterns);
         var members = new List<Observation>();
-        void share(object key, object first, ProgramModel.Contracts.Types.IMistType type, Observations children)
+        void share(object key, object first, IMistType type, Observations children)
         {
             var value = Temporary(type, first);
             var ready = Temporary(Truth, first);

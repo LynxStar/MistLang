@@ -56,7 +56,7 @@ internal sealed partial class BodyLowering
         {
             var name = FunctionTarget(reference, method);
             var shape = ProgramFacts.Function(name.Type)!;
-            return Forward(shape.ParameterTypes, passed => new Invoke(reference, name, passed, shape.ReturnType));
+            return forward(shape.ParameterTypes, passed => new Invoke(reference, name, passed, shape.ReturnType));
         }
 
         var types = plan.TypeArguments.Select(Close).ToList();
@@ -79,13 +79,13 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("function reference requiring dependent argument adaptation");
         }
 
-        return Forward(closed.Parameters, passed =>
+        return forward(closed.Parameters, passed =>
         {
             passed.AddRange(extra);
             return new Call(reference, target, null, passed, closed.Result);
         });
 
-        MakeFunction Forward(IReadOnlyList<IMistType> slots, Func<List<LoweredArgument>, Operation> invoke)
+        MakeFunction forward(IReadOnlyList<IMistType> slots, Func<List<LoweredArgument>, Operation> invoke)
         {
             var pack = facts.Content.Pack(plan);
             var parameters = new List<LoweredLocal>();

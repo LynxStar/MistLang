@@ -104,6 +104,7 @@ internal sealed class DeclarationAccess(ClosedProgram program)
             foreach(var place in Places(member.Body.Block).OfType<MemberPlace>())
             {
                 if(place is { Transfer: true, Field: { DeclaringType: ConcreteType owner } field }
+                    && TypeClasses.Declaration(member.Signature.Key.Owner) != owner
                     && Member(owner, field.Modifiers.Accessibility) is Accessibility.Private or Accessibility.Protected)
                 {
                     result[field] = AccessorLayout.StorageName(owner, "__copy_" + field.Name);

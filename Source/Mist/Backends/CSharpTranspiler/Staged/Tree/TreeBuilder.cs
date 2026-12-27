@@ -137,23 +137,29 @@ internal sealed partial class TreeBuilder(Representation representation)
             .Concat(fields.Where(field => field.Property is { Automatic: true, Storage: { } name } && name != field.Name)
                 .Select(field => StoredProperty(owner, field, field.Property!, field.Property!.Storage!)))
             .Concat(type.Fields.Where(field => representation.Transfers.ContainsKey(field.Declaration))
-                .Select(field => TransferProperty(owner, layout, field)))
+                .Select(field => TransferProperty(owner, field)))
             .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
-        if(layout.Default is { } initial)
-        {
-            methods = methods.Append(StorageConstructor(owner, initial, fields));
-        }
-
-        if((layout.Default is not null || (layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic
-            && ((!dynamicSlots && field.Initializer is not null) || EnumInitializer(field.Type) is not null)))) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
+        var storage = fields.ToImmutableArray();
+        var initialized = storage.Any(field => !field.Static && field.Initial is not null);
+        if((!layout.Constructors.IsEmpty || (layout.Kind == CsKind.Struct && initialized))
+            && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor { Modifiers.IsStatic: false }))
         {
             methods = methods.Append(new CsMethod(Accessibility.Public,
                 new CsSignature(owner, owner.Name, null, false, []), [], null, new CsBlock([])));
         }
 
-        if(layout.Copy is { } copy)
+        if(!layout.Constructors.IsEmpty)
         {
-            methods = methods.Append(CopyMethod(copy));
+            if(initialized)
+            {
+                var initial = storage.Where(field => !field.Static && field.Initial is not null)
+                    .Select(field => new CsAssign(new CsMember(new CsThis(), field.Property?.Storage ?? field.Name), field.Initial!)).ToArray();
+                methods = methods.Select(method => InitializeInstance(method, initial));
+                storage = [.. storage.Select(field => field.Static ? field : field with { Initial = null })];
+            }
+
+            var byName = storage.ToDictionary(field => field.Name);
+            methods = methods.Concat(layout.Constructors.Select(shape => StorageMethod(shape, byName)));
         }
 
         if(layout.Backing is { } backing)
@@ -176,7 +182,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         methods = methods.Concat(type.Views.SelectMany(view => ViewFields(view, owner)));
         var access = representation.Layouts[type.Type].Access;
         var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
-            layout.Contracts, [.. fields], [.. methods])
+            layout.Contracts, storage, [.. methods])
         { Attributes = layout.Attributes, Readonly = layout.Readonly };
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), layout.Regions.IsEmpty ? declaration : Pack(declaration, layout));
     }
@@ -328,13 +334,12 @@ internal sealed partial class TreeBuilder(Representation representation)
         return operation switch
         {
             Clone { Target: { } target } clone => new CsCall(Target(target, clone.Value), []),
-            Clone clone when representation.Layouts[TypeClasses.Unaliased(clone.Type)].Copy is { } method =>
-                new CsCall(new CsMember(Value(clone.Value), method.Name), []),
+            Clone clone => new CsCast(InstanceType(clone.Type), new CsCall(new CsMember(Value(clone.Value), "MemberwiseClone"), [])),
             Copy copy => Value(copy.Value),
             Read { Place: PayloadPlace payload } => Optional(payload.Optional).Unwrap(Value(payload.Optional)),
             Read read => Value(read.Place),
             Construct { Uninitialized: true } copy => Uninitialized(InstanceType(copy.Type)),
-            Construct { DefaultFields.Count: > 0 } creation => DefaultInstance(creation),
+            Construct { StorageFields: { } fields } creation => StorageInstance(creation, fields),
             Construct { Arguments: [var pattern] } creation when TypeClasses.Is(creation.Type, WellKnownTypes.Regex) =>
                 CompiledRegex(representation.Types[creation.Type], Value(pattern.Value)),
             Construct { Type: ITupleType } tuple => TupleStorage.Construct(representation.Types[tuple.Type], Arguments(tuple.Arguments)),

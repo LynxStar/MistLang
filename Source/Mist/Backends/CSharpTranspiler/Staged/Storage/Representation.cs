@@ -333,7 +333,7 @@ internal sealed record Representation(
         signatures = names.ToImmutable();
         var slots = program.Declarations.SelectMany(type => type.Signatures).Select(item => item.Signature.Key)
             .OrderBy(key => key.DeclarationOrder).ToLookup(key => key.Owner, Defaultability.ClosingComparer);
-        var defaults = DefaultConstructor.Uses(program);
+        var constructors = StorageConstructor.Choose(program, signatures, signatureType);
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
             {
@@ -345,14 +345,13 @@ internal sealed record Representation(
                     Accessors = accessors[type.Type],
                     Operators = OperatorLayout.Choose(type, signatures),
                     Fields = type.Fields.ToImmutableDictionary(field => field.Declaration, field => access.Storage(type, field, Stored(signatureType(field.Type)))),
-                    Default = DefaultConstructor.Choose(type, defaults[type.Type]),
+                    Constructors = [.. constructors[type.Type]],
                     Instance = instances.GetValueOrDefault(type.Type),
                 };
-                return typeOf(type.Type) is CsNamed owner && type.Declaration is ClassType declaration
+                return typeOf(type.Type) is CsNamed && type.Declaration is ClassType declaration
                     && type.Members.Any(member => member.Signature.Key.Declaration.IsDerivedClone)
                     ? layout with
                     {
-                        Copy = new CsSignature(owner, unique("Copy"), owner, false, []),
                         CloneOverride = CloneSlot.Overrides(type.Table, signatures.ContainsKey),
                         CloneVirtual = !declaration.Modifiers.IsSealed,
                     }

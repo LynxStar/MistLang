@@ -7,28 +7,12 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
 internal sealed partial class TreeBuilder
 {
-    private static CsExpression Initialize(CsExpression storage, bool readOnly)
-    {
-        if(!readOnly)
-        {
-            return storage;
-        }
-
-        // A checked transfer or constructor-only setter fills fresh storage outside the C# constructor.
-        var runtime = new CsTypeName(new CsNamed("System.Runtime.CompilerServices", "Unsafe"));
-        return new CsCall(new CsMember(runtime, "AsRef"), [new CsReference(storage, ArgumentPassing.ReadonlyReference)]);
-    }
-
-    private CsMethod TransferProperty(CsNamed owner, TypeLayout layout, ClosedField field)
+    private CsMethod TransferProperty(CsNamed owner, ClosedField field)
     {
         var type = Representation.Stored(representation.Types[field.Type]);
         var storage = new CsMember(new CsThis(), field.Declaration.Name);
         var signature = new CsSignature(owner, representation.Transfers[field.Declaration], type, false, []);
-        var value = new CsVariable(new CsLocal("value", type, false));
-        return new CsMethod(Accessibility.Internal, signature, [], null, new CsBlock([new CsReturn(storage)]), Getter: true)
-        {
-            Setter = new CsBlock([new CsAssign(Initialize(storage, layout.Fields[field.Declaration].Readonly), value)]),
-        };
+        return new CsMethod(Accessibility.Internal, signature, [], null, new CsBlock([new CsReturn(storage)]), Getter: true);
     }
 
     private static CsMethod StoredProperty(CsNamed owner, CsField field, AccessorLayout property, string backing)

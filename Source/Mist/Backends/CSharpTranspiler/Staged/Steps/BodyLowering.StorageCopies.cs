@@ -46,25 +46,11 @@ internal sealed partial class BodyLowering
         }
 
         var input = new LocalValue(copy, Self!);
-        var result = Capture(TypeClasses.Declaration(target) is ClassType ? new Clone(copy, input) : new Copy(copy, input));
-        foreach(var (from, to, type, _) in ProgramFacts.CopyFields(input.Type, target))
-        {
-            var closed = facts.Values.Canonical(type);
-            if(ProgramFacts.Shares(closed, facts.Clones))
-            {
-                continue;
-            }
-
-            if(ProgramFacts.OwesRelease(closed))
-            {
-                throw new UnsupportedConstructException("clone: partially constructed storage requiring release");
-            }
-
-            var value = Hold(new Read(copy, new MemberPlace(copy, input, from, closed) { Storage = true, Transfer = true }));
-            Emit(new Store(copy, new MemberPlace(copy, Reached(result), to, closed) { Storage = true, Transfer = true }, CopyPart(copy, value)));
-        }
-
-        Emit(new Return(copy, result));
+        var fields = ProgramFacts.CopyFields(input.Type, target);
+        Operation result = fields.Any(field => !ProgramFacts.Shares(facts.Values.Canonical(field.Type), facts.Clones))
+            ? TransferStorage(copy, input, target, true)
+            : TypeClasses.Declaration(target) is ClassType ? new Clone(copy, input) : new Copy(copy, input);
+        Emit(new Return(copy, Hold(result)));
     }
 
     private Operand CopyPart(object origin, Operand input)
@@ -112,13 +98,11 @@ internal sealed partial class BodyLowering
         Emit(new Return(conversion, input));
     }
 
-    private Copy TransferStorage(object? origin, Operand input, IMistType target)
+    private Construct TransferStorage(object? origin, Operand input, IMistType target, bool deep = false)
     {
         var fields = ProgramFacts.CopyFields(input.Type, target);
-        var result = Capture(TypeClasses.Declaration(target) is ClassType
-            ? new Construct(origin, target, null, []) { Uninitialized = true }
-            : new StorageDefault(origin, target));
-        var place = Reached(result);
+        var names = new List<string>();
+        var arguments = new List<LoweredArgument>();
         foreach(var (from, to, type, destination) in fields)
         {
             if(to is Field { Modifiers.IsRef: true })
@@ -127,22 +111,25 @@ internal sealed partial class BodyLowering
             }
 
             var closed = facts.Values.Canonical(type);
-            if(ProgramFacts.OwesRelease(closed))
+            if((!deep || !ProgramFacts.Shares(closed, facts.Clones)) && ProgramFacts.OwesRelease(closed))
             {
                 throw new UnsupportedConstructException("conversion: storage transfer requiring field release");
             }
 
             var slot = facts.Values.Canonical(destination);
             var value = Hold(new Read(origin, new MemberPlace(origin, input, from, closed) { Storage = true, Transfer = true }));
-            Emit(new Store(origin, new MemberPlace(origin, place, to, slot) { Storage = true, Transfer = true }, Converted(value, closed, slot, origin)));
+            var part = deep ? CopyPart(origin!, value) : Converted(value, closed, slot, origin);
+            names.Add(to is Field field ? field.Name : ((Property)to).Name);
+            arguments.Add(new LoweredArgument(Snapshot(part), ArgumentPassing.Value, null, slot));
         }
 
         foreach(var field in ValueClosings.Fields(target))
         {
             var value = Hold(ReadSlot(origin, input, field.Slot!));
-            Emit(new Store(origin, new MemberPlace(origin, place, field.Declaration, field.Type), value));
+            names.Add(field.Declaration.Name);
+            arguments.Add(new LoweredArgument(Snapshot(value), ArgumentPassing.Value, null, field.Type));
         }
 
-        return new Copy(origin, result);
+        return new Construct(origin, target, null, arguments) { StorageFields = names };
     }
 }

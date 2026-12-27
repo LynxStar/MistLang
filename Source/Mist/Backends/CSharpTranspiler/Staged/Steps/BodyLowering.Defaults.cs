@@ -83,7 +83,7 @@ internal sealed partial class BodyLowering
 
         return result is null ? new Construct(origin, type, null, arguments)
         {
-            DefaultFields = [.. plan.Fills.Select(fill => fill.Member is Field field ? field.Name : ((Property)fill.Member).Name)],
+            StorageFields = [.. plan.Fills.Select(fill => fill.Member is Field field ? field.Name : ((Property)fill.Member).Name)],
         } : new Copy(origin, result);
     }
 }

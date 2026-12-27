@@ -23,8 +23,10 @@ internal sealed partial class TreeBuilder
         return new CsCall(new CsMember(new CsTypeName(type), "__FromNumber"), [bits]);
     }
 
-    private IEnumerable<CsMethod> PackedNumbers(CsNamed owner, PackedRegionLayout region, Func<int, string> name, bool readOnly)
+    private IEnumerable<CsMethod> PackedNumbers(CsDeclaration declaration, PackedRegionLayout region, Func<int, string> name)
     {
+        var owner = declaration.Type;
+        var parts = new List<(string Name, CsExpression Value)>();
         var leaves = region.Components.SelectMany(component => component.Leaves);
         var mask = leaves.Aggregate(BigInteger.Zero, (bits, leaf) => bits | (leaf.Mask << leaf.Offset));
         var bias = leaves.Aggregate(BigInteger.Zero, (bits, leaf) => bits | ((leaf.Default & leaf.Mask) << leaf.Offset));
@@ -34,7 +36,6 @@ internal sealed partial class TreeBuilder
         var number = new CsVariable(parameter);
         CsExpression packed = Word(bias);
         var decoded = new CsVariable(result);
-        var body = new List<CsStatement> { new CsDeclarationStatement(result, new CsDefault(owner)) };
         for(var i = 0; i < region.Size; i++)
         {
             var used = FlagLayout.Byte(mask, i);
@@ -46,8 +47,22 @@ internal sealed partial class TreeBuilder
             var field = new CsMember(new CsThis(), name(i));
             packed = new CsBinary(CsBinaryKind.ExclusiveOr, packed, Shift(new CsCast(WordType, field), i * 8));
             var part = new CsBinary(CsBinaryKind.BitwiseAnd, Shift(number, -8 * i), Word(used));
-            body.Add(new CsAssign(Initialize(new CsMember(decoded, name(i)), readOnly),
-                new CsCast(ByteType, new CsBinary(CsBinaryKind.ExclusiveOr, part, Word(FlagLayout.Byte(bias, i))))));
+            parts.Add((name(i), new CsCast(ByteType, new CsBinary(CsBinaryKind.ExclusiveOr, part, Word(FlagLayout.Byte(bias, i))))));
+        }
+
+        var body = new List<CsStatement>();
+        if(declaration.Readonly)
+        {
+            var shape = StorageConstructor.Create(owner, [.. parts.Select(part => part.Name)], parts.Select(_ => ByteType),
+                declaration.Methods.Where(method => method.Signature.Result is null).Select(method => method.Parameters.Length));
+            yield return StorageMethod(shape, parts.ToDictionary(part => part.Name,
+                part => new CsField(Accessibility.Private, false, true, ByteType, part.Name, null)));
+            body.Add(new CsDeclarationStatement(result, new CsNew(owner, StorageArguments(shape, parts.Select(part => part.Value)))));
+        }
+        else
+        {
+            body.Add(new CsDeclarationStatement(result, new CsDefault(owner)));
+            body.AddRange(parts.Select(part => new CsAssign(new CsMember(decoded, part.Name), part.Value)));
         }
 
         yield return new CsMethod(Accessibility.Internal, new CsSignature(owner, "__ToNumber", WordType, false, []),

@@ -57,7 +57,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
     public CsNamed? Instance { get; init; }
 
-    public DefaultConstructor? Default { get; init; }
+    public ImmutableArray<StorageConstructor> Constructors { get; init; } = [];
 
     public PackedValueLayout? Packed { get; init; }
 
@@ -72,8 +72,6 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     public bool CloneOverride { get; init; }
 
     public bool CloneVirtual { get; init; }
-
-    public CsSignature? Copy { get; init; }
 
     public string? Backing { get; init; }
 

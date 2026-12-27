@@ -58,7 +58,7 @@ internal sealed partial class TreeBuilder
                 methods.AddRange(PackedEquality(declaration.Type, region, layout.Packed!));
                 if(region.Numeric)
                 {
-                    methods.AddRange(PackedNumbers(declaration.Type, region, name, layout.Readonly));
+                    methods.AddRange(PackedNumbers(declaration, region, name));
                 }
             }
             else
@@ -160,9 +160,6 @@ internal sealed partial class TreeBuilder
             path.Push(name);
         }
 
-        var initializes = store.Target is MemberPlace member && representation.Layouts.TryGetValue(TypeClasses.Unaliased(member.Holder.Type), out var target)
-            && (member.Property is not null ? target.Readonly : member is { Transfer: true, Field: { } field }
-                && !representation.Transfers.ContainsKey(field) && (target.Readonly || field.Modifiers.IsReadonly));
-        return new CsAssign(Initialize(Value(store.Target), initializes), Value(store.Value));
+        return new CsAssign(Value(store.Target), Value(store.Value));
     }
 }

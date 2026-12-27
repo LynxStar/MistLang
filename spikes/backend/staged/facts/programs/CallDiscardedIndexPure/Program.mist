@@ -1,0 +1,28 @@
+using Standard;
+
+public class Sequence
+{
+    public pure int Length => 1;
+
+    public int this[int index]
+    {
+        get
+        {
+            Console.WriteLine("index");
+            return index;
+        }
+    }
+}
+
+public class Program
+{
+    public static pure bool Matches(Sequence s)
+    {
+        return s is [_];
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(Matches(new Sequence()));
+    }
+}

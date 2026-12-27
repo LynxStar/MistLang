@@ -1,0 +1,24 @@
+using Standard;
+
+public class Lookup
+{
+    public int this[ref int key]
+    {
+        get
+        {
+            key = key + 1;
+            return key;
+        }
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var lookup = new Lookup();
+        var key = 1;
+        Console.WriteLine(lookup[key]);
+        Console.WriteLine(key);
+    }
+}

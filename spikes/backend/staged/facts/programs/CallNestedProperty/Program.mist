@@ -1,0 +1,29 @@
+using Standard;
+
+public struct Inner
+{
+    public int State;
+    public int Reading
+    {
+        get
+        {
+            State = 2;
+            return State;
+        }
+    }
+}
+
+public struct Outer
+{
+    public Inner Child;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var outer = new Outer();
+        Console.WriteLine(outer is { Child: { Reading: 2 } });
+        Console.WriteLine(outer.Child.State);
+    }
+}

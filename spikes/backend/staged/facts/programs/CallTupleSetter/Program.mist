@@ -1,0 +1,36 @@
+using Standard;
+using WaitReceiver;
+
+public class Probe
+{
+    public int Number
+    {
+        get { return Program.Slow(); }
+        set { Console.WriteLine(value); }
+    }
+}
+
+public class Program
+{
+    public static async int Slow()
+    {
+        Console.WriteLine("getter");
+        return 0;
+    }
+
+    public static bool SetBoth(Probe probe)
+    {
+        var other = 0;
+        (probe.Number, other) = (1, 2);
+        return other == 2;
+    }
+
+    public static void Main(string[] args)
+    {
+        var first = new Slot();
+        var second = new Slot();
+        var probe = new Probe();
+        (args.Length switch { 0 => first, _ => second }).Write(SetBoth(probe));
+        Console.WriteLine(first.Value);
+    }
+}

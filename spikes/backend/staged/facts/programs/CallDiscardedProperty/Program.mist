@@ -1,0 +1,23 @@
+using Standard;
+
+public class Counter
+{
+    public int Reading
+    {
+        get
+        {
+            Console.WriteLine("getter");
+            return 1;
+        }
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var c = new Counter();
+        Console.WriteLine(c is { Reading: _ });
+        Console.WriteLine(c is { Reading: 1 });
+    }
+}

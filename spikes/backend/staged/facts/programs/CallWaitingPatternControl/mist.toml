@@ -1,0 +1,4 @@
+name = "CallWaitingPatternControl"
+
+[references]
+WaitReceiver = { path = "../CallWaitingPattern/Interop/bin/WaitReceiver.dll" }

@@ -1,0 +1,20 @@
+using Standard;
+
+public class Program
+{
+    public static void Fill<params T>(params T values, ref int output)
+    {
+        output = T.Length;
+    }
+
+    public static void Main(string[] args)
+    {
+        var output = 0;
+        Fill(ref output);
+        Console.WriteLine(output);
+        Fill(11, ref output);
+        Console.WriteLine(output);
+        Fill(11, 22, ref output);
+        Console.WriteLine(output);
+    }
+}

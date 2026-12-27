@@ -1,0 +1,26 @@
+using Standard;
+
+public class Counter
+{
+    public int Reading
+    {
+        get
+        {
+            Console.WriteLine("getter");
+            return 1;
+        }
+    }
+}
+
+public class Program
+{
+    public static pure bool Matches(Counter c)
+    {
+        return c is { Reading: _ };
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(Matches(new Counter()));
+    }
+}

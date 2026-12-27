@@ -208,6 +208,21 @@ public sealed class BodyLifetimeTests
     }
 
     [Fact]
+    public void AFieldStillOwedOnFailureIsDeliveredOnEarlyReturnAndFallthrough()
+    {
+        var risk = f.Call(f.Risky);
+        var early = new ReturnStatement(null, null);
+        var body = Block(Run(Store(f.First, f.New(1))), Run(risk), f.If(Block(early)));
+        var method = new Constructor("Holder", f.Holder, [], default) { DeclaringType = f.Holder, Body = body };
+        var plan = LocalLifetimes.Plan(body, method, f.Holder, exits: new LifetimeExits());
+        var reading = Read(method, plan);
+
+        Assert.Equal(Holding.Owned, reading.AtExit(risk)[f.First]);
+        Assert.Equal(Holding.Unowned, reading.AtExit(early)[f.First]);
+        Assert.Equal(Holding.Unowned, reading.AtExit(body)[f.First]);
+    }
+
+    [Fact]
     public void FailureDuringReleaseStillInstallsTheIncomingValueAndAnEmptySlotEndsNothing()
     {
         var plan = Plan();

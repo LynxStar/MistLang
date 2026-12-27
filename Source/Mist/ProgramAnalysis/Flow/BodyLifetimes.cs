@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -196,6 +197,25 @@ internal sealed class BodyLifetimes(
         return owner is Field or Property && method is Constructor constructor
             ? ((owner as Field)?.Initializer ?? (owner as Property)?.Initializer) is not null || constructor.ChainKind == ConstructorChainKind.This
             : null;
+    }
+
+    public IReadOnlyDictionary<object, Holding> AtExit(object site)
+    {
+        if(site is Expression)
+        {
+            return plan.Exits?.Failure(site) ?? ImmutableDictionary<object, Holding>.Empty;
+        }
+
+        var state = plan.Exits?.Leaving(site) ?? ImmutableDictionary<object, Holding>.Empty;
+        if(method is Constructor && (site is ReturnStatement || ReferenceEquals(site, body)))
+        {
+            foreach(var hold in Storage)
+            {
+                state = state.SetItem(hold.Slot.Member, Holding.Unowned);
+            }
+        }
+
+        return state;
     }
 
     public LifetimeRelease OfHeld(Expression operand)

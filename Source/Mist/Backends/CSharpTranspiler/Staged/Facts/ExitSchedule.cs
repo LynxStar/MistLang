@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
@@ -32,13 +31,7 @@ internal sealed partial class ReleaseDuties
 
     public ExitSchedule ExitAt(object? site)
     {
-        if(site is Expression expression)
-        {
-            var failure = plan.Exits?.Failure(expression);
-            return new(plan.CanFail(expression), failure is null ? [] : [.. failure.Select(pair => (pair.Key, State(pair.Value)))]);
-        }
-
-        var exit = site is ReturnStatement or BreakStatement ? plan.Exits?.Leaving(site) : null;
-        return new(false, exit is null ? [] : [.. exit.Select(pair => (pair.Key, State(pair.Value)))]);
+        return site is null ? new(false, []) : new(site is Expression expression && plan.CanFail(expression),
+            [.. lifetimes.AtExit(site).Select(pair => (pair.Key, State(pair.Value)))]);
     }
 }

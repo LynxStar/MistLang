@@ -230,6 +230,14 @@ internal sealed partial class BodyPaths
                 Mention(member.Holder, step);
                 break;
 
+            case StaticPlace storage:
+                foreach(var key in storage.Keys)
+                {
+                    Mention(key, step);
+                }
+
+                break;
+
             case ElementPlace element:
                 Mention(element.Holder, step);
                 Mention(element.Index, step);
@@ -269,7 +277,8 @@ internal sealed partial class BodyPaths
             (LocalValue a, LocalValue b) => a.Local == b.Local,
             (Constant a, Constant b) => Equals(a.Value, b.Value),
             (MemberPlace a, MemberPlace b) => ReferenceEquals(a.Member, b.Member) && SamePlace(a.Holder, b.Holder),
-            (StaticPlace a, StaticPlace b) => ReferenceEquals(a.Member, b.Member),
+            (StaticPlace a, StaticPlace b) => ReferenceEquals(a.Member, b.Member) && a.Keys.Count == b.Keys.Count
+                && a.Keys.Zip(b.Keys).All(pair => SamePlace(pair.First, pair.Second)),
             (ElementPlace a, ElementPlace b) => SamePlace(a.Holder, b.Holder) && SamePlace(a.Index, b.Index),
             _ => false,
         };
@@ -405,6 +414,10 @@ internal sealed partial class BodyPaths
 
         switch(release.Origin)
         {
+            case WithBlockStatement scope when ReferenceEquals(local.Origin, scope):
+                var installation = duties.Installation(scope);
+                return installation.Release.IsOwed ? ExpectedHold(installation.Release.IsGuarded, installation.Owner) : null;
+
             case LocalDeclarationStatement declaration when ReferenceEquals(local.Origin, declaration.Local):
                 return duties.Local(declaration).Release is { IsOwed: true } heldLocal ? ExpectedHold(heldLocal.IsGuarded, declaration.Local) : null;
 
@@ -456,6 +469,11 @@ internal sealed partial class BodyPaths
 
         foreach(var declare in declarations)
         {
+            if(declare.Local is { Kind: LoweredLocalKind.Declared, Origin: WithBlockStatement scope } installed && duties.Installation(scope).Release.IsOwed && !held.ContainsKey(installed))
+            {
+                report(BodyRule.ReleasedExactlyOnce, $"{installed.Name} is never released");
+            }
+
             if(declare is { Origin: LocalDeclarationStatement statement, Local: { Origin: LocalVariable variable } local }
                 && ReferenceEquals(statement.Local, variable) && duties.Local(statement).Release.IsOwed && !held.ContainsKey(local))
             {

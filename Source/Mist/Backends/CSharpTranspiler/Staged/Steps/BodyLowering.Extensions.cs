@@ -44,7 +44,7 @@ internal sealed partial class BodyLowering
     private Call ExtensionCall(InvocationExpression invocation, MemberRun plan, Method declaration, ExtensionBlock block,
         Operand? opened, IMistType? yields)
     {
-        if(invocation.EmptySpreads.Count != 0 || invocation.CatchAdapter is not null || declaration.ContextBindingsList.Count != 0)
+        if(invocation.EmptySpreads.Count != 0 || invocation.CatchAdapter is not null)
         {
             throw new UnsupportedConstructException("call: closing, spread or catch machinery");
         }

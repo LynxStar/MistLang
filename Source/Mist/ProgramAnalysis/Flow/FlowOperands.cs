@@ -93,6 +93,14 @@ internal sealed partial class FlowContent
 
                 break;
 
+            case MemberAccessExpression or IndexExpression:
+                foreach(var capture in Captures(SlotCapture.Of(site)))
+                {
+                    yield return capture;
+                }
+
+                break;
+
             case ArrayCreationExpression or StackallocExpression:
                 var (elementType, size) = site switch
                 {

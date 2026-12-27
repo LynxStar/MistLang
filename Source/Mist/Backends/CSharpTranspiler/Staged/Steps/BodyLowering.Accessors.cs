@@ -11,8 +11,15 @@ internal sealed partial class BodyLowering
 {
     private sealed record AccessTarget(Operand? Holder, LoweredArgument? Index, MethodKey? Getter, MethodKey? Setter)
     {
+        public List<LoweredArgument> Keys { get; init; } = [];
+
         public Operation Read(object? site, IMistType type)
         {
+            if(Keys.Count > 0)
+            {
+                return new Call(site, Getter!, null, Keys, type);
+            }
+
             return Index is null ? new GetProperty(site, Getter!, Holder, type) : new Call(site, Getter!, Holder, [Index], type);
         }
 
@@ -20,7 +27,7 @@ internal sealed partial class BodyLowering
         {
             var method = Setter!.Declaration;
             var input = new LoweredArgument(value, ArgumentPassing.Value, method.ParametersList[^1], value.Type);
-            return new Call(site, Setter, Holder, Index is null ? [input] : [Index, input], method.ReturnType);
+            return new Call(site, Setter, Holder, Index is null ? [input, .. Keys] : [Index, input], method.ReturnType);
         }
     }
 
@@ -105,7 +112,7 @@ internal sealed partial class BodyLowering
     {
         var run = use.Get ?? use.Set!;
         var member = run.Member!;
-        if((member is Property && !SupportedAccess(plan.Site)) || (member is Indexer && plan.Site is not IndexExpression { Slice: null, Captures.Count: 0 }))
+        if((member is Property && !SupportedAccess(plan.Site)) || (member is Indexer && plan.Site is not IndexExpression { Slice: null }))
         {
             throw new UnsupportedConstructException("access: dependent captures");
         }
@@ -147,6 +154,7 @@ internal sealed partial class BodyLowering
             index = new LoweredArgument(argument.Value, ProgramFacts.Transport(input.Mode), input.Formal, argument.Slot);
         }
 
+        ReadCaptures(facts.Content.Of(plan.Site));
         run.Follow(receive, read, (_, _) => { });
         var owner = holder?.Type ?? StaticHolder(DeclaringOf(member), plan.Receiver, "access");
         member = ProgramFacts.Accessor(member, plan.Receiver, owner);
@@ -164,6 +172,9 @@ internal sealed partial class BodyLowering
             setter = ProgramFacts.Resolve(MemberBody.Setter(member, owner, facts.Unit!), writer);
         }
 
-        return new AccessTarget(holder, index, getter, setter);
+        return new AccessTarget(holder, index, getter, setter)
+        {
+            Keys = holder is null ? ClosingArguments(plan.Site, owner, WrittenOwner(plan.Receiver)) : [],
+        };
     }
 }

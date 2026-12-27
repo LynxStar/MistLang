@@ -1,0 +1,28 @@
+public readonly stampable struct Point
+{
+    public int X;
+    public Point(int x) { this.X = x; }
+}
+
+public class Bucket<P:Point, N:ZeroOrPositiveInt>
+{
+    public static int Hits;
+    public static int Total { get { return P.X + N + Hits; } }
+}
+
+public class Program
+{
+    public static void Bump(Point key, ZeroOrPositiveInt size)
+    {
+        Bucket<key, size>.Hits = Bucket<key, size>.Hits + 1;
+        Console.WriteLine(Bucket<key, size>.Total);
+    }
+
+    public static void Main()
+    {
+        Bump(new Point(10), 3);
+        Bump(new Point(10), 4);
+        Bump(new Point(20), 3);
+        Bump(new Point(10), 3);
+    }
+}

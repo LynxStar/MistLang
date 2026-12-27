@@ -25,7 +25,13 @@ internal sealed partial class TreeBuilder(Representation representation)
         var builder = new TreeBuilder(layout);
         var program = layout.Analysis.Program;
         var main = program.Entry is { } entry ? (CsNamed)layout.Signatures[entry].Owner : null;
-        return new CsProgram(main, [.. program.Declarations.Select(builder.FileOf), .. layout.Carriers.Values.Select(CarrierFile)]);
+        var files = program.Declarations.Select(builder.FileOf).ToList();
+        if(builder.contexts.Count > 0)
+        {
+            files.Add(builder.ContextFile());
+        }
+
+        return new CsProgram(main, [.. files, .. builder.stores, .. layout.Carriers.Values.Select(CarrierFile)]);
     }
 
     private CsFile FileOf(ClosedType type)
@@ -38,9 +44,15 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         var modifiers = ((MemberType)declared).Modifiers;
-        var fields = type.Fields.Select(field => new CsField(FieldAccess(field.Declaration),
+        var dynamicSlots = ValueClosings.Fields(type.Type).Any();
+        if(dynamicSlots && type.Fields.Any(field => field.Declaration.Modifiers.IsStatic))
+        {
+            stores.Add(StoreFile(type));
+        }
+
+        var fields = type.Fields.Where(field => !dynamicSlots || !field.Declaration.Modifiers.IsStatic).Select(field => new CsField(FieldAccess(field.Declaration),
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
-            field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type)));
+            !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type)));
         var owner = (CsNamed)representation.Types[type.Type];
         var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) })
             .Concat(type.Signatures.Select(SignatureOf))
@@ -51,7 +63,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         if((layout.Default is not null || (layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic
-            && (field.Initializer is not null || EnumInitializer(field.Type) is not null)))) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
+            && ((!dynamicSlots && field.Initializer is not null) || EnumInitializer(field.Type) is not null)))) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
         {
             methods = methods.Append(new CsMethod(Accessibility.Public,
                 new CsSignature(owner, owner.Name, null, false, []), [], null, new CsBlock([])));
@@ -110,7 +122,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var signature = representation.Signatures[member.Signature.Key];
         return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null,
-            Block(member.Body.Block), method is MemberBody { Origin: Property, DeclaringBlock: null });
+            Block(member.Body.Block), signature.Parameters.IsEmpty && method is MemberBody { Origin: Property, DeclaringBlock: null });
     }
 
     internal static bool CapturesOwnStorage(LoweredBody body)
@@ -326,6 +338,9 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalPlace place => Reference(place.Local),
             PayloadPlace payload => Optional(payload.Optional).Unwrap(Value(payload.Optional)),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
+            StaticPlace { Keys.Count: > 0, Holder: { } holder } keyed =>
+                Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),
+            StaticPlace { Member: ContextCell cell } place => ContextValue(cell, place),
             StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName(representation.Types[owner]), property.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Member: EnumMember member, Holder: { } owner } =>

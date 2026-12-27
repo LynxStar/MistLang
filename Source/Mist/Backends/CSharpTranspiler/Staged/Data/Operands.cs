@@ -62,6 +62,8 @@ internal sealed class MemberPlace(object? origin, Operand holder, object member,
     public override LoweredLocal? Root => Holder is Place place ? place.Root : null;
 }
 
+internal sealed record ContextCell(IMistType Key);
+
 internal sealed class StaticPlace(object? origin, object member, IMistType type, IMistType? holder = null) : Place(origin, type)
 {
     public object Member { get; } = member;
@@ -69,6 +71,8 @@ internal sealed class StaticPlace(object? origin, object member, IMistType type,
     public bool Storage { get; init; }
 
     public IMistType? Holder { get; } = holder;
+
+    public IReadOnlyList<Operand> Keys { get; init; } = [];
 
     public Field? Field => Member as Field;
 

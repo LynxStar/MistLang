@@ -42,6 +42,11 @@ internal sealed partial class ReleaseDuties(
         return plan.EntryOf(parameter);
     }
 
+    public (object Owner, LifetimeRelease Release) Installation(WithBlockStatement scope)
+    {
+        return lifetimes.Installation(scope);
+    }
+
     public LocalHold Local(LocalDeclarationStatement declaration)
     {
         return lifetimes.Local(declaration);

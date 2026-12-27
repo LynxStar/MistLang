@@ -1,0 +1,4 @@
+name = "ContextsOrder"
+
+[global_usings]
+namespaces = ["Standard"]

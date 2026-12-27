@@ -64,6 +64,24 @@ internal sealed class BodyLifetimes(
         return Closed(type, release, parameter.Type);
     }
 
+    public static (object Owner, LifetimeRelease Release) Installation(WithBlockStatement scope, IMistType type, LifetimePlan plan,
+        Func<ConcreteType, bool>? synthesizes)
+    {
+        if(plan.Tiers.IsView(scope) || !ValueEndings.EndsInstallation(type, synthesizes))
+        {
+            return (scope, LifetimeRelease.None);
+        }
+
+        return plan.ReleaseAt(scope) ?? (scope, LifetimeRelease.AtExit);
+    }
+
+    public (object Owner, LifetimeRelease Release) Installation(WithBlockStatement scope)
+    {
+        var (owner, release) = Installation(scope, Close(scope.KeyType), plan, synthesizes);
+        var late = release != LifetimeRelease.None && Loans.At(scope.Value).Evaluation.Count > 0;
+        return (owner, late ? LifetimeRelease.Guarded : release);
+    }
+
     public LocalHold Local(LocalDeclarationStatement declaration)
     {
         var written = declaration.Local.Type;

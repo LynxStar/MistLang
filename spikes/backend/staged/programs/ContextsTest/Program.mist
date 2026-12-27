@@ -1,0 +1,17 @@
+type Small = int >= 0 and < 5;
+public struct Tag<N:ZeroOrPositiveInt>
+{
+    public int Size() { return N; }
+}
+
+public class Program
+{
+    public static void Test(ZeroOrPositiveInt n, Small other)
+    {
+        var tag = new Tag<n>();
+        Console.WriteLine(tag is Tag<other>);
+        var array = new int[n];
+        Console.WriteLine(array is int[other]);
+    }
+    public static void Main() { Test(3, 2); Test(8, 2); }
+}

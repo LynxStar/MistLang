@@ -1,0 +1,32 @@
+public class Ring<N:ZeroOrPositiveInt>
+{
+    public int[N] Items = new int[N];
+    public int Total;
+    public Ring(int x) with int extra { Total = N + extra + x; }
+}
+
+public struct Tag<N:ZeroOrPositiveInt>
+{
+    public int Value = N;
+    public int Size() { return N; }
+}
+
+public struct Pair<M:ZeroOrPositiveInt> : Tag<M>
+{
+    public int Other = M + 1;
+}
+
+public class Program
+{
+    public static void Show(ZeroOrPositiveInt n)
+    {
+        with 3;
+        Ring<n> ring = new Ring<n>(4);
+        Console.WriteLine($"{ring.Total} {ring.Items.Length}");
+        var pair = new Pair<n>();
+        Console.WriteLine($"{pair.Value} {pair.Other} {pair.Size()}");
+        var stamped = new Tag<n>[2];
+        Console.WriteLine($"{stamped[1].Value} {stamped[1].Size()}");
+    }
+    public static void Main() { Show(5); }
+}

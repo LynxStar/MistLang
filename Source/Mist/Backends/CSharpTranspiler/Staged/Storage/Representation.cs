@@ -129,11 +129,6 @@ internal sealed record Representation(
 
         foreach(var supplied in program.Supplied)
         {
-            if(supplied.Key.Declaration.Name == "Of" && TypeClasses.Is(supplied.Key.Owner, WellKnownTypes.Type))
-            {
-                throw new UnsupportedConstructException("Standard.Type.Of(unknown)");
-            }
-
             if(supplied.Parameters.Append(supplied.Result).Any(yields))
             {
                 throw new UnsupportedConstructException($"a function value that waits handed to supplied code ({supplied.Key.Declaration.Name})");

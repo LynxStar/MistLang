@@ -51,6 +51,9 @@ internal sealed class BodyLoans(Block body, TypeSubstitution closing, CloneDeriv
                 case LocalDeclarationStatement declaration:
                     Add(declaration.Initializer, initializer: true);
                     break;
+                case WithBlockStatement scope:
+                    Add(scope.Value, initializer: true);
+                    break;
                 case ExpressionStatement statement:
                     Add(statement.Expression);
                     break;

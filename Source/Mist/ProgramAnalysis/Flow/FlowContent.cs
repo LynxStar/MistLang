@@ -170,7 +170,8 @@ internal sealed partial class FlowContent
             FlowStepKind.End when node is WhileStatement or ForStatement => result with { Round = Round((Statement)node, result) },
             FlowStepKind.Declare when node is LocalDeclarationStatement local => result with { Operands = Captures(local.Captures) },
             FlowStepKind.Run when node is ForEachStatement each => result with { Round = Round(each, result), Operands = Captures(each.Captures) },
-            FlowStepKind.Run when node is WithBlockStatement scope => result with { Source = scope.Value, ContextKey = Close(scope.KeyType) },
+            FlowStepKind.Run when node is WithBlockStatement scope => result with { Source = scope.Value, ContextKey = Close(scope.KeyType), Operands = Captures(scope.Captures) },
+            FlowStepKind.Run when node is TypeTestPattern test => result with { Pattern = Reads(node), Operands = Captures(test.Captures) },
             FlowStepKind.Run when node is IsPatternExpression or SwitchArm or Pattern or PropertySubpattern or ListPatternElement
                 => result with { Pattern = Reads(node) },
             FlowStepKind.Evaluate when node is SwitchExpression => result with { Pattern = Reads(node) },
@@ -268,6 +269,7 @@ internal sealed partial class FlowContent
             Bind(parameters, call.Arguments, targets, call.WrittenRef, call.EmptySpreads))
         {
             Context = [.. call.ContextTypes.Select(Close)],
+            RelocationLength = BorrowedElements.IsRelocation(method) && owner is ConstructedType array ? array.TypeArguments[1] : null,
             Closing = substitution.CloseArguments(closing, interner),
             Implementation = method is { DeclaringType: AbstractType } && owner is not null && PurityJudge.DefinitionOf(owner) is ConcreteType concrete
                 ? SlotFillers.Answers(concrete, SlotFillers.IsDispatched).FirstOrDefault(pair => pair.Slot == (method.SourceDeclaration ?? method)).Filler

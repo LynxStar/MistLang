@@ -99,6 +99,14 @@ internal sealed partial class MemberWaits
 
         switch(step)
         {
+            case { Kind: FlowStepKind.Run, Node: WithBlockStatement scope }:
+                var installed = member.Closing.Apply(scope.KeyType, null);
+                if(BodyLifetimes.Installation(scope, installed, plan, FlowGraphs.Shared.SynthesizesDrop).Release != LifetimeRelease.None)
+                {
+                    node.Needs(Require(WaitMember.Release(installed)));
+                }
+
+                break;
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement local }:
                 if(plan.ReleaseOf(local) != LifetimeRelease.None ||
                     (!local.Local.IsRef && TaskResult.IsTask(member.Closing.Apply(local.Local.Type, null))

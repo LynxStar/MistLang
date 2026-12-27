@@ -93,7 +93,7 @@ internal sealed partial class BodyLowering
             lowering.locals[value] = parameters[^1];
         }
 
-        foreach(var slot in ProgramFacts.Parameters(method, request.Closing))
+        foreach(var slot in ProgramFacts.ValueParameters(method, request.Closing))
         {
             var local = new LoweredLocal(slot.Name, ProgramFacts.Domain(slot), LoweredLocalKind.ValueParameter, slot);
             lowering.locals.Add(slot, local);
@@ -105,7 +105,13 @@ internal sealed partial class BodyLowering
             lowering.Check(lowering.HoldParameters);
             void statements()
             {
+                if(method is Constructor initializing)
+                {
+                    lowering.Check(() => lowering.InstallFields(initializing));
+                }
+
                 lowering.Check(lowering.HoldStorage);
+                lowering.Check(lowering.BindContexts);
                 lowering.LowerStatements(body.Statements);
             }
 
@@ -149,11 +155,6 @@ internal sealed partial class BodyLowering
         if(method.SourceDeclaration is not null || method.TypeParametersList.Exists(Open))
         {
             Refuse("member: open generic method");
-        }
-
-        if(method.ContextBindingsList.Count > 0)
-        {
-            Refuse("member: context clause");
         }
 
         if(method.DeclaringBlock is { } block)
@@ -333,7 +334,12 @@ internal sealed partial class BodyLowering
 
         if(!locals.TryGetValue(local, out var found))
         {
-            if(local.IsReceiver || local.IsContextBound || local.IsClauseBound)
+            if(local.IsClauseBound && contexts.TryGetValue(local.Name, out var context))
+            {
+                return context;
+            }
+
+            if(local.IsReceiver || local.IsContextBound)
             {
                 throw new UnsupportedConstructException("local: receiver or context binding");
             }

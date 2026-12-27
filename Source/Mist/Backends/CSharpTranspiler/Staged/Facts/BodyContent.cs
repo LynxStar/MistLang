@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
@@ -10,8 +11,13 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
-internal sealed partial class BodyContent(FlowContent content)
+internal sealed partial class BodyContent(FlowContent content, SlotRefinements? refinements = null)
 {
+    public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, IMistType target)
+    {
+        return RuntimeValues.Tests(subject, target, refinements);
+    }
+
     public StepContent Of(object site)
     {
         return content.Of(site);

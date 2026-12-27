@@ -128,6 +128,7 @@ internal static class StepWalk
         {
             MemberPlace member => Parts(member.Holder),
             PayloadPlace payload => Parts(payload.Optional),
+            StaticPlace storage => storage.Keys.SelectMany(Parts),
             ElementPlace element => Parts(element.Holder).Concat(Parts(element.Index)),
             ChosenPlace chosen => Parts(chosen.Choice).Concat(chosen.Places.SelectMany(Parts)),
             _ => [],

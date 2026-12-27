@@ -1,0 +1,22 @@
+public linear class Token
+{
+    public int Id;
+    public Token(int id) { Id = id; }
+    public void Drop() { Console.WriteLine($"drop {Id}"); }
+}
+
+public class Program
+{
+    public static void Read() with Token item { Console.WriteLine(item.Id); }
+    public static void Use(borrowed Token value)
+    {
+        with (value) { Read(); }
+        Console.WriteLine("after loan");
+    }
+    public static void Main()
+    {
+        with var outer = new Token(1);
+        Use(outer);
+        with (new Token(2)) { Read(); return; }
+    }
+}

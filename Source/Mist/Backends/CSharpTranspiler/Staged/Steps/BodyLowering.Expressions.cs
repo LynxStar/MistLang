@@ -166,13 +166,13 @@ internal sealed partial class BodyLowering
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
             DefaultExpression initial when facts.Content.Of(initial).Absent =>
                 new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent)),
-            DefaultExpression initial when facts.Content.Of(initial).Zero && type is ConstructedType && ValueClosings.Fields(type).Any() =>
-                InitializeSlots(initial, new StorageDefault(initial, type)),
+            DefaultExpression initial when type is ConstructedType && ValueClosings.Fields(type).Any() =>
+                InitializeSlots(initial, type),
             IndexExpression { Indexer: null, Slice: null, FromEnd: null } index
                 when facts.Content.Location(index) is { Slice: true } slice && TypeClasses.SequenceElement(TypeOf(index.Receiver)) is not null =>
                 new Read(index, IndexedPlace(slice, type)),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
-            IndexExpression { Slice: null, Captures.Count: 0 } index when facts.Content.Location(index) is { Member: Indexer } plan =>
+            IndexExpression { Slice: null } index when facts.Content.Location(index) is { Member: Indexer } plan =>
                 AccessorRead(plan, type),
             DefaultExpression { Captures.Count: 0 } initial => Default(initial, ProgramFacts.Default(type)),
             NewExpression creation => LowerNew(creation),

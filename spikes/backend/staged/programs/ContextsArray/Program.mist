@@ -1,0 +1,18 @@
+public class Program
+{
+    private (int | void)[] items;
+
+    public Program() { this.items = [4, 7]; }
+
+    public void Grow(ZeroOrPositiveInt n)
+    {
+        if (this.items.Length < n)
+        {
+            this.items = Array<int | void, n>.FromSource(this.items);
+            Console.WriteLine(this.items.Length);
+            if (this.items.Length > 1) { Console.WriteLine(this.items[1] ?? 0); }
+        }
+    }
+
+    public static void Main() { new Program().Grow(5); }
+}

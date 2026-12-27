@@ -1,0 +1,19 @@
+using Standard;
+
+public class Cell<N:int>
+{
+    public int Value;
+    public int Size() { return N; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var cell = new Cell<5>();
+        Cell<unknown> Widen() { return cell; }
+        var alias = Widen();
+        alias.Value = alias.Size() + 2;
+        Console.WriteLine($"{cell.Value} {alias.Size()}");
+    }
+}

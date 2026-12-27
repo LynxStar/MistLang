@@ -1,0 +1,18 @@
+using Standard;
+
+public class Program
+{
+    static async void Show(unknown value)
+    {
+        var work = async { return value; };
+        var result = await work;
+        if (result is int number) { Console.WriteLine(number + 1); }
+        else { Console.WriteLine("other"); }
+    }
+
+    public static void Main()
+    {
+        Show(8);
+        Show("eight");
+    }
+}

@@ -1,0 +1,19 @@
+using Standard;
+
+public class Program
+{
+    static (int, string) Pair()
+    {
+        Console.WriteLine("pair");
+        return (7, "seven");
+    }
+
+    public static void Main()
+    {
+        (long number, unknown text) = Pair();
+        if ((number, text) is (> 5, string name))
+        {
+            Console.WriteLine($"{number} {name}");
+        }
+    }
+}

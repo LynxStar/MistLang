@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -82,6 +83,32 @@ public sealed class AccessorTests
             Declare { Initial: Read { Place: LocalPlace source }, Local: var old }, Declare { Initial: BinaryOperation },
             Store { Target: LocalPlace destination }, Return { Value: LocalValue result }]
             && alias == source.Local && alias == destination.Local && result.Local == old);
+    }
+
+    [Fact]
+    public void AnAutomaticPropertyThatOwnsItsValueUsesTheReplacingSetter()
+    {
+        var parameter = new Parameter("box", f.Box);
+        var property = new Property("Item", f.Shared, default)
+        {
+            DeclaringType = f.Box,
+            Getter = new() { IsAuto = true },
+            Setter = new() { IsAuto = true },
+        };
+        var target = new MemberAccessExpression(Node(), LifetimeFragments.Ref(parameter), property.Name, property.Type,
+            member: new PropertyResult(property, f.Box, []));
+        var assignment = new AssignmentExpression(Node(), target, f.New(1, f.Shared), property.Type);
+        var body = Block(new ExpressionStatement(assignment));
+        var method = new Method("Store", f.Void, [parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = body };
+        var request = TestRequests.Create(method, body, TypeSubstitution.Empty, LifetimePlan.Empty, new([]), f.Boolean, f.Int32, unit: f.Void);
+
+        var steps = BodyLowering.Lower(request).Block.Statements;
+
+        var call = Assert.IsType<Call>(Assert.Single(steps.OfType<Evaluate>()).Operation);
+        var setter = Assert.IsType<MemberBody>(call.Target.Declaration);
+        Assert.Same(property, setter.SetterFor);
+        Assert.False(setter.Automatic);
+        Assert.NotNull(setter.Body);
     }
 
     [Fact]

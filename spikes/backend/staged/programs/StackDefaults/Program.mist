@@ -1,0 +1,28 @@
+using Standard;
+
+public abstract Reading
+{
+    int Read();
+    int Twice() { return Read() * 2; }
+}
+
+public struct Base
+{
+    public int Value;
+    public int Copy() { Base copy = this; copy.Value++; return copy.Value; }
+}
+
+public ref struct Cursor : Base, Reading
+{
+    public int Read() { return Value; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var cursor = new Cursor();
+        cursor.Value = 4;
+        Console.WriteLine($"{cursor.Copy()} {cursor.Twice()} {cursor.Value}");
+    }
+}

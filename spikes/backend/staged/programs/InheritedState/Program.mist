@@ -1,0 +1,25 @@
+using Standard;
+
+public readonly class Parent
+{
+    private int state;
+    public Parent(int value) { state = value; }
+    public int Read() { return state; }
+}
+
+public readonly class Source : Parent
+{
+    public Source(int n) : base(n) { }
+}
+
+public type Copy = new Source;
+
+public class Program
+{
+    public static void Main()
+    {
+        Copy copy = (Copy)new Source(13);
+        Source original = copy;
+        Console.WriteLine(original.Read());
+    }
+}

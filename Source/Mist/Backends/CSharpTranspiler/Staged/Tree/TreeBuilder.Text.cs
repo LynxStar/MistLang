@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
@@ -44,16 +45,46 @@ internal sealed partial class TreeBuilder
         {
             var signature = new CsSignature(representation.Text, name, result, true, [parameter]);
             var parameters = Parameters(signature);
-            var current = new CsMember(new CsTypeName(CultureType), "CurrentCulture");
-            var saved = new CsLocal("saved", CultureType, false);
-            var body = new CsBlock([
-                new CsDeclarationStatement(saved, current),
-                new CsTry(new CsBlock([new CsAssign(current, InvariantCulture), work(new CsVariable(parameters[0]))]),
-                    new CsBlock([new CsAssign(current, new CsVariable(saved))]))]);
+            var body = InvariantBody(work(new CsVariable(parameters[0])));
             invariantMethods.Add(name, new CsMethod(Accessibility.Internal, signature, parameters, null, body));
         }
 
         return new CsCall(new CsMember(new CsTypeName(representation.Text), name), [input]);
+    }
+
+    internal static CsBlock InvariantBody(CsStatement work)
+    {
+        var current = new CsMember(new CsTypeName(CultureType), "CurrentCulture");
+        var saved = new CsLocal("saved", CultureType, false);
+        return new CsBlock([
+            new CsDeclarationStatement(saved, current),
+            new CsTry(new CsBlock([new CsAssign(current, InvariantCulture), work]),
+                new CsBlock([new CsAssign(current, new CsVariable(saved))]))]);
+    }
+
+    internal static CsExpression ClosingText(ConstructedType closing, Func<IMistType, CsType> represent)
+    {
+        var declaration = (StructType)closing.Definition;
+        var name = MistType.StripArity(declaration.FullyQualifiedName);
+        var arguments = declaration.TypeParametersList.Zip(closing.TypeArguments)
+            .Where(pair => !pair.First.IsDependent).Select(pair => pair.Second).ToArray();
+        if(arguments.Length == 0)
+        {
+            return new CsLiteral(name, TextType);
+        }
+
+        CsExpression text = new CsLiteral($"{name}`{arguments.Length}[", TextType);
+        foreach(var (index, argument) in arguments.Index())
+        {
+            if(index > 0)
+            {
+                text = new CsBinary(CsBinaryKind.Add, text, new CsLiteral(",", TextType));
+            }
+
+            text = new CsBinary(CsBinaryKind.Add, text, new CsTypeOf(represent(argument)));
+        }
+
+        return new CsBinary(CsBinaryKind.Add, text, new CsLiteral("]", TextType));
     }
 
     private CsMethod WrapperText(CsNamed owner, string field)

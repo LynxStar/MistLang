@@ -1,0 +1,13 @@
+using Standard;
+
+public class Program
+{
+    static async int Next(int n) { return n + 1; }
+
+    public static void Main()
+    {
+        var n = 4;
+        int Read() { return Next(n); }
+        Console.WriteLine(Read());
+    }
+}

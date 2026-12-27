@@ -223,4 +223,17 @@ public sealed class ValueConversionsTests
         Assert.Same(slot, test.Slot);
         Assert.Equal(new SlotInterval(5, 5), Assert.Single(test.Intervals));
     }
+
+    [Fact]
+    public void AConvertedRegexYieldsItsPatternOnlyWhenEnteringOptionalText()
+    {
+        var regex = model.Type("Regex");
+        var text = model.Type("String");
+        var unit = model.Type("Void");
+        var optionalText = new UnionType([text, unit]);
+        var optionalRegex = new UnionType([regex, unit]);
+
+        Assert.Equal([(ValueConversion.RegexText, text), (ValueConversion.Present, optionalText)], ValueConversions.Route(regex, optionalText));
+        Assert.Equal((ValueConversion.Present, optionalRegex), Assert.Single(ValueConversions.Route(regex, optionalRegex)!));
+    }
 }

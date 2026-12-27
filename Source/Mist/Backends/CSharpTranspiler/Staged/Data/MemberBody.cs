@@ -42,15 +42,9 @@ internal sealed partial class MemberBody(object origin, string name, IMistType r
         return Initializer(entry, entry.FieldName, type, entry.Value, (MemberType)TypeClasses.Declaration(owner), owner)!;
     }
 
-    public static MethodKey? Initializer(Field field, IMistType owner)
+    public static MethodKey? Initializer(Field field, IMistType owner, bool implied = false)
     {
-        var value = field.Initializer;
-        if(value is null && field.Modifiers.IsStatic && field.Type is ConstructedType { Definition: StructType structure }
-            && structure.TypeParametersList.Any(slot => slot.IsDependent))
-        {
-            value = new DefaultExpression(field.DeclarationNode ?? new BlockNode(), field.Type);
-        }
-
+        var value = field.Initializer ?? (implied ? new DefaultExpression(field.DeclarationNode ?? new BlockNode(), field.Type) : null);
         return Initializer(field, field.Name, field.Type, value, field.DeclaringType, owner);
     }
 

@@ -1,0 +1,30 @@
+using Standard;
+using System.Threading.Tasks;
+
+public abstract Reader { int Read(); }
+
+public class Meter
+{
+    public int Calls;
+    public TaskCompletionSource<int> Gate;
+    public TaskCompletionSource<int> Started;
+    public Meter() { Started = new TaskCompletionSource<int>(); Gate = new TaskCompletionSource<int>(); }
+
+    async int Slow() { Started.SetResult(0); return await Gate.Task; }
+    public int Next() { Calls++; return Slow(); }
+}
+
+with Meter : Reader { Next as Read; }
+
+public class Program
+{
+    public static void Main()
+    {
+        var meter = new Meter();
+        Reader reader = meter;
+        var pending = async reader.Read();
+        await meter.Started.Task;
+        meter.Gate.SetResult(7);
+        Console.WriteLine($"{await pending} {meter.Calls}");
+    }
+}

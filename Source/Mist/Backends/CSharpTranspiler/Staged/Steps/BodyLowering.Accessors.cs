@@ -106,7 +106,15 @@ internal sealed partial class BodyLowering
             return null;
         }
 
-        return Acquire(frame, plan, retain: true) is { } storage ? new WriteTarget(storage.Type, storage, null) : null;
+        var storage = Acquire(frame, plan, retain: true);
+        if(write.Kind == WriteKind.Assign && plan.Source is not BackingFieldReferenceExpression
+            && storage is MemberPlace { Property: { } property } member && MemberBody.ReplacesStorage(property, member.Holder.Type))
+        {
+            var setter = ResolveAccessor(MemberBody.Setter(property, member.Holder.Type, facts.Unit!), member.Holder);
+            return new WriteTarget(storage.Type, null, new AccessTarget(member.Holder, null, null, setter));
+        }
+
+        return storage is null ? null : new WriteTarget(storage.Type, storage, null);
     }
 
     private Operation AccessorRead(StepScope frame, FlowPlace plan, IMistType type, Operand? opened = null)

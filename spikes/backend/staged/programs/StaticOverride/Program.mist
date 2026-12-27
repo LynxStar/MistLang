@@ -1,0 +1,14 @@
+using Standard;
+
+public struct Reading
+{
+    public int Value = Program.Limit;
+    default { Value = 9 }
+}
+
+public class Program
+{
+    public static readonly int Limit = Item.Value + 1;
+    public static Reading Item;
+    public static void Main() { Console.WriteLine($"{Item.Value} {Limit}"); }
+}

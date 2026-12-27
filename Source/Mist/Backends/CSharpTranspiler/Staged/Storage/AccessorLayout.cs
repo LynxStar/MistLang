@@ -72,7 +72,8 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
 
             var getter = writeOnly ? null : signatures.GetValueOrDefault(key);
             var setter = setters.GetValueOrDefault(member);
-            var automatic = declaration is ConcreteType && property is { Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } };
+            var automatic = declaration is ConcreteType && property is { Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } }
+                && !MemberBody.ReplacesStorage(property, type.Type);
             if((!automatic && (getter ?? setter) is null) || getter is { Async: true } || setter is { Async: true })
             {
                 continue;
@@ -123,7 +124,7 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
                 ReadonlyGetter = getter?.Readonly == true || (automatic && !body.Modifiers.IsStatic && declaration is StructType && !TypeLayout.ReadonlyType(declaration)),
                 HasSetter = set is not null,
                 Automatic = automatic,
-                Storage = field is null ? null : BackingName(property!),
+                Storage = field is null ? null : BackingName(property!, type.Type),
                 Indexed = indexer is not null,
                 IndexerName = indexer is not null && indexName != "Item" ? indexName : null,
                 Setter = setter,
@@ -134,14 +135,14 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
         return result.ToImmutable();
     }
 
-    public static string BackingName(Property property)
+    public static string BackingName(Property property, IMistType closing)
     {
         if(!property.HasBackingStorage || property.DeclaringType is not ConcreteType owner
             || (property is
             {
                 Getter.IsAuto: true, Setter: { IsAuto: true, IsInit: false, Accessibility: Accessibility.Public },
                 Modifiers: { IsReadonly: false, Accessibility: Accessibility.Public }
-            } && owner is ClassType))
+            } && owner is ClassType && !MemberBody.ReplacesStorage(property, closing)))
         {
             return property.Name;
         }

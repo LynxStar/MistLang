@@ -97,7 +97,7 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
-        if(method is MemberBody { Origin: PropertyAccessor { ValueParameter: { } value } })
+        if(method is MemberBody { SetterValue: { } value })
         {
             lowering.locals[value] = parameters[^1];
         }

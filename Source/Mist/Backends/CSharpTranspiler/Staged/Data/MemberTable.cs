@@ -31,7 +31,8 @@ internal sealed record MemberTable(
         var fields = declaration.FieldsList.Concat(storage).Select(field =>
         {
             var type = closing.Apply(field.Type, interner: null);
-            return new ClosedField(field, values?.Canonical(type) ?? type, MemberBody.Initializer(field, owner));
+            var implied = field.Modifiers.IsStatic && field.Initializer is null && StaticStorage.NeedsDefault(type);
+            return new ClosedField(field, values?.Canonical(type) ?? type, MemberBody.Initializer(field, owner, implied));
         });
         var flattened = declaration is StructType ? parent : null;
         var inherited = InheritedMembers.InheritedMethods(flattened, owner);
@@ -46,7 +47,7 @@ internal sealed record MemberTable(
         var accessors = Accessors(owner, declaration, census, unit);
         var bindings = InheritedMembers.Bindings(parent, owner, answers);
         var methods = inherited.Concat(own).Concat(accessors).Concat(bindings.Where(binding => binding.Slot.Declaration.TypeParametersList.Count == 0).Select(binding => binding.Target)).Distinct();
-        return new MemberTable(owner, parent, [.. flattened?.Fields.Where(InheritedMembers.Inherited) ?? [], .. fields, .. ValueClosings.Fields(owner)],
+        return new MemberTable(owner, parent, [.. flattened?.Fields.Where(InheritedMembers.Inherited) ?? [], .. StaticStorage.Order(fields), .. ValueClosings.Fields(owner)],
             [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(owner, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
 

@@ -1,5 +1,8 @@
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -9,6 +12,13 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 internal sealed partial class MemberBody
 {
     public object? SetterFor { get; private init; }
+
+    public LocalVariable? SetterValue { get; private init; }
+
+    public static bool ReplacesStorage(Property property, IMistType owner)
+    {
+        return property.Setter is { IsAuto: true } && ProgramFacts.OwesRelease(ProgramFacts.StorageType(owner, property));
+    }
 
     public bool External { get; private init; }
 
@@ -71,6 +81,16 @@ internal sealed partial class MemberBody
         var external = supplied || declaring?.Assembly.Kind == MistAssemblyKind.Ambient;
         var automatic = accessor.IsAuto && member is Property && declaring is ConcreteType && !external;
         var body = accessor.Body;
+        var input = accessor.ValueParameter;
+        if(automatic && setter && member is Property stored && ReplacesStorage(stored, owner))
+        {
+            automatic = false;
+            var node = stored.DeclarationNode ?? new BlockNode();
+            input = new LocalVariable("value", type);
+            var write = new AssignmentExpression(node, new BackingFieldReferenceExpression(node, stored), new LocalReferenceExpression(node, input), type);
+            body = new Block(new BlockNode()) { Statements = [new ExpressionStatement(write)] };
+        }
+
         if(body is null && !automatic && !external
             && (declaring is not AbstractType || accessor.ExpressionBody is not null))
         {
@@ -85,6 +105,7 @@ internal sealed partial class MemberBody
             DeclaringType = declaring,
             DeclaringBlock = (member as Property)?.DeclaringBlock,
             SetterFor = setter ? member : null,
+            SetterValue = input,
             Automatic = automatic,
             External = external,
             Body = body,

@@ -1,0 +1,20 @@
+using Standard;
+
+public class Pattern
+{
+    public static implicit operator Regex(Pattern value)
+    {
+        Console.WriteLine("convert");
+        return `a+`;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Regex? pattern = new Pattern();
+        string? text = new Pattern();
+        Console.WriteLine($"{pattern} {text}");
+    }
+}

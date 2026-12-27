@@ -64,6 +64,11 @@ internal static class ValueConversions
             return ValueConversion.EnumValue;
         }
 
+        if(source.FullyQualifiedName == WellKnownTypes.Regex.FullyQualifiedName && target.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName)
+        {
+            return ValueConversion.RegexText;
+        }
+
         if(OptionalUnion.IsVoid(source) && target.FullyQualifiedName == WellKnownTypes.Type.FullyQualifiedName)
         {
             return ValueConversion.UnitType;

@@ -20,5 +20,6 @@ internal enum ValueConversion
     Spread,
     EnumValue,
     EnumCopy,
+    RegexText,
     UnitType,
 }

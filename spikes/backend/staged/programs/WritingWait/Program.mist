@@ -1,0 +1,28 @@
+using Standard;
+
+public abstract Counter { void Bump(); int Read(); }
+
+public struct Tally : Counter
+{
+    public int Count;
+    public void Bump() { Count = Program.Next(Count); }
+    public int Read() { return Count; }
+}
+
+public class Program
+{
+    public static async int Next(int n) { return n + 1; }
+
+    static int Change<T>(T item) where T : Counter
+    {
+        item.Bump();
+        return item.Read();
+    }
+
+    public static void Main()
+    {
+        Counter boxed = new Tally();
+        boxed.Bump();
+        Console.WriteLine($"{boxed.Read()} {Change(new Tally())}");
+    }
+}

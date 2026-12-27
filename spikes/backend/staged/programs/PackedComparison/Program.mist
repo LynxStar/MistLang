@@ -1,0 +1,19 @@
+using Standard;
+
+public struct Part
+{
+    public byte Data;
+    public static int operator ==(Part left, Part right) { return 1; }
+    public static int operator !=(Part left, Part right) { return 0; }
+}
+
+public packed struct Packet { public Part Field; }
+
+public class Program
+{
+    public static void Main()
+    {
+        var a = new Packet();
+        Console.WriteLine(a == a);
+    }
+}

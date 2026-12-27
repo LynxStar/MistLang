@@ -160,6 +160,13 @@ internal sealed partial class TreeBuilder(Representation representation)
         {
             methods = methods.Append(WrapperConstructor(owner, backing, fields.Single().Type)).Append(WrapperText(owner, backing));
         }
+        else if(dynamicSlots && layout.Kind == CsKind.Struct && type.Type is ConstructedType closing
+            && !type.Members.Any(member => member.Signature.Key.Declaration is { Name: "ToString", ParametersList.Count: 0 }))
+        {
+            var text = ClosingText(closing, argument => representation.Types[argument]);
+            methods = methods.Append(new CsMethod(Accessibility.Public, new CsSignature(owner, "ToString", TextType, false, []),
+                [], null, new CsBlock([new CsReturn(text)]), Override: true));
+        }
 
         if(type.InstantiatedView)
         {
@@ -543,12 +550,12 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalPlace place => Reference(place.Local),
             PayloadPlace payload => Optional(payload.Optional).Address(Value(payload.Optional)),
             MemberPlace { Member: LentPart part, Holder: LocalPlace source } => new CsVariable(Local(source.Local).Loans[part.Index]),
-            MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), AccessorLayout.BackingName(property)),
+            MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), AccessorLayout.BackingName(property, member.Holder.Type)),
             StaticPlace { Initializing: true } initial => new CsMember(new CsThis(), $"value_{initial.Property?.Name ?? initial.Field!.Name}"),
             StaticPlace { Keys.Count: > 0, Holder: { } holder } keyed =>
                 Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),
             StaticPlace { Member: ContextCell cell } place => ContextValue(cell, place),
-            StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName(representation.Types[owner]), AccessorLayout.BackingName(property)),
+            StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName(representation.Types[owner]), AccessorLayout.BackingName(property, owner)),
             MemberPlace { Member: PropertySubpattern sub } member => PropertyValue(member, sub.MemberName),
             MemberPlace { Holder.Type: AnonymousType, Field: { } field } member => PropertyValue(member, field.Name),
             MemberPlace { Field: { } field, Transfer: true } member when representation.Transfers.TryGetValue(field, out var bridge) =>

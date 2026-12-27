@@ -70,4 +70,29 @@ public sealed class DefaultValuesTests
         Assert.Equal(DefaultKind.Tuple, plan.Kind);
         Assert.Equal([DefaultKind.Zero, DefaultKind.Text], plan.Fills.Select(fill => fill.Value!.Kind));
     }
+
+    [Fact]
+    public void ABindingBuildsTheSelectedClosingWithTheNestedOverride()
+    {
+        var slot = HandBuiltModel.Class("Slot");
+        var cell = HandBuiltModel.Class("Cell<>", slot);
+        var holder = HandBuiltModel.Class("Holder");
+        holder.Assembly = cell.Assembly = new MistAssembly("Test", MistAssemblyKind.Self);
+        var argument = new TypeParameter("T", 0, cell.Scope, cell);
+        cell.TypeParametersList.Add(argument);
+        cell.FieldsList.Add(new Field("Value", argument, default, default));
+        holder.FieldsList.Add(new Field("Item", slot, default, default));
+        var text = new HandBuiltModel().Type("String");
+        var selected = new ConstructedType(cell, [text]);
+        var entry = new DefaultValueEntry("Value", HandBuiltModel.Literal(text, "chosen"));
+        var binding = new DefaultBindingEntry("Item", selected, [entry], new DefaultTypeBindingDefaultFieldInitializerNode());
+        holder.DefaultBlock = new DefaultBlock([binding], new DefaultBlockDeclarationNode());
+
+        var item = Assert.Single(DefaultValues.Of(holder).Fills);
+
+        Assert.Same(selected, item.Value!.Type);
+        var fill = Assert.Single(item.Value.Fills);
+        Assert.Same(text, fill.Type);
+        Assert.Same(entry, fill.Entry);
+    }
 }

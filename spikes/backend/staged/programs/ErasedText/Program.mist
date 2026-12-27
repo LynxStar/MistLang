@@ -1,0 +1,18 @@
+using Standard;
+
+namespace ErasedText;
+
+public struct Cell<N:int> { public int Size() { return N; } }
+public struct Grid<T, N:int> { public T Value; }
+
+public class Program
+{
+    static void Show(int n)
+    {
+        var cell = new Cell<n>();
+        var grid = new Grid<int, n>();
+        Console.WriteLine($"{cell} {grid}");
+    }
+
+    public static void Main() { Show(3); }
+}

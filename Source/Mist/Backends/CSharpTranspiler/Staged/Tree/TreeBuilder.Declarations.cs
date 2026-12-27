@@ -37,7 +37,7 @@ internal sealed partial class TreeBuilder
             var keys = parameters.Skip(body.SetterFor is null ? 0 : 1);
             var storage = signature.Static && keys.Any()
                 ? Stored((CsNamed)signature.Owner, property.Name, keys.Select(key => new CsVariable(key)))
-                : new CsMember(receiver, AccessorLayout.BackingName(property));
+                : new CsMember(receiver, AccessorLayout.BackingName(property, key.Owner));
             CsStatement action = body.SetterFor is null ? new CsReturn(storage)
                 : new CsAssign(Initialize(storage, !signature.Static && representation.Layouts[key.Owner].Readonly), new CsVariable(parameters[0]));
             var access = representation.Layouts[key.Owner].Accessors.ContainsKey(property) ? Accessibility.Internal : signature.Access;
@@ -59,7 +59,7 @@ internal sealed partial class TreeBuilder
             index < signature.LentParts.Length ? signature.LentParts[index] : []))];
     }
 
-    private static CsMethod Forward(Forwarder forward)
+    internal static CsMethod Forward(Forwarder forward)
     {
         var parameters = Parameters(forward.Slot);
         var target = new CsMember(new CsThis(), forward.Target.Name);

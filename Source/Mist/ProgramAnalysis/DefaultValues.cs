@@ -54,21 +54,22 @@ internal static class DefaultValues
             return new(type, DefaultKind.Unsupported);
         }
 
-        var bypass = Defaultability.NeedsSentinel(owner);
+        var bypass = Defaultability.NeedsSentinel(owner) || InstanceStorage.Of(owner).Any(slot => slot.Initializer is not null
+            && (Defaultability.BlockEntry(owner, slot) is not null || overrides.Any(entry => entry.FieldName == slot.Name)));
         var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
         var fills = new List<DefaultFill>();
         foreach(var slot in InstanceStorage.Of(owner))
         {
             var entry = overrides.FirstOrDefault(item => item.FieldName == slot.Name) ?? Defaultability.BlockEntry(owner, slot);
             var target = closing.Apply(slot.Type, null);
-            if(slot.Initializer is not null)
+            if(entry is null && slot.Initializer is { } initializer)
             {
-                if(entry is not null || bypass)
+                if(!bypass)
                 {
-                    return new(type, DefaultKind.Unsupported);
+                    continue;
                 }
 
-                continue;
+                entry = new DefaultValueEntry(slot.Name, initializer);
             }
 
             if(entry is DefaultValueEntry value)

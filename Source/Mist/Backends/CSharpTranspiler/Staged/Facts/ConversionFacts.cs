@@ -75,6 +75,7 @@ internal static class ConversionFacts
             ValueConversion.PackNumber => ConvertKind.PackNumber,
             ValueConversion.UnpackNumber => ConvertKind.UnpackNumber,
             ValueConversion.Number => ConvertKind.Number,
+            ValueConversion.RegexText => ConvertKind.Text,
             ValueConversion.UnitType => ConvertKind.UnitType,
             ValueConversion.EnumValue => ConvertKind.EnumValue,
             ValueConversion.EnumCopy => ConvertKind.EnumBits,

@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -154,5 +155,22 @@ public sealed class ClosedProgramTests
         var copy = Assert.Single(program.Declarations, type => type.Declaration == box);
         Assert.Same(project, Assert.Single(copy.Fields).Type);
         Assert.Equal(2, copy.Members.Length);
+    }
+
+    [Fact]
+    public void TopLevelStatementsCarryTheirExitCodeThroughAnIntegerEntry()
+    {
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var statements = new Method("Main", model.Type("Void"), [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(integer, 7), integer) { IsExitCode = true }),
+        };
+
+        var entry = MemberBody.Entry(statements, new MistAssembly("Project", MistAssemblyKind.Self), integer);
+
+        Assert.Same(integer, entry.ReturnType);
+        Assert.Same(statements.Body, entry.Body);
+        Assert.True(entry.IsTopLevelProgram);
     }
 }

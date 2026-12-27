@@ -1,0 +1,9 @@
+using Standard;
+
+Console.WriteLine("statements");
+return 7;
+
+public class Other
+{
+    public static void Main() { Console.WriteLine("main"); }
+}

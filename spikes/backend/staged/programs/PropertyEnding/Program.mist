@@ -1,0 +1,29 @@
+using Standard;
+
+public relevant class Token
+{
+    int id;
+    public Token(int n) { id = n; }
+    public void Drop() { Console.WriteLine(id); }
+}
+
+public relevant class Holder
+{
+    public Token? Auto { get; set; }
+    public Token? Item { get; set { field = value; } }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var holder = new Holder();
+        holder.Item = new Token(1);
+        holder.Item = new Token(2);
+        Console.WriteLine("clear");
+        holder.Item = void;
+        holder.Auto = new Token(3);
+        holder.Auto = new Token(4);
+        Console.WriteLine("done");
+    }
+}

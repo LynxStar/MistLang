@@ -3,7 +3,6 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -37,7 +36,7 @@ internal sealed partial class ConformanceFills
         var properties = chain.SelectMany(entry => entry.Type.PropertiesList.Where(property => IsPublicStatic(property.Modifiers))
             .Select(property => (Member: property, entry.Substitution)));
 
-        foreach(var (reached, _) in paths.Where(path => IsDotNet(path.Slots.Contract)))
+        foreach(var reached in paths.Select(path => path.Slots).Where(reach => IsDotNet(reach.Contract)).Distinct())
         {
             var contract = reached.Contract;
             var substitution = reached.Substitution;

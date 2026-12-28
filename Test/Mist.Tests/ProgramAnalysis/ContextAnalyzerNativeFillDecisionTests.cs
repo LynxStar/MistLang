@@ -13,12 +13,12 @@ using Storm.Runtime;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
 public sealed class ContextAnalyzerNativeFillDecisionTests
 {
     private readonly ClassType contextType = HandBuiltModel.OwnedClass("Ticket");
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(false)]
     [InlineData(true)]
     public void MethodFillReportsOnlyAPublishedRead(bool reads)
@@ -47,6 +47,7 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(true, true, false, false, true)]
     [InlineData(true, false, false, false, false)]
     [InlineData(false, true, false, false, false)]
@@ -95,6 +96,7 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(false, false, false, true)]
     [InlineData(false, false, true, false)]
     [InlineData(false, true, true, true)]
@@ -124,6 +126,7 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("constructor", "the constructor of Holder")]
     [InlineData("type", "Holder")]
     public void MethodFillNamesTheConstructionTheReadIsReachedThrough(string shape, string through)
@@ -141,6 +144,7 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(false)]
     [InlineData(true)]
     public void AReadingGetterIsNotReportedForASetOnlySlot(bool indexer)

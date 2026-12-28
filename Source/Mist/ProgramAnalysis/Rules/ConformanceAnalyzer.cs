@@ -236,7 +236,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         var mapped = property is null ? null : ConformanceAnswers.Mapped(concrete, slots.Closing, (Property)slot.Member, property);
         var declaring = mapped is not null && mappings?.Mappings.Contains(mapped) == true ? mapped.Source.DeclaringType : null;
         var inherited = declaring is not null && !ReferenceEquals(declaring, concrete);
-        var constructionOnly = property is not null && concrete is StructType { IsReadonly: true }
+        var constructionOnly = slot.Setter is not null && property is not null && concrete is StructType { IsReadonly: true }
             && (ReadonlyStorage.IsAutomatic(property) || (ReferenceEquals(holder, concrete) && ReadonlyStorage.StoresItsValue(property)));
 
         var slotName = slot.Name;

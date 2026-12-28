@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -126,5 +127,24 @@ public sealed class ConformanceFillsTests
         Assert.Same(mapped.Getter, answer.Getter);
         Assert.Null(answer.Setter);
         Assert.Same(mapped.Getter, Assert.Single(fills.Accessors()).Answer);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStaticSetterWithItsOwnBodyDoesNotDispatchToTheFiller()
+    {
+        var type = new HandBuiltModel().Type("Int32");
+        var modifiers = new MemberModifiers { IsStatic = true };
+        var slot = new Property("Count", type, modifiers)
+        {
+            Getter = new PropertyAccessor { IsClrStaticInterfaceSlot = true },
+            Setter = new PropertyAccessor { HasNativeBody = true },
+        };
+        var member = new Property("Count", type, modifiers) { Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        var fill = new SlotFill(new(slot), new(member), TypeSubstitution.Empty, TypeSubstitution.Empty, SlotDispatch.StaticInterface);
+
+        var pair = Assert.Single(fill.Accessors());
+        Assert.Same(slot.Getter, pair.Slot);
+        Assert.Same(member.Getter, pair.Answer);
     }
 }

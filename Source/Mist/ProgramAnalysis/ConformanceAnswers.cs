@@ -49,10 +49,8 @@ internal static class ConformanceAnswers
         MethodAnswer answer(Method member, TypeSubstitution source, SlotDispatch dispatch = SlotDispatch.Instance)
         {
             return new MethodAnswer(member, source, SlotSignatures.Closing(slot, member, substitution),
-                member.IsDerivedClone ? SlotDispatch.DerivedClone : dispatch)
-            {
-                QualifiedSource = conformer is not null && member.ImplementedClosing is not null ? SourceClosing(member, [], conformer) : null,
-            };
+                member.IsDerivedClone ? SlotDispatch.DerivedClone : dispatch,
+                conformer is not null && member.ImplementedClosing is not null ? SourceClosing(member, [], conformer) : null);
         }
 
         MethodAnswer? mapped(MemberMapping mapping)
@@ -225,18 +223,24 @@ internal static class ConformanceAnswers
         Property slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
         ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? conformer = null, IMistType? closing = null, IMistType? receiver = null)
     {
-        var fill = Properties(clones, slot, substitution, fillers, mappings?.Mappings ?? [], interner, receiver, closing, conformer).Selected(mappings);
-        return fill is null ? null : new PropertyAnswer((Property)fill.Filler.Member, fill.Source, fill.Target);
+        var fill = Properties(clones, slot, substitution, fillers, mappings?.Mappings ?? [], interner, receiver, closing, conformer ?? receiver).Selected(mappings);
+        if(fill?.Filler.Member is not Property member)
+        {
+            return null;
+        }
+
+        var source = fill.Dispatch == SlotDispatch.Qualified ? SourceClosing(member, fillers, receiver) : fill.Source;
+        return new PropertyAnswer(member, source, fill.Target);
     }
 
     internal static SlotChoice<SlotFill> Properties(CloneDerivation clones, Property slot, TypeSubstitution substitution,
         IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IEnumerable<MemberMapping> mappings, TypeInterner? interner,
-        IMistType? receiver, IMistType? closing, ConcreteType? conformer)
+        IMistType? receiver, IMistType? closing, IMistType? qualifying)
     {
-        var qualified = closing is not null && (conformer ?? receiver) is { } qualifying
+        var qualified = closing is not null && qualifying is not null
             ? QualifiedAnswers.Property(clones, qualifying, closing, slot, substitution, interner) : null;
         return new SlotChoice<SlotFill>(qualified is null ? null : new SlotFill(new(slot), new(qualified),
-            SourceClosing(qualified, fillers, receiver), substitution, SlotDispatch.Qualified), mappings, mapped, ordinary);
+            SourceClosing(qualified, fillers, qualifying), substitution, SlotDispatch.Qualified), mappings, mapped, ordinary);
 
         SlotFill? mapped(MemberMapping mapping)
         {
@@ -357,14 +361,12 @@ internal static class ConformanceAnswers
             ?? TypeSubstitution.Empty;
     }
 
-    internal sealed record MethodAnswer(Method Member, TypeSubstitution Source, TypeSubstitution Target, SlotDispatch Dispatch)
+    internal sealed record MethodAnswer(Method Member, TypeSubstitution Source, TypeSubstitution Target, SlotDispatch Dispatch, TypeSubstitution? QualifiedSource)
         : MethodImplementation(Target, Dispatch)
     {
-        public TypeSubstitution? QualifiedSource { get; init; }
-
         public MethodAnswer AtDispatch()
         {
-            return QualifiedSource is null ? this : this with { Source = QualifiedSource };
+            return QualifiedSource is null ? this : new MethodAnswer(Member, QualifiedSource, Target, Dispatch, null);
         }
     }
 

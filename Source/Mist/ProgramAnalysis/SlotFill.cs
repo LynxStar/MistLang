@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -50,10 +51,8 @@ internal sealed record SlotFill(SlotMember Slot, SlotMember Filler, TypeSubstitu
 internal sealed class SlotChoice<T>(T? qualified, IEnumerable<MemberMapping> mappings, Func<MemberMapping, T?> match,
     Func<(T? Selected, T? First)> ordinary) where T : class
 {
-    private readonly IEnumerable<MemberMapping> all = mappings;
     private readonly Lazy<(T? Selected, T? First)> fallback = new(ordinary);
-    private readonly Lazy<Dictionary<MemberMapping, Lazy<T?>>> candidates = new(() =>
-        mappings.Distinct().ToDictionary(mapping => mapping, mapping => new Lazy<T?>(() => match(mapping))));
+    private readonly Lazy<ConcurrentDictionary<MemberMapping, T?>> candidates = new(() => new(1, 1));
 
     public T? Selected(ConformanceDeclaration? declaration)
     {
@@ -67,14 +66,14 @@ internal sealed class SlotChoice<T>(T? qualified, IEnumerable<MemberMapping> map
             return qualified;
         }
 
-        return Mapped(all.Where(mapping => ReferenceEquals(PurityJudge.DefinitionOf(mapping.Declarer), owner))) ?? fallback.Value.First;
+        return Mapped(mappings.Where(mapping => ReferenceEquals(PurityJudge.DefinitionOf(mapping.Declarer), owner))) ?? fallback.Value.First;
     }
 
     private T? Mapped(IEnumerable<MemberMapping> eligible)
     {
         foreach(var mapping in eligible)
         {
-            if(candidates.Value[mapping].Value is { } answer)
+            if(candidates.Value.GetOrAdd(mapping, match) is { } answer)
             {
                 return answer;
             }

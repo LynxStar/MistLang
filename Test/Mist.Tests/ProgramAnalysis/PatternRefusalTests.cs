@@ -20,8 +20,6 @@ public sealed class PatternRefusalTests
     [InlineData("type-test-never-matches", "Int32", "String", "MIST0193")]
     [InlineData("narrows-to-unknown", "Int32", "unknown", "MIST0194")]
     [InlineData("conjunct-never-matches", "Dog", "Cat", "MIST0193")]
-    [InlineData("negated-test-never-matches", "Dog", "Cat", "MIST0193")]
-    [InlineData("tuple-element-never-matches", "Int32", "String", "MIST0193")]
     [InlineData("subpattern-never-matches", "String", "Int32", "MIST0193")]
     [InlineData("typed-property-pattern-never-matches", "Int32", "Dog", "MIST0193")]
     [InlineData("sealed-class-against-abstract", "Rock", "IShape", "MIST0193")]

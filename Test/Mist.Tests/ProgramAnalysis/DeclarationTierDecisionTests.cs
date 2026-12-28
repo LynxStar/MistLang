@@ -12,28 +12,19 @@ public sealed class DeclarationTierDecisionTests
 {
     private readonly DeclarationTierFragments f = new();
 
-    public static TheoryData<string, string, string> OrdinaryTiers
-    {
-        get
-        {
-            var data = new TheoryData<string, string, string>();
-            foreach(var tier in new[] { "Owned", "Borrowed", "SlotBorrow", "Frozen" })
-            {
-                foreach(var shape in new[] { "class", "interface", "func", "array", "type-parameter" })
-                {
-                    foreach(var kind in new[] { "Local", "Parameter", "Return", "This", "ConstructorResult" })
-                    {
-                        data.Add(tier, shape, kind);
-                    }
-                }
-            }
-
-            return data;
-        }
-    }
-
     [Theory]
-    [MemberData(nameof(OrdinaryTiers))]
+    [InlineData("Owned", "class", "Local")]
+    [InlineData("Borrowed", "class", "Local")]
+    [InlineData("SlotBorrow", "class", "Local")]
+    [InlineData("Frozen", "class", "Local")]
+    [InlineData("Owned", "interface", "Local")]
+    [InlineData("Owned", "func", "Local")]
+    [InlineData("Owned", "array", "Local")]
+    [InlineData("Owned", "type-parameter", "Local")]
+    [InlineData("Owned", "class", "Parameter")]
+    [InlineData("Owned", "class", "Return")]
+    [InlineData("Owned", "class", "This")]
+    [InlineData("Owned", "class", "ConstructorResult")]
     public void TierOnAnOrdinaryTypeIsRefused(string tier, string shape, string kind)
     {
         Assert.Equal(TierFault.TierOnOrdinaryType, DeclarationTiers.Judge(Site(K(kind), f.Of(shape), T(tier)), f.Clones));

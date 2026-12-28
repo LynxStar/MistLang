@@ -215,6 +215,35 @@ public ref struct NumericChoice
     }
 }
 
+public abstract Reading
+{
+    int Read();
+    int Twice() { return Read() * 2; }
+}
+
+public struct Position
+{
+    public int Value;
+
+    public int Next()
+    {
+        Position copy = this;
+        copy.Value++;
+        return copy.Value;
+    }
+}
+
+public ref struct Cursor : Position, Reading
+{
+    public void Advance() { Value++; }
+    public int Read() { return Value; }
+}
+
+public ref struct Window : Span<int, 2>
+{
+    public Window(int[2] items) : base(items) { }
+}
+
 public class Program
 {
     public static void RunDemo()
@@ -305,6 +334,21 @@ public class Program
         long asLong = choice;
         Console.WriteLine($"Numeric choice: int={asInt}, long={asLong}, interpolated={choice}");
 
+        var cursor = new Cursor();
+        cursor.Value = 8;
+        cursor.Advance();
+        Console.WriteLine($"cursor next={cursor.Next()}, twice={cursor.Twice()}, current={cursor.Value}");
+
+        int[2] items = [3, 8];
+        var window = new Window(items);
+        window[0] = 5;
+        Span<int, 2> projected = window;
+        Console.WriteLine($"window first={window[0]}, array={items[0]}, base length={projected.Length}");
+        foreach (var item in window)
+        {
+            Console.WriteLine($"window item={item}");
+        }
+
         Console.WriteLine("=== RefStructs Done ===");
     }
 
@@ -364,6 +408,10 @@ val=100
 val=200
 val=300
 Numeric choice: int=1, long=2, interpolated=2
+cursor next=10, twice=18, current=9
+window first=5, array=5, base length=2
+window item=5
+window item=8
 === RefStructs Done ===
 ```
 

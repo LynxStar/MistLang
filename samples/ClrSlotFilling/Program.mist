@@ -66,6 +66,16 @@ public class Oops : Exception
     }
 }
 
+public class Ticket : IComparable<Ticket>, IDisposable
+{
+    public int Id;
+    public bool Closed;
+
+    public Ticket(int id) { this.Id = id; }
+    public int CompareTo(Ticket other) { return Id - other.Id; }
+    public void Dispose() { Closed = true; }
+}
+
 public class Program
 {
     public static void RunDemo()
@@ -92,6 +102,13 @@ public class Program
 
         Exception thrown = new Oops();
         Console.WriteLine(thrown.Message);
+
+        var ticket = new Ticket(7);
+        IComparable<Ticket> ordered = ticket;
+        IDisposable resource = ticket;
+        var difference = ordered.CompareTo(new Ticket(4));
+        resource.Dispose();
+        Console.WriteLine($"ticket difference={difference}, closed={ticket.Closed}");
 
         Console.WriteLine("=== CLR Slot Filling Done ===");
     }

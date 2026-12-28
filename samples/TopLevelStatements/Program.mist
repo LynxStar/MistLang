@@ -113,6 +113,13 @@ else
     Console.WriteLine("  no arguments provided");
 }
 
+var characters = 0;
+foreach (var argument in args)
+{
+    characters += argument.Length;
+}
+Console.WriteLine($"  characters in {args.Length} arguments: {characters}");
+
 // === 8. Type Declarations After Statements ===
 Console.WriteLine("=== Type Declarations After Statements ===");
 

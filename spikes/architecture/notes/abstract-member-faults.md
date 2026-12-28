@@ -70,8 +70,6 @@ Both `AllFeaturesV2` runs matched the checked-in 112,314-byte stdout baseline.
 
 ## For the owner
 
-For `abstract A { int f = 1; }`, the baseline points MIST0335 at `int`
-(column 14). The brief says to preserve that row and also to report every
-field at its name `f` (column 18). The parser correction retains the
-field-declaration range. Resolving the location conflict is required for
-delivery.
+The coordinator confirmed that MIST0335 uses the existing member start for
+every field, regardless of its initializer. In the three field probes,
+that location is `int` at 1:14.

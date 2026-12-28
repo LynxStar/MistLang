@@ -109,14 +109,9 @@ public static partial class ProjectFileParser
             return null;
         }
 
-        if(!ValidNamePattern().IsMatch(name))
+        if(ManifestNameRejection(name) is { } nameRejection)
         {
-            var invalidChars = name
-                .Where(c => !char.IsLetterOrDigit(c) && c != '-' && c != '_' && c != '.')
-                .Distinct()
-                .OrderBy(c => c);
-
-            diagnostics.ReportTyped(DriverDiagnostics.ProjectInvalidName, new FileOnly(filePath), new PathValue(filePath), new SequenceValue(SlotKind.Name, [.. invalidChars.Select(character => new NameValue(character.ToString()))], ItemPrefix: "'", ItemSuffix: "'"));
+            diagnostics.ReportTyped(DriverDiagnostics.ProjectInvalidName, new FileOnly(filePath), new PathValue(filePath), nameRejection);
             return null;
         }
 
@@ -135,14 +130,9 @@ public static partial class ProjectFileParser
                 return null;
             }
 
-            if(!ValidNamePattern().IsMatch(nsRootStr))
+            if(ManifestNameRejection(nsRootStr) is { } namespaceRejection)
             {
-                var invalidChars = nsRootStr
-                    .Where(c => !char.IsLetterOrDigit(c) && c != '-' && c != '_' && c != '.')
-                    .Distinct()
-                    .OrderBy(c => c);
-
-                diagnostics.ReportTyped(DriverDiagnostics.ProjectInvalidNamespaceRoot, new FileOnly(filePath), new PathValue(filePath), new SequenceValue(SlotKind.Name, [.. invalidChars.Select(character => new NameValue(character.ToString()))], ItemPrefix: "'", ItemSuffix: "'"));
+                diagnostics.ReportTyped(DriverDiagnostics.ProjectInvalidNamespaceRoot, new FileOnly(filePath), new PathValue(filePath), namespaceRejection);
                 return null;
             }
 
@@ -302,14 +292,9 @@ public static partial class ProjectFileParser
 
             foreach(var (pkgName, pkgValue) in pkgsTable)
             {
-                if(!ValidNamePattern().IsMatch(pkgName))
+                if(ManifestNameRejection(pkgName) is { } packageRejection)
                 {
-                    var invalidChars = pkgName
-                        .Where(c => !char.IsLetterOrDigit(c) && c != '-' && c != '_' && c != '.')
-                        .Distinct()
-                        .OrderBy(c => c);
-
-                    diagnostics.ReportTyped(DriverDiagnostics.PackageInvalidName, new FileOnly(filePath), new NameValue(pkgName), new PathValue(filePath), new SequenceValue(SlotKind.Name, [.. invalidChars.Select(character => new NameValue(character.ToString()))], ItemPrefix: "'", ItemSuffix: "'"));
+                    diagnostics.ReportTyped(DriverDiagnostics.PackageInvalidName, new FileOnly(filePath), new NameValue(pkgName), new PathValue(filePath), packageRejection);
                     continue;
                 }
 
@@ -464,6 +449,35 @@ public static partial class ProjectFileParser
         }
 
         return new ProjectConfiguration(name, namespaceRoot, references.ToImmutable(), entryPoint, globalUsings, packages, frameworkReferences, targetFramework, csprojProperties, outputType, policy);
+    }
+
+    internal static SequenceValue? ManifestNameRejection(string name)
+    {
+        var invalidCharacters = FindInvalidNameCharacters(name);
+        if(name.Length != 0 && invalidCharacters.IsEmpty)
+        {
+            return null;
+        }
+
+        // The manifest name pattern's end anchor allows a single final LF after a nonempty name.
+        if(name.Length > 1 && invalidCharacters is [NameValue { Name: "\n" }] && name.IndexOf('\n') == name.Length - 1)
+        {
+            return null;
+        }
+
+        return new SequenceValue(SlotKind.Name, invalidCharacters, ItemPrefix: "'", ItemSuffix: "'");
+    }
+
+    private static ImmutableArray<SlotValue> FindInvalidNameCharacters(string name)
+    {
+        return
+        [
+            .. name.EnumerateRunes()
+                .Where(character => !character.IsAscii || (!Rune.IsLetterOrDigit(character) && character.Value is not ('-' or '_' or '.')))
+                .Distinct()
+                .Order()
+                .Select(character => new NameValue(character.ToString()))
+        ];
     }
 
     internal static bool ValidateCsprojPropertyKey(string key, string filePath, DiagnosticBag diagnostics)

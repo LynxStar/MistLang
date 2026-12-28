@@ -1,0 +1,110 @@
+# Pushing tests down: method
+
+Every push-down task in this set reads this file first, then `## Tests` in the root
+`AGENTS.md`, `Test/AGENTS.md` and `.claude/skills/testing-philosophy/SKILL.md`, then its own
+brief.
+
+## Why
+
+2,340 test cases run earlier stages of the compiler to build their input, which makes them
+Tier 4. The pyramid allows a handful per boundary. Four audits read every one of those
+classes and sorted them:
+
+- `spikes/architecture/audit/audit-tests-parsing.md`
+- `spikes/architecture/audit/audit-tests-semantics.md`
+- `spikes/architecture/audit/audit-tests-analysis.md`
+- `spikes/architecture/audit/audit-tests-backend.md`
+
+Two thirds of the cases build a whole program to reach a decision that can be called
+directly today. The owner, 2026-12-28, agreed to push them down one class at a time: the
+decision is exercised through a function that takes only its inputs, a table over that
+function replaces the source-driven cases, and a few source-driven cases stay as the check
+on the seam. He set the target at about 100 Tier 4 cases in the whole suite, and ruled that
+the lexer, the parser and the pretty printer are one module, so a test that lexes its own
+literal string and checks the tree, or prints a tree and parses it again, is Tier 2.
+
+## What to do with a class
+
+Your brief names your classes by their number in one audit report. The audit entry for each
+says what the class proves, how it builds its input today, and which bucket it is in:
+
+- **Module.** Change the tier trait to 2. Nothing else.
+- **Function exists.** The entry names the function and says what the direct input and the
+  expected result are. Build that input by hand (the helpers under `Test/Mist.Tests/Helpers`
+  such as `HandBuiltModel`, `DeclarationFragments`, `BindingFragments` and
+  `HandBuiltRefinements` exist for this) and assert the same decision. A decision on plain
+  values is Tier 1; one that needs a bound body or a small model fragment is Tier 2.
+- **Seam.** The report's "Boundaries and cases to keep" table says which cases stay as
+  Tier 4 and how many. Keep those, stopping each at the boundary it names. The rest of the
+  class's seam cases are retargeted like "Function exists", or removed where the table says
+  the boundary is covered elsewhere.
+- **Unclear.** The entry names the lower-tier test it repeats. Remove the repeat.
+- **No function** and **Valid behaviour** classes are not yours unless your brief says so.
+
+Put each new test where the tests of the stage that owns the decision live, in a namespace
+that matches its folder, with its tier declared by trait.
+
+## What must not be lost
+
+**Every decision a removed case proved is still proved.** A table row replaces a
+source-driven case only if it asserts the same outcome for the same situation: the same
+diagnostic at the same place, or its absence; the same chosen member; the same resulting
+type or fact. A row that only checks "no error" where the old case checked which rule
+spoke is not a replacement.
+
+Your report carries a replacement table, one line per old case or theory row: the old test
+and case, and what now proves it (the new test and row), or "removed: repeats <test>", or
+"kept as Tier 4: <boundary>". A reader must be able to pick any old case and find its line.
+
+If the audit's entry is wrong (the function it names cannot take the input, or the
+decision really is made only inside a walk over a whole program), do not force it: leave
+that class's cases as they are, and say so in the report with what you found. That is a
+design finding, not a failure.
+
+## Limits
+
+- Change tests and test helpers only. No file under `Source/` changes, unless your brief
+  names an extraction.
+- Do not change `Test/Mist.Tests/Helpers/ProgramModelProbe.cs` or `StandardModelProbe.cs`:
+  other classes still use them.
+- Do not weaken an assertion to make a retargeted test pass. If a hand-built input gives a
+  different answer from the source-driven case, one of them shows something real: stop on
+  that case, keep the old test, and report both results.
+- Do not touch a sample, the baseline, a spec or anything under `spikes/`.
+- Do not add a thread-static, thread-local or async-local field.
+
+## Done means
+
+- `dotnet build Mist.slnx` with zero warnings.
+- The full test suite passes: `tools/test-ledger/run.sh` with no filter, in the foreground.
+- `dotnet format Mist.slnx --verify-no-changes` passes.
+- The report gives, for your classes: Tier 4 cases before and after against the audit's
+  keep count, cases by tier after, and the replacement table.
+
+## For the reviewer
+
+Try to show that something was lost, and pass the change only if you cannot.
+
+- Pick old cases at random from every class, at least one in five, and follow each through
+  the replacement table to the row that now proves it. Check the row asserts the same
+  outcome, not a weaker one.
+- For each class, break the decision once in a scratch copy of the production code (flip
+  the condition the tests exist for), run the new tests and confirm they fail. Restore from
+  your copy, never with `git checkout`. Say which decision you broke and which tests failed.
+- Run the full test suite, the build and the format check on the checkpoint yourself.
+- The workflow's handoff shows you the implementer's report first. That cannot be helped;
+  say so, and do your own tracing from the old test files at the parent commit.
+- Return ChangesRequested for a lost or weakened decision, a missing line in the
+  replacement table, a Tier 4 count above the audit's keep count with no reason given, or a
+  failing gate.
+
+## Delivery
+
+The run follows the project workflow: the implementer commits locally and does not push; the
+checkpoint goes to review; delivery to `main` happens only after review passes, as a
+fast-forward after rebasing onto the newest `origin/main` and running the build, the full
+test suite and the format check again. Other push-down tasks change other test classes at
+the same time: keep both sides when rebasing. Never force-push, never open a pull request,
+never push to another branch or repository. Do not create, change or close Carbonek tasks.
+Do not stop to ask a question: make the call a careful engineer would make and list it in
+the report under "For the owner".

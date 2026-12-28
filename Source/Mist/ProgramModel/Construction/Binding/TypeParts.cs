@@ -28,6 +28,34 @@ internal enum TypePart
 
 internal static class TypeParts
 {
+    internal readonly record struct Sequence(TypePart Role, IReadOnlyList<IMistType> Items);
+    internal readonly record struct Child(TypePart Role, IMistType Type);
+
+    public static (Sequence Arguments, ConstructedType? Enclosing) Construction(ConstructedType type)
+    {
+        return (new(TypePart.Arguments, type.TypeArguments), type.Enclosing);
+    }
+
+    public static (Sequence Inputs, Child Result) Signature(IFunctionType type)
+    {
+        return (new(TypePart.FunctionInput, type.ParameterTypes), new(TypePart.Result, type.ReturnType));
+    }
+
+    public static Sequence Elements(ITupleType tuple)
+    {
+        return new(TypePart.TupleElement, tuple.ElementTypes);
+    }
+
+    public static Sequence Constituents(IUnionType union)
+    {
+        return new(TypePart.Constituent, union.Constituents);
+    }
+
+    public static Sequence Elements(TypePackValue pack)
+    {
+        return new(TypePart.PackElement, pack.Elements);
+    }
+
     public static bool Any(IMistType type, TypePart parts, Func<IMistType, bool> matches)
     {
         return Walk(type, parts, matches).Found;
@@ -73,8 +101,9 @@ internal static class TypeParts
             return (parts & role) == 0 ? child : visit(child);
         }
 
-        IReadOnlyList<IMistType> many(TypePart role, IReadOnlyList<IMistType> children, ConstructedType? owner = null)
+        IReadOnlyList<IMistType> many(Sequence sequence, ConstructedType? owner = null)
         {
+            var (role, children) = sequence;
             if((parts & role) == 0)
             {
                 return children;
@@ -104,19 +133,20 @@ internal static class TypeParts
             switch(type)
             {
                 case ConstructedType constructed:
-                    var arguments = many(TypePart.Arguments, constructed.TypeArguments, constructed);
-                    var enclosing = constructed.Enclosing is { } owner ? (ConstructedType)one(TypePart.Enclosing, owner) : null;
+                    var construction = Construction(constructed);
+                    var arguments = many(construction.Arguments, constructed);
+                    var enclosing = construction.Enclosing is { } owner ? (ConstructedType)one(TypePart.Enclosing, owner) : null;
                     return interner is null || (ReferenceEquals(arguments, constructed.TypeArguments) && ReferenceEquals(enclosing, constructed.Enclosing))
                         ? type
                         : interner.GetOrCreateConstructedType(constructed.Definition, arguments, enclosing);
 
                 case UnionType union:
-                    var constituents = many(TypePart.Constituent, union.Constituents);
+                    var constituents = many(Constituents(union));
                     return interner is null || ReferenceEquals(constituents, union.Constituents) ? type : interner.GetOrCreateUnionType(constituents);
 
                 case NamedTupleType or TupleType:
                     var tuple = (ITupleType)type;
-                    var elements = many(TypePart.TupleElement, tuple.ElementTypes);
+                    var elements = many(Elements(tuple));
                     if(interner is null || ReferenceEquals(elements, tuple.ElementTypes))
                     {
                         return type;
@@ -126,8 +156,9 @@ internal static class TypeParts
                     return type is NamedTupleType named ? new NamedTupleType(rebuilt, named.ElementNames) : rebuilt;
 
                 case FunctionType function:
-                    var inputs = many(TypePart.FunctionInput, function.ParameterTypes);
-                    var result = one(TypePart.Result, function.ReturnType);
+                    var signature = Signature(function);
+                    var inputs = many(signature.Inputs);
+                    var result = one(signature.Result.Role, signature.Result.Type);
                     return interner is null || (ReferenceEquals(inputs, function.ParameterTypes) && ReferenceEquals(result, function.ReturnType))
                         ? type
                         : interner.GetOrCreateFunctionType(inputs, result, function.IsPure);
@@ -150,9 +181,9 @@ internal static class TypeParts
                     var domain = one(TypePart.LiftedDomain, lifted.Type);
                     if(lifted.Value is TypePackValue pack && parts.HasFlag(TypePart.PackElement))
                     {
-                        IReadOnlyList<IMistType> original = pack.Elements;
-                        var items = many(TypePart.PackElement, original);
-                        if(interner is not null && !ReferenceEquals(items, original))
+                        var original = Elements(pack);
+                        var items = many(original);
+                        if(interner is not null && !ReferenceEquals(items, original.Items))
                         {
                             return interner.LiftPack(domain, new TypePackValue(items));
                         }

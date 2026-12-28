@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
@@ -183,15 +184,13 @@ internal static class CloneRenaming
             (TypeParameter, _) or (_, TypeParameter) => false,
             (ConstructedType leftConstruction, ConstructedType rightConstruction) =>
                 ReferenceEquals(leftConstruction.Definition, rightConstruction.Definition)
-                && Same(leftConstruction.Enclosing, rightConstruction.Enclosing)
-                && SameTypes(leftConstruction.TypeArguments, rightConstruction.TypeArguments),
-            (ITupleType leftTuple, ITupleType rightTuple) => SameTypes(leftTuple.ElementTypes, rightTuple.ElementTypes),
+                && TypePairs.Construction(leftConstruction, rightConstruction, Same, ownerFirst: true),
+            (ITupleType leftTuple, ITupleType rightTuple) => TypePairs.Tuple(leftTuple, rightTuple, Same),
             (IFunctionType leftFunction, IFunctionType rightFunction) =>
                 leftFunction.IsPure == rightFunction.IsPure
-                && SameTypes(leftFunction.ParameterTypes, rightFunction.ParameterTypes)
-                && Same(leftFunction.ReturnType, rightFunction.ReturnType),
+                && TypePairs.Signature(leftFunction, rightFunction, Same, inputsFirst: true),
             (LiftedType { Value: TypePackValue leftPack } leftLifted, LiftedType { Value: TypePackValue rightPack } rightLifted) =>
-                Same(leftLifted.Type, rightLifted.Type) && SameTypes(leftPack.Elements, rightPack.Elements),
+                Same(leftLifted.Type, rightLifted.Type) && TypePairs.Pack(leftPack, rightPack, Same),
             _ => left.FullyQualifiedName == right.FullyQualifiedName,
         };
     }
@@ -201,12 +200,7 @@ internal static class CloneRenaming
         var leftConstituents = left is IUnionType leftUnion ? leftUnion.Constituents : [left];
         var rightConstituents = right is IUnionType rightUnion ? rightUnion.Constituents : [right];
 
-        return leftConstituents.All(item => rightConstituents.Any(other => Same(item, other)))
-            && rightConstituents.All(item => leftConstituents.Any(other => Same(item, other)));
-    }
-
-    private static bool SameTypes(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
-    {
-        return left.Count == right.Count && left.Zip(right).All(pair => Same(pair.First, pair.Second));
+        return TypePairs.CoveredBy(leftConstituents, rightConstituents, Same)
+            && TypePairs.CoveredBy(rightConstituents, leftConstituents, Same);
     }
 }

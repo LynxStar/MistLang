@@ -39,19 +39,18 @@ internal static class EmittedType
 
         return (left, right) switch
         {
-            _ when Elements(left) is { } first && Elements(right) is { } second => areSame(first, second),
+            _ when Elements(left) is { } first && Elements(right) is { } second => TypePairs.InOrder(first, second, same),
             (UnionType first, UnionType second) => first.Constituents.Count == second.Constituents.Count
-                && first.Constituents.All(part => second.Constituents.Any(other => IsSame(part, other, interner))),
+                && TypePairs.CoveredBy(first.Constituents, second.Constituents, same),
             (ConstructedType first, ConstructedType second) => ConversionRelation.IsIdentity(first.Definition, second.Definition)
-                && areSame(Carried(first), Carried(second)),
-            (IFunctionType first, IFunctionType second) => IsSame(first.ReturnType, second.ReturnType, interner)
-                && areSame(first.ParameterTypes, second.ParameterTypes),
+                && TypePairs.InOrder(Carried(first), Carried(second), same),
+            (IFunctionType first, IFunctionType second) => TypePairs.Signature(first, second, same),
             _ => false,
         };
 
-        bool areSame(IReadOnlyList<IMistType> first, IReadOnlyList<IMistType> second)
+        bool same(IMistType first, IMistType second)
         {
-            return first.Count == second.Count && first.Zip(second).All(pair => IsSame(pair.First, pair.Second, interner));
+            return IsSame(first, second, interner);
         }
     }
 

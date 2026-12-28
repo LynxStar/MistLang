@@ -80,11 +80,11 @@ internal static class TypeIdentity
             (TypeParameter, _) or (_, TypeParameter) => false,
             (UnknownType, UnknownType) => true,
             (ConstructedType first, ConstructedType second) => Same(first.Definition, second.Definition)
-                && SameAll(first.TypeArguments, second.TypeArguments) && SameEnclosing(first.Enclosing, second.Enclosing, Same),
-            (ITupleType first, ITupleType second) => SameAll(first.ElementTypes, second.ElementTypes),
-            (UnionType first, UnionType second) => SameConstituents(first, second, Same),
+                && TypePairs.Construction(first, second, Same, IsSelfClosed),
+            (ITupleType first, ITupleType second) => TypePairs.Tuple(first, second, Same),
+            (UnionType first, UnionType second) => TypePairs.SameConstituents(first, second, Same),
             (FunctionType first, FunctionType second) => first.IsPure == second.IsPure
-                && Same(first.ReturnType, second.ReturnType) && SameAll(first.ParameterTypes, second.ParameterTypes),
+                && TypePairs.Signature(first, second, Same),
             (SpreadType first, SpreadType second) => Same(first.Operand, second.Operand),
             (LiftedType first, LiftedType second) => Same(first.Type, second.Type) && SameValue(first.Value, second.Value),
             (RefinedType first, RefinedType second) => ReferenceEquals(first.Declaration, second.Declaration)
@@ -114,33 +114,14 @@ internal static class TypeIdentity
                 && DiffersAtMostInTupleNames(first.ReferentType, second.ReferentType),
             (ConstructedType first, ConstructedType second) => ReferenceEquals(first.Definition, second.Definition)
                 && first.ClrNonVectorArrayRank == second.ClrNonVectorArrayRank
-                && AllDifferAtMostInTupleNames(first.TypeArguments, second.TypeArguments)
-                && SameEnclosing(first.Enclosing, second.Enclosing, DiffersAtMostInTupleNames),
-            (ITupleType first, ITupleType second) => AllDifferAtMostInTupleNames(first.ElementTypes, second.ElementTypes),
-            (UnionType first, UnionType second) => SameConstituents(first, second, DiffersAtMostInTupleNames),
+                && TypePairs.Construction(first, second, DiffersAtMostInTupleNames, IsSelfClosed),
+            (ITupleType first, ITupleType second) => TypePairs.Tuple(first, second, DiffersAtMostInTupleNames),
+            (UnionType first, UnionType second) => TypePairs.SameConstituents(first, second, DiffersAtMostInTupleNames),
             (FunctionType first, FunctionType second) => first.IsPure == second.IsPure
                 && ReferenceEquals(first.ClrDelegateType, second.ClrDelegateType)
-                && DiffersAtMostInTupleNames(first.ReturnType, second.ReturnType)
-                && AllDifferAtMostInTupleNames(first.ParameterTypes, second.ParameterTypes),
+                && TypePairs.Signature(first, second, DiffersAtMostInTupleNames),
             _ => false,
         };
-    }
-
-    private static bool AllDifferAtMostInTupleNames(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
-    {
-        return left.Count == right.Count && left.Zip(right).All(pair => DiffersAtMostInTupleNames(pair.First, pair.Second));
-    }
-
-    private static bool SameConstituents(UnionType left, UnionType right, Func<IMistType, IMistType, bool> same)
-    {
-        return left.Constituents.Count == right.Constituents.Count
-            && left.Constituents.All(constituent => right.Constituents.Any(other => same(constituent, other)))
-            && right.Constituents.All(constituent => left.Constituents.Any(other => same(other, constituent)));
-    }
-
-    private static bool SameEnclosing(ConstructedType? left, ConstructedType? right, Func<IMistType, IMistType, bool> same)
-    {
-        return left is null || right is null ? IsSelfClosed(left ?? right) : same(left, right);
     }
 
     /// <summary>
@@ -164,12 +145,7 @@ internal static class TypeIdentity
     private static bool SameValue(object left, object right)
     {
         return left is TypePackValue first && right is TypePackValue second
-            ? SameAll(first.Elements, second.Elements)
+            ? TypePairs.Pack(first, second, Same)
             : Equals(left, right);
-    }
-
-    private static bool SameAll(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
-    {
-        return left.Count == right.Count && left.Zip(right).All(pair => Same(pair.First, pair.Second));
     }
 }

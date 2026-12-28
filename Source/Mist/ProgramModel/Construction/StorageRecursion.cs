@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -103,24 +104,13 @@ internal sealed class StorageRecursion
         return (left, right) switch
         {
             (ConstructedType first, ConstructedType second) => ReferenceEquals(first.Definition, second.Definition)
-                && SameElements(first.TypeArguments, second.TypeArguments)
-                && SameEnclosing(first.Enclosing, second.Enclosing),
-            (ITupleType first, ITupleType second) => SameElements(first.ElementTypes, second.ElementTypes),
+                && TypePairs.Construction(first, second, Same),
+            (ITupleType first, ITupleType second) => TypePairs.Tuple(first, second, Same),
             (LiftedType { Value: TypePackValue first } firstLifted, LiftedType { Value: TypePackValue second } secondLifted) =>
-                Same(firstLifted.Type, secondLifted.Type) && SameElements(first.Elements, second.Elements),
+                Same(firstLifted.Type, secondLifted.Type) && TypePairs.Pack(first, second, Same),
             (LiftedType first, LiftedType second) => Same(first.Type, second.Type) && Equals(first.Value, second.Value),
             _ => false,
         };
-    }
-
-    private static bool SameEnclosing(ConstructedType? left, ConstructedType? right)
-    {
-        return left is null || right is null ? ReferenceEquals(left, right) : Same(left, right);
-    }
-
-    private static bool SameElements(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
-    {
-        return left.Count == right.Count && left.Zip(right).All(pair => Same(pair.First, pair.Second));
     }
 
     private sealed record Visit(IMistType Definition, IMistType Instance);

@@ -67,7 +67,7 @@ internal static class ConstructionCalls
             && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Default });
     }
 
-    private static object? ImplicitlyChained(Constructor constructor)
+    internal static object? ImplicitlyChained(Constructor constructor)
     {
         var declaring = constructor.DeclaringType as ConcreteType;
 

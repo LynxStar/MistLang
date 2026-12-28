@@ -18,11 +18,17 @@ internal static class BodyBinder
     /// </summary>
     public static void BindDelegate(Method method, BuilderContext context)
     {
+        BindDelegateBody(method, context).Install(method);
+    }
+
+    internal static BoundDelegate BindDelegateBody(Method method, BuilderContext context)
+    {
+        var body = new Block(method.Body!.Node);
         var bodyScope = new BodyScope(method.Scope);
         foreach(var parameter in method.ParametersList)
         {
             bodyScope.DeclareLocal(
-                ParameterLocal(parameter), parameter.DeclarationNode ?? method.DeclarationNode ?? method.Body!.Node,
+                ParameterLocal(parameter), parameter.DeclarationNode ?? method.DeclarationNode ?? body.Node,
                 context.Diagnostics, parameter.DeclarationNode?.Name.Span);
         }
 
@@ -34,17 +40,16 @@ internal static class BodyBinder
         {
             bodyScope.DeclareLocal(
                 new LocalVariable(binding.Identifier, binding.ContextType) { IsContextBound = true, IsClauseBound = true },
-                binding.Node ?? method.DeclarationNode ?? method.Body!.Node, context.Diagnostics,
+                binding.Node ?? method.DeclarationNode ?? body.Node, context.Diagnostics,
                 (binding.Node as ContextWithClauseWithClauseNode)?.Name.Span);
         }
 
         // A constructor chain's arguments are bound in the same scope as the body, since
         // they reference the constructor's parameters, and before it, matching the order
         // they run in.
-        if(method is Constructor { ChainNode: { } chain } constructor)
-        {
-            BindChainArguments(constructor, chain, bodyScope, context);
-        }
+        var chain = method is Constructor { ChainNode: { } node } constructor
+            ? BindChainArguments(constructor, node, bodyScope, context)
+            : null;
 
         // An async method's body returns the RESULT, not the task its signature advertises, so the
         // transform MethodBuilder applied is undone for the body's own target type.
@@ -55,19 +60,20 @@ internal static class BodyBinder
             ;
 
         BindStatements(
-            method.Body!,
+            body,
             new BindingContext(bodyScope, returnType)
             {
                 IsAsyncContext = isAsync,
                 ReturnTypeIsFailed = method.ReturnTypeIsFailed,
                 EnclosingMethod = method,
                 ExitCodeType = method.IsTopLevelProgram ? context.Resolver.LookupWellKnown(WellKnownTypes.Int32) : null,
-                AssignedLocals = OperandFacts.AssignedNames(method.Body!.Node),
+                AssignedLocals = OperandFacts.AssignedNames(body.Node),
             },
             context);
+        return new BoundDelegate(body, chain);
     }
 
-    private static void BindChainArguments(Constructor constructor, ConstructorChainNode chain, BodyScope scope, BuilderContext context)
+    private static BoundChain BindChainArguments(Constructor constructor, ConstructorChainNode chain, BodyScope scope, BuilderContext context)
     {
         var argumentList = chain switch
         {
@@ -84,8 +90,7 @@ internal static class BodyBinder
 
         if(target is null)
         {
-            constructor.ChainArgumentsList.AddRange(ArgumentBinder.Bind(argumentList, bindingCtx, context));
-            return;
+            return new BoundChain(ArgumentBinder.Bind(argumentList, bindingCtx, context), null, null, null, []);
         }
 
         var ((arguments, writtenRef, _), choice) = ExpressionBinder.BindConstructorCall(target, argumentList, chain, bindingCtx, context);
@@ -93,21 +98,13 @@ internal static class BodyBinder
         var interner = context.ProgramModel.TypeInterner;
         var parameterTypes = choice.Selected?.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
 
-        if(choice.FailureExpression is { } failure)
-        {
-            constructor.ChainArgumentsList.Add(failure);
-        }
-        else
-        {
-            constructor.ChainArgumentsList.AddRange(OwnedProvenance.AtParameters(
+        var bound = choice.FailureExpression is { } failure
+            ? [failure]
+            : OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(arguments, choice.Form, interner, (scope, context)), choice.Selected?.ParametersList));
-        }
-
-        constructor.ChainedConstructor = choice.Selected;
-        constructor.ChainParameterTypes = parameterTypes;
-        constructor.ChainContextTypes = ContextBinding.TypesOf(choice.Selected, type => choice.Substitution.Apply(type, interner));
-        constructor.ChainWrittenRef = writtenRef;
+                ImplicitConversions.AtParameters(arguments, choice.Form, interner, (scope, context)), choice.Selected?.ParametersList);
+        var contextTypes = ContextBinding.TypesOf(choice.Selected, type => choice.Substitution.Apply(type, interner));
+        return new BoundChain(bound, choice.Selected, parameterTypes, contextTypes, writtenRef);
     }
 
     /// <summary>
@@ -162,11 +159,21 @@ internal static class BodyBinder
         Scope typeScope,
         BuilderContext context)
     {
-        BindAccessor(getter, valueType, parameters, isStatic, isSetter: false, owningProperty, typeScope, context);
-        BindAccessor(setter, valueType, parameters, isStatic, isSetter: true, owningProperty, typeScope, context);
+        var bound = BindAccessorBodies(getter, setter, valueType, parameters, isStatic, owningProperty, typeScope, context);
+        bound.Getter?.Install(getter!);
+        bound.Setter?.Install(setter!);
     }
 
-    private static void BindAccessor(
+    internal static (BoundAccessor? Getter, BoundAccessor? Setter) BindAccessorBodies(
+        PropertyAccessor? getter, PropertyAccessor? setter, TypeResolution valueType, IReadOnlyList<Parameter> parameters,
+        bool isStatic, Property? owningProperty, Scope typeScope, BuilderContext context)
+    {
+        return (
+            BindAccessor(getter, valueType, parameters, isStatic, isSetter: false, owningProperty, typeScope, context),
+            BindAccessor(setter, valueType, parameters, isStatic, isSetter: true, owningProperty, typeScope, context));
+    }
+
+    private static BoundAccessor? BindAccessor(
         PropertyAccessor? accessor,
         TypeResolution valueType,
         IReadOnlyList<Parameter> parameters,
@@ -178,7 +185,7 @@ internal static class BodyBinder
     {
         if(accessor is null || accessor.IsAuto)
         {
-            return;
+            return null;
         }
 
         var bodyScope = new BodyScope(new MethodScope(typeScope) { IsStatic = isStatic });
@@ -191,24 +198,26 @@ internal static class BodyBinder
                 parameter.DeclarationNode?.Name.Span);
         }
 
+        LocalVariable? value = null;
         if(isSetter)
         {
-            var value = new LocalVariable(ValueParameterName, valueType.Type) { TypeIsFailed = valueType.IsFailed };
+            value = new LocalVariable(ValueParameterName, valueType.Type) { TypeIsFailed = valueType.IsFailed };
             bodyScope.DeclareLocal(value, accessorNode, context.Diagnostics);
-            accessor.ValueParameter = value;
         }
 
         // A getter's `return` carries the value; a setter's body returns nothing, and its expression
         // body is a side effect whose type nothing constrains.
-        if(accessor.Body is { } body)
+        if(accessor.Body is { } parked)
         {
+            var body = new Block(parked.Node);
             BindBody(body, bodyScope, isSetter ? context.Resolver.LookupWellKnown(WellKnownTypes.Void) : valueType.Type,
                 context, owningProperty, returnTypeIsFailed: !isSetter && valueType.IsFailed);
-            return;
+            return new BoundAccessor(body, null, value);
         }
 
-        accessor.ExpressionBody = BindAccessorExpression(
+        var expression = BindAccessorExpression(
             accessor.ExpressionBody, isSetter ? null : valueType, bodyScope, owningProperty, context);
+        return new BoundAccessor(null, expression, value);
     }
 
     private const string ValueParameterName = "value";

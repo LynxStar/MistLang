@@ -1,0 +1,56 @@
+# MIST-4685 detached body binding
+
+An access through `unknown` can ask whether a later member writes storage.
+The binder and the storage collector both used to write member slots.
+Only ordinary binding writes them now. Of the six functions identified in
+the survey, four are gone (`ResetChainForTrial`, `AddDetached`, `Snapshot`
+and `Restore`). The two remaining gatherers read results. There are zero
+save-and-restore paths for bodies, chains or accessors.
+
+## Producers and readers
+
+- `BodyBinder.BindDelegateBody` returns a fresh block and the written
+  constructor chain. Arguments and statements bind in the same scope,
+  in that order. `BoundChain` carries the selected constructor, argument
+  expressions, parameter and context types, and written `ref` flags.
+- `BodyBinder.BindAccessorBodies` returns the two sides in declaration
+  binding order, getter then setter. Each non-auto side carries its block
+  or expression. The setter carries the exact local its uses reference.
+  The former snapshot omitted this local, so a trial could leave a
+  `ValueParameter` on the declaration.
+- `BindDelegate` and `BindAccessors` install ordinary results, preserving
+  the blocks allocated during declaration. No trial installs a result.
+- `StorageWriteRoots.Gather` runs in one `BindingAttempt.Probe`, which
+  isolates reports, registrations and captures. `GatherDelegate` and
+  `GatherAccessors` take the installed trees for completed members and
+  request detached results for unfinished members. Both paths produce
+  the same `StorageWriteRoot` inputs.
+- `StorageWriteSummaries.Solve` reads the returned blocks, expressions
+  and chain arguments through those roots. It follows the chain target
+  and keeps getter and setter effects separate. For an instance
+  constructor with no selection or arguments, the collector uses
+  `ConstructionCalls.ImplicitlyChained` directly. This shares the implicit
+  selection rule without consulting a partly bound constructor's
+  installed target.
+
+## Limits and proof
+
+Collection stays lazy. During recursion `TryWrites` still returns false
+for a pending answer. Ordinary binding checks again against the finished
+summary. Initializers already return their expression. No language
+correction, diagnostic change or owner document edit was needed.
+
+Two new Tier 2 cases exercise implicit chaining with a stale selection
+and arguments, and the distinct setter locals in trial and ordinary
+binding. The existing accessor test also checks that collection leaves
+the value parameter unset. No removals at any tier or additions at
+other tiers.
+
+No added field or settable property is assigned after construction.
+The only match for `ThreadStatic|ThreadLocal|AsyncLocal` under
+`Source/Mist` names a type in emitted code in `TreeBuilder.Contexts.cs`.
+There is no such compiler field.
+
+## For the owner
+
+None.

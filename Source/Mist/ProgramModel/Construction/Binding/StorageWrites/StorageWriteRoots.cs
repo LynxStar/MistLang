@@ -1,11 +1,10 @@
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
@@ -17,11 +16,8 @@ internal readonly record struct StorageWriteRoot(
     object Member, StorageAccess Side, object? Root, MistType? Owner, HashSet<TypeParameter> Scope, object? Chained = null, IMistType? Defaulted = null);
 
 /// <summary>
-/// Every body a type parameter is in scope of, across the compilation's Mist source, as trees. A
-/// member the binder has finished is read as it stands; one it has not reached, or is in the middle
-/// of, is bound here in a trial whose diagnostics are withheld, whose registry records are discarded,
-/// and whose trees are detached before the member's slots are restored -- the real binding fills them
-/// later, and must find them as it would have.
+/// A trial can reach the member whose ordinary binding triggered collection. Only completed
+/// members have installed trees the summary can read.
 /// </summary>
 internal static class StorageWriteRoots
 {
@@ -135,7 +131,7 @@ internal static class StorageWriteRoots
         if(Defaultability.StatesAZero(concrete))
         {
             constructions.Add(concrete);
-            roots.Add(new StorageWriteRoot(concrete, StorageAccess.Read, Root: null, concrete, typeScope, PurityJudge.ChainedOf(concrete)));
+            roots.Add(new StorageWriteRoot(concrete, StorageAccess.Read, Root: null, concrete, typeScope, ConstructionCalls.ChainedOf(concrete)));
             roots.AddRange(Defaultability.ZeroSources(concrete).Select(type => DefaultRoot(concrete, type, concrete, typeScope)));
         }
 
@@ -190,67 +186,17 @@ internal static class StorageWriteRoots
     private static void GatherDelegate(
         Method method, MistType? owner, HashSet<TypeParameter> scope, BuilderContext context, ISet<object> complete, List<StorageWriteRoot> roots)
     {
-        if(complete.Contains(method))
+        var bound = complete.Contains(method) ? BoundDelegate.Installed(method) : BodyBinder.BindDelegateBody(method, context);
+        var chained = method is Constructor { Modifiers.IsStatic: false } constructor
+            && bound.Chain is null or { Target: null, Arguments.Count: 0 }
+            ? ConstructionCalls.ImplicitlyChained(constructor)
+            : bound.Chain?.Target;
+        roots.Add(new StorageWriteRoot(method, StorageAccess.Read, bound.Body, owner, scope, chained));
+
+        if(bound.Chain is { } chain)
         {
-            AddDelegateRoots(method, method.Body!, owner, scope, roots);
-            return;
+            roots.AddRange(chain.Arguments.Select(argument => new StorageWriteRoot(method, StorageAccess.Read, argument, owner, scope)));
         }
-
-        var body = method.Body!;
-        var statements = body.Statements;
-        var constructor = method as Constructor;
-        (Expression[] Arguments, Constructor? Target, IReadOnlyList<IMistType>? ParameterTypes, IReadOnlyList<IMistType>? ContextTypes, IReadOnlyList<bool> WrittenRef)? chain =
-            constructor is null ? null : ResetChainForTrial(constructor);
-
-        try
-        {
-            BodyBinder.BindDelegate(method, context);
-            AddDelegateRoots(method, new Block(body.Node) { Statements = body.Statements }, owner, scope, roots);
-        }
-        finally
-        {
-            body.Statements = statements;
-
-            if(constructor is not null && chain is { } saved)
-            {
-                constructor.ChainArgumentsList.Clear();
-                constructor.ChainArgumentsList.AddRange(saved.Arguments);
-                constructor.ChainedConstructor = saved.Target;
-                constructor.ChainParameterTypes = saved.ParameterTypes;
-                constructor.ChainContextTypes = saved.ContextTypes;
-                constructor.ChainWrittenRef = saved.WrittenRef;
-            }
-        }
-    }
-
-    private static (Expression[] Arguments, Constructor? Target, IReadOnlyList<IMistType>? ParameterTypes, IReadOnlyList<IMistType>? ContextTypes, IReadOnlyList<bool> WrittenRef) ResetChainForTrial(Constructor constructor)
-    {
-        var saved = (constructor.ChainArgumentsList.ToArray(), constructor.ChainedConstructor, constructor.ChainParameterTypes, constructor.ChainContextTypes, constructor.ChainWrittenRef);
-        constructor.ChainArgumentsList.Clear();
-        constructor.ChainedConstructor = null;
-        constructor.ChainParameterTypes = null;
-        constructor.ChainContextTypes = null;
-        constructor.ChainWrittenRef = [];
-        return saved;
-    }
-
-    private static void AddDelegateRoots(
-        Method method, Block body, MistType? owner, HashSet<TypeParameter> scope, List<StorageWriteRoot> roots)
-    {
-        var constructor = method as Constructor;
-        roots.Add(new StorageWriteRoot(method, StorageAccess.Read, body, owner, scope, ChainOf(constructor)));
-
-        if(constructor is not null)
-        {
-            roots.AddRange(constructor.ChainArgumentsList.Select(argument => new StorageWriteRoot(method, StorageAccess.Read, argument, owner, scope)));
-        }
-    }
-
-    private static object? ChainOf(Constructor? constructor)
-    {
-        return constructor is { ChainedConstructor: null, ChainArgumentsList.Count: 0, Modifiers.IsStatic: false }
-            ? PurityJudge.ChainedOf(constructor)
-            : constructor?.ChainedConstructor;
     }
 
     /// <summary>
@@ -300,64 +246,19 @@ internal static class StorageWriteRoots
         List<StorageWriteRoot> roots,
         Scope? blockScope = null)
     {
-        if(complete.Contains(member))
+        var (read, write) = complete.Contains(member)
+            ? (BoundAccessor.Installed(getter), BoundAccessor.Installed(setter))
+            : BodyBinder.BindAccessorBodies(getter, setter, valueType, parameters, isStatic, owningProperty, blockScope ?? owner!.Scope, context);
+
+        addRoot(StorageAccess.Read, read);
+        addRoot(StorageAccess.Write, write);
+
+        void addRoot(StorageAccess side, BoundAccessor? accessor)
         {
-            Add(member, StorageAccess.Read, getter, owner, scope, roots);
-            Add(member, StorageAccess.Write, setter, owner, scope, roots);
-            return;
+            if((accessor?.Body ?? (object?)accessor?.ExpressionBody) is { } root)
+            {
+                roots.Add(new StorageWriteRoot(member, side, root, owner, scope));
+            }
         }
-
-        var saved = (Snapshot(getter), Snapshot(setter));
-
-        BodyBinder.BindAccessors(getter, setter, valueType, parameters, isStatic, owningProperty, blockScope ?? owner!.Scope, context);
-
-        AddDetached(member, StorageAccess.Read, getter, owner, scope, roots);
-        AddDetached(member, StorageAccess.Write, setter, owner, scope, roots);
-
-        Restore(getter, saved.Item1);
-        Restore(setter, saved.Item2);
-    }
-
-    private static void Add(object member, StorageAccess side, PropertyAccessor? accessor, MistType? owner, HashSet<TypeParameter> scope, List<StorageWriteRoot> roots)
-    {
-        if(accessor is { IsAuto: false } && (accessor.Body ?? (object?)accessor.ExpressionBody) is { } root)
-        {
-            roots.Add(new StorageWriteRoot(member, side, root, owner, scope));
-        }
-    }
-
-    private static void AddDetached(object member, StorageAccess side, PropertyAccessor? accessor, MistType? owner, HashSet<TypeParameter> scope, List<StorageWriteRoot> roots)
-    {
-        if(accessor is not { IsAuto: false })
-        {
-            return;
-        }
-
-        object? root = accessor.Body is { } body ? new Block(body.Node) { Statements = body.Statements } : accessor.ExpressionBody;
-
-        if(root is not null)
-        {
-            roots.Add(new StorageWriteRoot(member, side, root, owner, scope));
-        }
-    }
-
-    private static (IReadOnlyList<Statement>? Statements, Expression? ExpressionBody) Snapshot(PropertyAccessor? accessor)
-    {
-        return (accessor?.Body?.Statements, accessor?.ExpressionBody);
-    }
-
-    private static void Restore(PropertyAccessor? accessor, (IReadOnlyList<Statement>? Statements, Expression? ExpressionBody) saved)
-    {
-        if(accessor is null)
-        {
-            return;
-        }
-
-        if(accessor.Body is { } body && saved.Statements is { } statements)
-        {
-            body.Statements = statements;
-        }
-
-        accessor.ExpressionBody = saved.ExpressionBody;
     }
 }

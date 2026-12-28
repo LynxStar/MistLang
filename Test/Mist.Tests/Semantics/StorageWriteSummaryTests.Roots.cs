@@ -17,7 +17,7 @@ public sealed partial class StorageWriteSummaryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AnUnfinishedConstructorUsesTheTrialChainAndRestoresItsPriorState(bool writesStorage)
+    public void AnUnfinishedConstructorUsesTheTrialChainWithoutChangingItsPriorState(bool writesStorage)
     {
         var box = InSource(new Generic("Box", "T"));
         var slot = box.ValueOf(This(box.Type));
@@ -59,6 +59,25 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Same(parkedRefs, chained.ChainWrittenRef);
     }
 
+    [Fact]
+    public void AnImplicitTrialChainIgnoresAParkedSelectionAndArguments()
+    {
+        var parent = InSource(new Generic("Parent", "T"));
+        var slot = parent.ValueOf(This(parent.Type));
+        var target = parent.Constructor([], Body(Assign(slot, slot)));
+        var parked = parent.Constructor([new Parameter("n", Int32)], Body());
+        fragments.Builder.StorageWrites.MarkComplete(target);
+        fragments.Builder.StorageWrites.MarkComplete(parked);
+        var derived = InSource(Derived("Child", parent));
+        var child = derived.Constructor([], HandBuiltModel.Block());
+        child.ChainedConstructor = parked;
+        child.ChainArgumentsList.Add(Local("prior", Int32));
+
+        Assert.Equal(Set(derived.T), Writes(child, StorageAccess.Read));
+        Assert.Same(parked, child.ChainedConstructor);
+        _ = Assert.Single(child.ChainArgumentsList);
+    }
+
     /// <summary>
     /// Neither direction's signature mentions T, so T can only come from the bodies the trial binds out
     /// of the syntax the declaration builder parked; the real binding later finds that parked form again.
@@ -82,6 +101,29 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Equal(Set(box.T), Writes(lazy, StorageAccess.Write));
         Assert.Same(parkedStatements, getter.Statements);
         Assert.Same(parkedExpression, lazy.Setter.ExpressionBody);
+        Assert.Null(lazy.Setter.ValueParameter);
+    }
+
+    [Fact]
+    public void TheTrialSetterReadsItsOwnValueAndOrdinaryBindingInstallsAFreshOne()
+    {
+        var box = InSource(new Generic("Box", "T"));
+        var parked = new UnresolvedExpression(BindingFragments.Expression(BindingFragments.Identifier("value")));
+        var setter = new PropertyAccessor { ExpressionBody = parked };
+        var property = new Property("Item", Int32, DeclarationFragments.Public) { DeclaringType = box.Type, Setter = setter };
+        var builder = fragments.Builder;
+
+        var trial = BindingAttempt.Probe(builder, () =>
+            BodyBinder.BindAccessorBodies(null, setter, new(Int32), [], false, property, box.Type.Scope, builder));
+        var bound = Assert.IsType<BoundAccessor>(trial.Setter);
+        Assert.Same(bound.ValueParameter, Assert.IsType<LocalReferenceExpression>(bound.ExpressionBody).Local);
+        Assert.Null(setter.ValueParameter);
+        Assert.Same(parked, setter.ExpressionBody);
+
+        BodyBinder.BindAccessors(null, setter, new(Int32), [], false, property, box.Type.Scope, builder);
+
+        Assert.Same(setter.ValueParameter, Assert.IsType<LocalReferenceExpression>(setter.ExpressionBody).Local);
+        Assert.NotSame(bound.ValueParameter, setter.ValueParameter);
     }
 
     [Fact]

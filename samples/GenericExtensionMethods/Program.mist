@@ -107,6 +107,36 @@ extension(Holder self)
     }
 }
 
+public class Parcel<T>
+{
+    public T Item;
+    public bool Flagged;
+
+    public Parcel(T item) { Item = item; }
+
+    public T | string Read() { return Item; }
+}
+
+<T> extension(Parcel<T> self)
+{
+    public T Plain => self.Item;
+    public T Unpack() { return self.Item; }
+
+    public Parcel<T> Nested => new Parcel<Parcel<T>>(self).Plain;
+    public Parcel<T> Reopen() { return new Parcel<Parcel<T>>(self).Unpack(); }
+
+    public T | bool Either
+    {
+        get
+        {
+            if (self.Flagged) { return true; }
+            return self.Item;
+        }
+    }
+
+    public bool HasFlag() { return self.Either is bool; }
+}
+
 public class Program
 {
     public static void RunDemo()
@@ -134,6 +164,15 @@ public class Program
 
         Point origin = holder.Blank<Point>();
         Console.WriteLine($"Blank<Point>()=({origin.X}, {origin.Y})");
+
+        var small = new Parcel<int>(13);
+        var large = new Parcel<int>(29);
+        if (small.Nested.Read() is int fromGetter && large.Reopen().Read() is int fromMethod)
+        {
+            Console.WriteLine($"nested parcels: getter={fromGetter}, method={fromMethod}");
+        }
+        small.Flagged = true;
+        Console.WriteLine($"parcel siblings: flag={small.Either is bool}, plain={small.Plain}, via method={small.HasFlag()}/{large.HasFlag()}");
     }
 
     public static void Main(string[] args)

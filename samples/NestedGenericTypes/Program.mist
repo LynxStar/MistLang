@@ -50,6 +50,38 @@ public class Derived<T> : Base<T>
 {
 }
 
+public class Panel<T>
+{
+    public enum Side { Left, default Right }
+
+    public class Node
+    {
+        public T Parent;
+        public string Label;
+
+        public Node(T parent, string label)
+        {
+            Parent = parent;
+            Label = label;
+        }
+    }
+
+    public T Item;
+
+    public Panel(T item) { Item = item; }
+
+    public T | string Read() { return Item; }
+
+    public Panel<Node> Next<K>(K | string key)
+    {
+        if (key is K number)
+        {
+            return new Panel<Node>(new Node(Item, $"#{number}"));
+        }
+        return new Panel<Node>(new Node(Item, "unlabelled"));
+    }
+}
+
 public class Program
 {
     public static void Main(string[] args)
@@ -79,6 +111,17 @@ public class Program
         if(maybe is Box<int>.Wrapper present)
         {
             Console.WriteLine($"optional-present={present.Unwrap()}");
+        }
+
+        var left = Panel<int>.Side.Left;
+        var right = default(Panel<string>.Side);
+        Console.WriteLine($"panel sides: {left}, {right}, left again={left == Panel<int>.Side.Left}, same type={Type.Of(left) == Type.Of(right)}");
+
+        var panel = new Panel<int>(23);
+        var child = panel.Next<int>(7);
+        if (child.Read() is Panel<int>.Node node)
+        {
+            Console.WriteLine($"child panel: parent={node.Parent}, label={node.Label}");
         }
 
         Console.WriteLine("=== Nested Generic Types Done ===");

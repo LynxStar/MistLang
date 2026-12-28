@@ -156,6 +156,10 @@ gbox=GenericBox(42)
 gbox.item=42
 gboxStr=GenericBox(hello)
 gc.item=99
+visits positive/int/string: 1/2/1
+refine: 41#1 -> 42#2 -> 43#3
+swap: 8#1 -> True#1 -> 8#2
+reset: 6/7#1 -> 7/r3#1 -> r3/r2#1 -> r2/r1#2
 === Arity Overloads Sample ===
 --- Mist arity overloads ---
 Wrapper(hello)
@@ -313,6 +317,11 @@ resizable.Scale=3
 14. abstract type with constraint: Widget(42)
 15. struct with constraint: holds a Widget
 16. generic abstract type: transformed=Widget(42), default=Widget(0)
+struct guard: class=15, struct=28
+guarded swap: 15 -> True
+shift: 4 -> 9 -> end, wrapped=end
+related steps: 37 -> 42
+tagged steps: 51 after 2, open after 3
 --- Generic Constraints Done ---
 === FullAccessibilityModel Mist Sample ===
 square: 4 sides, fingerprint 10
@@ -2247,6 +2256,7 @@ WhenAll<int>=10 WhenAny<int>=5
 === Inherited Generic Members ===
 IntBox.Get()=42 Extra=7 With(9).Value=9
 Renamed<string>.Get()=r Twice()=r Tag=1 With(s).Value=s
+base write: 12 -> 274, width=3, padded=5, doubled=6
 === Inherited Generic Members Done ===
 === Generic Abstract Members ===
 First(IntHolder)=5 First(Wrapper<string>)=w
@@ -2266,6 +2276,8 @@ target-typed-new=boxed
 Info=wrapper Echo=3
 Derived<int>.Inner.Pick=9
 optional-present=7
+panel sides: Left, Right, left again=True, same type=False
+child panel: parent=23, label=#7
 === Nested Generic Types Done ===
 === Newtype Clones ===
 --- Intrinsic clone ---
@@ -2416,6 +2428,8 @@ Make<Tag>(hi).Text=hi
 Plus<4>(3)=7
 Blank<int>()=0
 Blank<Point>()=(3, 4)
+nested parcels: getter=13, method=29
+parcel siblings: flag=True, plain=13, via method=True/False
 === Constructor Constraint Signatures Sample ===
 Factory<Widget, int>:    Widget(int 5)
 Factory<Widget, string>: Widget(string w)
@@ -3216,6 +3230,8 @@ drop 43
   set on the class, read on the class: changed (7)
 --- 8. A struct keeps what its qualified member writes ---
   ticks 1, 2; the struct holds 2
+  default step: returned 5, stored 5
+  through abstracts: ticks 1, 2, count 7, defaults 20, 30
 === Explicit Closing Implementations Done ===
 === Lendable Composites ===
   borrowed optional: the lender holds 510

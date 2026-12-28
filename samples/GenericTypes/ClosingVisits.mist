@@ -1,0 +1,64 @@
+using Standard;
+
+namespace GenericTypes;
+
+type Positive = int > 0;
+type Same<T> = T {};
+
+public class Visits<T>
+{
+    private static int count;
+
+    public static int Bump()
+    {
+        count += 1;
+        return count;
+    }
+}
+
+public class ClosingVisits
+{
+    private static string Refine<T>(int input, int remaining)
+    {
+        T | int value = input;
+        if (value is int item)
+        {
+            var here = $"{item}#{Visits<T>.Bump()}";
+            if (remaining == 0) { return here; }
+            return here + " -> " + Refine<Same<T>>(item + 1, remaining - 1);
+        }
+        return "missing";
+    }
+
+    private static string Swap<T, U>(T | string first, U second, int remaining)
+    {
+        if (first is T item)
+        {
+            var here = $"{item}#{Visits<(T, U)>.Bump()}";
+            if (remaining == 0) { return here; }
+            return here + " -> " + Swap<U, T>(second, item, remaining - 1);
+        }
+        return "missing";
+    }
+
+    private static string Reset<T, U>(T | string first, U second, func<T, U, string> read, int remaining)
+    {
+        if (first is T item)
+        {
+            var here = $"{read(item, second)}#{Visits<(T, U)>.Bump()}";
+            if (remaining == 0) { return here; }
+            return here + " -> " + Reset<GenericBox<U>, string>(
+                new GenericBox<U>(second), $"r{remaining}", (box, next) => $"{box.GetItem()}/{next}", remaining - 1);
+        }
+        return "missing";
+    }
+
+    public static void Show()
+    {
+        Console.WriteLine($"visits positive/int/string: {Visits<Positive>.Bump()}/{Visits<int>.Bump()}/{Visits<string>.Bump()}");
+        Console.WriteLine($"refine: {Refine<long>(41, 2)}");
+        Console.WriteLine($"swap: {Swap<int, bool>(8, true, 2)}");
+        var reset = Reset<int, int>(6, 7, (a, b) => $"{a}/{b}", 3);
+        Console.WriteLine($"reset: {reset}");
+    }
+}

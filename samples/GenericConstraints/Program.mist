@@ -380,6 +380,8 @@ public class Program {
         // var tripled = TransformableHolder.UseTransformable(tripler);
         // Console.WriteLine($"17. generic abstract type: default=Widget({tripled.Id})");
 
+        ConstrainedSteps.Show();
+
         Console.WriteLine("--- Generic Constraints Done ---");
     }
 

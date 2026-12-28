@@ -84,6 +84,8 @@ against the higher tier's budget.
 
 **Scope:** A logical feature that spans several internal methods but stays within one module boundary. The scope resolver walking through 10 methods to find a symbol. The body binder converting an AST statement node into a bound statement through its full dispatch chain.
 
+**The syntax module.** The lexer, the parser and the pretty printer are one module: source text to tree and back. A test that lexes its own literal string and checks the tree, or prints a tree and parses it again, stays inside that module and is Tier 2.
+
 **Allowed infrastructure:**
 - Real implementations within the module under test
 - Hand-constructed inputs that represent the module's public contract
@@ -132,7 +134,6 @@ against the higher tier's budget.
 **Scope:** Bridges two or more pipeline phases. The invariant being tested is the *seam* between them -- that data flows correctly across the boundary. Each integration test should name which boundary it tests.
 
 Boundaries in the pipeline:
-- Source text -> Lexer/Parser -> AST
 - AST -> ProgramModel Builder -> IProgramModel
 - IProgramModel -> C# emitter -> Emitted C# source
 - Emitted C# source -> Roslyn in-process compiler -> DLL artifact

@@ -209,6 +209,10 @@ exception. Count theory cases and repeated pipeline executions, not just classes
   another system test. High-iteration property tests belong at Tier 1–2 only.
 - **Don't test** what the language guarantees, what xUnit, Roslyn or the BCL do, or upstream stages:
   a test of stage N does not re-verify stages 1 to N-1.
+- **The lexer, the parser and the printer are one module.** Source text to tree and back is the
+  syntax module's own chain. A test that lexes its own literal string and checks the tree, or
+  prints a tree and parses it again, is Tier 2, and its property tests may run at full iteration
+  counts. It is a higher tier the moment it hands the tree to binding, analysis or emission.
 
 **These rules win.** A directory's AGENTS.md, a register entry or a spec's `tasks.md` that asks for
 a test at a tier these rules forbid is wrong. Do not follow it: flag the conflict to the user.

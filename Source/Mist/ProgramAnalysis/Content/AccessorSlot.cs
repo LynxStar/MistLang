@@ -1,0 +1,77 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramAnalysis.Content;
+
+internal readonly record struct AccessorSlot(Expression? Receiver, Property? Property, Indexer? Indexer)
+{
+    public object? Owner => (object?)Property ?? Indexer;
+    public PropertyAccessor? Getter => Property?.Getter ?? Indexer?.Getter;
+    public PropertyAccessor? Setter => Property?.Setter ?? Indexer?.Setter;
+
+    public static AccessorSlot Of(object node)
+    {
+        return node switch
+        {
+            MemberAccessExpression { Member: PropertyResult found } access => new(access.Receiver, found.Property, null),
+            PropertyReferenceExpression bare => new(null, bare.Property, null),
+            ExtensionPropertyAccessExpression extension => new(extension.Receiver, extension.Property, null),
+            IndexExpression index => new(index.Receiver, null, index.Indexer),
+            _ => default,
+        };
+    }
+
+    public static Property? Initialized(ObjectInitializerAssignment entry)
+    {
+        return entry is { Add: null, Member: PropertyResult { Property: { Setter: not null } property } } ? property : null;
+    }
+
+    public static PropertyAccessor? Read(object member)
+    {
+        return member switch
+        {
+            Property property => property.Getter,
+            Indexer indexer => indexer.Getter,
+            _ => null,
+        };
+    }
+
+    public IEnumerable<PropertyAccessor> Accessors(AccessDirection direction)
+    {
+        if(direction.HasFlag(AccessDirection.Read) && Getter is { } getter)
+        {
+            yield return getter;
+        }
+
+        if(direction.HasFlag(AccessDirection.Write) && Setter is { } setter)
+        {
+            yield return setter;
+        }
+    }
+}
+
+internal readonly record struct IndexCalls(IndexExpression Site)
+{
+    public Property? Count => Site.FromEnd?.Count ?? Site.Slice?.Count;
+    public Indexer? Indexer => Site.Indexer ?? Site.FromEnd?.Indexer ?? Site.Slice?.Indexer;
+    public Method? Slice => Site.Slice?.Method;
+    public object? Slicing => (object?)Slice ?? Site.Slice?.Indexer;
+    public Property? RequiredCount => Site.FromEnd is null && Site.Index is RangeExpression { Start: var start, End: { } end }
+        && (start is null || start.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName)
+        && end.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName ? null : Count;
+
+    public IEnumerable<object> Potential()
+    {
+        if(Count is { } count)
+        {
+            yield return count;
+        }
+
+        if(Slicing is { } slice)
+        {
+            yield return slice;
+        }
+    }
+}

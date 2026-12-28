@@ -2,7 +2,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 
-namespace Mist.ProgramAnalysis;
+namespace Mist.ProgramAnalysis.Content;
 
 internal static class PatternCalls
 {
@@ -20,22 +20,29 @@ internal static class PatternCalls
             yield return count;
         }
 
-        if((list.Indexer ?? list.Reads?.Indexer) is { } indexer
-            && list.Elements.Any(element => !element.IsSlice && TestsOrBinds(element.Subpattern)))
+        foreach(var slice in new[] { false, true })
         {
-            yield return indexer;
+            if(list.Elements.FirstOrDefault(element => element.IsSlice == slice && TestsOrBinds(element.Subpattern)) is { } demanded
+                && MemberOf(list, demanded) is { } member)
+            {
+                yield return member;
+            }
         }
+    }
 
-        if(((object?)list.Slice?.Indexer ?? list.Slice?.Method) is { } slice
-            && list.Elements.Any(element => element.IsSlice && TestsOrBinds(element.Subpattern)))
-        {
-            yield return slice;
-        }
+    public static object? MemberOf(ListPattern list, ListPatternElement element)
+    {
+        return element.IsSlice ? (object?)list.Slice?.Indexer ?? list.Slice?.Method : list.Indexer ?? list.Reads?.Indexer;
+    }
+
+    public static bool NeedsLength(ListPattern list)
+    {
+        return list.Elements is not [{ IsSlice: true, Subpattern: null }];
     }
 
     public static Property? CountOf(ListPattern list)
     {
-        return list.Elements is [{ IsSlice: true, Subpattern: null }] ? null : list.Reads?.Count ?? list.Count ?? list.Slice?.Count;
+        return NeedsLength(list) ? list.Reads?.Count ?? list.Count ?? list.Slice?.Count : null;
     }
 
     public static bool TestsOrBinds(Pattern? pattern)

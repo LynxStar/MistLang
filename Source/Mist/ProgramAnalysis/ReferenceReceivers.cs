@@ -1,3 +1,5 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -258,71 +260,35 @@ internal static class ReferenceReceivers
 
     private static bool Suspends(object node, TaskDropRegistry drops)
     {
-        return Suspends(node, drops, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        return Suspends(node, drops, FlowContent.Open(), new HashSet<object>(ReferenceEqualityComparer.Instance));
     }
 
-    private static bool Suspends(object node, TaskDropRegistry drops, HashSet<object> visited)
+    private static bool Suspends(object node, TaskDropRegistry drops, FlowContent content, HashSet<object> visited)
     {
         return node switch
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
-            Expression expression when TaskResult.Dropped(expression) is not null => true,
-            _ => Called(node).Any(member => Awaits(member, drops, visited)) || Evaluated(node).Any(child => Suspends(child, drops, visited)),
+            _ => content.WaitEdges(node, conservative: false).Any(member => Awaits(member, drops, content, visited))
+                || Evaluated(node).Any(child => Suspends(child, drops, content, visited)),
         };
     }
 
-    // The binder records the drops of a method and never those of an accessor, whose body is read here.
-    private static bool Awaits(object member, TaskDropRegistry drops, HashSet<object> visited)
+    private static bool Awaits(object member, TaskDropRegistry drops, FlowContent content, HashSet<object> visited)
     {
-        if(member is Method method)
+        if(member is RunKind.Wait)
         {
-            var declared = method.SourceDeclaration ?? method;
-            return declared is { Modifiers.IsAsync: false, DeclaringType: not AbstractType } && visited.Add(declared)
-                && (drops.Dropping.Contains(declared) || drops.CalleesOf(declared).Any(callee => Awaits(callee, drops, visited))
-                    || (declared.Body is { } body && Suspends(body, drops, visited)));
+            return true;
         }
 
-        return member is PropertyAccessor accessor && visited.Add(accessor)
-            && ((object?)accessor.Body ?? accessor.ExpressionBody) is { } read && Suspends(read, drops, visited);
-    }
-
-    private static IEnumerable<object> Called(object node)
-    {
-        var written = node switch
+        var declared = member is Method method ? method.SourceDeclaration ?? method : member;
+        if(declared is Method { Modifiers.IsAsync: true } or Method { DeclaringType: AbstractType } || !visited.Add(declared))
         {
-            AssignmentExpression assignment => assignment.Target,
-            CompoundAssignmentExpression compound => compound.Target,
-            _ => null,
-        };
-        object?[] called =
-        [
-            node switch
-            {
-                InvocationExpression call => call.Method,
-                NewExpression creation => creation.Constructor,
-                BinaryExpression binary => binary.Operator,
-                UnaryExpression unary => unary.Operator,
-                CompoundAssignmentExpression compound => compound.Operator,
-                CastExpression cast => cast.Operator,
-                ImplicitConversionExpression conversion => conversion.Operator,
-                Expression read => Accessor(read, writes: false),
-                _ => null,
-            },
-            written is null ? null : Accessor(written, writes: true),
-        ];
-        return called.OfType<object>();
-    }
+            return false;
+        }
 
-    private static PropertyAccessor? Accessor(Expression target, bool writes)
-    {
-        var (getter, setter, declaring) = target switch
-        {
-            PropertyReferenceExpression { Property: var property } => (property.Getter, property.Setter, property.DeclaringType),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => (property.Getter, property.Setter, property.DeclaringType),
-            IndexExpression { Indexer: { } indexer } => (indexer.Getter, indexer.Setter, indexer.DeclaringType),
-            _ => default((PropertyAccessor?, PropertyAccessor?, MemberType?)),
-        };
-        return declaring is AbstractType ? null : writes ? setter : getter;
+        return (declared is Method target && (drops.Dropping.Contains(target) || drops.CalleesOf(target).Any(callee => Awaits(callee, drops, content, visited))))
+            || (PurityJudge.ChainedOf(declared) is { } chained && Awaits(chained, drops, content, visited))
+            || MemberWaits.Roots(declared).Any(body => Suspends(body, drops, content, visited));
     }
 
     private static IEnumerable<object> Evaluated(object node)

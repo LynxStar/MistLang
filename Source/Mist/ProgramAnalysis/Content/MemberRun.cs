@@ -61,6 +61,17 @@ internal sealed record MemberRun(object Site, RunKind Kind, object? Member, RunR
 
     public bool Conditional { get; init; }
 
+    public object? EntryPoint(object? member)
+    {
+        return member switch
+        {
+            Property property => Kind == RunKind.Set ? property.Setter : property.Getter,
+            Indexer indexer => Kind == RunKind.Set ? indexer.Setter : indexer.Getter,
+            Method method => method.SourceDeclaration ?? method.DefaultDeclaration ?? method,
+            _ => member,
+        };
+    }
+
     public IEnumerable<BoundInput> For(Parameter formal)
     {
         var declaration = (Member as Method)?.SourceDeclaration;

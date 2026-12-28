@@ -108,7 +108,7 @@ internal sealed partial class FlowContent
 
     private static IEnumerable<object> ListTests(ListPattern list)
     {
-        if(list.Elements is [{ IsSlice: true, Subpattern: null }])
+        if(!PatternCalls.NeedsLength(list))
         {
             yield break;
         }
@@ -119,7 +119,7 @@ internal sealed partial class FlowContent
         {
             if(PatternCalls.TestsOrBinds(element.Subpattern))
             {
-                var getter = list.Indexer ?? list.Reads?.Indexer;
+                var getter = PatternCalls.MemberOf(list, element) as Indexer;
                 var relative = suffix && getter is not null && !Indexability.IsIndex(getter.ParametersList[0].Type);
                 yield return new ListPosition(suffix ? index - list.Elements.Count : index, element, relative);
             }
@@ -136,11 +136,12 @@ internal sealed partial class FlowContent
         }
 
         var receiver = Projection(element);
-        if(element.IsSlice && list.Slice?.Method is { } slice)
+        var member = PatternCalls.MemberOf(list, element);
+        if(member is Method slice)
         {
             yield return new MemberRun(element, RunKind.Call, slice, receiver, Generated(element, slice.ParametersList));
         }
-        else if((element.IsSlice ? list.Slice?.Indexer : list.Indexer ?? list.Reads?.Indexer) is { } getter)
+        else if(member is Indexer getter)
         {
             yield return new MemberRun(element, RunKind.Get, getter, receiver, Generated(element, getter.ParametersList));
         }

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel;
@@ -187,9 +188,14 @@ internal static partial class PurityJudge
 
             if(slice.Method is { } method && !silenced.Contains(about))
             {
-                _ = JudgeCall(method, holder, $"call '{method.Name}'", at, [about]);
-                JudgeContexts(method.ContextBindingsList, $"'{method.Name}'", about);
+                JudgeSliceMethod(method, holder, at, about);
             }
+        }
+
+        private void JudgeSliceMethod(Method method, Origin holder, SyntaxNode at, Expression about)
+        {
+            _ = JudgeCall(method, holder, $"call '{method.Name}'", at, [about]);
+            JudgeContexts(method.ContextBindingsList, $"'{method.Name}'", about);
         }
 
         private void JudgeFromEnd(IndexExpression index)
@@ -374,33 +380,30 @@ internal static partial class PurityJudge
 
                     break;
 
-                case ListPattern { Reads: { } reads } list:
-                    JudgeGetter(reads.Count, scrutinee.Origin, list.Node, [about]);
-
-                    if(reads.Indexer.Getter is { } getter && !silenced.Contains(about))
-                    {
-                        _ = JudgeCall(getter, scrutinee.Origin, "read 'this[]'", list.Node, [about]);
-                    }
-
-                    if(list.Slice is { } slice)
-                    {
-                        JudgeSlice(slice, scrutinee.Origin, list.Node, about);
-                    }
-
-                    JudgeElements(list, about);
-                    break;
-
                 case ListPattern list:
-                    JudgeStorageRead(scrutinee.Origin, $"the elements of {Spell(about)}", list.Node, [about], chain: null);
-
-                    if(list.Slice is { } counted)
+                    if(list.Reads is null)
                     {
-                        JudgeSlice(counted, scrutinee.Origin, list.Node, about);
+                        JudgeStorageRead(scrutinee.Origin, $"the elements of {Spell(about)}", list.Node, [about], chain: null);
+                    }
+
+                    foreach(var member in PatternCalls.Of(list))
+                    {
+                        if(member is Property count && (list.Reads is not null || list.Slice?.Count == count))
+                        {
+                            JudgeGetter(count, scrutinee.Origin, list.Node, [about]);
+                        }
+                        else if(member is Indexer { Getter: { } getter } && (list.Reads is not null || list.Slice?.Indexer == member) && !silenced.Contains(about))
+                        {
+                            _ = JudgeCall(getter, scrutinee.Origin, "read 'this[]'", list.Node, [about]);
+                        }
+                        else if(member is Method method && !silenced.Contains(about))
+                        {
+                            JudgeSliceMethod(method, scrutinee.Origin, list.Node, about);
+                        }
                     }
 
                     JudgeElements(list, about);
                     break;
-
 
                 case TuplePattern tuple:
                     var types = PackTupleElements.Positions((OwnedTypes.Unwrapped(tuple.NarrowedType) as ITupleType)?.ElementTypes);
@@ -490,7 +493,7 @@ internal static partial class PurityJudge
                         Origins.Through(origins.Graphs, scrutinee.Origin, field, holderType), Origins.ThroughStorage(origins.Graphs, scrutinee.Storage, field, holderType),
                         OwnedTypes.IsValueHolder(subpattern.MemberType) || Origins.HeldInOptional(subpattern.MemberType));
 
-                case PropertyResult { Property: var property }:
+                case PropertyResult when PatternCalls.GetterOf(subpattern) is { } property:
                     JudgeGetter(property, property.Modifiers.IsStatic ? Origin.External : scrutinee.Storage, subpattern.Node, [about]);
                     var read = OwnedTypes.IsValue(property.Type) ? Origin.Own : Origin.External;
                     return new Held(read, Origins.HoldsElements(property.Type) ? Origin.Own : read, InValueStorage: false);

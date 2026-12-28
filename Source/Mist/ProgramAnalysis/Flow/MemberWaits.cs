@@ -138,7 +138,7 @@ internal sealed partial class MemberWaits
         }
     }
 
-    private static IEnumerable<object> Roots(object declaration)
+    internal static IEnumerable<object> Roots(object declaration)
     {
         return declaration switch
         {

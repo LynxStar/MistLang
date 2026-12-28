@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -75,7 +76,7 @@ internal sealed class TypeInitializer
                 yield return new Trigger(target, Precise: false, Named: null);
                 break;
 
-            case Expression when DeclaredOperator(node) is { DeclaringType: { } declaring } method:
+            case Expression when AppliedOperator.Of(node)?.Method is { DeclaringType: { } declaring } method:
                 yield return new Trigger(declaring, Precise: true, Named: null, method.Scope);
                 break;
         }
@@ -86,19 +87,6 @@ internal sealed class TypeInitializer
         return method is { Modifiers.IsStatic: true, DeclaringType: { } declaring }
             ? new Trigger(declaring, Precise: true, Named(receiver), method.Scope)
             : null;
-    }
-
-    private static Method? DeclaredOperator(object node)
-    {
-        return node switch
-        {
-            BinaryExpression binary => binary.Operator,
-            CompoundAssignmentExpression compound => compound.Operator,
-            UnaryExpression unary => unary.Operator,
-            CastExpression cast => cast.Operator,
-            ImplicitConversionExpression conversion => conversion.Operator,
-            _ => null,
-        };
     }
 
     public bool NotRunBy(Trigger trigger, MistType? scope)

@@ -91,13 +91,7 @@ internal sealed partial class FlowContent
             ConcreteType type => type,
             _ => null,
         };
-        var declaration = member switch
-        {
-            Property property => run.Kind == RunKind.Set ? property.Setter : property.Getter,
-            Indexer indexer => run.Kind == RunKind.Set ? indexer.Setter : indexer.Getter,
-            Method method => method.SourceDeclaration ?? method.DefaultDeclaration ?? method,
-            _ => member,
-        };
+        var declaration = run.EntryPoint(member);
         if(declaration is null or TypeParameter)
         {
             return null;

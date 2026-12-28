@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -181,11 +182,11 @@ internal static class RefStructMembers
             CompoundAssignmentExpression compound => Accessed(compound.Target, isWritten: true),
             SwapExpression or ReplaceExpression => Exchanges.Written(node).SelectMany(target => Accessed(target, isWritten: true)),
             MemberAccessExpression or PropertyReferenceExpression => stored.Contains(node) ? [] : Accessed((Expression)node, isWritten: false),
-            IndexExpression index => [.. stored.Contains(node) ? [] : Accessed(index, isWritten: false), .. Counted(index, index.Slice, index.FromEnd?.Count, null, index.Receiver, null)],
+            IndexExpression index => [.. stored.Contains(node) ? [] : Accessed(index, isWritten: false), .. Reads(index, new IndexCalls(index).Potential(), index.Receiver, null)],
             ObjectInitializerAssignment { Add: { } add } entry => [new Use(add, null, entry, null, receivers.Of(entry))],
-            ObjectInitializerAssignment { Member: PropertyResult { Property: { Setter: { } setter } property } } entry => [new Use(property, setter, entry, null, receivers.Of(entry))],
-            PropertySubpattern { Member: PropertyResult { Property: { Getter: { } getter } property } } tested => [new Use(property, getter, tested, matched, receivers.Of(tested))],
-            ListPattern list => Counted(list, list.Slice, list.Reads?.Count ?? list.Count, list.Reads?.Indexer ?? list.Indexer, matched, list.NarrowedType),
+            ObjectInitializerAssignment entry when AccessorSlot.Initialized(entry) is { Setter: { } setter } property => [new Use(property, setter, entry, null, receivers.Of(entry))],
+            PropertySubpattern tested when PatternCalls.GetterOf(tested) is { Getter: { } getter } property => [new Use(property, getter, tested, matched, receivers.Of(tested))],
+            ListPattern list => Reads(list, PatternCalls.Of(list), matched, list.NarrowedType),
             ForEachStatement loop => Looped(loop),
             _ => [],
         };
@@ -218,43 +219,28 @@ internal static class RefStructMembers
 
     private static IEnumerable<Use> Accessed(Expression target, bool isWritten)
     {
-        var (member, getter, setter, receiver) = target switch
-        {
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } access => (property, property.Getter, property.Setter, access.Receiver),
-            PropertyReferenceExpression { Property: var property } => (property, property.Getter, property.Setter, null),
-            IndexExpression { Indexer: { } indexer } index => (indexer, indexer.Getter, indexer.Setter, index.Receiver),
-            _ => default((object, PropertyAccessor?, PropertyAccessor?, Expression?)),
-        };
-
-        return (isWritten ? setter ?? getter : getter) is { } accessor ? [new Use(member, accessor, target, receiver, null)] : [];
+        var slot = AccessorSlot.Of(target);
+        return target is not ExtensionPropertyAccessExpression && slot.Owner is { } member
+            && (isWritten ? slot.Setter ?? slot.Getter : slot.Getter) is { } accessor ? [new Use(member, accessor, target, slot.Receiver, null)] : [];
     }
 
-    private static IEnumerable<Use> Counted(object node, CountedSlice? slice, Property? count, Indexer? indexer, Expression? receiver, IMistType? on)
+    private static IEnumerable<Use> Reads(object node, IEnumerable<object> members, Expression? receiver, IMistType? on)
     {
-        foreach(var (member, accessor) in new (object?, PropertyAccessor?)[]
-            { (count, count?.Getter), (indexer, indexer?.Getter), (slice?.Count, slice?.Count.Getter), (slice?.Indexer, slice?.Indexer?.Getter), (slice?.Method, null) })
-        {
-            if(member is not null)
-            {
-                yield return new Use(member, accessor, node, receiver, on);
-            }
-        }
+        return members.Select(member => new Use(member, AccessorSlot.Read(member), node, receiver, on));
     }
 
     private static IEnumerable<Use> Looped(ForEachStatement loop)
     {
-        if(loop.GetEnumerator is not { } opened)
+        var calls = new IterationCalls(loop);
+        if(calls.Open is not { } opened)
         {
             yield break;
         }
 
         yield return new Use(opened, null, loop, loop.Collection, null);
-        foreach(var (member, accessor) in new (object?, PropertyAccessor?)[] { (loop.MoveNext, null), (loop.Current, loop.Current?.Getter), (ClrCallbacks.DisposeOf(loop), null) })
+        foreach(var use in Reads(loop, calls.OnEnumerator(), null, opened.ReturnType))
         {
-            if(member is not null)
-            {
-                yield return new Use(member, accessor, loop, null, opened.ReturnType);
-            }
+            yield return use;
         }
     }
 

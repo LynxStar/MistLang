@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
@@ -571,7 +572,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Counting(ListPattern node, BodyView view)
     {
-        if(node.Elements is [{ IsSlice: true, Subpattern: null }])
+        if(!PatternCalls.NeedsLength(node))
         {
             return [];
         }
@@ -583,11 +584,6 @@ internal static partial class UsesTable
             : node.Indexer is null ? Supplied(holder, node, view) : [];
     }
 
-    private static object? ItemMember(ListPatternElement node, ListPattern list)
-    {
-        return node.IsSlice ? (object?)list.Slice?.Indexer ?? list.Slice?.Method : list.Reads?.Indexer ?? list.Indexer;
-    }
-
     private static Stands ItemOf(ListPatternElement node, BodyView view)
     {
         if(view.Taker(node) is not ListPattern list)
@@ -595,7 +591,7 @@ internal static partial class UsesTable
             return Stands.Nothing;
         }
 
-        return ItemMember(node, list) is not null && Yields(node) is { } type && view.IsOwnedValue(type) ? Stands.Temporary(node) : Stands.Copy;
+        return PatternCalls.MemberOf(list, node) is not null && Yields(node) is { } type && view.IsOwnedValue(type) ? Stands.Temporary(node) : Stands.Copy;
     }
 
     private static ImmutableArray<Call> ReadingItem(ListPatternElement node, BodyView view)
@@ -607,7 +603,7 @@ internal static partial class UsesTable
 
         var holder = Reached(list, view);
 
-        if(ItemMember(node, list) is not { } member)
+        if(PatternCalls.MemberOf(list, node) is not { } member)
         {
             return Supplied(holder, list, view);
         }

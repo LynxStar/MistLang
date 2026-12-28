@@ -311,19 +311,19 @@ internal static partial class PurityJudge
                 return;
             }
 
-            if(loop.GetEnumerator is not { } getEnumerator)
+            var calls = new IterationCalls(loop);
+            if(calls.Open is not { } getEnumerator)
             {
                 JudgeStorageRead(origins.Of(collection), $"the elements of {Spell(collection)}", collection.Node, [collection], collection);
                 return;
             }
 
             var receiver = origins.Of(collection);
-            var dispose = ClrCallbacks.DisposeOf(loop);
             var isTrusted = SourceBodies.IsTrusted(getEnumerator);
 
-            foreach(var (callee, operation) in new (object?, string)[] { (getEnumerator, "call 'GetEnumerator'"), (loop.MoveNext, "call 'MoveNext'"), (loop.Current?.Getter, "read 'Current'"), (dispose, "call 'Dispose'") })
+            foreach(var (callee, operation) in calls.Calls())
             {
-                if(callee is null || silenced.Contains(collection) || (isTrusted && !ReferenceEquals(callee, getEnumerator)))
+                if(silenced.Contains(collection) || (isTrusted && !ReferenceEquals(callee, getEnumerator)))
                 {
                     continue;
                 }

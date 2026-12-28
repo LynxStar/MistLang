@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
@@ -51,10 +52,8 @@ internal static partial class ReadonlyLocalReceivers
             PropertySubpattern property => check(scrutinee, PatternCalls.GetterOf(property)),
             ListPattern list => PatternCalls.Of(list).Select(member => check(scrutinee, member)).FirstOrDefault(call => call.HasValue),
             FunctionReferenceExpression bound => check(bound.Receiver, bound.Method),
-            ForEachStatement { GetEnumerator: { } get } loop => check(loop.Collection, get)
-                ?? (get.Modifiers.IsRef ? check(loop.Collection, loop.MoveNext)
-                    ?? check(loop.Collection, loop.Current)
-                    ?? check(loop.Collection, ClrCallbacks.DisposeOf(loop)) : null),
+            ForEachStatement loop when new IterationCalls(loop) is { Open: { } get } calls => check(loop.Collection, get)
+                ?? (get.Modifiers.IsRef ? calls.OnEnumerator().Select(member => check(loop.Collection, member)).FirstOrDefault(call => call.HasValue) : null),
             _ => null,
         };
     }

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -70,8 +71,7 @@ internal sealed partial class HeldValues
             FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } method } group when method.DeclaringType is not null || method.DeclaringBlock is not null => [(group.Receiver, method)],
             PropertySubpattern subpattern when PatternCalls.GetterOf(subpattern) is { } read => [(ScrutineeOf(site), read)],
             ListPattern list => PatternCalls.Of(list).Select(member => (ScrutineeOf(site), (object?)member)),
-            IndexExpression index => new object?[] { index.FromEnd?.Count, index.Slice?.Count, index.Slice?.Indexer, index.Slice?.Method }
-                .OfType<object>().Select(member => ((Expression?)index.Receiver, (object?)member)),
+            IndexExpression index => new IndexCalls(index).Potential().Select(member => ((Expression?)index.Receiver, (object?)member)),
             CloneExpression { CopiesOwnedFields: false } clone when PurityJudge.CloneOf(clone.Type) is { IsDerivedClone: false } copy => [(clone.Source, copy)],
             ForEachStatement loop when loop.GetEnumerator is not null || ClrCallbacks.IsUnrecorded(loop) => [(loop.Collection, loop.GetEnumerator)],
             _ => [],

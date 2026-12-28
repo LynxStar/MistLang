@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -90,16 +91,15 @@ internal static class ValueWrites
         {
             InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ValueBody.IsMember(method) && names.IsReceiver(Operands.ReceiverOf(call)) => [ValueBody.Entered(method)],
             FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } method } reference when ValueBody.IsMember(method) && names.IsReceiver(reference.Receiver) => [ValueBody.Entered(method)],
-            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property } when names.IsReceiver(null) => Accessed(node, property, names),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access when names.IsReceiver(access.Receiver) => Accessed(node, property, names),
-            ExtensionPropertyAccessExpression { Property: { Modifiers.IsStatic: false } property } extension when names.IsReceiver(extension.Receiver) => Accessed(node, property, names),
+            Expression access when AccessorSlot.Of(access) is { Property: { Modifiers.IsStatic: false } property } slot && names.IsReceiver(slot.Receiver)
+                => Accessed(node, property, names),
             IndexExpression index when names.IsReceiver(index.Receiver) =>
             [
                 names.Reads(node) || index.Indexer?.Modifiers.IsRef == true ? ValueBody.Entered(index.Indexer) : null,
                 names.Writes(node) ? ValueBody.Entered(index.Indexer, setter: true) : null,
-                ValueBody.Entered(index.FromEnd?.Count), ValueBody.Entered(index.Slice?.Count), ValueBody.Entered(index.Slice?.Indexer), ValueBody.Entered(index.Slice?.Method),
+                .. new IndexCalls(index).Potential().Select(member => ValueBody.Entered(member)),
             ],
-            ForEachStatement loop when names.IsReceiver(loop.Collection) => [ValueBody.Entered(loop.GetEnumerator)],
+            ForEachStatement loop when names.IsReceiver(loop.Collection) => [ValueBody.Entered(new IterationCalls(loop).Open)],
             IsPatternExpression test when names.IsReceiver(test.Scrutinee) => Read(test.Pattern).Select(member => ValueBody.Entered(member)),
             SwitchExpression choice when names.IsReceiver(choice.Scrutinee) => choice.Arms.SelectMany(arm => Read(arm.Pattern)).Select(member => ValueBody.Entered(member)),
             _ => [],

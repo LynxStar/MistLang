@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
@@ -78,9 +79,7 @@ internal sealed partial class ContextCalls
             InvocationExpression call => call.ContextTypes.Count > 0,
             NewExpression allocation => allocation.ContextTypes.Count > 0,
             FunctionReferenceExpression reference => reference.ContextTypes.Count > 0,
-            ForEachStatement loop => loop.GetEnumerator is { ContextBindingsList.Count: > 0 }
-                || loop.MoveNext is { ContextBindingsList.Count: > 0 }
-                || ClrCallbacks.DisposeOf(loop) is { ContextBindingsList.Count: > 0 },
+            ForEachStatement loop => new IterationCalls(loop).Calls().Any(call => call.Callee is Method { ContextBindingsList.Count: > 0 }),
             ObjectInitializerAssignment { Add.ContextBindingsList.Count: > 0 } => true,
             ConcreteType type => Chains(type).Any(chain => chain.Keys.Count > 0),
             _ => false,

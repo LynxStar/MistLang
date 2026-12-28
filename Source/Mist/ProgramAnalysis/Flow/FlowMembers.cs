@@ -97,13 +97,9 @@ internal sealed partial class FlowContent
             return Indexed(index, value, saved);
         }
 
-        var (property, source) = target switch
-        {
-            MemberAccessExpression { Member: PropertyResult found, IsFailed: false } access => (found.Property, access.Receiver),
-            PropertyReferenceExpression bare => (bare.Property, bare.Through?.Receiver),
-            ExtensionPropertyAccessExpression extension => (extension.Property, extension.Receiver),
-            _ => (null, null),
-        };
+        var access = AccessorSlot.Of(target);
+        var property = target is MemberAccessExpression { IsFailed: true } ? null : access.Property;
+        var source = target is PropertyReferenceExpression bare ? bare.Through?.Receiver : access.Receiver;
         if(property is null || property.StorageSource is not null || property.ProjectedParameter is not null)
         {
             return [];
@@ -127,28 +123,22 @@ internal sealed partial class FlowContent
             : [new MemberRun(target, RunKind.Set, property, receiver, [SetterValue(property, value, target.Type, 0)]) { Closing = substitution.CloseArguments(closing, interner) }];
     }
 
-    private static Property? SliceCount(IndexExpression index)
-    {
-        return index.Index is RangeExpression { Start: var start, End: { } end }
-            && (start is null || start.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName)
-            && end.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName ? null : index.Slice?.Count;
-    }
-
     private IEnumerable<MemberRun> Indexed(IndexExpression index, Expression? value, bool saved)
     {
         var receiver = new RunReceiver(ReceiverKind.Explicit, index.Receiver);
-        var accessor = index.Indexer ?? index.FromEnd?.Indexer ?? index.Slice?.Indexer;
+        var calls = new IndexCalls(index);
+        var accessor = calls.Indexer;
         if(value is not null && accessor?.Modifiers.IsRef == true)
         {
             yield break;
         }
 
-        if(!saved && (index.FromEnd?.Count ?? SliceCount(index)) is { } count)
+        if(!saved && calls.RequiredCount is { } count)
         {
             yield return Getter(index, count, receiver);
         }
 
-        if(index.Slice?.Method is { } slice)
+        if(calls.Slice is { } slice)
         {
             yield return new MemberRun(index, RunKind.Call, slice, receiver, Generated(index, slice.ParametersList));
         }
@@ -176,7 +166,7 @@ internal sealed partial class FlowContent
         {
             yield return new MemberRun(entry, RunKind.Call, add, receiver, Bind(add.ParametersList, [entry.Value], entry.AddParameterTypes));
         }
-        else if(entry.Member is PropertyResult { Property: { Setter: not null } property })
+        else if(AccessorSlot.Initialized(entry) is { } property)
         {
             yield return new MemberRun(entry, RunKind.Set, property, receiver, [SetterValue(property, entry.Value, entry.TargetType ?? property.Type, 0)]);
         }
@@ -184,12 +174,12 @@ internal sealed partial class FlowContent
 
     private static IEnumerable<MemberRun> Enumeration(ForEachStatement loop)
     {
-        if(loop.GetEnumerator is { } get)
+        if(new IterationCalls(loop).Open is { } get)
         {
             yield return new MemberRun(loop, RunKind.Call, get, new(ReceiverKind.Explicit, loop.Collection), []);
         }
 
-        if(loop.MoveNext is { } move)
+        if(new IterationCalls(loop).Advance is { } move)
         {
             yield return new MemberRun(loop, RunKind.Advance, move, new(ReceiverKind.Enumerator, loop), []);
         }
@@ -197,7 +187,7 @@ internal sealed partial class FlowContent
 
     private IEnumerable<MemberRun> Current(ForEachStatement loop)
     {
-        if(loop.Current is { } current)
+        if(new IterationCalls(loop).Current is { } current)
         {
             yield return Getter(loop, current, new(ReceiverKind.Enumerator, loop)) with { Kind = RunKind.Current };
         }
@@ -210,11 +200,11 @@ internal sealed partial class FlowContent
 
     private static IEnumerable<MemberRun> Disposal(ForEachStatement loop)
     {
-        if(ClrCallbacks.DisposeOf(loop) is { } dispose)
+        if(new IterationCalls(loop).Dispose is { } dispose)
         {
             yield return new MemberRun(loop, RunKind.Dispose, dispose, new(ReceiverKind.Enumerator, loop), []);
         }
-        else if(loop.GetEnumerator is { } get && DropOf(get.ReturnType) is { } drop)
+        else if(new IterationCalls(loop).Open is { } get && DropOf(get.ReturnType) is { } drop)
         {
             yield return new MemberRun(loop, RunKind.Drop, drop, new(ReceiverKind.Enumerator, loop), []);
         }

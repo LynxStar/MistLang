@@ -1,3 +1,5 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -154,6 +156,7 @@ internal static class ObjectMembers
     public static bool Suspends(object member)
     {
         var entered = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var content = FlowContent.Open();
         var pending = new Stack<object>([member]);
         while(pending.TryPop(out var next))
         {
@@ -162,29 +165,21 @@ internal static class ObjectMembers
                 continue;
             }
 
-            if(next is Method { Modifiers.IsAsync: true })
+            if(next is RunKind.Wait or Method { Modifiers.IsAsync: true })
             {
                 return true;
             }
 
-            foreach(var node in Bodies(next).SelectMany(BodyWalker.DescendantsAndSelf))
+            foreach(var node in MemberWaits.Roots(next).SelectMany(BodyWalker.DescendantsAndSelf))
             {
-                switch(node)
+                if(node is AsyncBlockExpression or AsyncExpression)
                 {
-                    case AsyncBlockExpression or AsyncExpression:
-                        return true;
-                    case InvocationExpression { Method: { } called }:
-                        pending.Push(called.SourceDeclaration ?? called);
-                        break;
-                    case PropertyReferenceExpression { Property: var property }:
-                        Push(pending, property.Getter, property.Setter);
-                        break;
-                    case MemberAccessExpression { Member: PropertyResult { Property: var property } }:
-                        Push(pending, property.Getter, property.Setter);
-                        break;
-                    case IndexExpression { Indexer: { } indexer }:
-                        Push(pending, indexer.Getter, indexer.Setter);
-                        break;
+                    return true;
+                }
+
+                foreach(var callee in content.WaitEdges(node, conservative: true))
+                {
+                    pending.Push(callee);
                 }
             }
 
@@ -195,25 +190,5 @@ internal static class ObjectMembers
         }
 
         return false;
-    }
-
-    private static void Push(Stack<object> pending, params PropertyAccessor?[] accessors)
-    {
-        foreach(var accessor in accessors.OfType<PropertyAccessor>())
-        {
-            pending.Push(accessor);
-        }
-    }
-
-    private static IEnumerable<object> Bodies(object member)
-    {
-        return member switch
-        {
-            Constructor constructor => PurityInference.InstanceInitializers(constructor).Concat(constructor.ChainArgumentsList).Prepend<object?>(constructor.Body).OfType<object>(),
-            Method method => new object?[] { method.Body }.OfType<object>(),
-            ConcreteType type => PurityInference.InstanceInitializers(type),
-            PropertyAccessor accessor => new object?[] { accessor.Body, accessor.ExpressionBody }.OfType<object>(),
-            _ => [],
-        };
     }
 }

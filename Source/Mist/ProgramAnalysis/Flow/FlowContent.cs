@@ -222,11 +222,7 @@ internal sealed partial class FlowContent
                 }],
             ObjectInitializerAssignment entry when !entry.IsTargetFailed => Initializer(entry),
             DefaultExpression fallback => Default(fallback),
-            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } op } binary => [Operator(binary, op, [binary.Left, binary.Right], binary.ParameterTypes, binary.OperatorClosing)],
-            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } op } unary => [Operator(unary, op, [unary.Operand], unary.ParameterTypes, unary.OperatorClosing)],
-            CastExpression { Operator: { Modifiers.IsIntrinsic: false } op } cast => [Operator(cast, op, [cast.Operand], cast.ParameterType is { } slot ? [slot] : null, cast.OperatorClosing)
-                    with { Conditional = cast.IsConditional }],
-            ImplicitConversionExpression conversion => Conversion(conversion),
+            BinaryExpression or UnaryExpression or CastExpression or ImplicitConversionExpression when AppliedOperator.Dispatch(node) is { } applied => [Operation(applied)],
             AssignmentExpression assignment => Access(assignment.Target, assignment.Value, assignment.IsCoalescing),
             CompoundAssignmentExpression compound => Compound(compound),
             ReplaceExpression replace => ExchangeAccess(replace.Slot).Concat(ExchangeAccess(replace.Slot, replace.Value)),
@@ -353,17 +349,20 @@ internal sealed partial class FlowContent
 
     private IEnumerable<MemberRun> Conversion(ImplicitConversionExpression? conversion)
     {
-        return conversion is { Operator: { Modifiers.IsIntrinsic: false } op }
-            ? [Operator(conversion, op, [conversion.Operand], conversion.ParameterType is { } slot ? [slot] : null, conversion.OperatorClosing)]
-            : [];
+        return AppliedOperator.Dispatch(conversion) is { } applied ? [Operation(applied)] : [];
+    }
+
+    private MemberRun Operation(AppliedOperator applied)
+    {
+        return Operator(applied.Site, applied.Method, applied.Inputs, applied.Targets, applied.Closing)
+            with { Conditional = applied.Site is CastExpression { IsConditional: true } };
     }
 
     private IEnumerable<MemberRun> Compound(CompoundAssignmentExpression compound)
     {
-        if(compound.Operator is { Modifiers.IsIntrinsic: false } op)
+        if(AppliedOperator.Dispatch(compound) is { } applied)
         {
-            yield return Operator(compound, op, op.ParametersList.Count == 1 ? [compound.TargetRead] : [compound.TargetRead, compound.Value],
-                compound.ParameterTypes, compound.OperatorClosing);
+            yield return Operation(applied);
         }
 
         foreach(var run in Callbacks(compound).Concat(Access(compound.Target, compound, true)))

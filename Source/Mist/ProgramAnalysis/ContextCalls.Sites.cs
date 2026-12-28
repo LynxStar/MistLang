@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -82,11 +83,7 @@ internal sealed partial class ContextCalls
                     _ = written.Add(compound.Target);
                     _ = readBack.Add(compound.Target);
 
-                    if(compound.Operator is { } compoundOperator)
-                    {
-                        Record(compound.Node, compound, compoundOperator, ContextBinding.TypesOf(compoundOperator, type => compound.OperatorClosing.Apply(type, interner: null)), frame);
-                    }
-
+                    RecordOperator(compound, frame);
                     break;
 
                 case SwapExpression or ReplaceExpression:
@@ -116,12 +113,9 @@ internal sealed partial class ContextCalls
                     break;
 
                 case ForEachStatement loop:
-                    foreach(var called in new object?[] { loop.GetEnumerator, loop.MoveNext, loop.Current?.Getter, ClrCallbacks.DisposeOf(loop) })
+                    foreach(var (called, _) in new IterationCalls(loop).Calls())
                     {
-                        if(called is not null)
-                        {
-                            Record(loop.Collection.Node, loop.Collection, called, ContextBinding.TypesOf(called as Method), frame);
-                        }
+                        Record(loop.Collection.Node, loop.Collection, called, ContextBinding.TypesOf(called as Method), frame);
                     }
 
                     break;
@@ -130,66 +124,33 @@ internal sealed partial class ContextCalls
                     Record(element.Node, element.Value, add, ContextBinding.TypesOf(add), frame);
                     break;
 
-                case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property.Setter: { } setter } } element:
+                case ObjectInitializerAssignment { IsTargetFailed: false } element when AccessorSlot.Initialized(element)?.Setter is { } setter:
                     Record(element.Node, element.Value, setter, [], frame);
                     break;
 
-                case MemberAccessExpression { Member: PropertyResult { Property: var property } } access:
-                    Reach(access, property.Getter, property.Setter, DirectionOf(access, written, readBack), frame);
-                    break;
-
-                case PropertyReferenceExpression reference:
-                    Reach(reference, reference.Property.Getter, reference.Property.Setter, DirectionOf(reference, written, readBack), frame);
-                    break;
-
-                case ExtensionPropertyAccessExpression extension:
-                    Reach(extension, extension.Property.Getter, extension.Property.Setter, DirectionOf(extension, written, readBack), frame);
-                    break;
-
-                case IndexExpression index:
-                    if(index.Indexer is { } indexer)
+                case Expression access when access is IndexExpression || AccessorSlot.Of(access).Property is not null:
+                    foreach(var accessor in AccessorSlot.Of(access).Accessors(DirectionOf(access, written, readBack)))
                     {
-                        Reach(index, indexer.Getter, indexer.Setter, DirectionOf(index, written, readBack), frame);
+                        Record(access.Node, access, accessor, [], frame);
                     }
 
-                    if(index.FromEnd is { Count.Getter: { } count })
+                    if(access is IndexExpression index)
                     {
-                        Record(index.Node, index, count, [], frame);
+                        RecordReads(index.Node, index, new IndexCalls(index).Potential(), frame);
                     }
 
-                    RecordSlice(index.Node, index, index.Slice, frame);
                     break;
 
-                case PropertySubpattern { IsMemberFailed: false, Member: PropertyResult { Property.Getter: { } getter } } subpattern:
-                    Record(subpattern.Node, about: null, getter, [], frame);
+                case PropertySubpattern part when PatternCalls.GetterOf(part)?.Getter is { } getter:
+                    Record(part.Node, about: null, getter, [], frame);
                     break;
 
                 case ListPattern list:
-                    foreach(var read in new PropertyAccessor?[] { list.Reads?.Count.Getter, list.Reads?.Indexer.Getter })
-                    {
-                        if(read is not null)
-                        {
-                            Record(list.Node, about: null, read, [], frame);
-                        }
-                    }
-
-                    RecordSlice(list.Node, about: null, list.Slice, frame);
+                    RecordReads(list.Node, about: null, PatternCalls.Of(list), frame);
                     break;
 
-                case BinaryExpression { Operator: { } applied } binary:
-                    Record(binary.Node, binary, applied, ContextBinding.TypesOf(applied, type => binary.OperatorClosing.Apply(type, interner: null)), frame);
-                    break;
-
-                case UnaryExpression { Operator: { } applied } unary:
-                    Record(unary.Node, unary, applied, ContextBinding.TypesOf(applied, type => unary.OperatorClosing.Apply(type, interner: null)), frame);
-                    break;
-
-                case CastExpression { Operator: { } called } cast:
-                    Record(cast.Node, cast, called, ContextBinding.TypesOf(called), frame);
-                    break;
-
-                case ImplicitConversionExpression { Operator: { } called } conversion:
-                    Record(conversion.Node, conversion, called, ContextBinding.TypesOf(called), frame);
+                case BinaryExpression or UnaryExpression or CastExpression or ImplicitConversionExpression:
+                    RecordOperator((Expression)node, frame);
                     break;
             }
 
@@ -216,27 +177,24 @@ internal sealed partial class ContextCalls
         }
     }
 
-    private void RecordSlice(SyntaxNode node, Expression? about, CountedSlice? slice, Frame frame)
+    private void RecordOperator(Expression site, Frame frame)
     {
-        foreach(var called in new object?[] { slice?.Count.Getter, slice?.Indexer?.Getter, slice?.Method })
+        if(AppliedOperator.Of(site) is { } applied)
         {
-            if(called is not null)
-            {
-                Record(node, about, called, ContextBinding.TypesOf(called as Method), frame);
-            }
+            var keys = applied.Method is CastOperator ? ContextBinding.TypesOf(applied.Method)
+                : ContextBinding.TypesOf(applied.Method, type => applied.Closing.Apply(type, interner: null));
+            Record(site.Node, site, applied.Method, keys, frame);
         }
     }
 
-    private void Reach(Expression access, PropertyAccessor? getter, PropertyAccessor? setter, AccessDirection direction, Frame frame)
+    private void RecordReads(SyntaxNode node, Expression? about, IEnumerable<object> members, Frame frame)
     {
-        if(getter is not null && direction.HasFlag(AccessDirection.Read))
+        foreach(var member in members)
         {
-            Record(access.Node, access, getter, [], frame);
-        }
-
-        if(setter is not null && direction.HasFlag(AccessDirection.Write))
-        {
-            Record(access.Node, access, setter, [], frame);
+            if(((object?)AccessorSlot.Read(member) ?? member as Method) is { } called)
+            {
+                Record(node, about, called, ContextBinding.TypesOf(called as Method), frame);
+            }
         }
     }
 

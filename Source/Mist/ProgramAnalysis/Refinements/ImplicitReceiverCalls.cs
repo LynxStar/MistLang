@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
@@ -16,7 +17,7 @@ internal static class ImplicitReceiverCalls
         {
             IsPatternExpression test => Matched(test.Pattern, test.Scrutinee),
             SwitchExpression choice => choice.Arms.SelectMany(arm => Matched(arm.Pattern, choice.Scrutinee)),
-            ForEachStatement { GetEnumerator: { } begins } loop => [(loop.Collection, begins)],
+            ForEachStatement loop when new IterationCalls(loop).Open is { } begins => [(loop.Collection, begins)],
             _ => CountedIndex(node) is { } index ? Counted(index) : [],
         };
     }
@@ -35,8 +36,7 @@ internal static class ImplicitReceiverCalls
 
     private static IEnumerable<(Expression Receiver, object Member)> Counted(IndexExpression index)
     {
-        return new object?[] { index.FromEnd?.Count, index.Slice?.Count, index.Slice?.Indexer, index.Slice?.Method }
-            .OfType<object>().Select(member => (index.Receiver, member));
+        return new IndexCalls(index).Potential().Select(member => (index.Receiver, member));
     }
 
     private static IEnumerable<(Expression Receiver, object Member)> Matched(Pattern pattern, Expression scrutinee)

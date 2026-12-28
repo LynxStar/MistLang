@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -8,12 +9,12 @@ internal static class LoopEnumerators
 {
     public static IEnumerable<Method> CallsReachingPastTheEnumerator(ForEachStatement loop)
     {
-        if(loop.GetEnumerator is { } getEnumerator)
+        if(new IterationCalls(loop).Open is { } getEnumerator)
         {
             yield return getEnumerator;
         }
 
-        foreach(var method in new[] { loop.MoveNext, ClrCallbacks.DisposeOf(loop) })
+        foreach(var method in new[] { new IterationCalls(loop).Advance, new IterationCalls(loop).Dispose })
         {
             if(method is not null && !WritesOnlyTheLoopsEnumerator(loop, method.Modifiers))
             {
@@ -24,7 +25,7 @@ internal static class LoopEnumerators
 
     public static Property? CurrentReachingPastTheEnumerator(ForEachStatement loop)
     {
-        return loop.Current is { } current && !WritesOnlyTheLoopsEnumerator(loop, ReadonlyInference.Declared(current.Getter, current.Modifiers))
+        return new IterationCalls(loop).Current is { } current && !WritesOnlyTheLoopsEnumerator(loop, ReadonlyInference.Declared(current.Getter, current.Modifiers))
             ? current
             : null;
     }
@@ -32,7 +33,7 @@ internal static class LoopEnumerators
     private static bool WritesOnlyTheLoopsEnumerator(ForEachStatement loop, MemberModifiers called)
     {
         return called is { WritesOnlyItsInstance: true } or { IsIntrinsic: true, IsLocal: true }
-            && loop.GetEnumerator is { Modifiers.IsRef: false, ReturnType: var enumerator }
+            && new IterationCalls(loop).Open is { Modifiers.IsRef: false, ReturnType: var enumerator }
             && PurityJudge.DefinitionOf(enumerator) is StructType;
     }
 }

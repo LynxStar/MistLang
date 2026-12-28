@@ -73,7 +73,7 @@ internal sealed partial class ScopeReleases
         }
 
         var tested = LentValues.HeldScrutinees(graphs, nodes).Where(scrutinee => !lent.Contains(scrutinee));
-        foreach(var match in Plan.MatchedReleases(choices, tested, scoped).SelectMany(release => release.Alternatives))
+        foreach(var match in Plan.MatchedReleases(choices, tested, scoped).Alternatives)
         {
             yield return match;
         }

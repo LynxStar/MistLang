@@ -11,7 +11,7 @@ internal sealed record PatternHandoff(MovingPatternSite Site, object Holder, boo
 
 internal sealed record RelevantPatternLifetime(MovingPatternSite Site) : PatternLifetime(Site);
 
-internal sealed record PatternRelease(object Holder, IEnumerable<ExitValue> Alternatives);
+internal sealed record PatternReleases(ILookup<object, PatternHandoff> ByHolder, IEnumerable<ExitValue> Alternatives);
 
 internal sealed partial class LifetimePlan
 {
@@ -74,25 +74,23 @@ internal sealed partial class LifetimePlan
 
     public IEnumerable<RelevantPatternLifetime> ReleasedCallResults => bound.Values.SelectMany(sites => sites).OfType<RelevantPatternLifetime>();
 
-    public IEnumerable<PatternRelease> MatchedReleases(IReadOnlyList<SwitchExpression> choices, IEnumerable<Expression> tested, IReadOnlySet<object> scope)
+    public PatternReleases MatchedReleases(IReadOnlyList<SwitchExpression> choices, IEnumerable<Expression> tested, IReadOnlySet<object> scope)
     {
-        var moves = Handoffs.Where(move => scope.Contains(move.Site.Test)).ToLookup(move => move.Holder, ReferenceEqualityComparer.Instance);
-        var unmatched = choices.Where(choice => HoldsScrutinee(choice) && !moves.Contains(choice.Scrutinee)).Select(choice => choice.Scrutinee);
-        foreach(var temporary in choices.SelectMany(HeldLeaves).Concat(unmatched).Concat(tested))
-        {
-            yield return new(temporary, [ExitValue.Temporary("matched temporary", temporary)]);
-        }
+        var moves = Handoffs.Where(move => scope.Contains(move.Site.Test)).ToList();
+        var byHolder = moves.ToLookup(move => move.Holder, ReferenceEqualityComparer.Instance);
+        var unmatched = choices.Where(choice => HoldsScrutinee(choice) && !byHolder.Contains(choice.Scrutinee)).Select(choice => choice.Scrutinee);
+        var temporaries = choices.SelectMany(HeldLeaves).Concat(unmatched).Concat(tested);
+        return new(byHolder, temporaries.Select(value => ExitValue.Temporary("matched temporary", value))
+            .Concat(moves.SelectMany(Alternatives)).Concat(ReleasedResults(scope)));
+    }
 
-        foreach(var group in moves)
-        {
-            yield return new(group.Key, group.SelectMany(Alternatives));
-        }
-
+    private IEnumerable<ExitValue> ReleasedResults(IReadOnlySet<object> scope)
+    {
         foreach(var site in ReleasedCallResults.Select(lifetime => lifetime.Site))
         {
             if(scope.Contains(site.Test) && ReleaseOf(site.Binding) != LifetimeRelease.None)
             {
-                yield return new(site.Binding, [new(site.Binding, site.Binding.Name, site.Binding.Type, site.Pattern.Node, Awaitable: true)]);
+                yield return new(site.Binding, site.Binding.Name, site.Binding.Type, site.Pattern.Node, Awaitable: true);
             }
         }
     }

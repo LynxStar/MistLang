@@ -82,8 +82,8 @@ public sealed class PatternHandoffScopeTests
         var scope = BodyWalker.ScopeNodes(body).ToHashSet(ReferenceEqualityComparer.Instance);
 
         Assert.True(plan.HoldsScrutinee(choice));
-        var release = Assert.Single(plan.MatchedReleases([choice], [], scope));
-        Assert.Same(scrutinee, release.Holder);
+        var release = plan.MatchedReleases([choice], [], scope);
+        Assert.Same(scrutinee, Assert.Single(release.ByHolder).Key);
         Assert.Equal([first, second, last], release.Alternatives.Select(path => path.Holder).OfType<LocalVariable>());
         foreach(var arm in choice.Arms)
         {
@@ -92,6 +92,24 @@ public sealed class PatternHandoffScopeTests
             Assert.True(handoff.Temporary);
             Assert.Equal(arm.Guard is not null, handoff.Site.ResumesOnFailure);
             Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(handoff.Site.Binding));
+        }
+    }
+
+    [Fact]
+    public void NestedSwitchReleasesFollowHandoffsAcrossRepeatedHolders()
+    {
+        var result = HandBuiltModel.Literal(f.Int32, 1);
+        var inner = new SwitchExpression(HandBuiltModel.Node(), f.Call(f.Make), [arm("inner", result)], f.Int32);
+        var outer = new SwitchExpression(HandBuiltModel.Node(), f.Call(f.Make), [arm("first", inner, f.Condition()), arm("last", result)], f.Int32);
+        var body = HandBuiltModel.Block(Return(outer));
+
+        var exits = LocalLifetimes.ReleaseEffects(new FlowGraphs(), body, member: null);
+
+        Assert.Equal(["first", "matched temporary", "inner", "matched temporary", "last", "matched temporary"], exits.Select(exit => exit.Name));
+
+        SwitchArm arm(string name, Expression value, Expression? guard = null)
+        {
+            return new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, f.Local(name)), guard, value);
         }
     }
 

@@ -58,9 +58,9 @@ public sealed class ReadonlyHeldScrutineeExitTests
         var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
         var scope = BodyWalker.ScopeNodes(body).ToHashSet(ReferenceEqualityComparer.Instance);
 
-        var release = Assert.Single(plan.MatchedReleases([choice], [], scope));
+        var release = plan.MatchedReleases([choice], [], scope);
 
-        Assert.Same(choice.Scrutinee, release.Holder);
+        Assert.Same(choice.Scrutinee, Assert.Single(release.ByHolder).Key);
         Assert.Collection(release.Alternatives,
             bound => Assert.Same(choice.Arms[0].Pattern.Binding, bound.Holder),
             unbound => Assert.Same(choice.Scrutinee, unbound.Holder));

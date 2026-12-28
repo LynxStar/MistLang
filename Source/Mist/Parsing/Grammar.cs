@@ -13,9 +13,12 @@ internal static class Grammar
     }
 
     public static (T? Root, int End, int Farthest) ReadAt<T>(
-        TokenStream stream, int start, Func<TokenStream, DiagnosticBag, T?> rule)
+        TokenStream stream, int start, Func<TokenStream, DiagnosticBag, T?> rule, int? limit = null)
         where T : SyntaxNode
     {
-        return Read(new TokenStream(stream.Source, stream.DefaultChannelTokens[start..]), rule);
+        var tokens = stream.DefaultChannelTokens;
+        var trial = new TokenStream(stream.Source, tokens[start..(limit ?? tokens.Length)]);
+        var (root, end, farthest) = Read(trial, rule);
+        return (root, start + end, start + farthest);
     }
 }

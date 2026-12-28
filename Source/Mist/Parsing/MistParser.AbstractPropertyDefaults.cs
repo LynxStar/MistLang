@@ -1,266 +1,217 @@
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
-using Mist.Lexing.Contracts;
+using Mist.Generated;
+
+using Token = Storm.Runtime.Token;
+using TokenStream = Storm.Runtime.TokenStream;
 
 namespace Mist.Parsing;
 
 public sealed partial class MistParser
 {
-    /// <summary>
-    /// Checks direct members only (Requirement 13.3); a nested abstract type is scanned from its own
-    /// <c>abstract</c> keyword.
-    /// </summary>
-    private static void DetectPropertyDefaultInAbstract(TokenStream tokens, DiagnosticBag diagnostics)
+    private static void DetectPropertyDefaultInAbstract(
+        Storm.Runtime.SyntaxNode? root, TokenStream stream, SourceText source, DiagnosticBag diagnostics)
     {
-        var defaultTokens = tokens.DefaultChannelTokens;
-        var abstractKind = (int)Generated.TokenKind.ABSTRACT;
-        var leftBraceKind = (int)Generated.TokenKind.LEFT_BRACE;
-        var semicolonKind = (int)Generated.TokenKind.SEMICOLON;
-        var eofKind = (int)Generated.TokenKind.EndOfFile;
-
-        for(var i = 0; i < defaultTokens.Length; i++)
+        var tokens = stream.DefaultChannelTokens;
+        Dictionary<int, MemberDeclarationNode>? members = null;
+        for(var i = 0; i < tokens.Length; i++)
         {
-            if(defaultTokens[i].Kind != abstractKind)
+            if(tokens[i].Kind != (int)TokenKind.ABSTRACT)
             {
                 continue;
             }
 
-            // Type parameters, a base list and where clauses use no braces, so the first `{` is the body.
             var open = i + 1;
-            while(open < defaultTokens.Length
-                && defaultTokens[open].Kind != leftBraceKind
-                && defaultTokens[open].Kind != semicolonKind
-                && defaultTokens[open].Kind != eofKind)
+            while(open < tokens.Length && (TokenKind)tokens[open].Kind is not
+                (TokenKind.LEFT_BRACE or TokenKind.SEMICOLON or TokenKind.EndOfFile))
             {
                 open++;
             }
 
-            if(open >= defaultTokens.Length || defaultTokens[open].Kind != leftBraceKind)
+            if(open >= tokens.Length || tokens[open].Kind != (int)TokenKind.LEFT_BRACE)
             {
                 continue;
             }
 
-            ScanAbstractBodyForPropertyDefaults(defaultTokens, open, tokens.Source, diagnostics);
+            members ??= AbstractMembers(root).ToDictionary(member => member.Span.Start);
+            foreach(var marker in PropertyDefaults(stream, open + 1, members))
+            {
+                diagnostics.ReportTyped(ParserDiagnostics.AbstractPropertyDefault, TokenLocation(source, marker, point: false));
+            }
         }
     }
 
-    private static void ScanAbstractBodyForPropertyDefaults(
-        ImmutableArray<Storm.Runtime.Token> tokens,
-        int bodyOpenIndex,
-        SourceText source,
-        DiagnosticBag diagnostics)
+    private static IEnumerable<MemberDeclarationNode> AbstractMembers(Storm.Runtime.SyntaxNode? node)
     {
-        var leftBraceKind = (int)Generated.TokenKind.LEFT_BRACE;
-        var rightBraceKind = (int)Generated.TokenKind.RIGHT_BRACE;
-        var leftParenKind = (int)Generated.TokenKind.LEFT_PARENTHESIS;
-        var semicolonKind = (int)Generated.TokenKind.SEMICOLON;
-        var suchThatKind = (int)Generated.TokenKind.SUCH_THAT;
-        var operatorKind = (int)Generated.TokenKind.OPERATOR;
-        var thisKind = (int)Generated.TokenKind.THIS;
-
-        var depth = 0;
-
-        // A method or nested type opens a member-level brace that is not an accessor block.
-        var memberIsMethodOrType = false;
-        var memberHasAttributeArguments = false;
-
-        for(var i = bodyOpenIndex; i < tokens.Length; i++)
+        if(node is null)
         {
-            var kind = tokens[i].Kind;
+            yield break;
+        }
 
-            if(kind == leftBraceKind)
+        if(node is TypeBodyDeclarationNode { Keyword: AbstractKeywordTypeKeywordNode } type)
+        {
+            foreach(var member in type.Members)
             {
-                if(depth == 1 && !memberIsMethodOrType
-                    && AccessorBlockHasBody(tokens, i))
-                {
-                    AddPropertyDefaultDiagnostic(tokens[i], source, diagnostics);
-                }
+                yield return member;
+            }
+        }
 
-                depth++;
-                continue;
+        if(node is IHasBodyNode or ExpressionNode or StatementNode)
+        {
+            yield break;
+        }
+
+        foreach(var child in node.Children())
+        {
+            foreach(var member in AbstractMembers(child))
+            {
+                yield return member;
+            }
+        }
+    }
+
+    private static IEnumerable<Token> PropertyDefaults(
+        TokenStream stream, int start, Dictionary<int, MemberDeclarationNode> members)
+    {
+        var tokens = stream.DefaultChannelTokens;
+        while(start < tokens.Length && (TokenKind)tokens[start].Kind is not (TokenKind.RIGHT_BRACE or TokenKind.EndOfFile))
+        {
+            if(!members.TryGetValue(tokens[start].Span.Start, out var member))
+            {
+                member = Grammar.ReadAt(stream, start, Generated.MistParser.ParseMemberDeclaration).Root;
             }
 
-            if(kind == rightBraceKind)
+            switch(member?.Children().FirstOrDefault())
             {
-                depth--;
+                case BlockPropertyPropertyDeclarationNode property:
+                    if(property.Accessors.Any(HasBody))
+                    {
+                        yield return property.LEFT_BRACE;
+                    }
+
+                    start = tokens.IndexOf(property.RIGHT_BRACE, start) + 1;
+                    continue;
+
+                case ExpressionBodiedPropertyPropertyDeclarationNode property:
+                    yield return property.SUCH_THAT;
+                    start = tokens.IndexOf(property.SUCH_THAT, start) + 1;
+                    break;
+
+                case IHasBodyNode or TypeBodyDeclarationNode or EnumDeclarationNode:
+                    do
+                    {
+                        start++;
+                    }
+                    while(start < tokens.Length && tokens[start].Span.Start < member!.Span.End);
+
+                    continue;
+            }
+
+            var recovery = RecoverMember(stream, start);
+            foreach(var marker in recovery.Markers)
+            {
+                yield return marker;
+            }
+
+            start = recovery.End;
+        }
+    }
+
+    private static bool HasBody(AccessorDeclarationNode accessor)
+    {
+        return accessor.Children().Any(child => child is BlockNode or ExpressionNode);
+    }
+
+    // When a declaration backtracks, keep its markers and resume at the next direct member, even beyond the unit's failure.
+    private static (int End, List<Token> Markers) RecoverMember(TokenStream stream, int start)
+    {
+        var tokens = stream.DefaultChannelTokens;
+        var markers = new List<Token>();
+        var hasAttributeArguments = false;
+        var skipBody = false;
+        var bodyOpen = start;
+        var depth = 0;
+        for(var i = start; i < tokens.Length; i++)
+        {
+            var kind = (TokenKind)tokens[i].Kind;
+            if(kind == TokenKind.RIGHT_BRACE)
+            {
                 if(depth == 0)
                 {
-                    return;
+                    return (i, markers);
                 }
 
-                if(depth == 1)
+                if(--depth == 0)
                 {
-                    memberIsMethodOrType = false;
-                    memberHasAttributeArguments = false;
+                    return (i + 1, markers);
                 }
 
                 continue;
             }
 
-            if(depth != 1)
+            if(depth == 1 && !skipBody && kind is TokenKind.LEFT_BRACE or TokenKind.SUCH_THAT)
+            {
+                markers.Add(tokens[bodyOpen]);
+                skipBody = true;
+            }
+
+            if(kind == TokenKind.LEFT_BRACE)
+            {
+                if(depth++ == 0)
+                {
+                    bodyOpen = i;
+                }
+
+                continue;
+            }
+
+            if(depth != 0)
             {
                 continue;
             }
 
-            if(OpensAttributeList(tokens, i))
+            if(kind == TokenKind.SEMICOLON)
             {
-                var close = FindAttributeListEnd(tokens, i);
-                for(; i < close; i++)
+                return (i + 1, markers);
+            }
+
+            if(kind == TokenKind.LEFT_BRACKET && (i == start || tokens[i - 1].Kind == (int)TokenKind.RIGHT_BRACKET))
+            {
+                var attribute = Grammar.ReadAt(stream, i, Generated.MistParser.ParseAttributeList);
+                if(attribute.Root is not null)
                 {
-                    memberHasAttributeArguments |= tokens[i].Kind == leftParenKind;
+                    for(; i < attribute.End; i++)
+                    {
+                        hasAttributeArguments |= tokens[i].Kind == (int)TokenKind.LEFT_PARENTHESIS;
+                    }
+
+                    i--;
+                    continue;
                 }
             }
-            else if(kind == thisKind && memberHasAttributeArguments)
-            {
-                // Requirement 13.3 names properties only, so an indexer whose attribute takes arguments may have a body.
-                memberIsMethodOrType = true;
-            }
-            else if(kind == leftParenKind && !OpensParameterList(tokens, i))
-            {
-                // Outside operators, only a member name or its type parameters precede a parameter list, so this `(` opens a type such as `(int, int)`.
-                i = SkipParenthesizedType(tokens, i);
-            }
-            else if(kind == leftParenKind || kind == operatorKind || IsTypeDeclarationKeyword(kind))
-            {
-                memberIsMethodOrType = true;
-            }
-            else if(kind == suchThatKind && !memberIsMethodOrType)
-            {
-                AddPropertyDefaultDiagnostic(tokens[i], source, diagnostics);
-            }
-            else if(kind == semicolonKind)
-            {
-                memberIsMethodOrType = false;
-                memberHasAttributeArguments = false;
-            }
-        }
-    }
 
-    private static bool OpensAttributeList(
-        ImmutableArray<Storm.Runtime.Token> tokens,
-        int index)
-    {
-        return tokens[index].Kind == (int)Generated.TokenKind.LEFT_BRACKET
-            && tokens[index - 1].Kind is ((int)Generated.TokenKind.LEFT_BRACE)
-                or ((int)Generated.TokenKind.RIGHT_BRACE)
-                or ((int)Generated.TokenKind.SEMICOLON)
-                or ((int)Generated.TokenKind.RIGHT_BRACKET);
-    }
-
-    private static int FindAttributeListEnd(
-        ImmutableArray<Storm.Runtime.Token> tokens,
-        int openIndex)
-    {
-        var bracketDepth = 0;
-        for(var i = openIndex; i < tokens.Length; i++)
-        {
-            if(tokens[i].Kind == (int)Generated.TokenKind.LEFT_BRACKET)
+            if(kind == TokenKind.LEFT_PARENTHESIS && (TokenKind)tokens[i - 1].Kind is not (TokenKind.IDENTIFIER or TokenKind.GREATER_THAN))
             {
-                bracketDepth++;
+                var type = Grammar.ReadAt(stream, i, Generated.MistParser.ParseTypeReference);
+                if(type.Root is not null)
+                {
+                    i = type.End - 1;
+                    continue;
+                }
             }
-            else if(tokens[i].Kind == (int)Generated.TokenKind.RIGHT_BRACKET && --bracketDepth == 0)
+
+            if(kind is TokenKind.LEFT_PARENTHESIS or TokenKind.OPERATOR or TokenKind.ENUM
+                || (kind == TokenKind.THIS && hasAttributeArguments)
+                || Grammar.ReadAt(stream, i, Generated.MistParser.ParseTypeKeyword, i + 1).Root is not null)
             {
-                return i;
+                skipBody = true;
+            }
+            else if(kind == TokenKind.SUCH_THAT && !skipBody)
+            {
+                markers.Add(tokens[i]);
             }
         }
 
-        return openIndex;
-    }
-
-    private static bool OpensParameterList(
-        ImmutableArray<Storm.Runtime.Token> tokens,
-        int parenIndex)
-    {
-        var previous = tokens[parenIndex - 1].Kind;
-        return previous is ((int)Generated.TokenKind.IDENTIFIER)
-            or ((int)Generated.TokenKind.GREATER_THAN);
-    }
-
-    private static int SkipParenthesizedType(
-        ImmutableArray<Storm.Runtime.Token> tokens,
-        int parenIndex)
-    {
-        var parenDepth = 0;
-        for(var i = parenIndex; i < tokens.Length; i++)
-        {
-            var kind = tokens[i].Kind;
-
-            if(kind == (int)Generated.TokenKind.LEFT_PARENTHESIS)
-            {
-                parenDepth++;
-            }
-            else if(kind == (int)Generated.TokenKind.RIGHT_PARENTHESIS)
-            {
-                parenDepth--;
-                if(parenDepth == 0)
-                {
-                    return i;
-                }
-            }
-            else if(kind is ((int)Generated.TokenKind.LEFT_BRACE)
-                or ((int)Generated.TokenKind.RIGHT_BRACE)
-                or ((int)Generated.TokenKind.SEMICOLON))
-            {
-                return i - 1;
-            }
-        }
-
-        return tokens.Length - 1;
-    }
-
-    private static bool AccessorBlockHasBody(
-        ImmutableArray<Storm.Runtime.Token> tokens,
-        int braceIndex)
-    {
-        var leftBraceKind = (int)Generated.TokenKind.LEFT_BRACE;
-        var rightBraceKind = (int)Generated.TokenKind.RIGHT_BRACE;
-        var suchThatKind = (int)Generated.TokenKind.SUCH_THAT;
-
-        var depth = 0;
-        for(var i = braceIndex; i < tokens.Length; i++)
-        {
-            var kind = tokens[i].Kind;
-
-            if(kind == leftBraceKind)
-            {
-                if(depth == 1)
-                {
-                    return true;
-                }
-
-                depth++;
-            }
-            else if(kind == rightBraceKind)
-            {
-                depth--;
-                if(depth == 0)
-                {
-                    return false;
-                }
-            }
-            else if(kind == suchThatKind && depth == 1)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsTypeDeclarationKeyword(int kind)
-    {
-        return kind is ((int)Generated.TokenKind.CLASS)
-        or ((int)Generated.TokenKind.STRUCT)
-        or ((int)Generated.TokenKind.ABSTRACT)
-        or ((int)Generated.TokenKind.ENUM);
-    }
-
-    private static void AddPropertyDefaultDiagnostic(
-        Storm.Runtime.Token token,
-        SourceText source,
-        DiagnosticBag diagnostics)
-    {
-        diagnostics.ReportTyped(ParserDiagnostics.AbstractPropertyDefault, TokenLocation(source, token, point: false));
+        return (tokens.Length, markers);
     }
 }

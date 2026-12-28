@@ -221,6 +221,26 @@ public sealed class ParserTokenScanTests
         Assert.DoesNotContain(findings, finding => finding.Descriptor == ParserDiagnostics.StackallocSize);
     }
 
+    [Fact]
+    public void BrokenTuplePropertyDoesNotHideTheNextPropertyDefault()
+    {
+        var (source, offsets, findings) = Scan(
+            (TokenKind.ABSTRACT, "abstract"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LEFT_BRACE, "{"),
+            (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.INT, "int"), (TokenKind.COMMA, ","),
+            (TokenKind.INT, "int"), (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.IDENTIFIER, "Pair"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.GET, "get"), (TokenKind.SUCH_THAT, "=>"),
+            (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "P"), (TokenKind.SUCH_THAT, "=>"),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"));
+
+        var markers = findings.Where(finding => finding.Descriptor == ParserDiagnostics.AbstractPropertyDefault)
+            .Select(finding => Assert.IsType<SourceRange>(finding.Location)).ToArray();
+        Assert.All(markers, marker => Assert.Same(source, marker.File.Text));
+        Assert.Equal([(offsets[9], 1), (offsets[16], 2)], markers.Select(marker => (marker.Offset, marker.Length)));
+        var incomplete = Assert.Single(findings, finding => finding.Descriptor == ParserDiagnostics.ParseIncomplete);
+        Assert.Equal(offsets[12], Assert.IsType<SourcePoint>(incomplete.Location).Offset);
+    }
+
     private static (SourceText Source, int[] Offsets, IReadOnlyList<Diagnostic> Findings) Scan(
         params (TokenKind Kind, string Text)[] tokens)
     {

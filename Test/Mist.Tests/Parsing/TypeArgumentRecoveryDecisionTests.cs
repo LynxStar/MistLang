@@ -9,10 +9,11 @@ using SourceText = Mist.Common.Source.SourceText;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class TypeArgumentRecoveryDecisionTests
 {
     [Theory]
+    [InlineData("var r = new Lib . Data . Ring < n + 1 > ( ) ; var cost += 1 ;", "+", "n + 1")]
     [InlineData("var r = new Ring < n + 1 > ( ) ; var cost += 1 ;", "+", "n + 1")]
     [InlineData("var r = new Ring < n + 1 > ( ) ; var cost += 1 ;", "+=", null)]
     [InlineData("if ( new Ring < n + 1 > ( ) . Ok ) { var cost += 1 ; }", "+", "n + 1")]

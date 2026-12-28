@@ -44,7 +44,7 @@ public sealed partial class MistParser : IParser
 
         DetectRemovedTraitKeyword(tokens, diagnostics);
 
-        DetectPropertyDefaultInAbstract(tokens, diagnostics);
+        DetectPropertyDefaultInAbstract(parse.Root, stormTokenStream, tokens.Source, diagnostics);
 
         if(parse.Root is { } root)
         {
@@ -148,8 +148,7 @@ public sealed partial class MistParser : IParser
                 continue;
             }
 
-            var (type, length, _) = Grammar.ReadAt(stream, i + 1, Generated.MistParser.ParseElementTypeRef);
-            var end = i + 1 + length;
+            var (type, end, _) = Grammar.ReadAt(stream, i + 1, Generated.MistParser.ParseElementTypeRef);
             if(type is null or Generated.ResultlessFuncElementTypeRefElementTypeRefNode
                 { ResultlessFunctionType: Generated.BareKeywordFunctionTypeResultlessFunctionTypeNode }
                 || (type is Generated.NamedElementTypeRefElementTypeRefNode && end < tokens.Length && tokens[end].Kind == (int)TokenKind.LESS_THAN))

@@ -1,7 +1,7 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -14,17 +14,13 @@ internal static class RangeKnowledge
             return Offset(state, converted, fromEnd: false, lifted);
         }
 
-        return value switch
+        return value.Sequence switch
         {
-            NewExpression { Constructor: { Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Index" }, Arguments: [var magnitude, LiteralExpression { Value: bool fromEnd }] }
-                => Offset(state, magnitude, fromEnd, lifted),
-            InvocationExpression { Method: { Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Index", Name: "FromStart" or "FromEnd" } factory, Arguments: [var magnitude] }
-                => Offset(state, magnitude, factory.Name == "FromEnd", lifted),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Index", Name: "Start" or "End" } edge } }
-                => Default(edge.Name == "End"),
-            MemberAccessExpression { Receiver: var range, Member: PropertyResult { Property: { Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Range", Name: "Start" or "End" } edge } }
-                when FactFlow.Range(state, range, lifted) is { } known => edge.Name == "Start" ? known.Start : known.End,
-            UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operator: null or { Modifiers.IsIntrinsic: true }, Operand: var magnitude }
+            SequenceOperation.Offset(null, var fromEnd) => Default(fromEnd),
+            SequenceOperation.Offset({ } magnitude, var fromEnd) => Offset(state, magnitude, fromEnd, lifted),
+            SequenceOperation.Endpoint(var range, var isEnd) when FactFlow.Range(state, range, lifted) is { } known
+                => isEnd ? known.End : known.Start,
+            _ when value is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operator: null or { Modifiers.IsIntrinsic: true }, Operand: var magnitude }
                 => Offset(state, magnitude, fromEnd: true, lifted),
             _ => Offset(state, value, fromEnd: false, lifted),
         };
@@ -32,19 +28,7 @@ internal static class RangeKnowledge
 
     public static StoredRange? Range(FactState state, Expression value, LiftedReturns? lifted = null)
     {
-        return value switch
-        {
-            RangeExpression range => Endpoints(state, range.Start, range.End, lifted),
-            NewExpression { Constructor: { Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Range" }, Arguments: [var start, var end] }
-                => Endpoints(state, start, end, lifted),
-            InvocationExpression { Method: { Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Range", Name: "StartAt" }, Arguments: [var start] }
-                => Endpoints(state, start, null, lifted),
-            InvocationExpression { Method: { Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Range", Name: "EndAt" }, Arguments: [var end] }
-                => Endpoints(state, null, end, lifted),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Range", Name: "All" } } }
-                => Endpoints(state, null, null, lifted),
-            _ => null,
-        };
+        return value.Sequence is SequenceOperation.Bounds(var start, var end) ? Endpoints(state, start, end, lifted) : null;
     }
 
     private static StoredRange? Endpoints(FactState state, Expression? start, Expression? end, LiftedReturns? lifted)

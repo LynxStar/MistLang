@@ -34,7 +34,7 @@ public sealed class SequenceLengthFormDecisionTests
             }),
         };
 
-        Assert.Equal(preserved ? SequenceLengthOperation.Preserved : SequenceLengthOperation.None, SequenceLengths.Of(call).Operation);
+        Assert.Equal(preserved, SequenceLengths.Of(call) is not null);
         Assert.Equal(preserved ? Admitted.Exactly(4) : null, Lengths.Of(call, Tracked));
     }
 
@@ -47,7 +47,7 @@ public sealed class SequenceLengthFormDecisionTests
         var enumerable = new ImplicitConversionExpression(HandBuiltModel.Node(), list, HandBuiltModel.Class("IEnumerable"), []);
         var call = Projected("ToArray", h.Sequence("Array"), isStatic: true, receiver: null, enumerable);
 
-        Assert.Same(values, SequenceLengths.Of(call).Source);
+        Assert.Same(values, SequenceLengths.Of(call)?.Source);
         Assert.Equal(Admitted.Exactly(3), Lengths.Of(call, Tracked));
     }
 
@@ -61,7 +61,7 @@ public sealed class SequenceLengthFormDecisionTests
         var five = FiveElements(h);
         var call = Projected("Copy", h.Sequence("Array"), isStatic, receiver: isStatic ? null : values, five);
 
-        Assert.Same(isStatic ? five : values, SequenceLengths.Of(call).Source);
+        Assert.Same(isStatic ? five : null, SequenceLengths.Of(call)?.Source);
         Assert.Equal(isStatic ? Admitted.Exactly(5) : null, Lengths.Of(call, Tracked));
     }
 
@@ -80,7 +80,7 @@ public sealed class SequenceLengthFormDecisionTests
         };
         var creation = SpanOver(h, HandBuiltRefinements.Local(type, "values"));
 
-        Assert.Equal(copies, SequenceLengths.CopiesArray(creation));
+        Assert.Equal(copies, SequenceLengths.CopiedArray(creation) is not null);
         Assert.Equal(copies ? Admitted.Exactly(3) : null, Lengths.Of(creation, Tracked));
     }
 

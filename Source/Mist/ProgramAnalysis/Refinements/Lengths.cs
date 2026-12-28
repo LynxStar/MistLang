@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Refinements;
@@ -56,7 +55,7 @@ internal static class Lengths
             ArrayLiteralExpression literal => Admitted.Exactly(literal.Elements.Count),
             LiteralExpression { Value: string body } => LiteralValue.Decoded(body) is { } text ? Admitted.Exactly(text.Length) : null,
             _ when SourcePlace.Of(expression) is { Local: not null } or { Field: not null } => tracked(expression) ?? Typed(expression.Type),
-            NewExpression { Arguments: [var source] } creation when SequenceLengths.CopiesArray(creation) => Of(source, tracked, ranges),
+            NewExpression creation when SequenceLengths.CopiedArray(creation) is { } source => Of(source, tracked, ranges),
             InvocationExpression invocation => OfCall(invocation, tracked, ranges),
             IndexExpression slice when IsRangeSlice(slice) && (ranges?.Invoke(slice.Index) ?? (slice.Index is RangeExpression direct ? StoredRange.Of(direct) : null)) is { } range => OfSlice(range, Of(slice.Receiver, tracked, ranges)),
             _ => Typed(expression.Type),
@@ -65,14 +64,14 @@ internal static class Lengths
 
     private static Admitted? OfCall(InvocationExpression invocation, Func<Expression, Admitted?> tracked, Func<Expression, StoredRange?>? ranges)
     {
-        var (operation, source, arguments) = SequenceLengths.Of(invocation);
-        return (operation, arguments) switch
+        var length = SequenceLengths.Of(invocation) switch
         {
-            (SequenceLengthOperation.Preserved, []) => Of(source, tracked, ranges) ?? Typed(invocation.Type),
-            (SequenceLengthOperation.Slice, [_, var count]) => Constant(count) ?? Typed(invocation.Type),
-            (SequenceLengthOperation.Slice, [var start]) => Shorten(Of(source, tracked, ranges), Constant(start)) ?? Typed(invocation.Type),
-            _ => Typed(invocation.Type),
+            { Count: { } count } => Constant(count),
+            { Start: { } start, Source: var source } => Shorten(Of(source, tracked, ranges), Constant(start)),
+            { Source: var source } => Of(source, tracked, ranges),
+            _ => null,
         };
+        return length ?? Typed(invocation.Type);
     }
 
     public static Admitted? OfSlice(RangeExpression range, Admitted? source)

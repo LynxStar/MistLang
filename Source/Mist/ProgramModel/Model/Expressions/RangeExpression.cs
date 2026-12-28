@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -15,6 +16,8 @@ internal sealed class RangeExpression(
     Expression? end,
     IMistType type) : Expression(node)
 {
+    public override SequenceOperation.Bounds Sequence { get; } = new(start, end);
+
     public Expression? Start { get; } = start;
 
     public Expression? End { get; } = end;

@@ -16,6 +16,8 @@ internal sealed class InvocationExpression(
     IReadOnlyList<IMistType>? parameterTypes,
     CallForm? form = null) : Expression(node)
 {
+    public override SequenceOperation? Sequence { get; } = SequenceOperation.Call(method, receiver, arguments, type);
+
     public CallForm? Form { get; } = form;
 
     /// <summary>

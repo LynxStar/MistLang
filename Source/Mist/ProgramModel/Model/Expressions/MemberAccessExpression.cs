@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
@@ -17,6 +18,8 @@ internal sealed class MemberAccessExpression(
     LookupResult? member = null,
     bool isFailed = false) : Expression(node)
 {
+    public override SequenceOperation? Sequence { get; } = SequenceOperation.Read(member, receiver);
+
     public Expression Receiver { get; } = receiver;
 
     /// <summary>

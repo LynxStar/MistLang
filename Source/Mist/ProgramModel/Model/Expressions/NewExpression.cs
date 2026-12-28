@@ -15,6 +15,8 @@ internal sealed class NewExpression(
     IReadOnlyList<IMistType>? parameterTypes,
     CallForm? form = null) : Expression(node)
 {
+    public override SequenceOperation? Sequence { get; } = SequenceOperation.Creation(constructor, arguments, type);
+
     public CallForm? Form { get; } = form;
 
     public IReadOnlyList<Expression> Arguments { get; } = arguments;

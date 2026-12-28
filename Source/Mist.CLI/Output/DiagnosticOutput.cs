@@ -10,7 +10,7 @@ public sealed class DiagnosticOutput(
     TextWriter error,
     DiagnosticFormat format = DiagnosticFormat.Text,
     DiagnosticSeverity minimum = DiagnosticSeverity.Info,
-    string command = "build",
+    string command = CliCommands.DefaultWord,
     string project = "",
     Action<byte[]>? documentFile = null)
 {
@@ -76,7 +76,7 @@ public sealed class DiagnosticOutput(
 
         if(!fileFailed && (format == DiagnosticFormat.Json || documentFile is not null))
         {
-            var document = new DiagnosticDocument("mist 0.318.0", command, project,
+            var document = new DiagnosticDocument(CliCommands.VersionText, command, project,
                 outcome ?? (succeeded && !HasErrors ? "succeeded" : "failed"), [.. diagnostics], native.IsDefault ? [] : native, minimum);
             var bytes = DiagnosticJsonWriter.Serialize(document);
             if(documentFile is not null)

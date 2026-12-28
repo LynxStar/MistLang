@@ -7,22 +7,26 @@ namespace Mist.CLI.Tests.Args;
 /// the test command's description is criterion 6 of
 /// <c>specs/attributes-and-test-command/requirements.md</c>, Requirement 5.
 /// </summary>
-[Trait("Tier", "1")]
 public sealed class CliHelpTests
 {
     private static readonly string[] BookCommands = ["build", "run", "test", "restore", "inspect", "steering", "version"];
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ListsExactlyTheBookCommands()
     {
         Assert.Equal(BookCommands.Order(), Commands().Keys.Order());
     }
 
     [Fact]
-    public void EveryListedCommandIsOneTheParserSelects()
+    [Trait("Tier", "2")]
+    public void BothPassesRecognizeEveryListedCommand()
     {
         foreach(var name in Commands().Keys)
         {
+            var controls = DiagnosticControlParser.Parse(["--warnings-as-errors", name], _ => null);
+            Assert.Equal([name], controls.Remaining.ToArray());
+
             var result = CliArgumentParser.Parse([name]);
 
             Assert.Empty(result.Errors);
@@ -31,12 +35,14 @@ public sealed class CliHelpTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TheTestCommandHasItsSpecifiedDescription()
     {
         Assert.Equal("Compile and run tests", Commands()["test"]);
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("--backend")]
     [InlineData("--output")]
     [InlineData("--bin")]

@@ -28,25 +28,22 @@ internal partial class Program
 
     private static int Dispatch(CliArguments cliArgs, DiagnosticOutput output)
     {
-        switch(cliArgs.Command)
+        if(cliArgs.Command == CliCommand.None)
         {
-            case CliCommand.None:
-                CliHelp.Write(Console.Out);
-                return 0;
-            case CliCommand.Version:
-                Console.WriteLine("mist 0.318.0");
-                return 0;
-            case CliCommand.Build: return RunBuildPipeline(cliArgs, output);
-            case CliCommand.Run: return RunRunCommand(cliArgs, output);
-            case CliCommand.Test: return RunTestCommand(cliArgs, output);
-            case CliCommand.Steering: return RunSteeringCommand(cliArgs, output);
-            case CliCommand.Inspect: return RunInspectCommand(cliArgs, output);
-            case CliCommand.Restore: return RunRestoreCommand(cliArgs, output);
-            default: return 1;
+            CliHelp.Write(Console.Out);
+            return 0;
         }
+
+        return CliCommands.Find(cliArgs.Command)?.Execute(cliArgs, output) ?? 1;
     }
 
-    private static int RunBuildPipeline(CliArguments cliArgs, DiagnosticOutput output)
+    internal static int RunVersionCommand()
+    {
+        Console.WriteLine(CliCommands.VersionText);
+        return 0;
+    }
+
+    internal static int RunBuildPipeline(CliArguments cliArgs, DiagnosticOutput output)
     {
         ICompilationProgressReporter reporter = cliArgs.Quiet
             ? NullProgressReporter.Instance
@@ -259,7 +256,7 @@ internal partial class Program
         return driver.Compile(options);
     }
 
-    private static int RunRunCommand(CliArguments cliArgs, DiagnosticOutput output)
+    internal static int RunRunCommand(CliArguments cliArgs, DiagnosticOutput output)
     {
         var diagnostics = new DiagnosticBag(output.Operation);
         var configuration = ProjectFileParser.ParseRoot(Path.GetFullPath(cliArgs.ProjectFolder), diagnostics);
@@ -295,7 +292,7 @@ internal partial class Program
         return RunArtifact(result.PrimaryOutputArtifactPath!, output);
     }
 
-    private static int RunSteeringCommand(CliArguments cliArgs, DiagnosticOutput output)
+    internal static int RunSteeringCommand(CliArguments cliArgs, DiagnosticOutput output)
     {
         var projectFolder = Path.GetFullPath(cliArgs.ProjectFolder);
         var result = SteeringInstaller.Install(projectFolder);
@@ -343,7 +340,7 @@ internal partial class Program
         return 0;
     }
 
-    private static int RunInspectCommand(CliArguments cliArgs, DiagnosticOutput output)
+    internal static int RunInspectCommand(CliArguments cliArgs, DiagnosticOutput output)
     {
         if(cliArgs.InspectTypeName is null)
         {
@@ -418,7 +415,7 @@ internal partial class Program
         return result;
     }
 
-    private static int RunRestoreCommand(CliArguments cliArgs, DiagnosticOutput output)
+    internal static int RunRestoreCommand(CliArguments cliArgs, DiagnosticOutput output)
     {
         var projectFolder = Path.GetFullPath(cliArgs.ProjectFolder);
         var projectFilePath = Path.Combine(projectFolder, "mist.toml");

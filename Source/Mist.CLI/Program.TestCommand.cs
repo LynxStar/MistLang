@@ -8,7 +8,7 @@ using Mist.Driver.Contracts;
 
 internal partial class Program
 {
-    private static int RunTestCommand(CliArguments cliArgs, DiagnosticOutput output)
+    internal static int RunTestCommand(CliArguments cliArgs, DiagnosticOutput output)
     {
         var parseDiagnostics = new DiagnosticBag(output.Operation);
         var configuration = ProjectFileParser.ParseRoot(Path.GetFullPath(cliArgs.ProjectFolder), parseDiagnostics);

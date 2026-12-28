@@ -17,7 +17,7 @@ public static class CliArgumentParser
     {
         var controls = DiagnosticControlParser.Parse(args);
         var result = ParseCore([.. controls.Remaining], isBareInvocation: args.Length == 0);
-        var command = result.Arguments?.Command ?? CliCommand.Build;
+        var command = result.Arguments?.Command ?? CliCommands.Default.Command;
         var mode = result.Arguments?.Mode ?? CompilerMode.Compile;
         var error = DiagnosticControlParser.ValidateCommand(controls, command, mode);
         return result with
@@ -146,81 +146,36 @@ public static class CliArgumentParser
             errors.Add(new CliParseError(CommandDiagnostics.ConflictingVerbosity, []));
         }
 
-        var command = CliCommand.None;
+        CliCommandDefinition? definition = null;
         string? inspectTypeName = null;
 
-        if(positionalArgs.Count > 0 && positionalArgs[0] == "build")
+        if(positionalArgs.Count > 0)
         {
-            command = CliCommand.Build;
-            positionalArgs.RemoveAt(0);
-        }
-        else if(positionalArgs.Count > 0 && positionalArgs[0] == "run")
-        {
-            command = CliCommand.Run;
-            positionalArgs.RemoveAt(0);
-        }
-        else if(positionalArgs.Count > 0 && positionalArgs[0] == "steering")
-        {
-            command = CliCommand.Steering;
-            positionalArgs.RemoveAt(0);
-        }
-        else if(positionalArgs.Count > 0 && positionalArgs[0] == "inspect")
-        {
-            command = CliCommand.Inspect;
-            positionalArgs.RemoveAt(0);
-
-            if(positionalArgs.Count > 0)
+            definition = CliCommands.Find(positionalArgs[0]);
+            if(definition is null)
             {
-                inspectTypeName = positionalArgs[0];
+                definition = CliCommands.Default;
+            }
+            else
+            {
                 positionalArgs.RemoveAt(0);
+                if(definition.Positionals == CliPositionals.TypeNameThenProject && positionalArgs.Count > 0)
+                {
+                    inspectTypeName = positionalArgs[0];
+                    positionalArgs.RemoveAt(0);
+                }
             }
         }
-        else if(positionalArgs.Count > 0 && positionalArgs[0] == "test")
+
+        if(definition is { AllowsLex: false } && mode == CompilerMode.Lex)
         {
-            command = CliCommand.Test;
-            positionalArgs.RemoveAt(0);
-        }
-        else if(positionalArgs.Count > 0 && positionalArgs[0] == "restore")
-        {
-            command = CliCommand.Restore;
-            positionalArgs.RemoveAt(0);
-        }
-        else if(positionalArgs.Count > 0 && positionalArgs[0] == "version")
-        {
-            command = CliCommand.Version;
-            positionalArgs.RemoveAt(0);
+            errors.Add(new CliParseError(CommandDiagnostics.LexCommandIncompatible, [new EnumValue(definition.Word)]));
         }
 
-        if(command == CliCommand.Run && mode == CompilerMode.Lex)
+        var command = definition?.Command ?? CliCommand.None;
+        if(definition is null or { Positionals: CliPositionals.Ignored })
         {
-            errors.Add(new CliParseError(CommandDiagnostics.LexCommandIncompatible, [new EnumValue("run")]));
-        }
-
-        if(command == CliCommand.Test && mode == CompilerMode.Lex)
-        {
-            errors.Add(new CliParseError(CommandDiagnostics.LexCommandIncompatible, [new EnumValue("test")]));
-        }
-
-        if(command == CliCommand.None && positionalArgs.Count > 0)
-        {
-            command = CliCommand.Build;
-        }
-
-        if(command == CliCommand.Version)
-        {
-            if(errors.Count > 0)
-            {
-                return new CliParseResult(null, errors);
-            }
-
-            return new CliParseResult(
-                new CliArguments("", Command: command),
-                errors);
-        }
-
-        if(command == CliCommand.None)
-        {
-            if(errors.Count == 0 && !isBareInvocation)
+            if(definition is null && errors.Count == 0 && !isBareInvocation)
             {
                 errors.Add(new CliParseError(CommandDiagnostics.CommandOrProjectRequired, []));
             }

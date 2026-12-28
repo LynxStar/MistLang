@@ -232,6 +232,8 @@ public class Program
         Amount sum = left + right;
         Console.WriteLine($"  sum.Value = {sum.Value}");
 
+        BaseCopies.Run();
+
         Console.WriteLine("Done!");
     }
 

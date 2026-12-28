@@ -11,6 +11,7 @@ using Mist.Tests.Generators;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class MultiNamespaceParsingPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

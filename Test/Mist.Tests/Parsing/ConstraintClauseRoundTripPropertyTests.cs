@@ -28,6 +28,7 @@ public sealed class ConstraintClauseRoundTripScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class ConstraintClauseRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

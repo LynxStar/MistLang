@@ -27,6 +27,7 @@ public sealed class UnionParseScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class UnionParserPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

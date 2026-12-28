@@ -19,6 +19,7 @@ public class EnumKeywordTests
             .ToList();
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Enum_LexesAsKeywordToken()
     {
@@ -29,6 +30,7 @@ public class EnumKeywordTests
         Assert.Equal("enum", tokens[0].Lexeme);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Enum_IsNotLexedAsIdentifier()
     {
@@ -38,6 +40,7 @@ public class EnumKeywordTests
         Assert.NotEqual((int)TokenKind.IDENTIFIER, tokens[0].Kind);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Enum_InDeclarationContext_LexesAsKeyword()
     {
@@ -48,6 +51,7 @@ public class EnumKeywordTests
         Assert.Equal("enum", tokens[0].Lexeme);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void EnumPrefix_LexesAsIdentifier()
     {
@@ -58,6 +62,7 @@ public class EnumKeywordTests
         Assert.Equal("enumeration", tokens[0].Lexeme);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void EnumSuffix_LexesAsIdentifier()
     {
@@ -68,6 +73,7 @@ public class EnumKeywordTests
         Assert.Equal("myEnum", tokens[0].Lexeme);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void Enum_AsVariableName_ProducesSyntaxError()
     {
@@ -94,6 +100,7 @@ class Foo {
             "either report an error, return null root, or produce an empty compilation unit");
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Enum_AsVariableName_LexesAsKeywordNotIdentifier()
     {

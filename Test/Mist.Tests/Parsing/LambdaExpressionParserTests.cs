@@ -9,6 +9,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class LambdaExpressionParserTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

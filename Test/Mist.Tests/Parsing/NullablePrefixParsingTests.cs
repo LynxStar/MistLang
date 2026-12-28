@@ -9,6 +9,7 @@ namespace Mist.Tests.Parsing;
 /// Rules beginning with a nullable prefix (ZeroOrMore, Optional) need a non-empty FIRST set,
 /// or a ZeroOrMore loop over them matches nothing and yields an empty list.
 /// </summary>
+[Trait("Tier", "4")]
 public class NullablePrefixParsingTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

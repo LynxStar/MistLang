@@ -4,6 +4,7 @@ using Mist.Lexing.Contracts;
 
 namespace Mist.Tests.Lexing;
 
+[Trait("Tier", "2")]
 public class AccessibilityKeywordTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

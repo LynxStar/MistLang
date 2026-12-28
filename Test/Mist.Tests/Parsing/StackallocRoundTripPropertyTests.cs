@@ -14,6 +14,7 @@ using Storm.Runtime;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class StackallocRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

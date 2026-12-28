@@ -6,6 +6,7 @@ namespace Mist.Tests.Parsing;
 
 public sealed class FunctionTypeSuffixParseTests
 {
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("class Probe { private func<int, int>[] held; }")]
     [InlineData("class Probe { public func<int, int>[] Held { get; set; } }")]
@@ -27,6 +28,7 @@ public sealed class FunctionTypeSuffixParseTests
         Assert.Null(funcRef.Optional);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("class Probe { private func<int, int>? held; }")]
     [InlineData("class Probe { public func<int, int>? Held { get; set; } }")]
@@ -44,6 +46,7 @@ public sealed class FunctionTypeSuffixParseTests
         _ = Assert.NotNull(funcRef.Optional);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ASizedRankAfterAFunctionTypeKeepsItsLength()
     {
@@ -53,6 +56,7 @@ public sealed class FunctionTypeSuffixParseTests
         Assert.Equal("2", Assert.IsType<SizedArrayRankArrayRankSuffixNode>(funcRef.ArrayRank).Size.Lexeme);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AnArrayOfFunctionsIsItselfOptionalWhenBothSuffixesAreWritten()
     {
@@ -63,6 +67,7 @@ public sealed class FunctionTypeSuffixParseTests
         _ = Assert.NotNull(funcRef.Optional);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AFunctionTypeWithNoSuffixTakesNeitherFromWhatFollowsIt()
     {
@@ -73,6 +78,7 @@ public sealed class FunctionTypeSuffixParseTests
         Assert.Null(funcRef.Optional);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void TheParenthesizedSpellingStillCarriesTheRankOnTheParentheses()
     {
@@ -153,6 +159,7 @@ public sealed class FunctionTypeSuffixParseTests
         _ = Assert.NotNull(secondRef.Optional);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("class Probe { void Run(func<int, int>[] steps) { } }")]
     [InlineData("class Probe { void Run(func<int, int>[2] steps) { } }")]

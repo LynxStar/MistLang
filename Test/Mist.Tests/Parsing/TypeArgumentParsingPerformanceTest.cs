@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public sealed class TypeArgumentParsingPerformanceTest
 {
     private readonly ITestOutputHelper output;

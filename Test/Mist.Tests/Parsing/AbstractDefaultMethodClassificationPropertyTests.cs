@@ -31,6 +31,7 @@ public sealed class AbstractMethodClassificationScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class AbstractDefaultMethodClassificationPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

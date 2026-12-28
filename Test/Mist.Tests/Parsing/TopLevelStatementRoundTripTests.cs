@@ -12,6 +12,7 @@ namespace Mist.Tests.Parsing;
 /// equality of printed outputs is a strong proxy for structural equivalence.
 /// **Validates: Requirements 8.1, 8.2**
 /// </summary>
+[Trait("Tier", "4")]
 public class TopLevelStatementRoundTripTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

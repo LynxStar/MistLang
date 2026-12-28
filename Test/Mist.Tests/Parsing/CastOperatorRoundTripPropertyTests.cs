@@ -21,6 +21,7 @@ public class CastOperatorRoundTripPropertyTests
         return MistCastOperatorGenerator.GenCastOperatorProgram().ToArbitrary();
     }
 
+    [Trait("Tier", "4")]
     [Property(
         MaxTest = 100,
         Arbitrary = new[] { typeof(CastOperatorRoundTripPropertyTests) })]
@@ -68,6 +69,7 @@ public class CastOperatorRoundTripPropertyTests
             .Label($"Round-trip mismatch.\nPrinted1:\n{printed1}\nPrinted2:\n{printed2Full}");
     }
 
+    [Trait("Tier", "2")]
     [Property(
         MaxTest = 100,
         Arbitrary = new[] { typeof(CastOperatorRoundTripPropertyTests) })]

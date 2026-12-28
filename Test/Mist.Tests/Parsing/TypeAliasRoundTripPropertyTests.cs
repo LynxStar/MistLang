@@ -29,6 +29,7 @@ public sealed class TypeAliasRoundTripScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class TypeAliasRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

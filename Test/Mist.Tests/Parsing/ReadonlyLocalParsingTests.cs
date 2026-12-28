@@ -6,6 +6,7 @@ using Mist.Parsing.Contracts;
 namespace Mist.Tests.Parsing;
 
 /// Requirements: 1.1–1.7, 7.1–7.3
+[Trait("Tier", "4")]
 public class ReadonlyLocalParsingTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

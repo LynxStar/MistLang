@@ -13,6 +13,7 @@ using Mist.Parsing.Contracts;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class TupleRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

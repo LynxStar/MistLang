@@ -29,6 +29,7 @@ public sealed class UnionPrettyPrintScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class UnionPrettyPrinterPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

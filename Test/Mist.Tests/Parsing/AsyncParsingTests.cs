@@ -9,6 +9,7 @@ using Mist.Parsing.Contracts;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class AsyncParsingTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

@@ -10,6 +10,7 @@ using Mist.Parsing.Contracts;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class BinaryChainPrettyPrinterRoundTripTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

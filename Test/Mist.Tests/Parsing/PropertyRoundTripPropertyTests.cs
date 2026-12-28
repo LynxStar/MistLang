@@ -21,6 +21,7 @@ public class PropertyRoundTripPropertyTests
         return MistPropertyGenerator.GenPropertyProgram().ToArbitrary();
     }
 
+    [Trait("Tier", "4")]
     [Property(
         MaxTest = 100,
         Arbitrary = new[] { typeof(PropertyRoundTripPropertyTests) })]
@@ -68,6 +69,7 @@ public class PropertyRoundTripPropertyTests
             .Label($"Mismatch.\nPrinted1:\n{printed1}\nPrinted2:\n{printed2Full}");
     }
 
+    [Trait("Tier", "2")]
     [Property(
         MaxTest = 100,
         Arbitrary = new[] { typeof(PropertyRoundTripPropertyTests) })]

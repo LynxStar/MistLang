@@ -28,6 +28,7 @@ public sealed class ArrayLiteralTrailingCommaScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class ArrayLiteralTrailingCommaPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

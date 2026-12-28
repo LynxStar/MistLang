@@ -28,6 +28,7 @@ public sealed class ArrayLiteralElementCountScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class ArrayLiteralElementCountPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

@@ -28,6 +28,7 @@ public sealed class AnonymousTypeRoundTripScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class AnonymousTypeExpressionRoundTripPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

@@ -28,6 +28,7 @@ public sealed class TargetTypedNewRoundTripScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class TargetTypedNewRoundTripPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

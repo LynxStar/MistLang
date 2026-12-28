@@ -13,6 +13,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class GenericRoundTripPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

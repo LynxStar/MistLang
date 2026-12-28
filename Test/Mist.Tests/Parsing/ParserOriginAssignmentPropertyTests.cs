@@ -11,6 +11,7 @@ using Storm.Runtime;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class ParserOriginAssignmentPropertyTests
 {
     private static readonly MistLexer Lexer = new();

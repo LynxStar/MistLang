@@ -29,6 +29,7 @@ public sealed class RefinementTypeRoundTripScenario
     }
 }
 
+[Trait("Tier", "4")]
 public class RefinementTypeRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

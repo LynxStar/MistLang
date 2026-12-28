@@ -17,6 +17,7 @@ namespace Mist.Tests.Parsing;
 /// <c>when</c> guard is bounded to <c>VoidCoalescing</c>, so the guard never reaches the lambda
 /// alternative and the arm's arrow (<c>SUCH_THAT</c>) is always left for <c>SwitchArm</c>.
 /// </summary>
+[Trait("Tier", "4")]
 public class SwitchGuardLambdaPrecedencePropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

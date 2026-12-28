@@ -8,6 +8,7 @@ using Mist.Parsing.Contracts;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class VariadicsGrammarParsingTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

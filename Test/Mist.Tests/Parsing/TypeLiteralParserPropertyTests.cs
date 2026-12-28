@@ -10,6 +10,7 @@ using Mist.Generated;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class TypeLiteralParserPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

@@ -7,6 +7,7 @@ using MistParser = Mist.Parsing.MistParser;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public sealed class StampableSyntaxTests
 {
     [Theory]

@@ -11,6 +11,7 @@ using Mist.Parsing;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "4")]
 public class InheritanceRoundTripPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

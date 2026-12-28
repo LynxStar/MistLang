@@ -8,6 +8,7 @@ namespace Mist.Tests.Parsing;
 /// <summary>
 /// Requirements: 1.9, 1.10, 9.2
 /// </summary>
+[Trait("Tier", "4")]
 public class ConstraintClauseParsingTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

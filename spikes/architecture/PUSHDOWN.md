@@ -61,6 +61,28 @@ decision really is made only inside a walk over a whole program), do not force i
 that class's cases as they are, and say so in the report with what you found. That is a
 design finding, not a failure.
 
+## The sweep, before you hand to review
+
+The reviews of the first two tasks found decisions the new tests no longer protected, and
+for one task found two more on the second pass. Each was found by changing one condition in
+the compiler and seeing the old tests fail while every new test passed. A reviewer can only
+sample, and sampling did not converge. So the implementer checks every decision once:
+
+1. List the conditions your classes' old cases exercise: each `if`, each `switch` arm and
+   each comparison that picks a diagnostic or an answer, in the functions the audit entries
+   name and in what those call inside the same rule or binder step.
+2. For each one, in a scratch copy of the repository (never the worktree you commit from),
+   change that one condition: negate it, or make the arm unreachable. Build. Run your
+   classes as they were at the parent commit, then run your new tests.
+3. A change the old classes catch and the new tests do not is a lost decision. Add or fix
+   the row that should have caught it, and run that change again.
+4. Put the sweep in your report as a table: the condition by file and line, what you
+   changed, whether the old tests caught it, whether the new tests catch it. List a
+   condition neither catches as well; it is not yours to fix.
+
+Restore the scratch copy from a saved copy of the file, never with `git checkout`. Script
+the loop; it is one build and two short test runs per condition.
+
 ## Limits
 
 - Change tests and test helpers only. No file under `Source/` changes, unless your brief
@@ -88,9 +110,10 @@ Try to show that something was lost, and pass the change only if you cannot.
 - Pick old cases at random from every class, at least one in five, and follow each through
   the replacement table to the row that now proves it. Check the row asserts the same
   outcome, not a weaker one.
-- For each class, break the decision once in a scratch copy of the production code (flip
-  the condition the tests exist for), run the new tests and confirm they fail. Restore from
-  your copy, never with `git checkout`. Say which decision you broke and which tests failed.
+- Check the implementer's sweep table: is any condition the old cases exercised missing
+  from it? Then repeat at least one row in five yourself, in a scratch copy of the
+  production code, and add three conditions of your own choosing. Restore from your copy,
+  never with `git checkout`. Say which conditions you changed and which tests failed.
 - Run the full test suite, the build and the format check on the checkpoint yourself.
 - The workflow's handoff shows you the implementer's report first. That cannot be helped;
   say so, and do your own tracing from the old test files at the parent commit.

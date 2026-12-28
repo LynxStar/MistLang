@@ -49,7 +49,8 @@ internal static partial class UsesTable
     // the task's to hold as well (ownership-v3 design, "What the store rows and the merged table asked").
     private static ImmutableArray<Call> Lifting(AsyncExpression node, BodyView view)
     {
-        var hold = HoldOf(node.Operand, view);
+        var path = Produced(node.Operand, view)!;
+        var hold = HoldOf(node.Operand, path);
         var atOnce = ReferenceEquals(hold, node.Operand);
         var inside = Graphed(node.Operand, intoLifts: true).ToHashSet(ReferenceEqualityComparer.Instance);
         var held = new List<Use>();
@@ -83,7 +84,7 @@ internal static partial class UsesTable
 
         if(hold is null && held.Count > 0)
         {
-            refused.Add(EscapingTask(node, Lending.By(held[0]), EscapingThrough(node, view)));
+            refused.Add(EscapingTask(node, Lending.By(held[0]), EscapingThrough(path)));
         }
 
         ImmutableArray<Use> granted = node.IsLift ? [.. held.GroupBy(use => use.Place).Select(asked => asked.MaxBy(use => use.Action))] : [.. held];
@@ -98,7 +99,8 @@ internal static partial class UsesTable
     private static ImmutableArray<Call> Spawning(AsyncBlockExpression node, BodyView view)
     {
         var signature = view.Signatures.Of(node);
-        var hold = HoldOf(node, view);
+        var path = Produced(node, view)!;
+        var hold = HoldOf(node, path);
         var until = ReferenceEquals(hold, node) ? null : hold;
         var uses = new List<Use>();
         var refused = new List<RowRefusal>();
@@ -121,7 +123,7 @@ internal static partial class UsesTable
 
         if(hold is null && uses.Count > 0)
         {
-            refused.Add(EscapingTask(node, Lending.By(uses[0]), EscapingThrough(node, view)));
+            refused.Add(EscapingTask(node, Lending.By(uses[0]), EscapingThrough(path)));
         }
 
         ImmutableArray<Place> made = view.IsOwnedValue(node.Type) ? [new Place(node)] : [];

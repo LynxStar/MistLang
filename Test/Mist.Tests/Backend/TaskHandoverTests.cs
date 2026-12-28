@@ -2,10 +2,12 @@ using System.Collections;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -67,6 +69,49 @@ public sealed class TaskHandoverTests
     public void ACalleeRecordsEachHandoverItsCallerCannotAssume(string use, string expected)
     {
         Assert.Equal(expected, string.Join(", ", TaskHandovers.RecordedIn(new FlowGraphs(), Callee(use)).Select(place => place.Value)));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASelectedArgumentRecordsTheParameterReadThatReachesTheStoringCallee()
+    {
+        var read = Ref(pending);
+        var converted = new ImplicitConversionExpression(HandBuiltModel.Node(), read, f.Task, []);
+        var match = new CatchAllPattern(HandBuiltModel.Node(), f.Boolean, null);
+        var arm = new SwitchArm(HandBuiltModel.Node(), match, null, converted);
+        var selection = new SwitchExpression(HandBuiltModel.Node(), f.Condition(), [arm], f.Task);
+        var pass = Run(f.Call(f.Storing(), selection));
+        var method = f.Function("Maybe", HandBuiltModel.Block(f.If(HandBuiltModel.Block(pass))), pending);
+
+        var place = Assert.Single(TaskHandovers.RecordedIn(new FlowGraphs(), method));
+        Assert.Same(read, place.Key);
+        Assert.Equal(Handover.Stored, place.Value);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AReturnedAggregateHandsOnItsTaskPayloadAtTheParameterRead()
+    {
+        var read = Ref(pending);
+        var result = new ResultConstructionExpression(HandBuiltModel.Node(), read, results.Result(f.Task, results.Text), ResultCase.Success);
+        var array = new ArrayLiteralExpression(HandBuiltModel.Node(), result.Type, [result], new ConstructedType(results.Built.Type("Array<,>"), [result.Type]));
+        var method = f.Function("Maybe", HandBuiltModel.Block(f.If(HandBuiltModel.Block(Return(array)))), pending);
+
+        var place = Assert.Single(TaskHandovers.RecordedIn(new FlowGraphs(), method));
+        Assert.Same(read, place.Key);
+        Assert.Equal(Handover.Returned, place.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWriteThroughAReferenceHandsOnTheTaskWhileAnOrdinaryLocalKeepsIt(bool byRef)
+    {
+        var target = new LocalVariable("target", f.Task) { IsRef = byRef };
+        var method = f.Function("Set", HandBuiltModel.Block(Run(Assign(target, Ref(pending)))), pending);
+
+        Assert.Equal(byRef, PassedTasks.MayHandOn(new FlowGraphs(), f.Call(method, Ref(held)), 0));
     }
 
     [Theory]

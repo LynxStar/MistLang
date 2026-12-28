@@ -18,42 +18,18 @@ internal static partial class UsesTable
         return new RowRefusal(RowReason.PendingTaskEscapes, at, lender, Escape: new TaskEscape(action, task));
     }
 
-    private static string EscapingThrough(Expression source, BodyView view)
+    private static string EscapingThrough(TaskUse task)
     {
-        object value = source;
-
-        for(var taker = view.Taker(value); ; taker = view.Taker(value))
+        return task.Escaping switch
         {
-            switch(taker)
-            {
-                case AsyncExpression or ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null }
-                    or AsExpression or CoalesceExpression:
-                case SwitchExpression when value is SwitchArm:
-                case SwitchArm arm when ReferenceEquals(arm.Result, value):
-                    value = taker;
-                    break;
-                case FunctionReferenceExpression or MethodGroupExpression:
-                    return "capture";
-                case ReturnStatement:
-                case null when view.Returns is not null:
-                    return "return";
-                case null when view.Body is not null && !ReferenceEquals(view.Body, value):
-                    return "pass";
-                case LocalDeclarationStatement { Local.IsRef: true }:
-                    return "alias";
-                case Expression parent when SourceWrite.IsTarget(parent, value):
-                    return SourceWrite.Update(parent) is null ? "exchange" : "assign";
-                case InvocationExpression invocation when !ReferenceEquals(invocation.Receiver, value):
-                case NewExpression or ImplicitConversionExpression or CastExpression:
-                case BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null }:
-                case ObjectInitializerAssignment { Add: not null }:
-                case IndexExpression index when ReferenceEquals(index.Index, value):
-                    return "pass";
-                case MemberAccessExpression or ExtensionPropertyAccessExpression or IndexExpression or InvocationExpression:
-                    return "use";
-                default:
-                    return "store";
-            }
-        }
+            { Role: TaskRole.Capture } => "capture",
+            { Role: TaskRole.Return } => "return",
+            { Role: TaskRole.Declaration, Local.IsRef: true } => "alias",
+            { Role: TaskRole.Exchange } => "exchange",
+            { Role: TaskRole.Assign } => "assign",
+            { Role: TaskRole.Argument or TaskRole.EntryArgument } => "pass",
+            { Role: TaskRole.Receiver or TaskRole.Await } => "use",
+            _ => "store",
+        };
     }
 }

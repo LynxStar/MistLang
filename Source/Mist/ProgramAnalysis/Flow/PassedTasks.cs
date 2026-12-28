@@ -114,8 +114,7 @@ internal static class PassedTasks
             return ((parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen } ? HeldTask.Unread : HeldTask.Nothing, false), null);
         }
 
-        return callee.Body is { } body ? (default, new TaskReceiver(callee, body, parameter))
-            : (parameter.Type is TypeParameter element && callee.DeclaringType?.TypeParametersList.Contains(element) == true ? (HeldTask.HandedOn, true) : (HeldTask.Read, false), null);
+        return (default, new TaskReceiver(callee, parameter));
     }
 
     internal static bool IsOnlyBody(Method callee)

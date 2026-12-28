@@ -1,8 +1,10 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
@@ -86,6 +88,40 @@ public sealed class PendingTaskDecisionTests
         var awaited = f.Await(whenAll);
 
         Assert.Equal(new TaskHome(TaskHomeKind.Now, awaited), Home(call, Run(awaited)));
+    }
+
+    [Fact]
+    public void OnlyTheResultOfAnArmCarriesTheTaskToTheReturn()
+    {
+        var result = Invoke(f.Work, inAsync: true, Ref(e));
+        var guard = Invoke(f.Work, inAsync: true, Ref(e));
+        var match = new CatchAllPattern(HandBuiltModel.Node(), e.Type, null);
+        var arm = new SwitchArm(HandBuiltModel.Node(), match, guard, result);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(e), [arm], f.Task);
+        var returned = new ReturnStatement(choice, f.Task);
+        var parents = Parents(returned);
+        var selected = TaskUse.Of(result, parents.GetValueOrDefault);
+        var tested = TaskUse.Of(guard, parents.GetValueOrDefault);
+
+        Assert.Equal(TaskRole.Selection, selected.FirstHolder.Role);
+        Assert.Same(returned, selected.Escaping.Site);
+        Assert.Same(returned, selected.Carried.Site);
+        Assert.Same(arm, tested.Escaping.Site);
+        Assert.Same(arm, tested.Carried.Site);
+    }
+
+    [Fact]
+    public void SuppressionIsPartOfTheProducerAndStopsParameterTransfer()
+    {
+        var call = Invoke(f.Work, inAsync: false, Ref(e));
+        var wrapper = new AsyncExpression(HandBuiltModel.Node(), call, f.Task, isLift: false);
+        var returned = new ReturnStatement(wrapper, f.Task);
+        var parents = Parents(returned);
+        var use = TaskUse.Of(call, parents.GetValueOrDefault);
+
+        Assert.Same(returned, use.FirstHolder.Site);
+        Assert.Same(returned, use.Escaping.Site);
+        Assert.Same(wrapper, use.Carried.Site);
     }
 
     [Theory]

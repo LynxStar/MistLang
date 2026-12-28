@@ -42,14 +42,15 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
         this.body = body;
         Parameter = parameter;
         var chain = method is Constructor constructor ? ChainCalls.Of(constructor) : null;
-        chained = chain is null ? [] : [.. BodyWalker.DescendantsAndSelf(chain)];
-        nodes = [.. chained, .. BodyWalker.DescendantsAndSelf(body)];
-        foreach(var node in nodes)
+        var mentions = new List<TaskUse>();
+        chained = chain is null ? [] : Inspect(chain, mentions);
+        nodes = [.. chained, .. Inspect(body, mentions)];
+        foreach(var use in mentions)
         {
-            Collect(node, ref isReadHere, ref mayHandOnHere);
+            Collect(use, ref isReadHere, ref mayHandOnHere);
         }
 
-        isReadHere |= nodes.Exists(node => TaskHolders.Names(node, parameter) && !settled.Contains(node));
+        isReadHere |= mentions.Exists(use => !settled.Contains(use.Value));
     }
 
     internal readonly record struct Path(bool IsHanded, bool IsReplaced);
@@ -121,37 +122,80 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
             constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Linear }));
     }
 
-    private void Collect(object node, ref bool isRead, ref bool mayHandOn)
+    private List<object> Inspect(object root, List<TaskUse> mentions)
     {
-        foreach(var (value, handover) in Stored(node))
+        var visited = new List<object>();
+        var parents = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+        foreach(var (node, _) in BodyWalker.DescendantsAndSelf<object?>(root, null, enter))
         {
-            foreach(var leaf in Carried(value).Where(leaf => TaskHolders.Names(leaf, Parameter)))
+            visited.Add(node);
+            if(node is Expression leaf && TaskHolders.Names(leaf, Parameter))
             {
-                mayHandOn = true;
-                _ = settled.Add(leaf);
-                Place(leaf, node, handover);
+                mentions.Add(TaskUse.Of(leaf, parents.GetValueOrDefault));
             }
         }
 
-        var arguments = PassedTasks.ArgumentsOf(node);
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            foreach(var leaf in Operands.Selected(arguments[i]).Where(leaf => TaskHolders.Names(leaf, Parameter)))
-            {
-                _ = settled.Add(leaf);
-                var ((held, isHanded), receiver) = PassedTasks.Taken(node, i);
-                if(receiver is { } passedTo)
-                {
-                    passes.Add((leaf, node, passedTo));
-                    continue;
-                }
+        return visited;
 
-                mayHandOn |= isHanded;
-                isRead |= held is not (HeldTask.Unread or HeldTask.HandedOn);
-                if(held is HeldTask.HandedOn)
-                {
-                    Place(leaf, node, HandoverOf(node));
-                }
+        object enter(object node, object? parent)
+        {
+            if(parent is not null)
+            {
+                parents[node] = parent;
+            }
+
+            return node;
+        }
+    }
+
+    private static Handover? Stored(TaskUse use)
+    {
+        return use switch
+        {
+            { Role: TaskRole.Return or TaskRole.LambdaResult } => Handover.Returned,
+            { Role: TaskRole.LocalWrite, Local: { IsRef: true } or { Parameter.Modifier.IsRef: true } } => Handover.Returned,
+            { Role: TaskRole.Store or TaskRole.EntryArgument } => Handover.Stored,
+            _ => null,
+        };
+    }
+
+    private void Collect(TaskUse use, ref bool isRead, ref bool mayHandOn)
+    {
+        var leaf = use.Value;
+        var carried = use.Carried;
+        if(Stored(carried) is { } kind && carried.Site is { } site)
+        {
+            mayHandOn = true;
+            _ = settled.Add(leaf);
+            Place(leaf, site, kind);
+            return;
+        }
+
+        if(use.Selected is not { Role: TaskRole.Argument, Site: { } call, Value: var argument })
+        {
+            return;
+        }
+
+        foreach(var (index, input) in PassedTasks.ArgumentsOf(call).Index())
+        {
+            if(!ReferenceEquals(input, argument))
+            {
+                continue;
+            }
+
+            _ = settled.Add(leaf);
+            var ((held, isHanded), receiver) = PassedTasks.Taken(call, index);
+            if(receiver is { } passedTo)
+            {
+                passes.Add((leaf, call, passedTo));
+                continue;
+            }
+
+            mayHandOn |= isHanded;
+            isRead |= held is not (HeldTask.Unread or HeldTask.HandedOn);
+            if(held is HeldTask.HandedOn)
+            {
+                Place(leaf, call, HandoverOf(call));
             }
         }
     }
@@ -168,29 +212,5 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
         {
             places[leaf] = handover;
         }
-    }
-
-    private static IEnumerable<(Expression Value, Handover Handover)> Stored(object node)
-    {
-        return node switch
-        {
-            ReturnStatement { Value: { } returned } => [(returned, Handover.Returned)],
-            LambdaExpression { Result: { } result } => [(result, Handover.Returned)],
-            _ when SourceWrite.Assignment(node) is { Target: LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.IsRef: false } } } } => [],
-            _ when SourceWrite.Assignment(node) is { } assignment => [(assignment.Value, assignment.Target is LocalReferenceExpression ? Handover.Returned : Handover.Stored)],
-            ReplaceExpression replace => [(SourceWrite.Of(replace).Value, Handover.Stored)],
-            NewExpression creation => creation.Initializer.Select(entry => (entry.Value, Handover.Stored)),
-            _ => [],
-        };
-    }
-
-    private static IEnumerable<Expression> Carried(Expression value)
-    {
-        return Operands.SelectedPayloads(value).Select(Operands.Unwrapped).SelectMany(leaf => leaf switch
-        {
-            TupleLiteralExpression tuple => tuple.Elements.SelectMany(Carried),
-            ArrayLiteralExpression literal => literal.Elements.SelectMany(Carried),
-            _ => [leaf],
-        });
     }
 }

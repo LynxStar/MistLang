@@ -43,8 +43,9 @@ internal static partial class UsesTable
         CallResult? result = null, ImmutableArray<object> releases = default)
     {
         var source = result?.Root as Expression;
-        var hold = source is null ? null : HoldOf(source, view);
-        var pending = source is not null && !ReferenceEquals(hold, source) && view.Taker(source) is not AsyncExpression { IsLift: true };
+        var task = source is null ? null : Produced(source, view);
+        var hold = source is null ? null : HoldOf(source, task);
+        var pending = task is { Role: not TaskRole.Lift } && !ReferenceEquals(hold, source);
         var operands = new List<Stands>();
         var uses = new List<Use>();
         var refused = new List<RowRefusal>();
@@ -117,9 +118,9 @@ internal static partial class UsesTable
 
         uses.AddRange(ContextArguments(ReadAt(signature, member, at), at, view, member));
 
-        if(source is not null && pending && hold is null && uses.FindIndex(use => OwnershipTable.Granted(use.Action) is not null) is var lent and >= 0)
+        if(task is not null && pending && hold is null && uses.FindIndex(use => OwnershipTable.Granted(use.Action) is not null) is var lent and >= 0)
         {
-            refused.Add(EscapingTask(at, Lending.By(uses[lent]), EscapingThrough(source, view)));
+            refused.Add(EscapingTask(at, Lending.By(uses[lent]), EscapingThrough(task)));
         }
 
         var yielded = member is not Method { ReturnsWholeLoan: true } && result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
@@ -158,18 +159,21 @@ internal static partial class UsesTable
 
     internal static object? HoldOf(Expression source, BodyView view)
     {
-        var task = view.Taker(source) is AsyncExpression lifted ? lifted : source;
+        return HoldOf(source, Produced(source, view));
+    }
 
-        if(task is not (AsyncExpression or AsyncBlockExpression or InvocationExpression) || (task is InvocationExpression && !TaskResult.IsTask(task.Type)))
-        {
-            return source;
-        }
+    private static TaskUse? Produced(Expression source, BodyView view)
+    {
+        return TaskUse.Produced(source, view.Taker, view.Body, view.Returns is not null);
+    }
 
-        return view.Taker(task) switch
+    private static object? HoldOf(Expression source, TaskUse? task)
+    {
+        return task?.FirstHolder switch
         {
-            MemberAccessExpression callee when view.Taker(callee) is InvocationExpression awaited && ReferenceEquals(TaskResult.Dropped(awaited), task) => source,
-            LocalDeclarationStatement declaration => declaration.Local,
-            ExpressionStatement statement => BlockOf(statement, view),
+            null or { Role: TaskRole.Await } => source,
+            { Role: TaskRole.Declaration } declaration => declaration.Local,
+            { Role: TaskRole.Discard, Site: Block block } => block,
             _ => null,
         };
     }
@@ -181,33 +185,19 @@ internal static partial class UsesTable
 
     private static Lending? Lender(LocalVariable local, BodyView view)
     {
-        var bound = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
-        IEnumerable<Expression> tasks = bound switch
+        if(view.DeclarationOf(local) is not LocalDeclarationStatement { Initializer: { } bound }
+            || Produced(bound, view) is not { } task || !ReferenceEquals(HoldOf(bound, task), local))
         {
-            AsyncExpression lifted => [lifted.Operand, lifted],
-            InvocationExpression or AsyncBlockExpression => [bound],
-            _ => [],
-        };
+            return null;
+        }
 
-        return tasks.SelectMany(task => Of(Ran(task), view)).SelectMany(made => made.Uses).Where(use => ReferenceEquals(use.Until, local)).Select(use => (Lending?)Lending.By(use)).FirstOrDefault();
+        return task.Producers().SelectMany(node => Of(Ran(node), view)).SelectMany(made => made.Uses)
+            .Where(use => ReferenceEquals(use.Until, local)).Select(use => (Lending?)Lending.By(use)).FirstOrDefault();
     }
 
     private static FlowStep Ran(Expression node)
     {
         return new FlowStep(node is NewExpression { Initializer.Count: > 0 } ? FlowStepKind.Run : FlowStepKind.Evaluate, node);
-    }
-
-    private static Block? BlockOf(Statement statement, BodyView view)
-    {
-        for(var at = view.Taker(statement); at is not null; at = view.Taker(at))
-        {
-            if(at is Block block)
-            {
-                return block;
-            }
-        }
-
-        return null;
     }
 
     private static (ImmutableArray<Use> Uses, RowRefusal? Refused) Receive(CallReceiver receiver, object? member, MemberSignature signature, bool pending, BodyView view)

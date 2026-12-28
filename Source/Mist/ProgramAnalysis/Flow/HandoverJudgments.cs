@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-internal readonly record struct TaskReceiver(Method Callee, Block Body, Parameter Parameter);
+internal readonly record struct TaskReceiver(Method Callee, Parameter Parameter);
 
 internal readonly record struct HandoverJudgment(bool IsHandedOn, bool MayHandOn, bool IsRead)
 {
@@ -60,7 +60,14 @@ internal sealed class HandoverJudgments
                     continue;
                 }
 
-                var member = new TaskHandovers(flowGraphs, receiver.Callee, receiver.Body, receiver.Parameter);
+                if(receiver.Callee.Body is not { } body)
+                {
+                    var handed = receiver.Parameter.Type is TypeParameter element && receiver.Callee.DeclaringType?.TypeParametersList.Contains(element) == true;
+                    Judgments[receiver.Parameter] = new HandoverJudgment(handed, handed, !handed);
+                    continue;
+                }
+
+                var member = new TaskHandovers(flowGraphs, receiver.Callee, body, receiver.Parameter);
                 members.Add(member);
                 foreach(var passedTo in member.Receivers)
                 {

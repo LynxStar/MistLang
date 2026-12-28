@@ -48,6 +48,8 @@ public sealed class UsesTableTaskEscapeReportsTests
     [InlineData("new assignment value", "store", "this task")]
     [InlineData("implicit return", "return", "this task")]
     [InlineData("chain argument", "pass", "this task")]
+    [InlineData("switch local", "store", "this task")]
+    [InlineData("WhenAll array", "store", "this task")]
     [InlineData("switch return", "return", "this task")]
     [InlineData("switch scrutinee", "store", "this task")]
     [InlineData("switch guard", "store", "this task")]
@@ -159,6 +161,9 @@ public sealed class UsesTableTaskEscapeReportsTests
             "new receiver" => Call(peek, made),
             "new extension property receiver" => new ExtensionPropertyAccessExpression(Node(), made, status, "TaskExtensions", status.Type),
             "new assignment value" => StoreFragments.Assign(spare, made),
+            "switch local" => Declare(u.Local("task", u.Pending), new SwitchExpression(Node(), scrutinee, [new SwitchArm(Node(), match, null, made)], u.Pending)),
+            "WhenAll array" => u.Await(Call(n.Method(taskDefinition, "WhenAll", u.Pending, MemberSignature.Nothing, taskParameter), null,
+                new ArrayLiteralExpression(Node(), u.Pending, [made], u.Top))),
             "switch return" => new ReturnStatement(new SwitchExpression(Node(), scrutinee, [new SwitchArm(Node(), match, null, made)], u.Pending), u.Pending),
             "switch scrutinee" => new ReturnStatement(
                 new SwitchExpression(Node(), made, [new SwitchArm(Node(), new CatchAllPattern(Node(), u.Pending, null), null, spare)], u.Pending), u.Pending),

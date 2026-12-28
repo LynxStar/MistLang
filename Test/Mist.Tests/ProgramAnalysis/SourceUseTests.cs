@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using static Mist.Tests.Helpers.HandBuiltModel;
@@ -120,6 +121,97 @@ public sealed class SourceUseTests
 
         Assert.Same(target, Assert.Single(use.Writes).OldRead);
         Assert.Equal([RunKind.Get, RunKind.Set], use.Runs(FlowContent.Open()).Select(run => run.Kind));
+    }
+
+    [Fact]
+    public void AStoreFromTheEndStillReadsCountAtTheIndex()
+    {
+        var count = new Property("Count", type, default) { DeclaringType = type };
+        var selected = new Indexer(type, [new Parameter("at", type)], default) { DeclaringType = type };
+        var target = new IndexExpression(Node(12), new ThisExpression(Node(), type), Literal(type), type)
+        {
+            Indexer = selected,
+            FromEnd = new CountedIndexer(selected, type, count),
+        };
+        var store = new AssignmentExpression(Node(), target, Literal(type), type);
+        var writers = new Dictionary<object, Expression> { [target] = store };
+
+        var members = SourceUse.MembersIn([store, target], writers);
+
+        Assert.Equal([selected, count], members.Select(use => use.Member));
+        Assert.Equal([AccessDirection.Write, AccessDirection.Read], members.Select(use => use.Direction));
+        Assert.True(members[0].OnSelf);
+        Assert.Same(selected, members[1].ImplicitThrough);
+        Assert.All(members, use =>
+        {
+            Assert.Same(type, use.Receiver);
+            Assert.Same(target.Node, use.At);
+            Assert.Same(target, Assert.Single(use.About));
+        });
+    }
+
+    [Fact]
+    public void ADiscardStillNamesThePropertyOnTheNarrowedReceiver()
+    {
+        var narrowed = Class("Derived", type);
+        var property = new Property("Item", type, default);
+        var part = new PropertySubpattern(Node(15), property.Name, new CatchAllPattern(Node(), type, null), type, new PropertyResult(property, type, []));
+        var pattern = new PropertyPattern(Node(), narrowed, [part]);
+
+        var use = Assert.Single(SourceUse.MembersIn([pattern, part]));
+
+        Assert.Null(SourceUse.Of(part).Tested);
+        Assert.Same(property, use.Member);
+        Assert.Same(narrowed, use.Receiver);
+        Assert.Same(type, use.DeclaringAtSite);
+        Assert.Same(part.Node, use.At);
+        Assert.Equal(AccessDirection.Read, use.Direction);
+        Assert.Empty(use.About);
+    }
+
+    [Fact]
+    public void AnInitializerWriteBelongsToTheNewInstanceEvenWithoutASetter()
+    {
+        var property = new Property("Item", type, default);
+        var member = new PropertyResult(property, type, []);
+        var value = new ErrorExpression(Node(), []);
+        var entry = new ObjectInitializerAssignment(Node(12), property.Name, value, type, member: member);
+        var failed = new ObjectInitializerAssignment(Node(), property.Name, value, type, member: member) { IsTargetFailed = true };
+        var creation = new NewExpression(Node(), type, [], null, [failed, entry], null);
+
+        var use = Assert.Single(SourceUse.MembersIn([creation, failed, entry]));
+
+        Assert.Same(property, use.Member);
+        Assert.Same(type, use.Receiver);
+        Assert.Same(entry.Node, use.At);
+        Assert.Equal(AccessDirection.Write, use.Direction);
+        Assert.Empty(use.About);
+    }
+
+    [Fact]
+    public void DiscardedListElementsStillNameEachDeclaredReadOnce()
+    {
+        var count = new Property("Count", type, default);
+        var item = new Indexer(type, [new Parameter("at", type)], default);
+        var slice = new Method("Slice", type, [], default);
+        var discard = new CatchAllPattern(Node(), type, null);
+        var list = new ListPattern(Node(), [new(discard, false, type), new(discard, true, type)], type)
+        {
+            Reads = new CountedIndexer(item, type, count),
+            Slice = new CountedSlice(count, null, slice),
+        };
+
+        var members = SourceUse.MembersIn([list]);
+
+        Assert.Equal([count, item, slice], members.Select(use => use.Member));
+        Assert.All(members, use =>
+        {
+            Assert.Same(list.Node, use.At);
+            Assert.Same(type, use.Receiver);
+            Assert.Same(list, use.ImplicitThrough);
+            Assert.Equal(AccessDirection.Read, use.Direction);
+            Assert.Empty(use.About);
+        });
     }
 
     private MemberAccessExpression Target(bool byReference = false)

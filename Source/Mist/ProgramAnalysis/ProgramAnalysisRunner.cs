@@ -203,11 +203,12 @@ internal static class ProgramAnalysisRunner
 
         var scopedModel = new AnalysisModel(flowGraphs.Clones, model, scope, sourcePaths, closings);
         var failures = new ExpressionFailures();
+        var memberUses = SourceUse.MembersIn(nodes, assignedBy);
 
         foreach(var analyzer in Analyzers.Where(analyzer => Runs(analyzer, diagnostics.Operation.Policy)))
         {
             var context = new AnalysisContext(model, scope, nodes, roots, assignedBy, sourcePaths, diagnostics, analyzer.Id, refusals,
-                flowGraphs, scopedModel, whole, failures, refinements: refinements, purity: purity);
+                flowGraphs, scopedModel, whole, failures, refinements: refinements, purity: purity, memberUses: memberUses);
             var started = Stopwatch.GetTimestamp();
             analyzer.Analyze(context);
             timings.Record(analyzer, Stopwatch.GetElapsedTime(started));

@@ -29,7 +29,8 @@ internal sealed class AnalysisContext(
     AnalysisScope? program = null,
     ExpressionFailures? failures = null,
     SlotRefinements? refinements = null,
-    PurityInference? purity = null)
+    PurityInference? purity = null,
+    IReadOnlyList<MemberUse>? memberUses = null)
 {
     private readonly ExpressionFailures failures = failures ?? new();
 
@@ -122,6 +123,8 @@ internal sealed class AnalysisContext(
     {
         return roots.TryGetValue(node, out var root) ? root.Assembly : null;
     }
+
+    public IReadOnlyList<MemberUse> MemberUses => memberUses ?? SourceUse.MembersIn(Nodes, assignedBy);
 
     public AccessDirection DirectionOf(object node)
     {

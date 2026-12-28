@@ -1,5 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -54,23 +54,11 @@ internal sealed class StrayRefAnalyzer : IProgramAnalyzer
     internal static IEnumerable<StrayRef> Of(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> written)
     {
-        for(var i = 0; i < arguments.Count && i < written.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters, written))
         {
-            if(!written[i])
+            if(input.WrittenRef == true && (parameters is null || input.Formal is { Modifier.IsRef: false, IsFailed: false }))
             {
-                continue;
-            }
-
-            if(parameters is null)
-            {
-                yield return new StrayRef(arguments[i], null, i);
-                continue;
-            }
-
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(slot >= 0 && slot < parameters.Count && parameters[slot] is { Modifier.IsRef: false, IsFailed: false } parameter)
-            {
-                yield return new StrayRef(arguments[i], parameter, i);
+                yield return new StrayRef(input.Source, input.Formal, input.Index);
             }
         }
     }

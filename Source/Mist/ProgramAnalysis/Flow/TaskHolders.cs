@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -85,14 +86,10 @@ internal static class TaskHolders
 
     public static IEnumerable<Expression> LentAt(object node, object holder)
     {
-        var (arguments, parameters) = node switch
-        {
-            InvocationExpression call => (call.Arguments, call.Parameters),
-            NewExpression { Constructor: { } constructor } creation => (creation.Arguments, constructor.ParametersList),
-            _ => ([], null),
-        };
-        return arguments.Where((argument, index) => Names(argument, holder)
-            && parameters is not null && index < parameters.Count && parameters[index].Modifier.Direction is ByRefDirection.Ref);
+        return node is InvocationExpression or NewExpression
+            ? ArgumentInput.Of(node).Where(input => input.Modifier.Direction == ByRefDirection.Ref && Names(input.Source, holder))
+                .Select(input => input.Source)
+            : [];
     }
 
     private static HeldTask? Reading(FlowGraphs flowGraphs, object holder, IMistType type, object scope, bool started = true)

@@ -1,9 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -290,16 +290,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, StorageCheck storage)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(slot >= parameters.Count)
-            {
-                continue;
-            }
-
-            var parameter = parameters[slot];
-            if(LentValues.ReadonlyTemporary(arguments[i], parameter, callee, context.Model.Clones))
+            if(input.Formal is not { } parameter || LentValues.ReadonlyTemporary(input.Source, parameter, callee, context.Model.Clones))
             {
                 continue;
             }
@@ -307,12 +300,12 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             if(PositionDecision.ByReferenceArgument(parameter.Modifier) is { } position)
             {
                 JudgeReference(
-                    context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, storage,
-                    () => ValueWrites.ThroughParameter(context.Graphs, callee, slot));
+                    context, input.Source, position, writable: input.Writable, storage,
+                    () => ValueWrites.ThroughParameter(context.Graphs, callee, input.Ordinal));
             }
-            else if(LendingConvention.LendsOriginalStorage(parameter, arguments[i].Type))
+            else if(input.LendsOriginal)
             {
-                JudgeLocationLend(context, arguments[i], storage);
+                JudgeLocationLend(context, input.Source, storage);
             }
         }
     }

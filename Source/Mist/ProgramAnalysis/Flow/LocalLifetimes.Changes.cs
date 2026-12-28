@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -232,8 +233,8 @@ internal sealed partial class LocalLifetimes
 
     internal static bool Hands(FlowGraphs flowGraphs, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int i)
     {
-        return !Lends(parameters, i)
-            && (!IsScoped(flowGraphs, arguments[i].Type) || (parameters is not null && i < parameters.Count && parameters[i].Modifier.Ownership == OwnershipKind.Owned));
+        var input = ArgumentInput.At(arguments, parameters, i);
+        return !input.Lends && (!IsScoped(flowGraphs, input.Source.Type) || input.Modifier.Ownership == OwnershipKind.Owned);
     }
 
     private readonly record struct TakenValue(Expression Value, InvocationExpression? Call = null, Expression? SettlesAt = null);
@@ -311,17 +312,6 @@ internal sealed partial class LocalLifetimes
             SpreadExpression spread => ArgumentMayThrow(flowGraphs, spread.Operand),
             _ => MayThrow(flowGraphs, argument),
         };
-    }
-
-    private static bool ByReference(IReadOnlyList<Parameter>? parameters, int index)
-    {
-        return parameters is not null && index < parameters.Count && parameters[index].Modifier.IsRef;
-    }
-
-    private static bool Lends(IReadOnlyList<Parameter>? parameters, int index)
-    {
-        return ByReference(parameters, index)
-            || (parameters is not null && index < parameters.Count && parameters[index].Modifier.Ownership is OwnershipKind.Frozen or OwnershipKind.Borrowed);
     }
 
     private bool NamesOneOwner(Expression selection)

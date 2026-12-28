@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -131,8 +132,8 @@ internal sealed partial class HeldValues
     {
         return function switch
         {
-            LambdaExpression lambda => lambda.Parameters.Select(Named).Zip(arguments),
-            FunctionReferenceExpression group => (group.Method.SourceDeclaration ?? group.Method).ParametersList.Zip(arguments).Select(pair => ((object)pair.First, pair.Second)),
+            LambdaExpression lambda => ArgumentInput.Supplied(lambda.Parameters.Select(Named), arguments),
+            FunctionReferenceExpression group => ArgumentInput.Supplied<object>((group.Method.SourceDeclaration ?? group.Method).ParametersList, arguments),
             _ => [],
         };
     }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -196,15 +197,16 @@ internal static partial class UsesTable
         }
 
         var member = node.Slice is { } slice ? (object?)slice.Method ?? slice.Indexer : ForeignMembers.IndexerOf(node);
-        List<CallArgument> index = member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(node, position)] : [];
+        var index = IndexArguments(node, member);
 
         var calls = Counted(ReceiverOf(node.Receiver, view), node.FromEnd?.Count ?? node.Slice?.Count, member, index, node, view, Result(node));
         return TracksStorage(node.Type) ? [.. calls, .. Reading(node, view)] : calls;
     }
 
-    private static CallArgument IndexArgument(IndexExpression node, Parameter parameter)
+    private static List<CallArgument> IndexArguments(IndexExpression? node, object? member)
     {
-        return new CallArgument(node.Index, parameter);
+        return node is not null && member is Indexer indexer && ArgumentInput.IndexParameter(indexer) is { } parameter
+            ? [new CallArgument(node.Index, parameter)] : [];
     }
 
     private static ImmutableArray<Call> Constructing(NewExpression node, BodyView view)
@@ -232,15 +234,10 @@ internal static partial class UsesTable
 
         if(node.MemberName is null)
         {
-            if(node.Add is not { ParametersList: [var element, ..] } add)
-            {
-                return [];
-            }
-
-            var declared = add.SourceDeclaration?.ParametersList[0] ?? element;
-            var type = ArgumentDestination(node.Value, declared, node.AddParameterTypes?.FirstOrDefault() ?? element.Type, collected: 1);
-
-            return CallOf(add, view.Signatures.Of(add), made, [new CallArgument(node.Value, element, ReportType: type)], node, view);
+            return node.Add is { ParametersList.Count: > 0 } add
+                ? CallOf(add, view.Signatures.Of(add), made,
+                    Arguments([node.Value], add.ParametersList, [], node.AddParameterTypes, add.SourceDeclaration?.ParametersList), node, view)
+                : [];
         }
 
         if(node.Member is PropertyResult { Property: var property })

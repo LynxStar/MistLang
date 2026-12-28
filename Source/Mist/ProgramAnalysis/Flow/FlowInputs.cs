@@ -75,10 +75,9 @@ internal sealed partial class FlowContent
     {
         var result = ImmutableArray.CreateBuilder<BoundInput>();
         var types = (targets ?? parameters.Select(parameter => parameter.Type).ToArray()).Select(Close).ToArray();
-        var flattened = ValuePack.FlattenedSlot(parameters);
         var widths = arguments.Select(argument => argument is SpreadExpression spread && Close(spread.Operand.Type) is ITupleType tuple
             && !tuple.ElementTypes.Any(element => element is SpreadType) ? tuple.ElementTypes.Count : 1).ToArray();
-        var expanded = flattened is null ? types : ArgumentTargets.Of(parameters, types,
+        var expanded = !ArgumentTargets.HasPack(parameters) ? types : ArgumentTargets.Of(parameters, types,
             [.. arguments.SelectMany((argument, i) => Enumerable.Repeat(Close(argument.Type), widths[i]))], interner);
         var position = 0;
         for(var i = 0; i <= arguments.Count; i++)
@@ -106,7 +105,7 @@ internal sealed partial class FlowContent
             for(var projection = 0; projection < widths[i]; projection++, position++)
             {
                 var target = expanded?.ElementAtOrDefault(position) ?? (input.PackSize is null ? input.In(types) : null);
-                result.Add(input.Project(position, target, projection));
+                result.Add(Project(input, position, target, projection));
             }
         }
 
@@ -121,6 +120,29 @@ internal sealed partial class FlowContent
         }
 
         return result.ToImmutable();
+    }
+
+    private static BoundInput Project(ArgumentInput input, int position, IMistType? target, int projection)
+    {
+        var (source, index, formal, ordinal, writtenRef, packSize) = input;
+        var mode = (formal, target) switch
+        {
+            (_, null) => InputMode.Open,
+            (null, _) => InputMode.Value,
+            _ => Passing(formal, target),
+        };
+        if(mode == InputMode.Value && writtenRef == true)
+        {
+            mode = InputMode.Writable;
+        }
+        else if(mode == InputMode.Value && source is CloneExpression)
+        {
+            mode = InputMode.Clone;
+        }
+
+        return new BoundInput(InputRole.Argument, index, source, formal, ordinal, packSize is null ? null : position - ordinal,
+            target, writtenRef, mode)
+        { Projection = source is SpreadExpression && target is not null ? projection : null };
     }
 
     private ImmutableArray<BoundInput> Forwarding(FunctionReferenceExpression reference)

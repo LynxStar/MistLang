@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -82,19 +83,13 @@ internal sealed partial class FunctionValueUses
                 entry = ForgetLocals(entry);
             }
 
-            for(var index = 0; index < activation.Body.Parameters.Count; index++)
+            foreach(var (parameter, argument) in ArgumentInput.Activation(activation.Body.Parameters, site))
             {
-                if(activation.Body.Parameters[index] is not { } parameter)
+                if(parameter is null)
                 {
                     continue;
                 }
 
-                var argument = site switch
-                {
-                    InvocationExpression call => call.Arguments.ElementAtOrDefault(index),
-                    IndexExpression read when index == 0 => read.Index,
-                    _ => null,
-                };
                 var parameterSlot = activation.Location(parameter);
                 if(IsRef(parameter))
                 {

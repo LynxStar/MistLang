@@ -14,6 +14,11 @@ namespace Mist.ProgramAnalysis.Content;
 /// </summary>
 internal static class ArgumentTargets
 {
+    public static bool HasPack(IReadOnlyList<Parameter>? parameters)
+    {
+        return parameters is not null && ValuePack.FlattenedSlot(parameters) is not null;
+    }
+
     public static IReadOnlyList<IMistType?>? Of(
         IReadOnlyList<Parameter>? declared, IReadOnlyList<IMistType> closed, IReadOnlyList<IMistType?> arguments, TypeInterner interner)
     {
@@ -24,7 +29,7 @@ internal static class ArgumentTargets
                 return ValuePack.AcceptsCount(declared, arguments.Count) ? [.. closed.Take(arguments.Count)] : null;
             }
 
-            return declared is null || ValuePack.FlattenedSlot(declared) is null
+            return !HasPack(declared)
                 ? closed.Count == arguments.Count ? closed : null
                 : null;
         }
@@ -82,7 +87,7 @@ internal static class ArgumentTargets
             return null;
         }
 
-        var count = arguments.Count - (declared.Count - 1);
+        var count = ArgumentInput.Collected(declared.Count, arguments.Count);
 
         return count < 0 ? null : new Slot(flattened, closed[flattened], count);
     }

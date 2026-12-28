@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -32,6 +33,8 @@ internal static partial class UsesTable
     internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false, IMistType? ReportType = null)
     {
         public Stands? Evaluated { get; init; }
+
+        public int Ordinal { get; init; }
     }
 
     internal readonly record struct CallResult(object Root, IMistType Type);
@@ -65,9 +68,8 @@ internal static partial class UsesTable
 
         (Place Source, Place Destination, object At)? forward = null;
         var returnedLoan = member is Method method ? (method.SourceDeclaration ?? method).ReturnedLoanParameter : null;
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var argument in arguments)
         {
-            var argument = arguments[i];
             var stands = argument.Evaluated ?? Operand(argument.Value, view);
             operands.Add(stands);
             var passed = Pass(argument, stands, member, view);
@@ -91,7 +93,7 @@ internal static partial class UsesTable
                 }
             }
 
-            if(i == returnedLoan && member is Method { ReturnsWholeLoan: true } && passed.Refused is null)
+            if(argument.Ordinal == returnedLoan && member is Method { ReturnsWholeLoan: true } && passed.Refused is null)
             {
                 if(passed.Uses is [{ Action: UseAction.Borrow } lending] && result?.Root is Expression expression
                     && view.Taker(expression) is LocalDeclarationStatement { Local: var binding }
@@ -104,7 +106,7 @@ internal static partial class UsesTable
                     passed = Refuse(RowReason.RetainedArrayLease, argument.Value, "a returned whole-value loan requires a borrowed binding");
                 }
             }
-            else if(i == returnedLoan && passed.Refused is null)
+            else if(argument.Ordinal == returnedLoan && passed.Refused is null)
             {
                 passed = result is { } produced && passed.Uses is [var use] && OwnershipTable.Granted(use.Action) is { } tier
                     ? ((ImmutableArray<Use> Uses, RowRefusal? Refused))([use with { Until = new RetainedBy(new Place(produced.Root), tier) }], null)
@@ -424,15 +426,13 @@ internal static partial class UsesTable
     {
         var passed = new List<CallArgument>();
 
-        for(var index = 0; parameters is { Count: > 0 } && index < values.Count; index++)
+        foreach(var input in ArgumentInput.Bind(values, parameters, writtenRef))
         {
-            if(ValuePack.SlotOf(parameters, values.Count, index) is var slot && slot >= 0 && slot < parameters.Count)
+            if(input.Formal is { } parameter)
             {
-                var parameter = parameters[slot];
-                var bound = boundTypes is not null && slot < boundTypes.Count ? boundTypes[slot] : parameter.Type;
-                var destination = ArgumentDestination(values[index], declared?[slot] ?? parameter, bound, values.Count - (parameters.Count - 1));
-
-                passed.Add(new CallArgument(values[index], parameter, index < writtenRef.Count && writtenRef[index], destination));
+                var bound = input.In(boundTypes) ?? parameter.Type;
+                var destination = ArgumentDestination(input.Source, input.In(declared) ?? parameter, bound, input.PackSize ?? 1);
+                passed.Add(new CallArgument(input.Source, parameter, input.WrittenRef == true, destination) { Ordinal = input.Ordinal });
             }
         }
 
@@ -452,18 +452,15 @@ internal static partial class UsesTable
 
     private static (object? Member, Parameter Parameter)? SlotOf(Expression argument, BodyView view)
     {
-        (Method? Member, IReadOnlyList<Expression> Values, IReadOnlyList<Parameter>? Parameters) taker = view.Taker(argument) switch
+        var taker = view.Taker(argument);
+        if(taker is InvocationExpression or NewExpression)
         {
-            InvocationExpression call => (call.Method, call.Arguments, call.Parameters),
-            NewExpression creation => (creation.Constructor, creation.Arguments, creation.Constructor?.ParametersList),
-            _ => (null, [], null),
-        };
-
-        foreach(var passed in Arguments(taker.Values, taker.Parameters, []))
-        {
-            if(ReferenceEquals(passed.Value, argument))
+            foreach(var input in ArgumentInput.Of(taker))
             {
-                return (taker.Member, passed.Parameter);
+                if(ReferenceEquals(input.Source, argument) && input.Formal is { } parameter)
+                {
+                    return (CallArguments.Callee(taker), parameter);
+                }
             }
         }
 

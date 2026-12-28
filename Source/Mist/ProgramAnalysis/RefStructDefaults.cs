@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
@@ -140,8 +141,8 @@ internal static class RefStructDefaults
         {
             return !method.Modifiers.IsStatic && method.Name == extension.Name && method.ParametersList.Count == extension.ParametersList.Count
                 && (method.TypeParametersList.Count == extension.TypeParametersList.Count || (method.ParametersList.Count == 1 && extension.TypeParametersList.Count == 0))
-                && method.ParametersList.Zip(call.Arguments).All(pair => method.TypeParametersList.Count > 0
-                    || Converts(receiver, closing, pair.Second, substitution.Apply(pair.First.Type, interner: null)));
+                && ArgumentInput.Supplied(method.ParametersList, call.Arguments).All(pair => method.TypeParametersList.Count > 0
+                    || Converts(receiver, closing, pair.Value, substitution.Apply(pair.Parameter.Type, interner: null)));
         }
     }
 

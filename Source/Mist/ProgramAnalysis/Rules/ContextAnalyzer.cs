@@ -133,12 +133,8 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
                     new NameValue(aliased.Local.Name), new NameValue($", so it cannot be bound to ref local '{alias.Name}'"));
                 break;
 
-            case InvocationExpression { Method: { } callee } call:
-                JudgeArguments(context, call.Arguments, callee.ParametersList);
-                break;
-
-            case NewExpression { Constructor: { } constructor } creation:
-                JudgeArguments(context, creation.Arguments, constructor.ParametersList);
+            case InvocationExpression { Method: not null } or NewExpression { Constructor: not null }:
+                JudgeArguments(context, ArgumentInput.Of(node));
                 break;
 
             case WithBlockStatement scope when !ContextKeys.IsNameable(scope.KeyType):
@@ -148,9 +144,9 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
+    private static void JudgeArguments(AnalysisContext context, IEnumerable<ArgumentInput> inputs)
     {
-        foreach(var input in ArgumentInput.Bind(arguments, parameters))
+        foreach(var input in inputs)
         {
             if(input.Source is LocalReferenceExpression { Local.IsContextBound: true } passed
                 && PositionDecision.WritableArgument(input.Modifier) is { } position)

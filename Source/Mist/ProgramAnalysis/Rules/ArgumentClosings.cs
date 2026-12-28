@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -21,7 +20,7 @@ internal sealed record ArgumentClosing(Expression Value, IMistType Target, Param
             yield break;
         }
 
-        var flattened = HasPack(parameters);
+        var flattened = ArgumentTargets.HasPack(parameters);
         var meeting = new SlotMeeting(exact ?? [], Receiver: receiver) { Inner = SlotMeeting.Inside(exact ?? [], stated), Path = path };
         var targets = flattened
             ? ArgumentTargets.Of(parameters, parameterTypes, [.. arguments.Select(argument => argument is SpreadExpression ? null : argument.Type)], interner)
@@ -52,10 +51,5 @@ internal sealed record ArgumentClosing(Expression Value, IMistType Target, Param
             };
             yield return new ArgumentClosing(argument, target, parameter, at, typeOnly);
         }
-    }
-
-    public static bool HasPack(IReadOnlyList<Parameter>? parameters)
-    {
-        return parameters is not null && ValuePack.FlattenedSlot(parameters) is not null;
     }
 }

@@ -12,7 +12,12 @@ internal readonly record struct ArgumentInput(
 {
     public ParameterModifier Modifier => Formal?.Modifier ?? default;
 
-    public bool Writable => Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out;
+    public bool Writable => CanWrite(Modifier);
+
+    public static bool CanWrite(ParameterModifier modifier)
+    {
+        return modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out;
+    }
 
     public bool PassesLocation => Formal is not null && LendingConvention.PassesLocation(Formal);
 
@@ -40,9 +45,24 @@ internal readonly record struct ArgumentInput(
 
     public bool MayWrite => Writable || LendsStorage;
 
+    public static int Collected(int parameters, int arguments)
+    {
+        return arguments - (parameters - 1);
+    }
+
+    public static Parameter? IndexParameter(Indexer indexer)
+    {
+        return indexer.ParametersList.FirstOrDefault();
+    }
+
+    public static (Parameter Start, Parameter Length)? SliceParameters(Method method)
+    {
+        return method.ParametersList is [var start, var length] ? (start, length) : null;
+    }
+
     public static Parameter? SingleIndex(IndexExpression index)
     {
-        return index.Indexer?.ParametersList is [var formal] ? formal : null;
+        return index.Indexer is { ParametersList.Count: 1 } accessor ? IndexParameter(accessor) : null;
     }
 
     public static Expression? Sibling(IReadOnlyList<Expression> arguments, Method method, Parameter parameter)
@@ -53,6 +73,12 @@ internal readonly record struct ArgumentInput(
     public T? In<T>(IReadOnlyList<T>? slots) where T : class
     {
         return slots?.ElementAtOrDefault(Ordinal);
+    }
+
+    public Parameter? DeclaredBy(Method method)
+    {
+        var declared = (method.SourceDeclaration ?? method).ParametersList;
+        return declared.ElementAtOrDefault(Math.Min(Ordinal, declared.Count - 1));
     }
 
     public static int Slot(IReadOnlyList<Parameter>? parameters, int count, int index)
@@ -66,7 +92,7 @@ internal readonly record struct ArgumentInput(
         var ordinal = Slot(parameters, arguments.Count, index);
         var formal = parameters?.ElementAtOrDefault(ordinal);
         return new ArgumentInput(arguments[index], index, formal, ordinal, markers?.Count > index ? markers[index] : null,
-            formal?.IsFlattened == true ? arguments.Count - parameters!.Count + 1 : null);
+            formal?.IsFlattened == true ? Collected(parameters!.Count, arguments.Count) : null);
     }
 
     public static IEnumerable<ArgumentInput> Bind(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters,
@@ -91,28 +117,38 @@ internal readonly record struct ArgumentInput(
 
     public static Expression? For(IReadOnlyList<Expression> arguments, Method method, Parameter parameter)
     {
-        return Bind(arguments, method.ParametersList).FirstOrDefault(input => ReferenceEquals(input.Formal, parameter)).Source;
+        return Bind(arguments, method.ParametersList).Where(input => ReferenceEquals(input.Formal, parameter)).Select(input => input.Source).FirstOrDefault();
     }
 
-    public BoundInput Project(int position, IMistType? target, int projection)
+    public static Expression? For(InvocationExpression call, int ordinal)
     {
-        var mode = (Formal, target) switch
-        {
-            (_, null) => InputMode.Open,
-            (null, _) => InputMode.Value,
-            _ => Flow.FlowContent.Passing(Formal, target),
-        };
-        if(mode == InputMode.Value && WrittenRef == true)
-        {
-            mode = InputMode.Writable;
-        }
-        else if(mode == InputMode.Value && Source is CloneExpression)
-        {
-            mode = InputMode.Clone;
-        }
+        return Of(call).Where(input => input.Ordinal == ordinal).Select(input => input.Source).FirstOrDefault();
+    }
 
-        return new BoundInput(InputRole.Argument, Index, Source, Formal, Ordinal, PackSize is null ? null : position - Ordinal,
-            target, WrittenRef, mode)
-        { Projection = Source is SpreadExpression && target is not null ? projection : null };
+    public static IEnumerable<(T Parameter, Expression? Value)> Activation<T>(IEnumerable<T> parameters, Expression? site)
+    {
+        var inputs = site is IndexExpression index ? Bind([index.Index], index.Indexer?.ParametersList)
+            : site is InvocationExpression call ? Of(call) : [];
+        return Activation(parameters, inputs);
+    }
+
+    private static IEnumerable<(T Parameter, Expression? Value)> Activation<T>(IEnumerable<T> parameters, IEnumerable<ArgumentInput> inputs)
+    {
+        using var rows = inputs.GetEnumerator();
+        foreach(var parameter in parameters)
+        {
+            yield return (parameter, rows.MoveNext() ? rows.Current.Source : null);
+        }
+    }
+
+    public static IEnumerable<(T Parameter, Expression Value)> Supplied<T>(IEnumerable<T> parameters, IReadOnlyList<Expression> arguments)
+    {
+        foreach(var (parameter, value) in Activation(parameters, Bind(arguments, null)))
+        {
+            if(value is not null)
+            {
+                yield return (parameter, value);
+            }
+        }
     }
 }

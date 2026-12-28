@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -34,8 +35,8 @@ internal static class LentValues
             NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
             UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unary } argument => ([argument.Operand], unary.ParametersList),
             BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binary } argument => ([argument.Left, argument.Right], binary.ParametersList),
-            CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false, ParametersList: [_, var right] } } compound
-                => ([compound.Value], [right]),
+            CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false, ParametersList.Count: 2 } op } compound
+                => ([compound.Target, compound.Value], op.ParametersList),
             CastExpression { IsConditional: false, Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
                 => ([argument.Operand], [cast.SourceParameter]),
             ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
@@ -43,25 +44,23 @@ internal static class LentValues
             _ => ([], null),
         };
 
-        for(var i = 0; i < arguments.Count && parameters is not null; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(slot >= parameters.Count)
+            if(input.Formal is not { } parameter || (node is CompoundAssignmentExpression && input.Index == 0))
             {
                 continue;
             }
 
-            var parameter = parameters[slot];
-            var byLocation = LendingConvention.LendsStorage(parameter, arguments[i].Type);
-            var readonlyTemporary = ReadonlyTemporary(arguments[i], parameter, CallArguments.Callee(node), flowGraphs.Clones);
+            var byLocation = input.LendsStorage;
+            var readonlyTemporary = ReadonlyTemporary(input.Source, parameter, CallArguments.Callee(node), flowGraphs.Clones);
             if(!byLocation && !readonlyTemporary && (node is not (InvocationExpression or NewExpression)
                 || parameter.Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
             {
                 continue;
             }
 
-            var fresh = Fresh(flowGraphs, arguments[i], byLocation || readonlyTemporary, yieldedOwners: true);
-            foreach(var leaf in PatternBindings.YieldedBy(flowGraphs, arguments[i]).Concat(fresh).Concat(PatternBindings.LentTemporaries(flowGraphs, arguments[i])).Distinct())
+            var fresh = Fresh(flowGraphs, input.Source, byLocation || readonlyTemporary, yieldedOwners: true);
+            foreach(var leaf in PatternBindings.YieldedBy(flowGraphs, input.Source).Concat(fresh).Concat(PatternBindings.LentTemporaries(flowGraphs, input.Source)).Distinct())
             {
                 yield return (leaf, parameter);
             }

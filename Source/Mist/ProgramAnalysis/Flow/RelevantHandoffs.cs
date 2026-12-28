@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -59,11 +60,11 @@ internal static class RelevantHandoffs
                 break;
 
             case InvocationExpression call:
-                for(var i = 0; i < call.Arguments.Count; i++)
+                foreach(var input in ArgumentInput.Of(call))
                 {
-                    if((call.Parameters is not { } parameters || i >= parameters.Count || !parameters[i].Modifier.IsRef) && !PassedTasks.Keeps(flowGraphs, call, i))
+                    if(!input.Modifier.IsRef && !PassedTasks.Keeps(flowGraphs, call, input.Index))
                     {
-                        yield return (call.Arguments, i);
+                        yield return (call.Arguments, input.Index);
                     }
                 }
 

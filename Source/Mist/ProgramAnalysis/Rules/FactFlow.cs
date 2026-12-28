@@ -558,8 +558,12 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
 
     internal static IEnumerable<Expression> WrittenArguments(object node)
     {
-        var inputs = node is ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry
-            ? ArgumentInput.Bind([entry.Value], add.ParametersList) : ArgumentInput.Of(node);
+        var inputs = node switch
+        {
+            Expression expression => ArgumentInput.Of(expression),
+            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => ArgumentInput.Bind([entry.Value], add.ParametersList),
+            _ => [],
+        };
         foreach(var input in inputs)
         {
             if(input.Formal is { } parameter && SlotBorrowArguments.IsSlotBorrow(parameter))

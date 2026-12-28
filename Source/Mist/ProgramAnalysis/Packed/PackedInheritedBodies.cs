@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -73,13 +74,12 @@ internal static class PackedInheritedBodies
 
         void arguments(IReadOnlyList<Expression> values, IReadOnlyList<Parameter> parameters, Method? callee)
         {
-            for(var i = 0; i < values.Count; i++)
+            foreach(var input in ArgumentInput.Bind(values, parameters))
             {
-                var slot = ValuePack.SlotOf(parameters, values.Count, i);
-                if(slot < parameters.Count && PositionDecision.ByReferenceArgument(parameters[slot].Modifier) is { } position
-                    && !LentValues.ReadonlyTemporary(values[i], parameters[slot], callee, context.Model.Clones))
+                if(input.Formal is { } parameter && PositionDecision.ByReferenceArgument(input.Modifier) is { } position
+                    && !LentValues.ReadonlyTemporary(input.Source, parameter, callee, context.Model.Clones))
                 {
-                    reference(values[i], position);
+                    reference(input.Source, position);
                 }
             }
         }

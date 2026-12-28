@@ -360,7 +360,7 @@ internal static partial class UsesTable
         var count = again ? null : index?.FromEnd?.Count;
         List<CallArgument> arguments =
         [
-            .. index is not null && member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(index, position)] : Array.Empty<CallArgument>(),
+            .. IndexArguments(index, member),
             new CallArgument(from, new Parameter("value", target.Type)) { Evaluated = value },
         ];
 

@@ -46,10 +46,10 @@ internal sealed class AbstractArgumentValues
                     Expose(location);
                     break;
                 case InvocationExpression call:
-                    MarkReferences(call.Arguments, call.Parameters, call.WrittenRef);
+                    MarkReferences(call);
                     break;
                 case NewExpression creation:
-                    MarkReferences(creation.Arguments, creation.Constructor?.ParametersList, creation.WrittenRef);
+                    MarkReferences(creation);
                     break;
             }
         }
@@ -193,9 +193,9 @@ internal sealed class AbstractArgumentValues
         }
     }
 
-    private void MarkReferences(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef)
+    private void MarkReferences(Expression site)
     {
-        foreach(var input in ArgumentInput.Bind(arguments, parameters, writtenRef))
+        foreach(var input in ArgumentInput.Of(site))
         {
             if(input.Exposed)
             {

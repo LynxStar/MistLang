@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
@@ -378,7 +379,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         private void NeedSliceArguments(
             Method slice, Property count, Admitted start, Admitted length, SyntaxNode at, (string Start, string Length) shown, IReadOnlyList<Expression> about)
         {
-            if(slice.ParametersList is [var first, var second])
+            if(ArgumentInput.SliceParameters(slice) is var (first, second))
             {
                 NeedSlot(start, first.Type, count.Type, first.Name, at, shown.Start, about);
                 NeedSlot(length, second.Type, count.Type, second.Name, at, shown.Length, about);
@@ -395,7 +396,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         private void NeedPosition(Admitted position, CountedIndexer counted, SyntaxNode at, string shown, IReadOnlyList<Expression> about)
         {
-            NeedSlot(position, counted.ParameterType, counted.Count.Type, counted.Indexer.ParametersList[0].Name, at, shown, about);
+            NeedSlot(position, counted.ParameterType, counted.Count.Type, ArgumentInput.IndexParameter(counted.Indexer)!.Name, at, shown, about);
         }
 
         private void NeedSlot(Admitted value, IMistType slot, IMistType valueType, string parameter, SyntaxNode at, string shown, IReadOnlyList<Expression> about)

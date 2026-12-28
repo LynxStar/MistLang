@@ -318,7 +318,7 @@ internal sealed class RefLocalScopes
     // C# lets what a getter returned outlive the block where a ref local is rebound, though not where a ref struct is stored.
     private static bool LendsGetterRead(IndexExpression index)
     {
-        return index is { Indexer.ParametersList: [{ Modifier.Direction: ByRefDirection.Ref or ByRefDirection.In }], ParameterType: { } type }
+        return ArgumentInput.SingleIndex(index)?.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.In && index.ParameterType is { } type
             && ReferenceReceivers.IsGetterRead(index.Index, type);
     }
 
@@ -380,7 +380,7 @@ internal sealed class RefLocalScopes
             return !forStores && LendsGetterRead(index) ? GetterDepth(index.Index) : LentDepth([index.Index], index.Indexer?.ParametersList);
         }
 
-        if(index.Indexer?.ParametersList is not [{ Modifier: var modifier }])
+        if(ArgumentInput.SingleIndex(index) is not { Modifier: var modifier })
         {
             return ValueDepth(index.Index);
         }

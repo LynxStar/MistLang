@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -17,7 +18,7 @@ internal static class IndexHandoffs
 {
     public static Parameter? ParameterOf(IndexExpression index)
     {
-        return index is { Slice: null, FromEnd: null, Indexer.ParametersList: [var parameter] } && TakesValue(parameter) ? parameter : null;
+        return index is { Slice: null, FromEnd: null } && ArgumentInput.SingleIndex(index) is { } parameter && TakesValue(parameter) ? parameter : null;
     }
 
     public static bool Receives(FlowGraphs flowGraphs, Parameter parameter)

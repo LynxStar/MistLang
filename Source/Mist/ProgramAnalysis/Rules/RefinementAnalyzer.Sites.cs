@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
@@ -165,7 +166,7 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            if(index is { ParameterType: { } slot, Indexer.ParametersList: [var parameter] })
+            if(index.ParameterType is { } slot && ArgumentInput.SingleIndex(index) is { } parameter)
             {
                 Need(state, index.Index, slot, index.Index, onConstraint: parameter.Name, reading: Reading.ForReceiver(index.Receiver), meeting: new SlotMeeting(index.Captures, Receiver: index.Receiver) { Declared = parameter.Type, Path = OwnSlots.Path(index) });
             }
@@ -190,7 +191,7 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            var reading = Reading.Of(state, arguments, callee?.SourceDeclaration ?? callee, ArgumentClosing.HasPack(parameters), this, receiver);
+            var reading = Reading.Of(state, arguments, callee?.SourceDeclaration ?? callee, ArgumentTargets.HasPack(parameters), this, receiver);
 
             foreach(var closing in ArgumentClosing.Of(
                 context.Model.TypeInterner, arguments, parameterTypes, parameters, receiver, callee, exact, stated, path))
@@ -268,7 +269,7 @@ internal sealed partial class RefinementAnalyzer
 
         private bool Flattened(IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? types, IReadOnlyList<Parameter>? parameters)
         {
-            return ArgumentClosing.HasPack(parameters)
+            return ArgumentTargets.HasPack(parameters)
                 && ArgumentClosing.Of(context.Model.TypeInterner, arguments, types, parameters, null, null, null, null, null).Any(argument => Refined(argument.Target) && !EntersPlain(argument));
         }
 

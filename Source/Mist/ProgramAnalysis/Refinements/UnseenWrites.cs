@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -42,11 +41,11 @@ internal static class UnseenWrites
                     break;
 
                 case InvocationExpression call:
-                    AddByRef(unseen, call.Arguments, call.Parameters);
+                    AddByRef(unseen, call);
                     break;
 
                 case NewExpression creation:
-                    AddByRef(unseen, creation.Arguments, creation.Constructor?.ParametersList);
+                    AddByRef(unseen, creation);
                     break;
 
                 case RefRebindStatement { Local: { } local } rebind:
@@ -115,9 +114,9 @@ internal static class UnseenWrites
         return ArgumentInput.Of(node).Where(input => input.Writable).Select(input => input.Source);
     }
 
-    private static void AddByRef(HashSet<object> unseen, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    private static void AddByRef(HashSet<object> unseen, Expression site)
     {
-        foreach(var input in ArgumentInput.Bind(arguments, parameters))
+        foreach(var input in ArgumentInput.Of(site))
         {
             if(input.Writable && BodyHolders.Named(input.Source) is null && Referenced(input.Source) is { } passed)
             {

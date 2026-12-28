@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -232,13 +233,13 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
 
         return next is Constructor chained
             ? Declared(chained, TypeSubstitution.ForReceiver((constructor.DeclaringType as ConcreteType)?.BaseType as ConstructedType),
-                [.. arguments.Select((value, index) => Handed(chained, arguments.Count, index, value))])
+                [.. Handed(chained, arguments)])
             : null;
     }
 
     private static CalledMember Calling(object node, Method method, IReadOnlyList<Expression> arguments, MistType? enclosing)
     {
-        return Declared(method, ClosingOf(node, enclosing), [.. arguments.Select((value, index) => Handed(method, arguments.Count, index, value))]);
+        return Declared(method, ClosingOf(node, enclosing), [.. Handed(method, arguments)]);
     }
 
     private static CalledMember Declared(Method method, TypeSubstitution closing, IReadOnlyList<HandedArgument> arguments)
@@ -253,19 +254,19 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
         };
     }
 
-    private static HandedArgument Handed(Method method, int count, int index, Expression value)
+    private static IEnumerable<HandedArgument> Handed(Method method, IReadOnlyList<Expression> arguments)
     {
-        var declared = (method.SourceDeclaration ?? method).ParametersList;
-        var slot = Math.Min(ValuePack.SlotOf(method.ParametersList, count, index), declared.Count - 1);
-
-        return slot < 0
-            ? new HandedArgument(value, null, "", false)
-            : new HandedArgument(value, declared[slot], declared[slot].Name, Rules.PositionDecision.WritableArgument(declared[slot].Modifier) is not null);
+        foreach(var input in ArgumentInput.Bind(arguments, method.ParametersList))
+        {
+            var declared = input.DeclaredBy(method);
+            yield return new HandedArgument(input.Source, declared, declared?.Name ?? "", declared is not null && ArgumentInput.CanWrite(declared.Modifier));
+        }
     }
 
     private static HandedArgument Indexing(IndexExpression index, Indexer indexer)
     {
-        return new HandedArgument(index.Index, indexer.ParametersList.FirstOrDefault(), indexer.ParametersList.FirstOrDefault()?.Name ?? "", false);
+        var parameter = ArgumentInput.IndexParameter(indexer);
+        return new HandedArgument(index.Index, parameter, parameter?.Name ?? "", false);
     }
 
     private static CalledMember Getting(object node, Property property, PropertyAccessor getter, Expression? receiver, MistType? enclosing)

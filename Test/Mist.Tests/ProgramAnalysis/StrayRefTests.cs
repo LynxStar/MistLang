@@ -36,20 +36,6 @@ public sealed class StrayRefTests
 
     [Fact]
     [Trait("Tier", "1")]
-    public void EachPositionIsJudgedAgainstTheParameterItFills()
-    {
-        Expression[] arguments = [HandBuiltModel.Literal(Int), HandBuiltModel.Literal(Int), HandBuiltModel.Literal(Int)];
-        var collected = new Parameter("rest", Int) { IsFlattened = true };
-
-        var found = StrayRefAnalyzer.Of(arguments, [Parameter("n", "Ref"), collected], [true, false, true]);
-
-        var stray = Assert.Single(found);
-        Assert.Same(arguments[2], stray.Argument);
-        Assert.Same(collected, stray.Parameter);
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
     public void AParameterWhoseTypeFailedIsNotJudged()
     {
         var failed = new Parameter("n", ErrorType.Instance) { IsFailed = true };

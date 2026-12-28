@@ -1,5 +1,5 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -141,8 +141,8 @@ internal static class PassedTasks
             NewExpression creation => creation.Constructor,
             _ => null,
         };
-        return called is not null && Source(called) is var callee && ValuePack.SlotOf(callee.ParametersList, ArgumentsOf(node).Count, index) is var slot
-            && slot < callee.ParametersList.Count ? (callee, callee.ParametersList[slot]) : null;
+        return called is not null && Source(called) is var callee
+            && ArgumentInput.At(ArgumentsOf(node), callee.ParametersList, index).Formal is { } parameter ? (callee, parameter) : null;
     }
 
     internal static IReadOnlyList<Expression> ArgumentsOf(object node)

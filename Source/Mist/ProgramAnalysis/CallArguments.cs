@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -66,11 +67,6 @@ internal static class CallArguments
             || (node is IndexExpression { Indexer: { } indexer } && ForeignMembers.Is(indexer));
     }
 
-    public static Parameter? ParameterAt(IReadOnlyList<Parameter> parameters, int index)
-    {
-        return index < parameters.Count ? parameters[index] : parameters is [.., { IsFlattened: true } last] ? last : null;
-    }
-
     private static bool Copies(object? callee, Expression operand, CloneDerivation clones)
     {
         return callee is CastOperator { CopiesClone: true, ClonesThrough: null } conversion && OwnedTypes.IsOwnedValue(operand.Type, clones)
@@ -82,13 +78,13 @@ internal static class CallArguments
     {
         var pairs = new List<CallArgument>();
 
-        for(var i = 0; parameters is not null && i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters, writtenRef))
         {
-            if(ParameterAt(parameters, i) is { } parameter)
+            if(input.Formal is { } parameter)
             {
-                pairs.Add(Copies(callee, arguments[i], clones)
-                    ? new CallArgument(arguments[i], parameter, parameter.Modifier with { Ownership = OwnershipKind.Owned }) { Converted = true }
-                    : new CallArgument(arguments[i], parameter, ForeignMembers.Taken(parameter, callee, arguments[i], clones, writtenRef is not null && i < writtenRef.Count && writtenRef[i])));
+                pairs.Add(Copies(callee, input.Source, clones)
+                    ? new CallArgument(input.Source, parameter, input.Modifier with { Ownership = OwnershipKind.Owned }) { Converted = true }
+                    : new CallArgument(input.Source, parameter, ForeignMembers.Taken(parameter, callee, input.Source, clones, input.WrittenRef == true)));
             }
         }
 

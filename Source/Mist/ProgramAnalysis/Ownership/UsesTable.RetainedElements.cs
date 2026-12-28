@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
@@ -94,7 +95,7 @@ internal static partial class UsesTable
         var receiver = Operands.ReceiverOf(invocation) is { } written ? StoragePlace(written, view) : BodyView.ThisPlace;
         foreach(var condition in declaration.EmptyStorageConditions)
         {
-            yield return receiver is { } holder && invocation.Arguments.ElementAtOrDefault(condition.IndexParameter) is { } argument && IndexKey(argument) is { } key
+            yield return receiver is { } holder && ArgumentInput.For(invocation, condition.IndexParameter) is { } argument && IndexKey(argument) is { } key
                 ? new Call { RequiredSlot = (new SlotFact(holder.Field(condition.Field), key), invocation) }
                 : RetainedRefusal(invocation, "the call must identify the storage and index in its precondition");
         }

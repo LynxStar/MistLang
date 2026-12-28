@@ -323,3 +323,23 @@ the surviving folder. The second uses an existing example of the v2 name.
 -"v2" names this pipeline wherever it appears: in type names (`CSharpEmitterV2`), in
 +"v2" names this pipeline wherever it appears: in type names (`AmbientTypeProviderV2`), in
 ```
+
+## Closing-path merge (MIST-4642)
+
+Merged `4489d9d011ba0ff15d8e8b4fcc7d67b7aac25c0e` from
+`origin/spike/staged-emitter` into `spike/staged-switch` at
+`97ad9a1ed50f1adfdf41ad91e903de6d4efbbb94`. Git reported no conflicts.
+Both retired backend directories and their tests stayed deleted. The
+merge removes the current closing-path field from `CloseDeclarations`.
+Each pending body carries its own path, which discovery receives as an
+argument.
+
+With .NET SDK 10.0.113, `dotnet build Mist.slnx` reported zero warnings
+and zero errors. `dotnet format Mist.slnx --verify-no-changes` exited 0.
+The full solution test run passed all 29,355 cases, including all seven
+Tier 2 `ClosingPathTests` cases, with zero failures or skips. The run
+used the verified build and is recorded in
+`TestResults/ledger/20261227-201109-1-wwEoHp`.
+`AllFeaturesV2` exited 0 with empty stderr. Its 3,863 lines
+(112,314 bytes) matched the unchanged baseline byte for byte.
+The test and sample runs used `DOTNET_USE_POLLING_FILE_WATCHER=1`.

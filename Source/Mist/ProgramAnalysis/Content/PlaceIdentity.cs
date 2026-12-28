@@ -106,7 +106,7 @@ internal static class PlaceIdentity
     {
         var a = PlaceIndex.Of(SourcePlace.Unconverted(left));
         var b = PlaceIndex.Of(SourcePlace.Unconverted(right));
-        return a.FromEnd == b.FromEnd && (a.Constant is { } value && b.Constant == value || (a.Offset, b.Offset) switch
+        return a.FromEnd == b.FromEnd && ((a.Constant is { } value && b.Constant == value) || (a.Offset, b.Offset) switch
         {
             (LiteralExpression x, LiteralExpression y) => x.Value is not null && Equals(x.Value, y.Value),
             (LocalReferenceExpression x, LocalReferenceExpression y) => ReferenceEquals(x.Local, y.Local),

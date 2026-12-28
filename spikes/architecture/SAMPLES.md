@@ -76,8 +76,10 @@ line, why the old one was wrong or which decision retired it, and why the new on
 Your duty is the "Review it" part of Rule 6. Try to show the change is not a net gain, and
 pass it only if you cannot.
 
-- Work out each expected line from the program before you read the captured output or the
-  banking statement's reasons.
+- Work out each expected line from the program yourself, before you read the captured
+  output. The workflow's handoff shows you the implementer's banking statement first; that
+  cannot be helped and is not a reason to stop. Say in your review that it was disclosed, do
+  not take its reasons as your derivation, and decide on the merits.
 - Run the full test suite on the checkpoint yourself and report the totals. Do not reuse the
   implementer's run.
 - Check that removing exactly the listed lines from the baseline gives back the parent

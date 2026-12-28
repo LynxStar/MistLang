@@ -124,7 +124,11 @@ internal sealed partial class BodyLowering
                 lowering.LowerStatements(frame, body.Statements);
             }
 
-            if(method is MemberBody { Origin: TypeParameter slot })
+            if(request.ForwardTo is { } forward)
+            {
+                lowering.Forward(forward.Target, forward.Receiver, parameters, frame.Result);
+            }
+            else if(method is MemberBody { Origin: TypeParameter slot })
             {
                 lowering.Emit(new Return(method, lowering.Hold(lowering.ReadParameter(method, slot))));
             }

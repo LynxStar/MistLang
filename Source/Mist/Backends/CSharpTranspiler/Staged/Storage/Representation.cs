@@ -215,7 +215,7 @@ internal sealed record Representation(
         {
             var key = signature.Key;
             var method = key.Declaration;
-            var external = TypeClasses.NativeContract(key.Owner) || method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method is MemberBody { External: true };
+            var external = signature.Supplied;
             var extension = !external && method is not MemberBody && ProgramFacts.ExtensionReceiver(method) is not null && key.Retained.IsEmpty;
             var name = external || extension ? method.Name : method.Name.Split('<')[0];
             var waits = analysis.Waiting.Contains(key) || method is { Modifiers.IsAsync: true, Body: not null };

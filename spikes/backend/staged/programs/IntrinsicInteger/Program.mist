@@ -1,0 +1,26 @@
+using Standard;
+
+public struct Child : Int32
+{
+    public int Extra;
+
+    public int Score()
+    {
+        if (this.IsEven()) { return Extra; }
+        return -Extra;
+    }
+}
+
+public class Program
+{
+    static int Read(int value) { return value; }
+
+    public static void Main()
+    {
+        var child = new Child();
+        child.Extra = 17;
+        Console.WriteLine(child.Score());
+        Console.WriteLine(child.Clone());
+        Console.WriteLine(Read(child));
+    }
+}

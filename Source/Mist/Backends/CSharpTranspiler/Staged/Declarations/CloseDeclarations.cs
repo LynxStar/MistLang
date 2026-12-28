@@ -192,7 +192,7 @@ internal sealed partial class CloseDeclarations(
             throw new UnsupportedConstructException($"release of elements in supplied storage {key.Owner.Name}");
         }
 
-        if(method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || TypeClasses.NativeContract(key.Owner))
+        if(signature.Supplied)
         {
             supplied.Add(signature);
             return;
@@ -607,10 +607,13 @@ internal sealed partial class CloseDeclarations(
         {
             var ancestor = values.Canonical(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null));
             Reach(ancestor, path);
-            parent = declarations.GetValueOrDefault(ancestor)?.Table
-                ?? (TypeClasses.Declaration(ancestor) is ClassType { IsSupplied: true }
-                    ? new MemberTable(ancestor, null, [], [], [], [])
-                    : throw new UnsupportedConstructException($"base {ancestor.Name}"));
+            parent = TypeClasses.Declaration(ancestor) switch
+            {
+                StructType { IsIntrinsic: true } intrinsic => MemberTable.Intrinsic(ancestor, intrinsic, census, unit),
+                _ when declarations.TryGetValue(ancestor, out var closed) => closed.Table,
+                ClassType { IsSupplied: true } => new MemberTable(ancestor, null, [], [], [], []),
+                _ => throw new UnsupportedConstructException($"base {ancestor.Name}"),
+            };
         }
 
         return MemberTable.Create(type, concrete, parent, InheritedMembers.Answers(type, parent, census, unit), census, values, unit);

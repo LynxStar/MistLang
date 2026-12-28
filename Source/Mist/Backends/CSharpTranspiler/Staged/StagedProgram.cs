@@ -30,7 +30,7 @@ internal static class StagedProgram
 
         BodyRequest bodyRequest(ClosedSignature signature)
         {
-            return analysis.Request(signature.Key.Declaration, signature.Closing, signature.Key.Retained) with
+            return analysis.Request(signature.Key.Declaration, signature.Closing, signature.Key.Retained, signature.ForwardTo) with
             {
                 Receiver = signature.Key.Owner,
                 Writer = signature.Writer,

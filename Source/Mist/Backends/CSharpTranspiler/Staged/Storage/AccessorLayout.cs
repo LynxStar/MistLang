@@ -44,7 +44,8 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
 
         var members = type.Table.Methods.Concat(type.Members.Select(member => member.Signature.Key))
             .Concat(type.Bodyless.Select(item => item.Signature.Key))
-            .Where(key => !key.Qualified && key.Retained.IsEmpty && key.Declaration is MemberBody { DeclaringBlock: null, External: false })
+            .Where(key => !key.Qualified && key.Retained.IsEmpty && key.Declaration is MemberBody { DeclaringBlock: null } body
+                && (!body.External || signatures.GetValueOrDefault(key) is { External: false }))
             .Distinct().ToArray();
         var setters = members.Where(key => key.Declaration is MemberBody { SetterFor: not null } && signatures.ContainsKey(key))
             .ToDictionary(key => ((MemberBody)key.Declaration).SetterFor!);
@@ -80,7 +81,7 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
             var getter = writeOnly ? null : signatures.GetValueOrDefault(key);
             var setterKey = setters.GetValueOrDefault(member);
             var setter = setterKey is null ? null : signatures[setterKey];
-            var automatic = declaration is ConcreteType && property is { Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } }
+            var automatic = declaration is ConcreteType && property is { IsSupplied: false, Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } }
                 && !MemberBody.ReplacesStorage(property, type.Type);
             if((!automatic && (getter ?? setter) is null) || getter is { Async: true } || setter is { Async: true })
             {

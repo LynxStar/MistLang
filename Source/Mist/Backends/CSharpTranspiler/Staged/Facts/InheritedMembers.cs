@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
@@ -11,6 +12,11 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal static class InheritedMembers
 {
+    public static MistDiagnostic? StorageRefusal(MemberType owner, Field field)
+    {
+        return RefStructPositions.Field(owner, field);
+    }
+
     public static bool Inherited(ClosedField field)
     {
         return MemberInheritance.Inherited(field.Declaration);

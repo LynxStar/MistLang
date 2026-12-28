@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -18,6 +19,19 @@ internal sealed record MemberTable(
     ImmutableArray<IMistType> Contracts,
     ImmutableArray<SlotBinding> Bindings)
 {
+    public Field? WholeValue { get; init; }
+
+    public static MemberTable Intrinsic(IMistType owner, StructType declaration, StagedCensus? census, IMistType? unit)
+    {
+        // The runtime owns the representation. The reserved word cannot collide with a Mist member.
+        var field = new Field("base", owner, default, new MemberModifiers { Accessibility = Accessibility.Internal })
+        {
+            DeclaringType = declaration,
+        };
+        var table = Create(owner, declaration, null, [], census, unit: unit);
+        return table with { Fields = [new ClosedField(field, owner, null)], WholeValue = field };
+    }
+
     public static MemberTable Create(IMistType owner, ConcreteType declaration, MemberTable? parent, IEnumerable<SlotBinding> answers,
         StagedCensus? census = null, ValueClosings? values = null, IMistType? unit = null)
     {

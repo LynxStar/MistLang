@@ -1,0 +1,26 @@
+using Standard;
+
+public struct Position : Index
+{
+    public int Width;
+
+    public Position(int distance, int width) : base(distance, true)
+    {
+        Width = width;
+    }
+
+    public int Stop(int length) { return this.GetOffset(length) + Width; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var position = new Position(4, 2);
+        Index copy = position;
+        Console.WriteLine(position.Value);
+        Console.WriteLine(position.IsFromEnd);
+        Console.WriteLine(position.Stop(10));
+        Console.WriteLine(copy.GetOffset(10));
+    }
+}

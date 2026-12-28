@@ -25,6 +25,8 @@ internal sealed record BodyRequest(
     IMistType? Receiver = null,
     MemberTable? Writer = null)
 {
+    public (MethodKey Target, Field Receiver)? ForwardTo { get; init; }
+
     public IMistType? Index { get; init; }
 
     public IMistType? Range { get; init; }
@@ -46,16 +48,19 @@ internal sealed class AnalysisHandoff(Model model, ProgramFacts facts)
 
     public ProgramFacts Facts { get; } = facts;
 
-    public BodyRequest Request(Method method, TypeSubstitution closing, IReadOnlyList<int>? retained = null)
+    public BodyRequest Request(Method method, TypeSubstitution closing, IReadOnlyList<int>? retained = null,
+        (MethodKey Target, Field Receiver)? forwardTo = null)
     {
-        var body = method.Body ?? (method is CastOperator { CopiesClone: true } or { IsDerivedClone: true }
+        var body = forwardTo is null ? method.Body : null;
+        body ??= forwardTo is not null || method is CastOperator { CopiesClone: true } or { IsDerivedClone: true }
             ? new Block(new BlockNode())
-            : throw new UnsupportedConstructException($"bodyless member {method.Name}"));
+            : throw new UnsupportedConstructException($"bodyless member {method.Name}");
         var owner = Facts.Receiver(method);
         var (content, duties) = Facts.Read(method, body, closing, owner, retained);
         return new BodyRequest(method, body, closing, content, duties, model.Clones,
             Required(WellKnownTypes.Boolean), Integer, owner, Unit)
         {
+            ForwardTo = forwardTo,
             Index = Required(WellKnownTypes.Index),
             Range = Required(WellKnownTypes.Range),
             MutableSpan = Required(WellKnownTypes.Span),

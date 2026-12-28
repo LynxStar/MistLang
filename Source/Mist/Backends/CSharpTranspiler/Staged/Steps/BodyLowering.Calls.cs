@@ -193,8 +193,32 @@ internal sealed partial class BodyLowering
         return holder;
     }
 
+    private void Forward(MethodKey target, Field field, List<LoweredLocal> parameters, IMistType result)
+    {
+        var receiver = new MemberPlace(method, SelfHolder(method), field, field.Type);
+        LoweredArgument argument(LoweredLocal local)
+        {
+            Operand value = local.Passing == ArgumentPassing.Value ? new LocalValue(method, local) : new LocalPlace(method, local);
+            return new LoweredArgument(value, local.Passing, local.Origin as Parameter, local.Type);
+        }
+
+        Operation call = method is MemberBody { Origin: Property }
+            ? new GetProperty(method, target, receiver, result)
+            : new Call(method, target, receiver, [.. parameters.Select(argument)], result);
+        var value = Hold(call);
+        Emit(new Return(method, OptionalUnionIsUnit(result) ? null : value));
+    }
+
     private void LowerChain(StepScope frame, Constructor chain, bool sibling)
     {
+        var parent = facts.Writer?.Base;
+        if(!sibling && parent?.WholeValue is { } whole && chain.ChainArgumentsList.Count == 0 && facts.Content.Of(chain).Runs.IsEmpty)
+        {
+            var initial = Hold(Default(frame, chain, ProgramFacts.Default(parent.Owner)));
+            Emit(new Store(chain, new MemberPlace(chain, SelfHolder(chain), whole, whole.Type), initial));
+            return;
+        }
+
         var plan = facts.Content.Call(chain);
         if(plan.Member is not Constructor target)
         {
@@ -214,7 +238,6 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        var parent = facts.Writer?.Base;
         var owner = parent?.Owner ?? (target.DeclaringType is ClassType supplied ? ProgramFacts.DeclaringReceiver(Self!.Type, supplied) : null);
         if(owner is not null && TypeClasses.Declaration(owner) is ClassType)
         {
@@ -231,7 +254,8 @@ internal sealed partial class BodyLowering
         var source = Hold(new Construct(chain, parent.Owner, target, arguments));
         foreach(var field in parent.Fields.Where(InheritedMembers.Inherited))
         {
-            var value = Hold(new Read(chain, new MemberPlace(chain, source, field.Declaration, field.Type)));
+            var value = field.Declaration == parent.WholeValue ? source
+                : Hold(new Read(chain, new MemberPlace(chain, source, field.Declaration, field.Type)));
             Emit(new Store(chain, new MemberPlace(chain, SelfHolder(chain), field.Declaration, field.Type), value));
         }
     }

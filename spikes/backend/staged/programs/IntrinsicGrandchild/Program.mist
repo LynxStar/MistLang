@@ -1,0 +1,33 @@
+using Standard;
+
+public struct Offset : Index
+{
+    public int Extra;
+
+    public Offset(int value, int extra) : base(value, false) { Extra = extra; }
+
+    public int Sum() { return this.Value + Extra; }
+}
+
+public struct Mark : Offset
+{
+    public int Tag;
+
+    public Mark(int value, int extra, int tag) : base(value, extra) { Tag = tag; }
+}
+
+public class Program
+{
+    static Index Root(Mark mark) { return mark; }
+
+    public static void Main()
+    {
+        var mark = new Mark(5, 3, 9);
+        Offset copy = mark;
+        mark.Extra = 10;
+        Console.WriteLine(mark.Tag);
+        Console.WriteLine(mark.Sum());
+        Console.WriteLine(copy.Sum());
+        Console.WriteLine(Root(mark).Value);
+    }
+}

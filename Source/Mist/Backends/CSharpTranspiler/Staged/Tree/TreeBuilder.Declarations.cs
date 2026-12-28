@@ -204,14 +204,14 @@ internal sealed partial class TreeBuilder
         yield return method;
     }
 
-    private static CsMethod ConvertToBase(CsNamed owner, StorageConstructor shape, TypeLayout layout)
+    internal static CsMethod ConvertToBase(CsNamed owner, BaseConversion shape, TypeLayout layout)
     {
-        var destination = shape.Signature.Owner;
+        var destination = shape.Destination;
         var signature = new CsSignature(owner, "op_Implicit", destination, true, [owner]);
         var source = new CsLocal("value", owner, false);
         var storage = layout.Fields.Keys.ToDictionary(field => field.Name, field => layout.Stored(field)?.Storage ?? field.Name);
         var values = shape.Fields.Select(name => new CsMember(new CsVariable(source), storage[name]));
-        var copy = new CsNew(destination, StorageArguments(shape, values));
+        CsExpression copy = shape.Constructor is { } constructor ? new CsNew(destination, StorageArguments(constructor, values)) : values.Single();
         return new CsMethod(Accessibility.Public, signature, [source], null, new CsBlock([new CsReturn(copy)]), Conversion: true);
     }
 }

@@ -1,0 +1,18 @@
+using Standard;
+
+public ref struct Window : Span<int>
+{
+    public Window(int[] items) : base(items) {}
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        int[] items = [3, 8];
+        var window = new Window(items);
+        foreach (var item in window) { Console.WriteLine(item); }
+        Span<int> copy = window;
+        Console.WriteLine(copy.Length);
+    }
+}

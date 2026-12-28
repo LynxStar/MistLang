@@ -8,11 +8,13 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
+internal sealed record BaseConversion(CsType Destination, ImmutableArray<string> Fields, StorageConstructor? Constructor);
+
 internal sealed record StorageConstructor(CsSignature Signature, ImmutableArray<string> Fields, StorageConstructor? Base)
 {
     public int Tags => Signature.Parameters.Length - Fields.Length;
 
-    public static (ILookup<IMistType, StorageConstructor> Constructors, ILookup<IMistType, StorageConstructor> Conversions) Choose(
+    public static (ILookup<IMistType, StorageConstructor> Constructors, ILookup<IMistType, BaseConversion> Conversions) Choose(
         ClosedProgram program, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
         Func<IMistType, CsType> represent)
     {
@@ -43,13 +45,14 @@ internal sealed record StorageConstructor(CsSignature Signature, ImmutableArray<
             _ = include(declarations[use.Type], [.. use.StorageFields!]);
         }
 
-        var conversions = new List<(IMistType Owner, StorageConstructor Shape)>();
+        var conversions = new List<(IMistType Owner, BaseConversion Shape)>();
         foreach(var type in program.Declarations.Where(item => item.Declaration is StructType))
         {
             for(var ancestor = type.Table.Base; ancestor is not null; ancestor = ancestor.Base)
             {
-                var fields = ancestor.Fields.Where(InheritedMembers.Inherited).Select(field => field.Declaration.Name);
-                conversions.Add((type.Type, include(declarations[ancestor.Owner], [.. fields])));
+                var fields = ancestor.Fields.Where(InheritedMembers.Inherited).Select(field => field.Declaration.Name).ToImmutableArray();
+                var constructor = ancestor.WholeValue is null ? include(declarations[ancestor.Owner], fields) : null;
+                conversions.Add((type.Type, new BaseConversion(represent(ancestor.Owner), fields, constructor)));
             }
         }
 

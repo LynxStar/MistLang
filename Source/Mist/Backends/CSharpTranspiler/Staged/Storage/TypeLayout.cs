@@ -2,7 +2,9 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -32,7 +34,7 @@ internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Gett
 internal sealed record FieldLayout(Accessibility Access, bool Readonly, CsType Type);
 
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
-    ImmutableArray<Forwarder> Forwarders, ImmutableArray<StorageConstructor> Conversions)
+    ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
 {
     public ImmutableDictionary<Field, FieldLayout> Fields { get; init; } = ImmutableDictionary<Field, FieldLayout>.Empty;
 
@@ -181,9 +183,30 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             };
         }
 
-        var forwards = type.Table.Bindings.SelectMany(binding => ForwardersFor(binding, signatures, slots));
+        var member = (MemberType)type.Declaration;
+        var root = type.Table;
+        while(root.Base is { } ancestor)
+        {
+            root = ancestor;
+        }
+
+        if(root.WholeValue is { } field && InheritedMembers.StorageRefusal(member, field) is { } refusal)
+        {
+            throw new StorageDiagnosticException(refusal, member.DeclarationNode,
+                [DiagnosticSnapshot.Type(field.Type), DiagnosticSnapshot.Type(member, member.Name)]);
+        }
+
+        // A stack-only receiver cannot be boxed. Its inherited structural slots dispatch through the concrete members.
+        bool materialize(IMistType contract)
+        {
+            return kind != CsKind.RefStruct || root.WholeValue is null || !TypeClasses.NativeContract(contract)
+                || !root.Contracts.Contains(contract, ClosingComparison.Copy);
+        }
+
+        var forwards = type.Table.Bindings.Where(binding => materialize(binding.Slot.Owner))
+            .SelectMany(binding => ForwardersFor(binding, signatures, slots));
         forwards = forwards.Concat(ViewForwarders(type, signatures, slots));
-        var bases = type.Table.Contracts.Concat(type.Views.Select(view => view.Type)).Select(represent);
+        var bases = type.Table.Contracts.Where(materialize).Concat(type.Views.Select(view => view.Type)).Select(represent);
         if(type.InstantiatedView)
         {
             bases = bases.Append(represent(type.Type));
@@ -206,7 +229,6 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             }
         }
 
-        var member = (MemberType)type.Declaration;
         var bridges = CombineAccessors(forwards).Select(forward => forward with { Implicit = MemberSurface.Implicit(forward) });
         return new TypeLayout(kind, [.. bases], [.. bridges], [])
         {

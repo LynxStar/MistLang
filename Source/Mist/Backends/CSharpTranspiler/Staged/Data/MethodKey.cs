@@ -70,7 +70,13 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
 
     public ClosedSignature Close(MemberTable? writer = null, ValueClosings? values = null)
     {
-        var closing = TypeSubstitution.ForReceiver((writer?.Owner ?? Owner) as ConstructedType)
+        var receiverType = writer?.Owner;
+        if(receiverType is null && Declaration.DeclaringType is StructType declaring && TypeClasses.Declaration(Owner) != declaring)
+        {
+            receiverType = ProgramFacts.DeclaringReceiver(Owner, declaring);
+        }
+
+        var closing = TypeSubstitution.ForReceiver((receiverType ?? Owner) as ConstructedType)
             .Extend(TypeSubstitution.ForReceiver(Contract))
             .Extend(TypeSubstitution.ForMethod(Declaration, Arguments));
         IMistType apply(IMistType type)
@@ -89,4 +95,11 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
 }
 
 internal sealed record ClosedSignature(
-    MethodKey Key, TypeSubstitution Closing, IMistType Result, ImmutableArray<IMistType> Parameters, MemberTable? Writer);
+    MethodKey Key, TypeSubstitution Closing, IMistType Result, ImmutableArray<IMistType> Parameters, MemberTable? Writer)
+{
+    public bool Supplied => Writer?.WholeValue is null && (Key.Declaration.IsSupplied || Key.Declaration is MemberBody { External: true }
+        || Key.Declaration.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || TypeClasses.NativeContract(Key.Owner));
+
+    public (MethodKey Target, Field Receiver)? ForwardTo => Writer?.WholeValue is { } receiver
+        ? (Key with { Owner = Writer.Owner }, receiver) : null;
+}

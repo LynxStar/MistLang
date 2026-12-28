@@ -17,7 +17,7 @@ internal sealed partial class CloseDeclarations
     {
         if(signature.Key.Declaration is not MemberBody { Automatic: true })
         {
-            pending.Enqueue(signature);
+            pending.Enqueue((signature, path));
         }
     }
 
@@ -26,7 +26,7 @@ internal sealed partial class CloseDeclarations
         var key = signature.Key;
         if(key.Declaration is Constructor)
         {
-            pending.Enqueue(signature);
+            pending.Enqueue((signature, path));
             if(!view.InstantiatedView)
             {
                 declarations[view.Type] = view with { InstantiatedView = true };

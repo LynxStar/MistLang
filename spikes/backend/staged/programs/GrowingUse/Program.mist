@@ -1,0 +1,7 @@
+public class Box<T> {}
+
+public class Program
+{
+    static void Grow<T>() { Grow<Box<T>>(); }
+    public static void Main() { Grow<Program>(); }
+}

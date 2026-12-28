@@ -22,7 +22,8 @@ internal sealed partial class CloseDeclarations(
     private readonly OrderedDictionary<IMistType, ClosedType> declarations = new(Defaultability.ClosingComparer);
     private readonly List<SignatureOnly> signatures = [];
     private readonly HashSet<MethodKey> methods = [];
-    private readonly Queue<ClosedSignature> pending = new();
+    private readonly Queue<(ClosedSignature Signature, ClosingPath? Path)> pending = new();
+    private ClosingPath? path;
     private readonly List<ClosedSignature> supplied = [];
     private readonly List<ClosedMember> members = [];
 
@@ -76,8 +77,10 @@ internal sealed partial class CloseDeclarations(
             }
         }
 
-        while(pending.TryDequeue(out var signature))
+        while(pending.TryDequeue(out var item))
         {
+            var signature = item.Signature;
+            path = item.Path;
             var body = census is null ? lower(signature) : census.Lower(signature, lower, inspect);
             if(body is null)
             {
@@ -139,6 +142,20 @@ internal sealed partial class CloseDeclarations(
     }
 
     private void ReachMember(MethodKey key)
+    {
+        var parent = path;
+        path = ClosingPath.For(key, path);
+        try
+        {
+            Discover(key);
+        }
+        finally
+        {
+            path = parent;
+        }
+    }
+
+    private void Discover(MethodKey key)
     {
         var method = key.Declaration;
         if(method.TypeParametersList.Count != key.Arguments.Length)
@@ -204,7 +221,7 @@ internal sealed partial class CloseDeclarations(
         }
         else
         {
-            pending.Enqueue(signature);
+            pending.Enqueue((signature, path));
         }
 
         if(method is MemberBody accessor && (accessor.SetterFor ?? accessor.Origin) is Property or Indexer && table is not null)
@@ -253,6 +270,20 @@ internal sealed partial class CloseDeclarations(
     }
 
     private void ReachType(IMistType type)
+    {
+        var parent = path;
+        path = ClosingPath.For(type, path);
+        try
+        {
+            Discover(type);
+        }
+        finally
+        {
+            path = parent;
+        }
+    }
+
+    private void Discover(IMistType type)
     {
         var underlying = TypeClasses.Unaliased(type);
         if(!ReferenceEquals(underlying, type))

@@ -220,12 +220,13 @@ internal sealed partial class SignaturePass
 
     private void Total(ConcreteType type, TypeInterner interner)
     {
-        foreach(var (_, slot, answer, _) in ContextCalls.Answers(flowGraphs.Clones, type, interner))
+        var fills = flowGraphs.FillsOf(type, interner);
+        foreach(var (_, slot, answer, _) in fills.Methods())
         {
             sums.Add(new Sum(members, slot, members, answer.Member.SourceDeclaration ?? answer.Member));
         }
 
-        foreach(var (_, slot, answering) in ContextCalls.AccessorAnswers(flowGraphs.Clones, type, interner))
+        foreach(var (_, slot, answering) in fills.Accessors())
         {
             if(accessors.TryGetValue(slot, out var asked) && accessors.TryGetValue(answering, out var filler))
             {

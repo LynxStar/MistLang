@@ -58,12 +58,13 @@ internal sealed partial class ContextCalls
                     new Frame(constructor, HeldBy(constructor), type));
             }
 
-            foreach(var (abstractType, slot, answer, _) in Answers(flowGraphs.Clones, type, interner))
+            var fills = flowGraphs.FillsOf(type, interner);
+            foreach(var (abstractType, slot, answer, _) in fills.Methods())
             {
                 Answer(abstractType, slot, answer.Member);
             }
 
-            foreach(var (abstractType, slot, answering) in AccessorAnswers(flowGraphs.Clones, type, interner))
+            foreach(var (abstractType, slot, answering) in fills.Accessors())
             {
                 Answer(abstractType, slot, answering);
             }

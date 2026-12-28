@@ -92,7 +92,7 @@ public sealed class ConformanceInitAccessorTests
                 break;
         }
 
-        Assert.Equal(expected, ConformanceAnswers.SetsElsewhere(thing, contract, slot, answer, supplier.StartsWith("this mapping") ? own : null));
+        Assert.Equal(expected, ConformanceAnswers.SetsElsewhere(thing, contract, new(slot), answer, supplier.StartsWith("this mapping") ? own : null));
     }
 
     [Theory]
@@ -145,7 +145,7 @@ public sealed class ConformanceInitAccessorTests
                 break;
         }
 
-        Assert.Equal(expected, ConformanceAnswers.SetsElsewhere(thing, contract, slot, answer, member == "mapped" ? own : null));
+        Assert.Equal(expected, ConformanceAnswers.SetsElsewhere(thing, contract, new(slot), answer, member == "mapped" ? own : null));
     }
 
     [Theory]

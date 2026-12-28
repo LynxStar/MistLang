@@ -78,7 +78,6 @@ internal sealed partial class PurityInference(FlowGraphs flowGraphs,
     private readonly Dictionary<(object Scope, ScopeKind Kind, bool ExternalThis), Origins> origins = [];
     private readonly Dictionary<PropertyAccessor, AccessorOwner> accessors = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IReadOnlyList<object>> implementations = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<ConcreteType, List<ConformanceAnalyzer.Filler>> fillers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Promise> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> shadowed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> answeringBodiless = new(ReferenceEqualityComparer.Instance);

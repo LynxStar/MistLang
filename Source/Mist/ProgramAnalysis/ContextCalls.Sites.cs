@@ -1,15 +1,10 @@
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
 
@@ -105,88 +100,6 @@ internal sealed partial class ContextCalls
             if(!constructor.Modifiers.IsStatic && ConstructionCalls.ChainedOf(constructor) is Constructor chained)
             {
                 yield return (constructor, chained, ConstructionCalls.ChainContextTypes(constructor, chained));
-            }
-        }
-    }
-
-    public static IEnumerable<(AbstractType Abstract, Method Slot, ConformanceAnswers.MethodAnswer Answer, SyntaxNode? At)> Answers(CloneDerivation clones,
-        ConcreteType concrete, TypeInterner interner)
-    {
-        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
-
-        foreach(var (closing, abstractType, substitution, mappings, at) in Reaches(concrete, interner))
-        {
-            foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
-            {
-                if(ConformanceAnswers.Method(clones, slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete) is { } answer)
-                {
-                    yield return (abstractType, slot, answer, at);
-                }
-            }
-        }
-    }
-
-    public static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(CloneDerivation clones,
-        ConcreteType concrete, TypeInterner interner)
-    {
-        foreach(var (abstractType, slot, member) in PropertyAnswers(clones, concrete, interner))
-        {
-            foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, member.Getter, member.Setter))
-            {
-                yield return (abstractType, answered, answering);
-            }
-        }
-    }
-
-    public static IEnumerable<(AbstractType Abstract, SlotMember Slot, SlotMember Member)> PropertyAnswers(CloneDerivation clones, ConcreteType concrete, TypeInterner interner)
-    {
-        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
-
-        foreach(var (closing, abstractType, substitution, mappings, _) in Reaches(concrete, interner))
-        {
-            foreach(var slot in abstractType.PropertiesList.Where(property => !property.Modifiers.IsStatic))
-            {
-                if(ConformanceAnswers.Property(clones, slot, substitution, fillers, mappings, interner, concrete, closing)?.Member is { } property)
-                {
-                    yield return (abstractType, new SlotMember(slot), new SlotMember(property));
-                }
-            }
-
-            foreach(var slot in abstractType.IndexersList.Where(indexer => !indexer.Modifiers.IsStatic))
-            {
-                if(ConformanceAnswers.Indexer(slot, substitution, fillers, interner) is { } indexer)
-                {
-                    yield return (abstractType, new SlotMember(slot), new SlotMember(indexer));
-                }
-            }
-        }
-    }
-
-    private static IEnumerable<(PropertyAccessor Slot, PropertyAccessor Answering)> Paired(
-        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter)
-    {
-        if(slotGetter is not null && getter is not null)
-        {
-            yield return (slotGetter, getter);
-        }
-
-        if(slotSetter is not null && setter is not null)
-        {
-            yield return (slotSetter, setter);
-        }
-    }
-
-    internal static IEnumerable<(IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings, SyntaxNode? At)> Reaches(
-        ConcreteType concrete, TypeInterner interner)
-    {
-        var reaches = concrete.BaseAbstractTypes.Select(named => (Named: (IMistType)named, Mappings: (ConformanceDeclaration?)null))
-            .Concat(concrete.ConformancesList.Select(conformance => (Named: conformance.AbstractType, Mappings: (ConformanceDeclaration?)conformance)));
-
-        foreach(var (named, mappings) in reaches)
-        {
-            foreach(var (closing, abstractType, substitution) in ConformanceAnalyzer.ReachedTypes([named], interner, concrete))
-            {
-                yield return (closing, abstractType, substitution, mappings, mappings?.DeclarationNode ?? concrete.DeclarationNode);
             }
         }
     }

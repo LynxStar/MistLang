@@ -34,26 +34,25 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            var fillers = Fillers(concrete).ToList();
-            var reached = ReachedTypes(concrete.BaseAbstractTypes, context.Model.TypeInterner, concrete).ToList();
-            var definitions = reached.ConvertAll(each => each.Abstract);
+            var fills = context.Graphs.FillsOf(concrete, context.Model.TypeInterner);
+            var definitions = fills.Bases.Select(each => each.Contract).ToList();
 
-            foreach(var (closing, abstractType, substitution) in reached)
+            foreach(var slots in fills.Bases)
             {
-                CheckSlots(context, inference, signatures, slotViews, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
-                CheckTypeSlots(context, concrete, node, closing, abstractType, substitution, conformance: null);
+                CheckSlots(context, inference, signatures, slotViews, fills, node, slots, mappings: null, definitions);
+                CheckTypeSlots(context, concrete, node, slots.Closing, slots.Contract, slots.Substitution, conformance: null);
             }
 
-            CheckConformances(context, inference, signatures, slotViews, concrete, fillers);
+            CheckConformances(context, inference, signatures, slotViews, fills);
 
             if(concrete is StructType { IsReadonly: true, BaseType: not null } derived)
             {
-                CheckInheritedSets(context, derived, node, fillers);
+                CheckInheritedSets(context, derived, node, fills.Fillers);
             }
         }
     }
 
-    private static void CheckInheritedSets(AnalysisContext context, StructType derived, SyntaxNode at, List<Filler> fillers)
+    private static void CheckInheritedSets(AnalysisContext context, StructType derived, SyntaxNode at, IReadOnlyList<Filler> fillers)
     {
         var interner = context.Model.TypeInterner;
         foreach(var (inherited, mappings) in InheritedAbstracts.HeldBy(derived))
@@ -63,7 +62,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 foreach(var slot in abstractType.PropertiesList.Where(slot => IsPropertySlot(slot) && slot.Setter is { IsInit: false }))
                 {
                     if(ConformanceAnswers.Property(context.Graphs.Clones, slot, substitution, fillers, mappings, interner, derived, closing)?.Member is { } answer && ReadonlyStorage.IsAutomatic(answer)
-                        && (answer.ImplementedClosing is not null || !ConformanceAnswers.SetsElsewhere(derived, closing, slot, answer, mappings)))
+                        && (answer.ImplementedClosing is not null || !ConformanceAnswers.SetsElsewhere(derived, closing, new(slot), answer, mappings)))
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -74,11 +73,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void CheckConformances(AnalysisContext context, PurityInference inference, Lazy<Signatures> signatures, AbstractSlotViews slotViews, ConcreteType concrete, List<Filler> fillers)
+    private static void CheckConformances(AnalysisContext context, PurityInference inference, Lazy<Signatures> signatures, AbstractSlotViews slotViews, ConformanceFills fills)
     {
+        var concrete = fills.Receiver;
         var reached = concrete.BaseAbstractTypes.Select(Name).ToHashSet(StringComparer.Ordinal);
 
-        foreach(var conformance in concrete.ConformancesList)
+        foreach(var (conformance, conformed) in fills.Conformances)
         {
             if(!reached.Add(Name(conformance.AbstractType)))
             {
@@ -88,28 +88,30 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            var conformed = ReachedTypes([conformance.AbstractType], context.Model.TypeInterner, concrete).ToList();
-            var definitions = conformed.ConvertAll(each => each.Abstract);
+            var definitions = conformed.Select(each => each.Contract).ToList();
 
-            foreach(var (closing, abstractType, substitution) in conformed)
+            foreach(var slots in conformed)
             {
-                CheckSlots(context, inference, signatures, slotViews, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
-                CheckTypeSlots(context, concrete, conformance.DeclarationNode, closing, abstractType, substitution, conformance);
+                CheckSlots(context, inference, signatures, slotViews, fills, conformance.DeclarationNode, slots, conformance, definitions);
+                CheckTypeSlots(context, concrete, conformance.DeclarationNode, slots.Closing, slots.Contract, slots.Substitution, conformance);
             }
         }
     }
 
     private static void CheckSlots(
-        AnalysisContext context, PurityInference inference, Lazy<Signatures> signatures, AbstractSlotViews slotViews, ConcreteType concrete, SyntaxNode at,
-        (IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution) reaching,
-        List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
+        AnalysisContext context, PurityInference inference, Lazy<Signatures> signatures, AbstractSlotViews slotViews, ConformanceFills fills, SyntaxNode at,
+        ClosedSlots slots, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
     {
         var interner = context.Model.TypeInterner;
-        var (closing, abstractType, substitution) = reaching;
+        var concrete = fills.Receiver;
+        var fillers = fills.Fillers;
+        var closing = slots.Closing;
+        var abstractType = slots.Contract;
+        var substitution = slots.Substitution;
 
         foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
         {
-            var answer = ConformanceAnswers.Method(context.Graphs.Clones, slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete);
+            var answer = slots.Method(slot, mappings);
             var answering = answer?.Member;
 
             if(answering is not null)
@@ -143,7 +145,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                     ReportContract(context, concrete, abstractType, answering.Name, answering.DeclarationNode ?? at);
                 }
 
-                kept &= CheckPromise(context, inference.ThroughSlot(slot, answer!.WithQualifiedSource(concrete)), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
+                kept &= CheckPromise(context, inference.ThroughSlot(slot, answer!.AtDispatch()), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
 
                 // A filler that breaks the slot's promise needs a higher level for the same write, so the level is judged only once the promise is kept.
                 if(kept && !CloneCalls.IsSlot(slot))
@@ -160,12 +162,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            var synthesizedDrop = slot.Name == "Drop" && SlotFillers.HasSynthesizedDrop(context.Graphs.Clones, concrete);
-            if(synthesizedDrop && SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner))
+            if(slots.Drop(slot) is { } drop)
             {
                 if(Promise.Declared(slot.Modifiers) != Promise.None)
                 {
-                    var kept = inference.ThroughSlot(slot, concrete, substitution);
+                    var kept = inference.ThroughSlot(slot, drop.Receiver, drop.Target);
                     if(slot.Modifiers.IsReadonly && !kept.Readonly)
                     {
                         ReportContract(context, concrete, abstractType, slot.Name, at);
@@ -184,12 +185,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             ReportUnanswered(
                 context, concrete, at, abstractType, mappings, SlotSignatures.Display(slot, substitution, interner),
-                slot.Name, synthesizedDrop || fillers.Any(filler => filler.Method?.Name == slot.Name));
+                slot.Name, slots.HasDrop(slot) || fillers.Any(filler => filler.Method?.Name == slot.Name));
         }
 
         foreach(var slot in abstractType.PropertiesList.Where(IsPropertySlot))
         {
-            var answer = ConformanceAnswers.Property(context.Graphs.Clones, slot, substitution, fillers, mappings, interner, concrete, closing)?.Member;
+            var answer = slots.Property(slot, mappings);
 
             if(answer is null && (mappings?.UnresolvedTargets.Contains(slot.Name) == true || QualifiedAnswers.Claims(concrete, closing, slot.Name)))
             {
@@ -204,76 +205,85 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
-            var forwarded = answer.ImplementedClosing is not null || ConformsNatively(answer.DeclaringType, abstractType);
-            var mapped = ConformanceAnswers.Mapped(concrete, closing, slot, answer);
-            var holder = mapped is not null && mappings?.Mappings.Contains(mapped) == true ? mapped.Source.DeclaringType : null;
-            var inherited = holder is not null && !ReferenceEquals(holder, concrete);
-            foreach(var accessor in MissingAccessors(
-                slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot, answer, mappings),
-                setsOnlyInConstruction: concrete is StructType { IsReadonly: true }
-                    && (ReadonlyStorage.IsAutomatic(answer) || (ReferenceEquals(answer.DeclaringType, concrete) && ReadonlyStorage.StoresItsValue(answer)))))
-            {
-                ReportUnimplemented(
-                    context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, inherited ? at : answer.DeclarationNode ?? at, mappings,
-                    DiagnosticSnapshot.Type(concrete), new NameValue(answer.Name), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
-            }
-
-            if(slot is { Getter: not null, Modifiers.IsReadonly: true } && answer.Getter is not null && !inference.IsReadonlyGetter(answer))
-            {
-                ReportContract(context, concrete, abstractType, answer.Name, answer.DeclarationNode ?? at);
-                continue;
-            }
-
-            if(CheckAccessors(context, inference, concrete, abstractType, slot.Name, slot.Modifiers, slot.Getter, slot.Setter, answer.Name, answer.Getter, answer.Setter, answer.DeclarationNode ?? at)
-                && slot.Getter is not null && answer.Getter is not null)
-            {
-                CheckLevel(context, concrete, abstractType, (slot.Name, answer.Name), signatures.Value.OfGetter(slot).Level, signatures.Value.OfGetter(answer).Level, answer.DeclarationNode ?? at);
-            }
-
-            bool reaches(Accessibility accessibility)
-            {
-                return forwarded || (mapped is not null && (holder is null || AccessDomains.Admits(concrete, concrete.Assembly, accessibility, holder)));
-            }
+            CheckFilled(context, inference, signatures, slotViews, concrete, slots, mappings, answer, at);
         }
 
         foreach(var slot in abstractType.IndexersList.Where(indexer => IsSlot(indexer.Getter, indexer.Setter)))
         {
-            var name = SlotSignatures.Display(slot, substitution, interner);
-
-            if(ConformanceAnswers.Indexer(slot, substitution, fillers, interner) is not { } answer)
+            if(slots.Indexer(slot) is not { } answer)
             {
-                ReportUnanswered(context, concrete, at, abstractType, mappings, name, "this[]", fillers.Any(filler => filler.Indexer is not null));
+                ReportUnanswered(context, concrete, at, abstractType, mappings, SlotSignatures.Display(slot, substitution, interner),
+                    "this[]", fillers.Any(filler => filler.Indexer is not null));
                 continue;
             }
 
-            var location = answer.DeclarationNode ?? at;
-            _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, "this[]", location);
-            foreach(var (declared, supplied) in slot.ParametersList.Zip(answer.ParametersList))
-            {
-                _ = slotViews.CheckSignature(declared.Type, supplied.Type, substitution, "this[]", location, includeDirectView: true);
-            }
+            CheckFilled(context, inference, signatures, slotViews, concrete, slots, mappings, answer, at);
+        }
+    }
 
-            foreach(var accessor in MissingAccessors(
-                slot.Getter, slot.Setter, answer.Getter, answer.Setter, _ => ConformsNatively(answer.DeclaringType, abstractType),
-                () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot)))
-            {
-                ReportUnimplemented(
-                    context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, location, mappings,
-                    DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Name(slot, substitution, interner)), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
-            }
+    private static void CheckFilled(
+        AnalysisContext context, PurityInference inference, Lazy<Signatures> signatures, AbstractSlotViews slotViews,
+        ConcreteType concrete, ClosedSlots slots, ConformanceDeclaration? mappings, SlotFill fill, SyntaxNode at)
+    {
+        var slot = fill.Slot;
+        var answer = fill.Filler;
+        var location = answer.DeclarationNode ?? at;
+        var interner = context.Model.TypeInterner;
+        var contract = slots.Contract;
+        var property = answer.Member as Property;
+        var holder = property?.DeclaringType ?? (answer.Member as Indexer)?.DeclaringType;
+        var forwarded = property?.ImplementedClosing is not null || ConformsNatively(holder, contract);
+        var mapped = property is null ? null : ConformanceAnswers.Mapped(concrete, slots.Closing, (Property)slot.Member, property);
+        var declaring = mapped is not null && mappings?.Mappings.Contains(mapped) == true ? mapped.Source.DeclaringType : null;
+        var inherited = declaring is not null && !ReferenceEquals(declaring, concrete);
+        var constructionOnly = property is not null && concrete is StructType { IsReadonly: true }
+            && (ReadonlyStorage.IsAutomatic(property) || (ReferenceEquals(holder, concrete) && ReadonlyStorage.StoresItsValue(property)));
 
-            if(slot is { Getter: not null, Modifiers.IsReadonly: true } && answer.Getter is not null && !inference.IsReadonlyGetter(answer))
+        var slotName = slot.Name;
+        var memberName = answer.Name;
+        var missingName = memberName;
+        _ = slotViews.CheckSignature(slot.Type, answer.Type, fill.Target, memberName, location);
+        if(slot.Member is Indexer indexer && answer.Member is Indexer implementation)
+        {
+            slotName = memberName = SlotSignatures.Display(indexer, fill.Target, interner);
+            missingName = SlotSignatures.Name(indexer, fill.Target, interner);
+            foreach(var (declared, supplied) in indexer.ParametersList.Zip(implementation.ParametersList))
             {
-                ReportContract(context, concrete, abstractType, name, answer.DeclarationNode ?? at);
-                continue;
+                _ = slotViews.CheckSignature(declared.Type, supplied.Type, fill.Target, "this[]", location, includeDirectView: true);
             }
+        }
 
-            if(CheckAccessors(context, inference, concrete, abstractType, name, slot.Modifiers, slot.Getter, slot.Setter, name, answer.Getter, answer.Setter, answer.DeclarationNode ?? at)
-                && slot.Getter is not null && answer.Getter is not null)
+        foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches,
+            () => ConformanceAnswers.SetsElsewhere(concrete, slots.Closing, slot, property, mappings), constructionOnly))
+        {
+            ReportUnimplemented(
+                context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, inherited ? at : location, mappings,
+                DiagnosticSnapshot.Type(concrete), new NameValue(missingName), new EnumValue(accessor), DiagnosticSnapshot.Type(contract));
+        }
+
+        if(slot.Modifiers.IsReadonly && fill.Getter is not null
+            && !(property is null ? inference.IsReadonlyGetter((Indexer)answer.Member) : inference.IsReadonlyGetter(property)))
+        {
+            ReportContract(context, concrete, contract, memberName, location);
+            return;
+        }
+
+        foreach(var (required, answering) in fill.Accessors())
+        {
+            if(!CheckPromise(context, inference.Of(answering), concrete, contract, slotName, required.OwnModifiers ?? slot.Modifiers, memberName, location))
             {
-                CheckLevel(context, concrete, abstractType, (name, name), signatures.Value.OfGetter(slot).Level, signatures.Value.OfGetter(answer).Level, answer.DeclarationNode ?? at);
+                return;
             }
+        }
+
+        if(fill.Getter is not null)
+        {
+            CheckLevel(context, concrete, contract, (slotName, memberName), signatures.Value.OfGetter(slot.Member).Level, signatures.Value.OfGetter(answer.Member).Level, location);
+        }
+
+        bool reaches(Accessibility accessibility)
+        {
+            return forwarded || (mapped is not null && (declaring is null || AccessDomains.Admits(concrete, concrete.Assembly, accessibility, declaring)));
         }
     }
 
@@ -339,22 +349,6 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             ConstructorConstraint constructor => $"new({string.Join(", ", constructor.ParameterTypes.Select(TypeDisplay.Mist))})",
             _ => constraint.Kind.ToString().ToLowerInvariant(),
         };
-    }
-
-    private static bool CheckAccessors(
-        AnalysisContext context, PurityInference inference, ConcreteType concrete, AbstractType abstractType,
-        string slot, MemberModifiers declared, PropertyAccessor? slotGetter, PropertyAccessor? slotSetter,
-        string member, PropertyAccessor? getter, PropertyAccessor? setter, SyntaxNode at)
-    {
-        foreach(var (required, answering) in AnsweringAccessors(slotGetter, slotSetter, getter, setter))
-        {
-            if(!CheckPromise(context, inference.Of(answering), concrete, abstractType, slot, required.OwnModifiers ?? declared, member, at))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static void ReportUnanswered(
@@ -440,20 +434,6 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             ProgramAnalysisDiagnostics.PurityContractNotMet, at, [],
             new NameValue(member), DiagnosticSnapshot.Type(concrete), new EnumValue(required.Display), new NameValue(slot), DiagnosticSnapshot.Type(abstractType), new EnumValue(kept.Display));
         return false;
-    }
-
-    private static IEnumerable<(PropertyAccessor Required, PropertyAccessor Answering)> AnsweringAccessors(
-        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter)
-    {
-        if(slotGetter is not null && getter is not null)
-        {
-            yield return (slotGetter, getter);
-        }
-
-        if(slotSetter is not null && setter is not null)
-        {
-            yield return (slotSetter, setter);
-        }
     }
 
     private static void CheckTypeSlots(

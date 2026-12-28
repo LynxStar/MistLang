@@ -58,9 +58,10 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
 
             if(type is ConcreteType concrete)
             {
-                JudgeContract(context, concrete);
+                var fills = context.Graphs.FillsOf(concrete, context.Model.TypeInterner);
+                JudgeContract(context, fills);
 
-                foreach(var finding in NativeFillFindings(context.Graphs.Clones, concrete, context.Model.TypeInterner, signatures, judgedFills))
+                foreach(var finding in NativeFillFindings(fills.Native, signatures, judgedFills))
                 {
                     context.Report(finding.Descriptor, finding.At, finding.About, finding.Args);
                 }
@@ -87,12 +88,12 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeContract(AnalysisContext context, ConcreteType concrete)
+    private static void JudgeContract(AnalysisContext context, ConformanceFills fills)
     {
         var interner = context.Model.TypeInterner;
         var judged = new HashSet<(Method Slot, Method Member)>();
 
-        foreach(var (abstractType, slot, answer, at) in ContextCalls.Answers(context.Graphs.Clones, concrete, interner))
+        foreach(var (abstractType, slot, answer, at) in fills.Methods())
         {
             var differences = ContextDecision.Contract(
                 ContextBinding.TypesOf(slot, key => answer.Target.Apply(key, interner)),
@@ -102,7 +103,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.ContextContractNotMet, node, [],
-                    new NameValue(answer.Member.Name), DiagnosticSnapshot.Type(concrete), DiagnosticSnapshot.Type(abstractType), new NameValue(differences));
+                    new NameValue(answer.Member.Name), DiagnosticSnapshot.Type(fills.Receiver), DiagnosticSnapshot.Type(abstractType), new NameValue(differences));
             }
         }
     }

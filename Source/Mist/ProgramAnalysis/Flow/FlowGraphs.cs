@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -53,6 +54,11 @@ internal sealed class FlowGraphs
     public ConstructorSignatures Constructors => cache.Constructors;
     public InstanceArrays InstanceArrays => cache.InstanceArrays;
     public LocalTiers Tiers => cache.Tiers(ownership);
+
+    public ConformanceFills FillsOf(ConcreteType type, TypeInterner interner)
+    {
+        return cache.Fills.GetOrAdd((type, interner), static (key, clones) => new ConformanceFills(clones, key.Type, key.Interner), Clones);
+    }
 
     public StepHandoffs HandoffsOf(object site, Signatures? signatures = null)
     {
@@ -203,6 +209,8 @@ internal sealed class FlowGraphs
         public ConcurrentDictionary<object, Readings> Readings { get; } = new(ReferenceEqualityComparer.Instance);
 
         public ConditionalWeakTable<MistType, TypeInitializer> Initializers { get; } = [];
+
+        public ConcurrentDictionary<(ConcreteType Type, TypeInterner Interner), ConformanceFills> Fills { get; } = new();
 
         public ConcurrentDictionary<ConcreteType, bool> Synthesized { get; } = new(ReferenceEqualityComparer.Instance);
 

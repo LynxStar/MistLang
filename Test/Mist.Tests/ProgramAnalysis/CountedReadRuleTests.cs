@@ -14,6 +14,8 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class CountedReadRuleTests
 {
+    private readonly PurityFragments fixture = new();
+
     [Theory]
     [InlineData("private-slice", "'Slice' is inaccessible")]
     [InlineData("private-count", "'Count' is inaccessible")]
@@ -103,27 +105,52 @@ public sealed class CountedReadRuleTests
         Assert.Equal(id, findings.SingleOrDefault()?.Number.Value);
     }
 
-    [Theory]
-    [InlineData("pure-method-slices-through-an-impure-slice", "MIST0139", "call 'Slice'")]
-    [InlineData("pure-method-slices-through-an-impure-count", "MIST0139", "read 'Count'")]
-    [InlineData("pure-method-matches-a-slice-through-an-impure-slice", "MIST0139", "call 'Slice'")]
-    [InlineData("readonly-method-slices-through-a-mutable-slice", "MIST0257", "'Slice'")]
-    [InlineData("readonly-method-matches-a-slice-through-a-mutable-slice", "MIST0257", "'Slice'")]
-    [InlineData("readonly-parameter-sliced-through-a-mutable-slice", "MIST0253", "'Slice'")]
-    public void TheSliceCallIsJudgedAsTheCallItIs(string fragment, string id, string named)
+    [Fact]
+    public void PureMethodSlicesThroughAnImpureSlice()
     {
-        var finding = Assert.Single(new PurityFragments().Slices(fragment));
-
-        Assert.True(finding.Number.Value == id, $"{fragment}: expected {id}, got {finding.Number.Value}: {finding.Message}");
-        Assert.Contains(named, finding.Message, StringComparison.Ordinal);
+        PurityAssertions.Refused(fixture.SliceRead(new PurityAnalyzer(), PurityFragments.PureStatic, impureSlice: true, impureCount: false), "MIST0139", "call 'Slice'");
     }
 
-    [Theory]
-    [InlineData("pure-method-slices-through-a-pure-slice")]
-    [InlineData("readonly-method-slices-through-a-readonly-slice")]
-    public void ASliceWhoseMembersKeepThePromiseIsAdmitted(string fragment)
+    [Fact]
+    public void PureMethodSlicesThroughAnImpureCount()
     {
-        Assert.Empty(new PurityFragments().Slices(fragment));
+        PurityAssertions.Refused(fixture.SliceRead(new PurityAnalyzer(), PurityFragments.PureStatic, impureSlice: false, impureCount: true), "MIST0139", "read 'Count'");
+    }
+
+    [Fact]
+    public void PureMethodMatchesASliceThroughAnImpureSlice()
+    {
+        PurityAssertions.Refused(fixture.SliceMatch(new PurityAnalyzer(), PurityFragments.PureStatic), "MIST0139", "call 'Slice'");
+    }
+
+    [Fact]
+    public void ReadonlyMethodSlicesThroughAMutableSlice()
+    {
+        PurityAssertions.Refused(fixture.SliceRead(new ReadonlyAnalyzer(), PurityFragments.ReadonlyStatic, impureSlice: true, impureCount: false), "MIST0257", "'Slice'");
+    }
+
+    [Fact]
+    public void ReadonlyMethodMatchesASliceThroughAMutableSlice()
+    {
+        PurityAssertions.Refused(fixture.SliceMatch(new ReadonlyAnalyzer(), PurityFragments.ReadonlyStatic), "MIST0257", "'Slice'");
+    }
+
+    [Fact]
+    public void ReadonlyParameterSlicedThroughAMutableSlice()
+    {
+        PurityAssertions.Refused(fixture.ReadonlyParameterSliced(), "MIST0253", "'Slice'");
+    }
+
+    [Fact]
+    public void PureMethodSlicesThroughAPureSlice()
+    {
+        Assert.Empty(fixture.SliceRead(new PurityAnalyzer(), PurityFragments.PureStatic, impureSlice: false, impureCount: false));
+    }
+
+    [Fact]
+    public void ReadonlyMethodSlicesThroughAReadonlySlice()
+    {
+        Assert.Empty(fixture.SliceRead(new ReadonlyAnalyzer(), PurityFragments.ReadonlyStatic, impureSlice: false, impureCount: false));
     }
 
     private static DeclarationFragments Access(string shape)

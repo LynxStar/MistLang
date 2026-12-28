@@ -1,6 +1,6 @@
 // Tier 3 (Component): the binder types a lambda argument to a params parameter against the element type, which
 // is the half of the params rows that no hand-built fragment can carry; the judging of a lambda so typed is
-// PuritySoundnessRoundTwoTests' Tier 2 rows.
+// in PureCallableConversionTests' Tier 2 rows.
 
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;

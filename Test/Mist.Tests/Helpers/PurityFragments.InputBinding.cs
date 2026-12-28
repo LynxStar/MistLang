@@ -1,10 +1,12 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Helpers;
 
@@ -51,5 +53,14 @@ internal sealed partial class PurityFragments
             OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
         };
         return (PatternBinder.Bind(pattern, tier, bound.Binding, bound.Builder) as ComparisonPattern)?.Bound;
+    }
+
+    public IReadOnlyList<Indexer> IndexersOfAConstrainedTypeParameter()
+    {
+        var slots = Contract("ISlots");
+        slots.IndexersList.Add(new Indexer(Integer, [new Parameter("i", Integer)], Public) { DeclaringType = slots, Getter = new PropertyAccessor() });
+        var parameter = new TypeParameter("T", 0, probe.Scope, probe);
+        parameter.ConstraintsList.Add(new TypeConstraint(slots));
+        return Indexability.Indexers(parameter);
     }
 }

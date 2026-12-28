@@ -4,6 +4,7 @@
 // cast against a pure function type cannot tell a pure value from a plain one and are refused unless the
 // static type already answers. Each rule judges a hand-built fragment.
 
+using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -11,38 +12,76 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class PurityContractTests
 {
+    private readonly PuritySpecFragments fixture = new();
+
     private const string ContractNotMet = "MIST0144";
     private const string Untestable = "MIST0145";
     private const string NoConversion = "MIST0149";
 
-    [Theory]
-    [InlineData("pure-slot-answered-by-a-method-reading-a-mutable-static", "Area")]
-    [InlineData("pure-slot-answered-by-a-readonly-method-reading-a-mutable-static", "Area")]
-    [InlineData("local-slot-answered-by-a-method-writing-a-static", "Add")]
-    public void AnImplementationThatBreaksTheAbstractsPromise_IsRefusedNamingTheMember(string implementation, string member)
+    [Fact]
+    public void PureSlotAnsweredByAMethodReadingAMutableStatic()
     {
-        var finding = Assert.Single(new PuritySpecFragments().Analyze(implementation));
+        var finding = Assert.Single(fixture.ShapeSlot(PuritySpecFragments.Public, PuritySpecFragments.Returning(PuritySpecFragments.StaticRead(fixture.Counter))));
 
         Assert.Equal(ContractNotMet, finding.Number.Value);
-        Assert.Contains(member, finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Area", finding.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("pure-slot-answered-by-an-unmarked-method-returning-a-literal")]
-    [InlineData("pure-slot-answered-by-a-pure-method-reading-a-readonly-static")]
-    [InlineData("local-slot-answered-by-a-method-writing-its-own-field")]
-    [InlineData("local-slot-answered-by-a-pure-method-with-an-empty-body")]
-    public void AnImplementationThatKeepsTheAbstractsPromise_IsAdmittedWhateverItDeclares(string implementation)
+    [Fact]
+    public void PureSlotAnsweredByAReadonlyMethodReadingAMutableStatic()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze(implementation));
+        var finding = Assert.Single(fixture.ShapeSlot(PuritySpecFragments.Readonly, PuritySpecFragments.Returning(PuritySpecFragments.StaticRead(fixture.Counter))));
+
+        Assert.Equal(ContractNotMet, finding.Number.Value);
+        Assert.Contains("Area", finding.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("plain-function-in-an-object-tested-for-a-pure-function-type")]
-    [InlineData("plain-function-in-an-object-converted-as-a-pure-function-type")]
-    public void ARuntimeTestAgainstAPureFunctionType_IsRefusedAsUntestable(string test)
+    [Fact]
+    public void LocalSlotAnsweredByAMethodWritingAStatic()
     {
-        var finding = Assert.Single(new PuritySpecFragments().Analyze(test));
+        var finding = Assert.Single(fixture.SinkSlot(PuritySpecFragments.Public, (_, n) => HandBuiltModel.Block(PuritySpecFragments.Set(PuritySpecFragments.StaticRead(fixture.Counter), PuritySpecFragments.Ref(n)))));
+
+        Assert.Equal(ContractNotMet, finding.Number.Value);
+        Assert.Contains("Add", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PureSlotAnsweredByAnUnmarkedMethodReturningALiteral()
+    {
+        Assert.Empty(fixture.ShapeSlot(PuritySpecFragments.Public, PuritySpecFragments.Returning(fixture.Number(4))));
+    }
+
+    [Fact]
+    public void PureSlotAnsweredByAPureMethodReadingAReadonlyStatic()
+    {
+        Assert.Empty(fixture.ShapeSlot(PuritySpecFragments.Pure, PuritySpecFragments.Returning(PuritySpecFragments.StaticRead(fixture.Limit))));
+    }
+
+    [Fact]
+    public void LocalSlotAnsweredByAMethodWritingItsOwnField()
+    {
+        Assert.Empty(fixture.SinkSlot(PuritySpecFragments.Public, (count, n) => HandBuiltModel.Block(PuritySpecFragments.Set(PuritySpecFragments.Own(count), fixture.Arithmetic(PuritySpecFragments.Own(count), BinaryOperatorKind.Add, PuritySpecFragments.Ref(n))))));
+    }
+
+    [Fact]
+    public void LocalSlotAnsweredByAPureMethodWithAnEmptyBody()
+    {
+        Assert.Empty(fixture.SinkSlot(PuritySpecFragments.Pure, (_, _) => HandBuiltModel.Block()));
+    }
+
+    [Fact]
+    public void PlainFunctionInAnObjectTestedForAPureFunctionType()
+    {
+        var finding = Assert.Single(fixture.TestedAgainstAPureFunctionType());
+
+        Assert.Equal(Untestable, finding.Number.Value);
+        Assert.Contains("pure func<", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PlainFunctionInAnObjectConvertedAsAPureFunctionType()
+    {
+        var finding = Assert.Single(fixture.ConvertedAsAPureFunctionType());
 
         Assert.Equal(Untestable, finding.Number.Value);
         Assert.Contains("pure func<", finding.Message, StringComparison.Ordinal);
@@ -51,7 +90,7 @@ public sealed class PurityContractTests
     [Fact]
     public void ACastToAPureFunctionType_IsRefusedAsHavingNoConversion()
     {
-        var finding = Assert.Single(new PuritySpecFragments().Analyze("plain-function-in-an-object-cast-to-a-pure-function-type"));
+        var finding = Assert.Single(fixture.CastToAPureFunctionType());
 
         Assert.Equal(NoConversion, finding.Number.Value);
         Assert.Contains("pure func<", finding.Message, StringComparison.Ordinal);
@@ -60,6 +99,6 @@ public sealed class PurityContractTests
     [Fact]
     public void ATypeTestTheStaticTypeAlreadyAnswers_IsAdmitted()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze("pure-function-value-tested-for-its-own-type"));
+        Assert.Empty(fixture.TestedForItsOwnType());
     }
 }

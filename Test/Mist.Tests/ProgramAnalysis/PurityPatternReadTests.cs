@@ -1,97 +1,109 @@
 // What a pure scope reads through a pattern, a counted slice and an index, and what each refusal names
 // (specs/purity/requirements.md Requirements 7, 8.1 and 10; the judge table in specs/purity/design.md).
 
+using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
 public sealed class PurityPatternReadTests
 {
+    private readonly PurityFragments fixture = new();
+
     private const string ReadsMutable = "MIST0138";
     private const string CallsImpure = "MIST0139";
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "2")]
-    [InlineData("counted-list-pattern-slices-through-an-impure-slice-method", "call 'Slice'")]
-    [InlineData("counted-list-pattern-slices-through-an-impure-range-indexer", "read 'this[]'")]
-    public void ACountedListPatternJudgesItsSliceAgainstTheScrutinee(string fragment, string named)
+    public void CountedListPatternSlicesThroughAnImpureSliceMethod()
     {
-        Refused(fragment, CallsImpure, named);
+        PurityAssertions.Refused(fixture.CountedListPatternSlice(impureCount: false, PurityFragments.SliceThrough.ImpureMethod), CallsImpure, "call 'Slice'");
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void CountedListPatternSlicesThroughAnImpureRangeIndexer()
+    {
+        PurityAssertions.Refused(fixture.CountedListPatternSlice(impureCount: false, PurityFragments.SliceThrough.ImpureRangeIndexer), CallsImpure, "read 'this[]'");
     }
 
     [Fact]
     [Trait("Tier", "2")]
     public void ACountedListPatternWhoseMembersArePureIsAdmitted()
     {
-        Assert.Empty(new PurityFragments().PatternReads("counted-list-pattern-slices-through-pure-members"));
+        Assert.Empty(fixture.CountedListPatternSlice(impureCount: false, PurityFragments.SliceThrough.PureMethod));
     }
 
     [Fact]
     [Trait("Tier", "2")]
     public void ACountRefusedForTheListPatternIsNotRefusedAgainForItsSlice()
     {
-        Refused("counted-list-pattern-with-an-impure-count-slices-through-an-impure-slice-method", CallsImpure, "read 'Count'");
+        PurityAssertions.Refused(fixture.CountedListPatternSlice(impureCount: true, PurityFragments.SliceThrough.ImpureMethod), CallsImpure, "read 'Count'");
     }
 
     [Fact]
     [Trait("Tier", "2")]
     public void EveryOperandOfADisjunctionIsJudged()
     {
-        Refused("disjunction-reads-a-mutable-field-in-its-second-operand", ReadsMutable, "field 'Level'");
+        PurityAssertions.Refused(fixture.DisjunctionReadsAMutableFieldInItsSecondOperand(), ReadsMutable, "field 'Level'");
     }
 
     [Fact]
     [Trait("Tier", "2")]
     public void ASubpatternWhoseMemberTheBinderRefusedReadsNothing()
     {
-        Assert.Empty(new PurityFragments().PatternReads("property-pattern-names-a-static-field-the-binder-refused"));
+        Assert.Empty(fixture.PropertyPatternNamesAStaticFieldTheBinderRefused());
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("struct", "static", false)]
-    [InlineData("tuple", "static", false)]
-    [InlineData("struct", "this", false)]
-    [InlineData("tuple", "this", false)]
-    [InlineData("struct", "parameter", false)]
-    [InlineData("tuple", "parameter", false)]
-    [InlineData("struct", "static", true)]
-    [InlineData("tuple", "static", true)]
-    [InlineData("struct-in-struct", "static", false)]
-    [InlineData("tuple-in-struct", "static", false)]
-    [InlineData("struct-in-tuple", "static", false)]
-    [InlineData("tuple-in-tuple", "static", true)]
-    [InlineData("struct-at-a-position", "static", false)]
-    [InlineData("tuple-at-a-position", "static", true)]
-    [InlineData("optional-struct", "static", false)]
-    [InlineData("optional-struct", "this", true)]
-    [InlineData("optional-tuple", "static", false)]
-    [InlineData("optional-struct-tested-by-type", "parameter", false)]
-    [InlineData("optional-struct-in-struct", "static", false)]
-    [InlineData("optional-struct-at-a-position", "static", false)]
-    public void APropertyPatternOverAValueInAReadonlyFieldIsAdmitted(string shape, string heldIn, bool switched)
+    [InlineData(PatternStorageShape.Struct, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.Tuple, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.Struct, PatternStorageHolder.This, false)]
+    [InlineData(PatternStorageShape.Tuple, PatternStorageHolder.This, false)]
+    [InlineData(PatternStorageShape.Struct, PatternStorageHolder.Parameter, false)]
+    [InlineData(PatternStorageShape.Tuple, PatternStorageHolder.Parameter, false)]
+    [InlineData(PatternStorageShape.Struct, PatternStorageHolder.Static, true)]
+    [InlineData(PatternStorageShape.Tuple, PatternStorageHolder.Static, true)]
+    [InlineData(PatternStorageShape.StructInStruct, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.TupleInStruct, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.StructInTuple, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.TupleInTuple, PatternStorageHolder.Static, true)]
+    [InlineData(PatternStorageShape.StructAtAPosition, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.TupleAtAPosition, PatternStorageHolder.Static, true)]
+    [InlineData(PatternStorageShape.OptionalStruct, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.OptionalStruct, PatternStorageHolder.This, true)]
+    [InlineData(PatternStorageShape.OptionalTuple, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.OptionalStructTestedByType, PatternStorageHolder.Parameter, false)]
+    [InlineData(PatternStorageShape.OptionalStructInStruct, PatternStorageHolder.Static, false)]
+    [InlineData(PatternStorageShape.OptionalStructAtAPosition, PatternStorageHolder.Static, false)]
+    public void APropertyPatternOverAValueInAReadonlyFieldIsAdmitted(PatternStorageShape shape, PatternStorageHolder heldIn, bool switched)
     {
         Assert.Empty(new PurityFragments().StoredPatternRead(shape, heldIn, isReadonly: true, switched));
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("struct", "static", false, "field 'K'")]
-    [InlineData("tuple", "static", false, "field 'K'")]
-    [InlineData("struct-in-struct", "this", false, "field 'K'")]
-    [InlineData("struct-at-a-position", "parameter", false, "field 'K'")]
-    [InlineData("optional-struct", "static", false, "field 'K'")]
-    [InlineData("optional-struct-tested-by-type", "static", false, "field 'K'")]
-    [InlineData("optional-object", "static", true, "field 'N'")]
-    [InlineData("struct-in-union", "static", true, "the 'Point' boxed in 'K'")]
-    [InlineData("struct-in-optional-union", "static", true, "the 'Point' boxed in 'K'")]
-    [InlineData("object", "static", true, "field 'N'")]
-    [InlineData("object", "this", true, "field 'N'")]
-    [InlineData("object-in-struct", "static", true, "field 'N'")]
-    [InlineData("object-in-tuple", "static", true, "field 'N'")]
-    [InlineData("object-at-a-position", "static", true, "field 'N'")]
-    [InlineData("struct-in-object", "static", true, "field 'Held'")]
-    public void APropertyPatternThatReachesAnUnstableFieldIsRefusedOnceAtThatField(string shape, string heldIn, bool isReadonly, string named)
+    [InlineData(PatternStorageShape.Struct, PatternStorageHolder.Static, false, "field 'K'")]
+    [InlineData(PatternStorageShape.Tuple, PatternStorageHolder.Static, false, "field 'K'")]
+    [InlineData(PatternStorageShape.StructInStruct, PatternStorageHolder.This, false, "field 'K'")]
+    [InlineData(PatternStorageShape.StructAtAPosition, PatternStorageHolder.Parameter, false, "field 'K'")]
+    [InlineData(PatternStorageShape.OptionalStruct, PatternStorageHolder.Static, false, "field 'K'")]
+    [InlineData(PatternStorageShape.OptionalStructTestedByType, PatternStorageHolder.Static, false, "field 'K'")]
+    [InlineData(PatternStorageShape.OptionalObject, PatternStorageHolder.Static, true, "field 'N'")]
+    [InlineData(PatternStorageShape.StructInUnion, PatternStorageHolder.Static, true, "the 'Point' boxed in 'K'")]
+    [InlineData(PatternStorageShape.StructInOptionalUnion, PatternStorageHolder.Static, true, "the 'Point' boxed in 'K'")]
+    [InlineData(PatternStorageShape.BoxedReference, PatternStorageHolder.Static, true, "field 'N'")]
+    [InlineData(PatternStorageShape.BoxedReference, PatternStorageHolder.This, true, "field 'N'")]
+    [InlineData(PatternStorageShape.ObjectInStruct, PatternStorageHolder.Static, true, "field 'N'")]
+    [InlineData(PatternStorageShape.ObjectInTuple, PatternStorageHolder.Static, true, "field 'N'")]
+    [InlineData(PatternStorageShape.ObjectAtAPosition, PatternStorageHolder.Static, true, "field 'N'")]
+    [InlineData(PatternStorageShape.StructInObject, PatternStorageHolder.Static, true, "field 'Held'")]
+    public void APropertyPatternThatReachesAnUnstableFieldIsRefusedOnceAtThatField(PatternStorageShape shape, PatternStorageHolder heldIn, bool isReadonly, string named)
     {
         var finding = Assert.Single(new PurityFragments().StoredPatternRead(shape, heldIn, isReadonly));
 
@@ -101,21 +113,21 @@ public sealed class PurityPatternReadTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("struct", false)]
-    [InlineData("struct", true)]
-    [InlineData("struct-in-struct", false)]
-    [InlineData("struct-in-struct", true)]
-    public void AStructAPatternBindsFromAReadonlyFieldIsTheScopesOwnCopy(string shape, bool switched)
+    [InlineData(PatternStorageShape.Struct, false)]
+    [InlineData(PatternStorageShape.Struct, true)]
+    [InlineData(PatternStorageShape.StructInStruct, false)]
+    [InlineData(PatternStorageShape.StructInStruct, true)]
+    public void AStructAPatternBindsFromAReadonlyFieldIsTheScopesOwnCopy(PatternStorageShape shape, bool switched)
     {
         Assert.Empty(new PurityFragments().BoundRead(shape, isReadonly: true, switched));
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("struct", false, "field 'K'")]
-    [InlineData("struct-in-struct", false, "field 'K'")]
-    [InlineData("object", true, "field 'N'")]
-    public void ABindingIsRefusedOnceWhereItsMatchOrItsObjectReadsAnUnstableField(string shape, bool isReadonly, string named)
+    [InlineData(PatternStorageShape.Struct, false, "field 'K'")]
+    [InlineData(PatternStorageShape.StructInStruct, false, "field 'K'")]
+    [InlineData(PatternStorageShape.BoxedReference, true, "field 'N'")]
+    public void ABindingIsRefusedOnceWhereItsMatchOrItsObjectReadsAnUnstableField(PatternStorageShape shape, bool isReadonly, string named)
     {
         var finding = Assert.Single(new PurityFragments().BoundRead(shape, isReadonly));
 
@@ -123,23 +135,34 @@ public sealed class PurityPatternReadTests
         Assert.Contains($"Cannot read {named}", finding.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "2")]
-    [InlineData("pure-getter-reads-the-backing-field-of-a-get-only-property", null)]
-    [InlineData("pure-getter-reads-the-backing-field-of-an-init-only-property", null)]
-    [InlineData("pure-getter-reads-the-backing-field-of-a-settable-property", ReadsMutable)]
-    public void TheBackingFieldOfAPropertyWithNoSetterOrAnInitIsStable(string fragment, string? expected)
+    public void PureGetterReadsTheBackingFieldOfAGetOnlyProperty()
     {
-        var findings = new PurityFragments().PatternReads(fragment);
+        Assert.Empty(fixture.PureGetterReadsItsBackingField(setter: null));
+    }
 
-        Assert.Equal(expected, Assert.Single(findings.DefaultIfEmpty())?.Number.Value);
+    [Fact]
+    [Trait("Tier", "2")]
+    public void PureGetterReadsTheBackingFieldOfAnInitOnlyProperty()
+    {
+        Assert.Empty(fixture.PureGetterReadsItsBackingField(new PropertyAccessor { IsInit = true }));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void PureGetterReadsTheBackingFieldOfASettableProperty()
+    {
+        var findings = fixture.PureGetterReadsItsBackingField(new PropertyAccessor());
+
+        Assert.Equal(ReadsMutable, Assert.Single(findings.DefaultIfEmpty())?.Number.Value);
     }
 
     [Fact]
     [Trait("Tier", "2")]
     public void AnElementOfAReadonlyValueHeldInAStableFieldIsAdmitted()
     {
-        Assert.Empty(new PurityFragments().PatternReads("pure-method-indexes-a-readonly-value-held-in-a-stable-field"));
+        Assert.Empty(fixture.PureMethodIndexesAReadonlyValueHeldInAStableField());
     }
 
     [Theory]
@@ -159,10 +182,10 @@ public sealed class PurityPatternReadTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("mutable-field", ReadsMutable, "read field 'Inner'", 12)]
-    [InlineData("impure-getter", CallsImpure, "read 'Inner'", 12)]
-    [InlineData("readonly-field", ReadsMutable, "read an element of 'w.Inner.Buf'", 38)]
-    public void ASpanElementReadPreservesARefusalInItsReceiverChain(string innerMember, string number, string operation, int column)
+    [InlineData(SpanReceiverMember.MutableField, ReadsMutable, "read field 'Inner'", 12)]
+    [InlineData(SpanReceiverMember.ImpureGetter, CallsImpure, "read 'Inner'", 12)]
+    [InlineData(SpanReceiverMember.ReadonlyField, ReadsMutable, "read an element of 'w.Inner.Buf'", 38)]
+    public void ASpanElementReadPreservesARefusalInItsReceiverChain(SpanReceiverMember innerMember, string number, string operation, int column)
     {
         var finding = Assert.Single(new PurityFragments().NestedSpanFieldRead(innerMember));
 
@@ -172,22 +195,84 @@ public sealed class PurityPatternReadTests
         Assert.Equal(column, finding.Position().Start.Column);
     }
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "2")]
-    [InlineData("allocation", "call the constructor of 'Noisy'")]
-    [InlineData("bare-static-field", "read 'Seed'")]
-    [InlineData("bare-static-property", "read 'Level'")]
-    [InlineData("unary-operator", "call operator -")]
-    [InlineData("explicit-conversion", "call the conversion to 'int'")]
-    [InlineData("binary-operator", "call operator +")]
-    [InlineData("implicit-conversion", "call the conversion to 'int'")]
-    [InlineData("enum-lookup-cast", "convert to 'Noisy'")]
-    public void ARefusedStaticInitializerNamesTheOperationThatRunsIt(string trigger, string operation)
+    public void Allocation()
     {
-        var finding = Assert.Single(new PurityFragments().NoisyTriggers(trigger));
+        var finding = Assert.Single(fixture.NoisyTriggeredBy(PurityFragments.NoisyTrigger.Allocation));
 
         Assert.Equal(CallsImpure, finding.Number.Value);
-        Assert.Contains($"{operation}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+        Assert.Contains($"{"call the constructor of 'Noisy'"}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void BareStaticField()
+    {
+        var finding = Assert.Single(fixture.NoisyTriggeredBy(PurityFragments.NoisyTrigger.BareStaticField));
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Contains($"{"read 'Seed'"}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void BareStaticProperty()
+    {
+        var finding = Assert.Single(fixture.NoisyTriggeredBy(PurityFragments.NoisyTrigger.BareStaticProperty));
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Contains($"{"read 'Level'"}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void UnaryOperator()
+    {
+        var finding = Assert.Single(fixture.NoisyTriggeredBy(PurityFragments.NoisyTrigger.UnaryOperator));
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Contains($"{"call operator -"}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ExplicitConversion()
+    {
+        var finding = Assert.Single(fixture.NoisyTriggeredBy(PurityFragments.NoisyTrigger.ExplicitConversion));
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Contains($"{"call the conversion to 'int'"}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void BinaryOperator()
+    {
+        var finding = Assert.Single(fixture.NoisyTriggeredBy(PurityFragments.NoisyTrigger.BinaryOperator));
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Contains($"{"call operator +"}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ImplicitConversion()
+    {
+        var finding = Assert.Single(fixture.NoisyTriggeredBy(PurityFragments.NoisyTrigger.ImplicitConversion));
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Contains($"{"call the conversion to 'int'"}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void EnumLookupCast()
+    {
+        var finding = Assert.Single(fixture.NoisyEnumLookedUp());
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Contains($"{"convert to 'Noisy'"}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -218,25 +303,60 @@ public sealed class PurityPatternReadTests
         Assert.Empty(new PurityFragments().CompoundAssignmentWithStaticInitializer(impureInitializer: false));
     }
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "1")]
-    [InlineData("named-tuple-of-an-int-and-a-string", true)]
-    [InlineData("named-tuple-of-an-int-and-a-clr-type", false)]
-    [InlineData("alias-of-an-enum", true)]
-    [InlineData("alias-of-a-clr-type", false)]
-    [InlineData("enum", true)]
-    [InlineData("newtype", true)]
-    [InlineData("function-type", true)]
-    public void ATypeFormatsByTypeWhenWhatItHoldsDoes(string shape, bool expected)
+    public void NamedTupleOfAnIntAndAString()
     {
-        Assert.Equal(expected, new PurityFragments().FormatsByType(shape));
+        Assert.True(PurityJudge.FormatsByType(fixture.NamedPair(fixture.Text)));
     }
 
-    private static void Refused(string fragment, string expected, string named)
+    [Fact]
+    [Trait("Tier", "1")]
+    public void NamedTupleOfAnIntAndAClrType()
     {
-        var finding = Assert.Single(new PurityFragments().PatternReads(fragment));
+        var clr = HandBuiltModel.Class("Lazy");
 
-        Assert.True(finding.Number.Value == expected, $"{fragment}: expected {expected}, got {finding.Number.Value}: {finding.Message}");
-        Assert.Contains(named, finding.Message, StringComparison.Ordinal);
+        Assert.False(PurityJudge.FormatsByType(fixture.NamedPair(clr)));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AliasOfAnEnum()
+    {
+        var suit = new EnumType("Suit", "Probe", new Scope(null), null, null) { UnderlyingType = fixture.Integer };
+
+        Assert.True(PurityJudge.FormatsByType(new TypeAlias("Hand", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = suit }));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AliasOfAClrType()
+    {
+        var clr = HandBuiltModel.Class("Lazy");
+
+        Assert.False(PurityJudge.FormatsByType(new TypeAlias("Later", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = clr }));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void Enum()
+    {
+        var suit = new EnumType("Suit", "Probe", new Scope(null), null, null) { UnderlyingType = fixture.Integer };
+
+        Assert.True(PurityJudge.FormatsByType(suit));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void Newtype()
+    {
+        Assert.True(PurityJudge.FormatsByType(new Newtype("Meters", "Probe", new Scope(null), null, new NewtypeDeclarationNode())));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void FunctionType()
+    {
+        Assert.True(PurityJudge.FormatsByType(fixture.Function(pure: false, fixture.Integer, fixture.Integer)));
     }
 }

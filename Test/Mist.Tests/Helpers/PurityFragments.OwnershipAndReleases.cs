@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
@@ -17,111 +16,65 @@ namespace Mist.Tests.Helpers;
 
 internal sealed partial class PurityFragments
 {
-    public IReadOnlyList<Diagnostic> RoundThree(string name)
-    {
-        return name switch
-        {
-            "owned-binding-initialized-from-a-borrowed-reference" => OwnedBindingInitializedFrom(OwnershipKind.Borrowed),
-            "owned-binding-initialized-from-a-frozen-reference" => OwnedBindingInitializedFrom(OwnershipKind.Frozen),
-            "owned-binding-reassigned-from-an-external" => OwnedBindingReassignedFromAnExternal(),
-            "owned-binding-moved-from-an-owned-binding" => OwnedBindingMovedFromAnOwnedBinding(),
-            "owned-method-parameter-fed-a-borrowed-reference" => OwnedMethodParameterFedABorrowedReference(),
-            "owned-constructor-parameter-fed-a-borrowed-reference" => OwnedConstructorParameterFed(OwnershipKind.Borrowed),
-            "owned-constructor-parameter-fed-a-frozen-reference" => OwnedConstructorParameterFed(OwnershipKind.Frozen),
-            "owned-constructor-parameter-fed-an-inferred-owner" => OwnedConstructorParameterFedALocal(OwnershipKind.Unrestricted),
-            "owned-constructor-parameter-fed-an-owned-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Owned),
-            "unmarked-method-stores-a-borrowed-parameter-in-an-owned-field" => UnmarkedMethodStoresABorrowedParameterInAnOwnedField(),
-            "ref-local-over-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: true),
-            "write-through-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: false),
-            "ref-local-over-a-ref-returning-call-on-an-owned-receiver" => RefReturningCall(OwnershipKind.Owned, throughLocal: true),
-            "pure-method-advances-an-intrinsic-enumerator-copy" => PureMethodAdvancesAnIntrinsicEnumeratorCopy(),
-            "pure-method-writes-its-params-array" => PureMethodWritesItsParamsArray(),
-            "pure-method-stores-a-readonly-class-holding-an-owned-mutable-field" => PureMethodStoresAReadonlyClass(Holding(ownedBox: true)),
-            "pure-method-stores-a-readonly-class-with-a-settable-property" => PureMethodStoresAReadonlyClass(Settable()),
-            "pure-method-stores-a-readonly-class-of-stable-values" => PureMethodStoresAReadonlyClass(Holding(ownedBox: false)),
-            "pure-method-allocates-a-defaultable-type-chaining-to-an-impure-base" => AllocatesADefaultableTypeChainingToAnImpureBase(new PurityAnalyzer(), PureStatic),
-            "readonly-method-allocates-a-defaultable-type-chaining-to-an-impure-base" => AllocatesADefaultableTypeChainingToAnImpureBase(new ReadonlyAnalyzer(), ReadonlyStatic),
-            "pure-method-reads-a-static-whose-initializer-is-impure" => PureMethodReadsAStaticInitializedBy(impure: true),
-            "pure-method-reads-a-static-whose-initializer-is-pure" => PureMethodReadsAStaticInitializedBy(impure: false),
-            "pure-method-calls-a-member-reading-an-undeclared-context" => PureMethodCallsAContextReader(declared: false),
-            "pure-method-declaring-the-context-calls-a-member-reading-it" => PureMethodCallsAContextReader(declared: true),
-            "plain-function-made-ambient-under-a-pure-function-key" => PlainFunctionMadeAmbientUnderAPureFunctionKey(),
-            "pure-method-passes-params-elements-through-an-impure-conversion" => PureMethodPassesParamsElementsThroughAnImpureConversion(),
-            "pure-method-holds-a-linear-whose-drop-hands-back-an-impure-linear" => PureMethodHoldsALinearWhoseDropHandsBackAnImpureLinear(),
-            "declared-pure-drop-owes-an-impure-field-drop" => DeclaredPureDropOwesAnImpureFieldDrop(OwnershipKind.Unrestricted),
-            "declared-pure-drop-owes-an-impure-owned-field-drop" => DeclaredPureDropOwesAnImpureFieldDrop(OwnershipKind.Owned),
-            "pure-method-drops-a-generic-container-of-an-impure-linear" => PureMethodDropsAGenericContainerOfAnImpureLinear(),
-            "pure-type-settable-auto-property" => PureTypeAutoProperty(new PropertyAccessor { IsAuto = true }),
-            "pure-type-init-only-auto-property" => PureTypeAutoProperty(new PropertyAccessor { IsAuto = true, IsInit = true }),
-            "pure-method-calls-a-universal-tostring" => PureMethodCallsAUniversalToString(),
-            "pure-method-interpolates-a-clr-reference" => PureMethodInterpolates(new ClassType("StringBuilder", "System.Text", new Scope(null), null, null)),
-            "pure-method-interpolates-a-type-declared-in-mist" => PureMethodInterpolates(
-                new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>(37))),
-            "pure-generic-allocates-its-type-parameter" => GenericAllocatesItsTypeParameter(new PurityAnalyzer(), PureStatic),
-            "readonly-generic-allocates-its-type-parameter" => GenericAllocatesItsTypeParameter(new ReadonlyAnalyzer(), ReadonlyStatic),
-            _ => throw new ArgumentOutOfRangeException(nameof(name)),
-        };
-    }
-
-    private IReadOnlyList<Diagnostic> OwnedBindingInitializedFrom(OwnershipKind tier)
+    public IReadOnlyList<Diagnostic> OwnedBindingInitializedFrom(OwnershipKind tier)
     {
         var (box, n) = OwnedBox();
         var ext = Input("ext", box, tier);
         var b = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
-        var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
+        var bump = Method(probe, "Bump", Integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, Ref(ext, 37)),
-            new ExpressionStatement(Assign(Access(Ref(b), n), Literal(integer, 1L))),
-            new ReturnStatement(Access(Ref(b), n), integer)), ext);
+            new ExpressionStatement(Assign(Access(Ref(b), n), Literal(Integer, 1L))),
+            new ReturnStatement(Access(Ref(b), n), Integer)), ext);
         return Judge(new OwnershipCheckAnalyzer(), bump);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedBindingReassignedFromAnExternal()
+    public IReadOnlyList<Diagnostic> OwnedBindingReassignedFromAnExternal()
     {
         var (box, n) = OwnedBox();
         var ext = Input("ext", box, OwnershipKind.Borrowed);
         var b = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
-        var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
+        var bump = Method(probe, "Bump", Integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, new NewExpression(Node(), box, [], box.ConstructorsList[0], [], [])),
             new ExpressionStatement(Assign(Ref(b), Ref(ext, 37))),
-            new ReturnStatement(Access(Ref(b), n), integer)), ext);
+            new ReturnStatement(Access(Ref(b), n), Integer)), ext);
         return Judge(new OwnershipCheckAnalyzer(), bump);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedBindingMovedFromAnOwnedBinding()
+    public IReadOnlyList<Diagnostic> OwnedBindingMovedFromAnOwnedBinding()
     {
         var (box, n) = OwnedBox();
         var a = new LocalVariable("a", box) { Ownership = OwnershipKind.Owned };
         var b = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
-        var make = Method(probe, "Make", integer, PureStatic, HandBuiltModel.Block(
+        var make = Method(probe, "Make", Integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(a, new NewExpression(Node(), box, [], box.ConstructorsList[0], [], [])),
             new LocalDeclarationStatement(b, Ref(a)),
-            new ReturnStatement(Access(Ref(b), n), integer)));
+            new ReturnStatement(Access(Ref(b), n), Integer)));
         return Judge(new OwnershipCheckAnalyzer(), make);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedMethodParameterFedABorrowedReference()
+    public IReadOnlyList<Diagnostic> OwnedMethodParameterFedABorrowedReference()
     {
         var (box, n) = OwnedBox();
         var kept = Input("b", box, OwnershipKind.Owned);
-        var keep = Method(probe, "Keep", integer, PureStatic, Returning(Access(Ref(kept), n)), kept);
+        var keep = Method(probe, "Keep", Integer, PureStatic, Returning(Access(Ref(kept), n)), kept);
         var ext = Input("ext", box, OwnershipKind.Borrowed);
-        var bump = Method(probe, "Bump", integer, PureStatic, Returning(Call(keep, null, 0, Ref(ext, 37))), ext);
+        var bump = Method(probe, "Bump", Integer, PureStatic, Returning(Call(keep, null, 0, Ref(ext, 37))), ext);
         return Judge(new OwnershipCheckAnalyzer(), bump);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedConstructorParameterFed(OwnershipKind tier)
+    public IReadOnlyList<Diagnostic> OwnedConstructorParameterFed(OwnershipKind tier)
     {
         var (box, _) = OwnedBox();
         var source = Input("source", box, tier);
         var (holder, constructor) = OwningHolder(box);
         var h = new LocalVariable("h", holder);
-        var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
+        var bump = Method(probe, "Bump", Integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(h, new NewExpression(Node(), holder, [Ref(source, 37)], constructor, [], [box])),
-            new ReturnStatement(Literal(integer, 1L), integer)), source);
+            new ReturnStatement(Literal(Integer, 1L), Integer)), source);
         return Judge(new OwnershipCheckAnalyzer(), bump);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedConstructorParameterFedALocal(OwnershipKind tier)
+    public IReadOnlyList<Diagnostic> OwnedConstructorParameterFedALocal(OwnershipKind tier)
     {
         var (box, _) = OwnedBox();
         var (holder, constructor) = OwningHolder(box);
@@ -133,7 +86,7 @@ internal sealed partial class PurityFragments
         return Judge(new OwnershipCheckAnalyzer(), main);
     }
 
-    private IReadOnlyList<Diagnostic> UnmarkedMethodStoresABorrowedParameterInAnOwnedField()
+    public IReadOnlyList<Diagnostic> UnmarkedMethodStoresABorrowedParameterInAnOwnedField()
     {
         var (box, _) = OwnedBox();
         var node = HandBuiltModel.OwnedClass("Node");
@@ -146,12 +99,12 @@ internal sealed partial class PurityFragments
     private (ClassType Box, Field Count) OwnedBox()
     {
         var owned = HandBuiltModel.OwnedClass("Box");
-        var count = Field(owned, "N", integer);
+        var count = Field(owned, "N", Integer);
         _ = PureConstructor(owned);
         return (owned, count);
     }
 
-    private IReadOnlyList<Diagnostic> RefReturningCall(OwnershipKind tier, bool throughLocal)
+    public IReadOnlyList<Diagnostic> RefReturningCall(OwnershipKind tier, bool throughLocal)
     {
         var slotted = HandBuiltModel.Class("Slotted");
         var number = HandBuiltModel.Struct("Num");
@@ -177,13 +130,13 @@ internal sealed partial class PurityFragments
             statements.Add(new ExpressionStatement(Assign(Call(slot, Ref(c), 37), Literal(number))));
         }
 
-        statements.Add(new ReturnStatement(Literal(integer, 1L), integer));
+        statements.Add(new ReturnStatement(Literal(Integer, 1L), Integer));
         LocalVariable[] inputs = tier is OwnershipKind.Owned ? [] : [c];
-        var poke = Method(probe, "Poke", integer, PureStatic, HandBuiltModel.Block([.. statements]), inputs);
+        var poke = Method(probe, "Poke", Integer, PureStatic, HandBuiltModel.Block([.. statements]), inputs);
         return Judge(new PurityAnalyzer(), poke);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodAdvancesAnIntrinsicEnumeratorCopy()
+    public IReadOnlyList<Diagnostic> PureMethodAdvancesAnIntrinsicEnumeratorCopy()
     {
         var enumerator = new StructType("Enumerator", "Standard", new Scope(null), null, null) { Modifiers = Public with { IsIntrinsic = true } };
         var moveNext = Method(enumerator, "MoveNext", boolean, Local with { IsIntrinsic = true }, null);
@@ -192,29 +145,29 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), peek);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodWritesItsParamsArray()
+    public IReadOnlyList<Diagnostic> PureMethodWritesItsParamsArray()
     {
-        var xs = Input("xs", ArrayOf(integer));
+        var xs = Input("xs", ArrayOf(Integer));
         xs.Parameter!.IsFlattened = true;
-        var fill = Method(probe, "Fill", integer, PureStatic, HandBuiltModel.Block(
-            new ExpressionStatement(Assign(new IndexExpression(Node(37), Ref(xs), Literal(integer, 0L), integer), Literal(integer, 1L))),
-            new ReturnStatement(Literal(integer, 1L), integer)), xs);
+        var fill = Method(probe, "Fill", Integer, PureStatic, HandBuiltModel.Block(
+            new ExpressionStatement(Assign(new IndexExpression(Node(37), Ref(xs), Literal(Integer, 0L), Integer), Literal(Integer, 1L))),
+            new ReturnStatement(Literal(Integer, 1L), Integer)), xs);
         return Judge(new PurityAnalyzer(), fill);
     }
 
-    private ClassType Holding(bool ownedBox)
+    public ClassType Holding(bool ownedBox)
     {
         var wrap = HandBuiltModel.Class("Wrap");
         wrap.Modifiers = Public with { IsReadonly = true };
-        _ = ownedBox ? Field(wrap, "Inner", box, ownership: OwnershipKind.Owned) : Field(wrap, "Size", integer, isReadonly: true);
+        _ = ownedBox ? Field(wrap, "Inner", box, ownership: OwnershipKind.Owned) : Field(wrap, "Size", Integer, isReadonly: true);
         return wrap;
     }
 
-    private ClassType Settable()
+    public ClassType Settable()
     {
         var gauge = HandBuiltModel.Class("Gauge");
         gauge.Modifiers = Public with { IsReadonly = true };
-        gauge.PropertiesList.Add(new Property("Level", integer, Public)
+        gauge.PropertiesList.Add(new Property("Level", Integer, Public)
         {
             DeclaringType = gauge,
             Getter = new PropertyAccessor { IsAuto = true },
@@ -223,66 +176,66 @@ internal sealed partial class PurityFragments
         return gauge;
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodStoresAReadonlyClass(ClassType stored)
+    public IReadOnlyList<Diagnostic> PureMethodStoresAReadonlyClass(ClassType stored)
     {
         var holder = HandBuiltModel.Class("Holder");
         var slot = Field(holder, "W", stored, ownership: OwnershipKind.Owned);
         var ext = Input("ext", stored);
         var h = new LocalVariable("h", holder);
-        var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
+        var bump = Method(probe, "Bump", Integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(h, new NewExpression(Node(), holder, [], PureConstructor(holder), [], [])),
             new ExpressionStatement(Assign(Access(Ref(h), slot), Ref(ext, 37))),
-            new ReturnStatement(Literal(integer, 1L), integer)), ext);
+            new ReturnStatement(Literal(Integer, 1L), Integer)), ext);
         return Judge(new PurityAnalyzer(), bump);
     }
 
-    private IReadOnlyList<Diagnostic> AllocatesADefaultableTypeChainingToAnImpureBase(IProgramAnalyzer analyzer, MemberModifiers modifiers)
+    public IReadOnlyList<Diagnostic> AllocatesADefaultableTypeChainingToAnImpureBase(IProgramAnalyzer analyzer, MemberModifiers modifiers)
     {
         var loud = HandBuiltModel.Class("Base");
         loud.ConstructorsList.Add(new Constructor("Base", loud, [], Public) { DeclaringType = loud, Body = HandBuiltModel.Block(WriteStatic(ticks)) });
         var derived = HandBuiltModel.Class("Derived", loud);
         var d = new LocalVariable("d", derived);
-        var make = Method(probe, "Make", integer, modifiers, HandBuiltModel.Block(
+        var make = Method(probe, "Make", Integer, modifiers, HandBuiltModel.Block(
             new LocalDeclarationStatement(d, new NewExpression(Node(37), derived, [], null, [], null)),
-            new ReturnStatement(Literal(integer, 1L), integer)));
+            new ReturnStatement(Literal(Integer, 1L), Integer)));
         return Judge(analyzer, make);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodReadsAStaticInitializedBy(bool impure)
+    public IReadOnlyList<Diagnostic> PureMethodReadsAStaticInitializedBy(bool impure)
     {
         var seed = HandBuiltModel.Class("Seed");
-        var compute = Method(seed, "Compute", integer, Static, HandBuiltModel.Block(
-            impure ? WriteStatic(ticks) : new ExpressionStatement(Literal(integer, 0L)),
-            new ReturnStatement(Literal(integer, 7L), integer)));
-        var value = Field(seed, "Value", integer, isStatic: true, isReadonly: true);
+        var compute = Method(seed, "Compute", Integer, Static, HandBuiltModel.Block(
+            impure ? WriteStatic(ticks) : new ExpressionStatement(Literal(Integer, 0L)),
+            new ReturnStatement(Literal(Integer, 7L), Integer)));
+        var value = Field(seed, "Value", Integer, isStatic: true, isReadonly: true);
         value.Initializer = Call(compute, null, 0);
-        var read = Method(probe, "Read", integer, PureStatic, Returning(StaticRead(value, 37)));
+        var read = Method(probe, "Read", Integer, PureStatic, Returning(StaticRead(value, 37)));
         return Judge(new PurityAnalyzer(), read);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodCallsAContextReader(bool declared)
+    public IReadOnlyList<Diagnostic> PureMethodCallsAContextReader(bool declared)
     {
-        var inner = Method(probe, "Inner", integer, Static, Returning(Literal(integer, 1L)));
-        inner.ContextBindingsList.Add(new ContextBinding(integer, "n"));
-        var outer = Method(probe, "Outer", integer, PureStatic, Returning(Call(inner, null, 37)));
+        var inner = Method(probe, "Inner", Integer, Static, Returning(Literal(Integer, 1L)));
+        inner.ContextBindingsList.Add(new ContextBinding(Integer, "n"));
+        var outer = Method(probe, "Outer", Integer, PureStatic, Returning(Call(inner, null, 37)));
 
         if(declared)
         {
-            outer.ContextBindingsList.Add(new ContextBinding(integer, "m"));
+            outer.ContextBindingsList.Add(new ContextBinding(Integer, "m"));
         }
 
         return Judge(new PurityAnalyzer(), outer);
     }
 
-    private IReadOnlyList<Diagnostic> PlainFunctionMadeAmbientUnderAPureFunctionKey()
+    public IReadOnlyList<Diagnostic> PlainFunctionMadeAmbientUnderAPureFunctionKey()
     {
-        var promised = Function(pure: true, integer, integer);
-        var plain = new LocalVariable("g", Function(pure: false, integer, integer));
+        var promised = Function(pure: true, Integer, Integer);
+        var plain = new LocalVariable("g", Function(pure: false, Integer, Integer));
         var ambient = new WithBlockStatement(Ref(plain, 37), HandBuiltModel.Block(), new LocalVariable("s", promised), promised);
         return model.Analyze(new AssignabilityAnalyzer(), ambient);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodPassesParamsElementsThroughAnImpureConversion()
+    public IReadOnlyList<Diagnostic> PureMethodPassesParamsElementsThroughAnImpureConversion()
     {
         var fahrenheit = HandBuiltModel.Class("Fahrenheit");
         var celsius = HandBuiltModel.Class("Celsius");
@@ -293,15 +246,15 @@ internal sealed partial class PurityFragments
         });
         var fs = Input("fs", ArrayOf(fahrenheit));
         fs.Parameter!.IsFlattened = true;
-        var count = Method(probe, "Count", integer, PureStatic, Returning(Literal(integer, 2L)), fs);
+        var count = Method(probe, "Count", Integer, PureStatic, Returning(Literal(Integer, 2L)), fs);
         var c = Input("c", celsius);
         var arguments = ImplicitConversions.AtParameters([Ref(c, 37), Ref(c, 38)], count, [fs.Type], model.Interner);
-        var use = Method(probe, "Use", integer, PureStatic,
-            Returning(new InvocationExpression(Node(), new MethodReferenceExpression(Node(), count), arguments, integer, count, [fs.Type])), c);
+        var use = Method(probe, "Use", Integer, PureStatic,
+            Returning(new InvocationExpression(Node(), new MethodReferenceExpression(Node(), count), arguments, Integer, count, [fs.Type])), c);
         return Judge(new PurityAnalyzer(), use);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodHoldsALinearWhoseDropHandsBackAnImpureLinear()
+    public IReadOnlyList<Diagnostic> PureMethodHoldsALinearWhoseDropHandsBackAnImpureLinear()
     {
         var boxed = HandBuiltModel.Class("Boxed");
         boxed.Modifiers = Public with { Discipline = SubstructuralDiscipline.Linear };
@@ -309,13 +262,13 @@ internal sealed partial class PurityFragments
         var fresh = PureConstructor(boxed);
         boxed.MethodsList.Add(new Method("Drop", handle, [], Pure) { DeclaringType = boxed, Body = Returning(new FieldReferenceExpression(Node(), held)) });
         var b = new LocalVariable("b", boxed);
-        var use = Method(probe, "Use", integer, PureStatic, HandBuiltModel.Block(
+        var use = Method(probe, "Use", Integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, new NewExpression(Node(37), boxed, [], fresh, [], [])),
-            new ReturnStatement(Literal(integer, 1L), integer)));
+            new ReturnStatement(Literal(Integer, 1L), Integer)));
         return Judge(new PurityAnalyzer(), use);
     }
 
-    private IReadOnlyList<Diagnostic> DeclaredPureDropOwesAnImpureFieldDrop(OwnershipKind tier)
+    public IReadOnlyList<Diagnostic> DeclaredPureDropOwesAnImpureFieldDrop(OwnershipKind tier)
     {
         var session = HandBuiltModel.Class("Session");
         session.Modifiers = Public with { Discipline = SubstructuralDiscipline.Linear };
@@ -326,7 +279,7 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), drop);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodDropsAGenericContainerOfAnImpureLinear()
+    public IReadOnlyList<Diagnostic> PureMethodDropsAGenericContainerOfAnImpureLinear()
     {
         var container = HandBuiltModel.Class("Gen<>");
         container.Modifiers = Public with { Discipline = SubstructuralDiscipline.Linear };
@@ -335,16 +288,16 @@ internal sealed partial class PurityFragments
         container.TypeParametersList.Add(element);
         _ = Field(container, "Item", element);
         var g = Input("g", model.Interner.GetOrCreateConstructedType(container, [handle]));
-        var use = new Method("Use", integer, [g.Parameter!], PureStatic) { DeclaringType = probe, DeclarationNode = Node(37), Body = Returning(Literal(integer, 1L)) };
+        var use = new Method("Use", Integer, [g.Parameter!], PureStatic) { DeclaringType = probe, DeclarationNode = Node(37), Body = Returning(Literal(Integer, 1L)) };
         probe.MethodsList.Add(use);
         return Judge(new PurityAnalyzer(), use);
     }
 
-    private IReadOnlyList<Diagnostic> PureTypeAutoProperty(PropertyAccessor setter)
+    public IReadOnlyList<Diagnostic> PureTypeAutoProperty(PropertyAccessor setter)
     {
         var stamped = HandBuiltModel.Class("P");
         stamped.Modifiers = Pure;
-        stamped.PropertiesList.Add(new Property("X", integer, Pure)
+        stamped.PropertiesList.Add(new Property("X", Integer, Pure)
         {
             DeclaringType = stamped,
             DeclarationNode = Node(37),
@@ -354,28 +307,28 @@ internal sealed partial class PurityFragments
         return model.Analyze(new PurityAnalyzer(), types: [stamped]);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodCallsAUniversalToString()
+    public IReadOnlyList<Diagnostic> PureMethodCallsAUniversalToString()
     {
         var universal = new ExtensionBlock("self", "Standard", new Scope(null), null) { ResolvedReceiverType = UnknownType.Instance };
-        var toString = new Method("ToString", text, [], Public) { Body = Returning(Literal(text, "")) };
+        var toString = new Method("ToString", Text, [], Public) { Body = Returning(Literal(Text, "")) };
         universal.MethodsList.Add(toString);
         var v = Input("v", UnknownType.Instance);
-        var show = Method(probe, "Show", text, PureStatic,
-            Returning(new InvocationExpression(Node(37), new MemberAccessExpression(Node(), Ref(v), "ToString", text), [], text, toString, [])), v);
+        var show = Method(probe, "Show", Text, PureStatic,
+            Returning(new InvocationExpression(Node(37), new MemberAccessExpression(Node(), Ref(v), "ToString", Text), [], Text, toString, [])), v);
         return model.Analyze(new PurityAnalyzer(), show.Body, [], probe, show, [universal]);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodInterpolates(ClassType held)
+    public IReadOnlyList<Diagnostic> PureMethodInterpolates(ClassType held)
     {
         var value = Input("value", held);
-        var count = Input("count", integer);
+        var count = Input("count", Integer);
         var interpolated = new InterpolatedStringExpression(Node(),
-            [new InterpolatedStringText("<"), new InterpolatedStringHole(Ref(value, 37)), new InterpolatedStringHole(Ref(count)), new InterpolatedStringText(">")], text);
-        var show = Method(probe, "Show", text, PureStatic, Returning(interpolated), value, count);
+            [new InterpolatedStringText("<"), new InterpolatedStringHole(Ref(value, 37)), new InterpolatedStringHole(Ref(count)), new InterpolatedStringText(">")], Text);
+        var show = Method(probe, "Show", Text, PureStatic, Returning(interpolated), value, count);
         return Judge(new PurityAnalyzer(), show);
     }
 
-    private IReadOnlyList<Diagnostic> GenericAllocatesItsTypeParameter(IProgramAnalyzer analyzer, MemberModifiers modifiers)
+    public IReadOnlyList<Diagnostic> GenericAllocatesItsTypeParameter(IProgramAnalyzer analyzer, MemberModifiers modifiers)
     {
         var parameter = new TypeParameter("T", 0, probe.Scope, probe);
         var make = new Method("Make", parameter, [], modifiers)
@@ -404,6 +357,6 @@ internal sealed partial class PurityFragments
 
     private ConstructedType ArrayOf(IMistType element)
     {
-        return model.Interner.GetOrCreateConstructedType(model.Type("Array<,>"), [element, model.Interner.GetOrCreateUnknownValue(integer)]);
+        return model.Interner.GetOrCreateConstructedType(model.Type("Array<,>"), [element, model.Interner.GetOrCreateUnknownValue(Integer)]);
     }
 }

@@ -3,6 +3,8 @@
 // assign it after the capture, a method group only when its method is pure, and a pure function value is
 // callable from a pure scope where a plain one is not. The purity rule judges each hand-built body.
 
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -10,78 +12,152 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class PureFunctionConversionTests
 {
+    private readonly PuritySpecFragments fixture = new();
+
     private const string Writes = "MIST0137";
     private const string ReadsMutable = "MIST0138";
     private const string CallsImpure = "MIST0139";
     private const string FunctionRequired = "MIST0142";
 
-    [Theory]
-    [InlineData("lambda-adding-one-to-its-parameter")]
-    [InlineData("lambda-reading-a-readonly-static")]
-    [InlineData("pure-lambda-adding-one-to-its-parameter")]
-    [InlineData("lambda-writing-an-array-it-allocated")]
-    [InlineData("lambda-passed-to-a-pure-function-parameter")]
-    public void ALambdaThatKeepsPurity_ConvertsToAPureFunctionType(string statement)
+    [Fact]
+    public void LambdaAddingOneToItsParameter()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze(statement));
+        Assert.Empty(fixture.ConvertingALambda(n => fixture.Arithmetic(PuritySpecFragments.Ref(n), BinaryOperatorKind.Add, fixture.Number(1))));
     }
 
-    [Theory]
-    [InlineData("lambda-writing-a-static")]
-    [InlineData("pure-lambda-writing-a-static")]
-    [InlineData("lambda-passed-to-a-pure-function-parameter-writing-a-static")]
-    public void ALambdaThatWrites_IsRefusedAtTheOperationInItsBody(string statement)
+    [Fact]
+    public void LambdaReadingAReadonlyStatic()
     {
-        var finding = Assert.Single(new PuritySpecFragments().Analyze(statement));
+        Assert.Empty(fixture.ConvertingALambda(n => fixture.Arithmetic(PuritySpecFragments.Ref(n), BinaryOperatorKind.Add, PuritySpecFragments.StaticRead(fixture.Limit))));
+    }
+
+    [Fact]
+    public void PureLambdaAddingOneToItsParameter()
+    {
+        Assert.Empty(fixture.ConvertingALambda(n => fixture.Arithmetic(PuritySpecFragments.Ref(n), BinaryOperatorKind.Add, fixture.Number(1)), declared: true));
+    }
+
+    [Fact]
+    public void LambdaWritingAnArrayItAllocated()
+    {
+        Assert.Empty(fixture.ConvertingABlockLambda(fixture.FillingAnArrayWith));
+    }
+
+    [Fact]
+    public void LambdaPassedToAPureFunctionParameter()
+    {
+        Assert.Empty(fixture.PassingALambda(n => PuritySpecFragments.Returning(fixture.Arithmetic(PuritySpecFragments.Ref(n), BinaryOperatorKind.Add, fixture.Number(1)))));
+    }
+
+    [Fact]
+    public void LambdaWritingAStatic()
+    {
+        var finding = Assert.Single(fixture.ConvertingABlockLambda(fixture.WritingAStaticWith));
 
         Assert.Equal(Writes, finding.Number.Value);
         Assert.Contains("lambda", finding.Message, StringComparison.Ordinal);
         Assert.Equal(38, finding.Position().Start.Column);
     }
 
-    [Theory]
-    [InlineData("lambda-reading-a-mutable-static")]
-    [InlineData("pure-lambda-reading-a-mutable-static")]
-    public void ALambdaThatReadsAMutableStatic_IsRefused(string statement)
+    [Fact]
+    public void PureLambdaWritingAStatic()
     {
-        Assert.Equal(ReadsMutable, Assert.Single(new PuritySpecFragments().Analyze(statement)).Number.Value);
+        var finding = Assert.Single(fixture.ConvertingABlockLambda(fixture.WritingAStaticWith, declared: true));
+
+        Assert.Equal(Writes, finding.Number.Value);
+        Assert.Contains("lambda", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(38, finding.Position().Start.Column);
     }
 
-    [Theory]
-    [InlineData("lambda-capturing-a-readonly-local")]
-    [InlineData("lambda-capturing-a-local-nothing-reassigns")]
-    [InlineData("pure-lambda-capturing-a-readonly-local")]
-    public void ALambdaCapturingALocalNothingReassigns_IsAdmitted(string statement)
+    [Fact]
+    public void LambdaPassedToAPureFunctionParameterWritingAStatic()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze(statement));
+        var finding = Assert.Single(fixture.PassingALambda(fixture.WritingAStaticWith));
+
+        Assert.Equal(Writes, finding.Number.Value);
+        Assert.Contains("lambda", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(38, finding.Position().Start.Column);
     }
 
-    [Theory]
-    [InlineData("lambda-capturing-a-local-reassigned-before-the-capture")]
-    [InlineData("lambda-capturing-a-local-reassigned-after-the-capture")]
-    public void ALambdaCapturingAReassignedLocal_IsRefusedAsAMutableRead(string statement)
+    [Fact]
+    public void LambdaReadingAMutableStatic()
     {
-        var finding = Assert.Single(new PuritySpecFragments().Analyze(statement));
+        Assert.Equal(ReadsMutable, Assert.Single(fixture.ConvertingALambda(n => fixture.Arithmetic(PuritySpecFragments.Ref(n), BinaryOperatorKind.Add, PuritySpecFragments.StaticRead(fixture.Counter, 37)))).Number.Value);
+    }
+
+    [Fact]
+    public void PureLambdaReadingAMutableStatic()
+    {
+        Assert.Equal(ReadsMutable, Assert.Single(fixture.ConvertingALambda(n => fixture.Arithmetic(PuritySpecFragments.Ref(n), BinaryOperatorKind.Add, PuritySpecFragments.StaticRead(fixture.Counter, 37)), declared: true)).Number.Value);
+    }
+
+    [Fact]
+    public void LambdaCapturingAReadonlyLocal()
+    {
+        Assert.Empty(fixture.CapturingALocal(isReadonly: true));
+    }
+
+    [Fact]
+    public void LambdaCapturingALocalNothingReassigns()
+    {
+        Assert.Empty(fixture.CapturingALocal());
+    }
+
+    [Fact]
+    public void PureLambdaCapturingAReadonlyLocal()
+    {
+        Assert.Empty(fixture.CapturingALocal(isReadonly: true, declared: true));
+    }
+
+    [Fact]
+    public void LambdaCapturingALocalReassignedBeforeTheCapture()
+    {
+        var finding = Assert.Single(fixture.CapturingALocal(reassignedBefore: true));
 
         Assert.Equal(ReadsMutable, finding.Number.Value);
         Assert.Contains("'k'", finding.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("method-group-of-a-declared-pure-method")]
-    [InlineData("method-group-of-an-inferred-pure-method")]
-    [InlineData("method-group-passed-to-a-pure-function-parameter")]
-    public void AMethodGroupOfAPureMethod_ConvertsToAPureFunctionType(string statement)
+    [Fact]
+    public void LambdaCapturingALocalReassignedAfterTheCapture()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze(statement));
+        var finding = Assert.Single(fixture.CapturingALocal(reassignedAfter: true));
+
+        Assert.Equal(ReadsMutable, finding.Number.Value);
+        Assert.Contains("'k'", finding.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("method-group-of-an-impure-method")]
-    [InlineData("method-group-of-an-impure-method-passed-to-a-pure-function-parameter")]
-    public void AMethodGroupOfAnImpureMethod_IsRefused(string statement)
+    [Fact]
+    public void MethodGroupOfADeclaredPureMethod()
     {
-        var finding = Assert.Single(new PuritySpecFragments().Analyze(statement));
+        Assert.Empty(fixture.ConvertingAMethodGroup(ops => ops.Inc));
+    }
+
+    [Fact]
+    public void MethodGroupOfAnInferredPureMethod()
+    {
+        Assert.Empty(fixture.ConvertingAMethodGroup(ops => ops.Plain));
+    }
+
+    [Fact]
+    public void MethodGroupPassedToAPureFunctionParameter()
+    {
+        Assert.Empty(fixture.PassingAMethodGroup(ops => ops.Inc));
+    }
+
+    [Fact]
+    public void MethodGroupOfAnImpureMethod()
+    {
+        var finding = Assert.Single(fixture.ConvertingAMethodGroup(ops => ops.Bump));
+
+        Assert.Equal(FunctionRequired, finding.Number.Value);
+        Assert.Contains("Bump", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MethodGroupOfAnImpureMethodPassedToAPureFunctionParameter()
+    {
+        var finding = Assert.Single(fixture.PassingAMethodGroup(ops => ops.Bump));
 
         Assert.Equal(FunctionRequired, finding.Number.Value);
         Assert.Contains("Bump", finding.Message, StringComparison.Ordinal);
@@ -90,13 +166,13 @@ public sealed class PureFunctionConversionTests
     [Fact]
     public void APureScopeMayInvokeAPureFunctionValueItWasGiven()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze("pure-method-invoking-a-pure-function-value"));
+        Assert.Empty(fixture.Judge(new PurityAnalyzer(), fixture.Ops().Twice));
     }
 
     [Fact]
     public void APureScopeMayNotInvokeAPlainFunctionValue()
     {
-        var finding = Assert.Single(new PuritySpecFragments().Analyze("pure-method-invoking-a-plain-function-value"));
+        var finding = Assert.Single(fixture.InvokingAPlainFunctionValue());
 
         Assert.Equal(CallsImpure, finding.Number.Value);
         Assert.Contains("'Apply'", finding.Message, StringComparison.Ordinal);
@@ -105,6 +181,6 @@ public sealed class PureFunctionConversionTests
     [Fact]
     public void APureFunctionValueIsCallableFromALocalReadonlyScopeToo()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze("local-readonly-method-invoking-a-pure-function-value"));
+        Assert.Empty(fixture.InvokingAPureFunctionValueFromALocalReadonlyMethod());
     }
 }

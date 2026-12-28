@@ -7,10 +7,12 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class PureFunctionTypeRefusalTests
 {
+    private readonly PurityFragments fixture = new();
+
     [Fact]
     public void ARefusedConversionToAPureFunctionType_NamesThePureType()
     {
-        var error = Assert.Single(new PurityFragments().Analyze("plain-func-to-pure-func"));
+        var error = Assert.Single(fixture.PlainFuncToPureFunc());
 
         Assert.Equal("MIST0157", error.Number.Value);
         Assert.Contains("pure func<", error.Message, StringComparison.Ordinal);
@@ -19,7 +21,7 @@ public sealed class PureFunctionTypeRefusalTests
     [Fact]
     public void ProgramModelToAnalysis_ACastToAPureFunctionTypeIsRefused()
     {
-        var error = Assert.Single(PureFunctionTypeFragments.Analyze("cast-to-a-pure-function-type"));
+        var error = Assert.Single(PureFunctionTypeFragments.CastToPureFunctionType());
 
         Assert.Equal("MIST0149", error.Number.Value);
         Assert.Contains("pure func<", error.Message, StringComparison.Ordinal);
@@ -28,7 +30,7 @@ public sealed class PureFunctionTypeRefusalTests
     [Fact]
     public void ProgramModelToAnalysis_OverloadsDifferingOnlyInPurityAreDuplicateSignatures()
     {
-        var error = Assert.Single(PureFunctionTypeFragments.Analyze("overloads-differing-only-in-purity"));
+        var error = Assert.Single(PureFunctionTypeFragments.OverloadsDifferingOnlyInPurity());
 
         Assert.Equal("MIST0176", error.Number.Value);
     }

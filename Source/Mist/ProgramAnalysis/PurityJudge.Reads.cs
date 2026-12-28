@@ -108,7 +108,7 @@ internal static partial class PurityJudge
             {
                 if(!silenced.Contains(index))
                 {
-                    JudgeCounted(CountedReads.Declared(null, slice), origins.Of(index.Receiver), index.Node, index);
+                    JudgeCounted(CountedReads.Declared(null, slice), origins.Of(index.Receiver), index.Node, index, slice.ContextTypes);
                 }
 
                 return;
@@ -176,7 +176,7 @@ internal static partial class PurityJudge
             JudgeStorageRead(origins.Of(receiver), $"an element of {Spell(receiver)}", index.Node, [index], receiver);
         }
 
-        private void JudgeCounted(IEnumerable<object> members, Origin holder, SyntaxNode at, Expression about)
+        private void JudgeCounted(IEnumerable<object> members, Origin holder, SyntaxNode at, Expression about, IReadOnlyList<IMistType> sliceContexts)
         {
             foreach(var member in members)
             {
@@ -194,15 +194,15 @@ internal static partial class PurityJudge
                 }
                 else if(member is Method method)
                 {
-                    JudgeSliceMethod(method, holder, at, about);
+                    JudgeSliceMethod(method, holder, at, about, sliceContexts);
                 }
             }
         }
 
-        private void JudgeSliceMethod(Method method, Origin holder, SyntaxNode at, Expression about)
+        private void JudgeSliceMethod(Method method, Origin holder, SyntaxNode at, Expression about, IReadOnlyList<IMistType> contextTypes)
         {
             _ = JudgeCall(method, holder, $"call '{method.Name}'", at, [about]);
-            JudgeContexts(ContextBinding.TypesOf(method), $"'{method.Name}'", about);
+            JudgeContexts(contextTypes, $"'{method.Name}'", about);
         }
 
         private void JudgeFromEnd(IndexExpression index)
@@ -391,7 +391,7 @@ internal static partial class PurityJudge
                         JudgeStorageRead(scrutinee.Origin, $"the elements of {Spell(about)}", list.Node, [about], chain: null);
                     }
 
-                    JudgeCounted(PatternCalls.Counted(list), scrutinee.Origin, list.Node, about);
+                    JudgeCounted(PatternCalls.Counted(list), scrutinee.Origin, list.Node, about, list.Slice?.ContextTypes ?? []);
                     JudgeElements(list, about);
                     break;
 

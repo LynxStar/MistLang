@@ -202,7 +202,7 @@ internal static class StorageWriteRoots
         var body = method.Body!;
         var statements = body.Statements;
         var constructor = method as Constructor;
-        (Expression[] Arguments, Constructor? Target, IReadOnlyList<IMistType>? ParameterTypes, IReadOnlyList<bool> WrittenRef)? chain =
+        (Expression[] Arguments, Constructor? Target, IReadOnlyList<IMistType>? ParameterTypes, IReadOnlyList<IMistType>? ContextTypes, IReadOnlyList<bool> WrittenRef)? chain =
             constructor is null ? null : ResetChainForTrial(constructor);
 
         try
@@ -220,17 +220,19 @@ internal static class StorageWriteRoots
                 constructor.ChainArgumentsList.AddRange(saved.Arguments);
                 constructor.ChainedConstructor = saved.Target;
                 constructor.ChainParameterTypes = saved.ParameterTypes;
+                constructor.ChainContextTypes = saved.ContextTypes;
                 constructor.ChainWrittenRef = saved.WrittenRef;
             }
         }
     }
 
-    private static (Expression[] Arguments, Constructor? Target, IReadOnlyList<IMistType>? ParameterTypes, IReadOnlyList<bool> WrittenRef) ResetChainForTrial(Constructor constructor)
+    private static (Expression[] Arguments, Constructor? Target, IReadOnlyList<IMistType>? ParameterTypes, IReadOnlyList<IMistType>? ContextTypes, IReadOnlyList<bool> WrittenRef) ResetChainForTrial(Constructor constructor)
     {
-        var saved = (constructor.ChainArgumentsList.ToArray(), constructor.ChainedConstructor, constructor.ChainParameterTypes, constructor.ChainWrittenRef);
+        var saved = (constructor.ChainArgumentsList.ToArray(), constructor.ChainedConstructor, constructor.ChainParameterTypes, constructor.ChainContextTypes, constructor.ChainWrittenRef);
         constructor.ChainArgumentsList.Clear();
         constructor.ChainedConstructor = null;
         constructor.ChainParameterTypes = null;
+        constructor.ChainContextTypes = null;
         constructor.ChainWrittenRef = [];
         return saved;
     }

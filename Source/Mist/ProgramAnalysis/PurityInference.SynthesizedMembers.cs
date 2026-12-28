@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -54,18 +55,18 @@ internal sealed partial class PurityInference
             : Promise.None;
     }
 
-    private Promise SynthesizedDrop(Method slot, ConcreteType receiver)
+    private Promise SynthesizedDrop(Method slot, ConcreteType receiver, TypeSubstitution target)
     {
-        return Release(slot, receiver, [], origin: null);
+        return Release(ContextBinding.TypesOf(slot, key => target.Apply(key, interner)), receiver, [], origin: null);
     }
 
-    private Promise ReleaseWritten(Method slot, IMistType written, TypeSubstitution closing, List<ReleaseVisit> releasing)
+    private Promise ReleaseWritten(IReadOnlyList<IMistType> declared, IMistType written, TypeSubstitution closing, List<ReleaseVisit> releasing)
     {
         var held = closing.Apply(written, interner);
-        return Release(slot, held, releasing, ReferenceEquals(written, held) ? null : new ReleaseOrigin(written, closing));
+        return Release(declared, held, releasing, ReferenceEquals(written, held) ? null : new ReleaseOrigin(written, closing));
     }
 
-    private Promise Release(Method slot, IMistType held, List<ReleaseVisit> releasing, ReleaseOrigin? origin)
+    private Promise Release(IReadOnlyList<IMistType> declared, IMistType held, List<ReleaseVisit> releasing, ReleaseOrigin? origin)
     {
         if(!DropSynthesis.Droppable(flowGraphs.Clones, held))
         {
@@ -80,13 +81,13 @@ internal sealed partial class PurityInference
         if(ResultTransfers.Payloads(held) is { Count: > 0 } payloads)
         {
             var templates = origin is { } open ? ResultTransfers.Payloads(open.Type) : [];
-            return ReleaseEach(slot, payloads, templates, releasing, origin);
+            return ReleaseEach(declared, payloads, templates, releasing, origin);
         }
 
         if(UnionMembers.Union(held) is { } union)
         {
             var templates = origin is { } open ? UnionMembers.Of(open.Type) ?? [] : [];
-            return ReleaseEach(slot, union.Constituents, templates, releasing, origin);
+            return ReleaseEach(declared, union.Constituents, templates, releasing, origin);
         }
 
         if(PurityJudge.DefinitionOf(held) is not ConcreteType owner)
@@ -95,19 +96,19 @@ internal sealed partial class PurityInference
         }
 
         held = OwnedTypes.Unwrapped(held);
-        var promise = ReleaseStorage(slot, owner, held, releasing, origin?.Type);
+        var promise = ReleaseStorage(declared, owner, held, releasing, origin?.Type);
         foreach(var subclass in Clones.SubclassesOf(owner))
         {
             if(ReceiverReachability.Closing(subclass, held, interner) is { } reachable)
             {
-                promise = promise.Meet(ReleaseStorage(slot, subclass, reachable, releasing, via: null));
+                promise = promise.Meet(ReleaseStorage(declared, subclass, reachable, releasing, via: null));
             }
         }
 
         return promise;
     }
 
-    private Promise ReleaseEach(Method slot, IReadOnlyList<IMistType> parts, IReadOnlyList<IMistType> templates, List<ReleaseVisit> releasing, ReleaseOrigin? origin)
+    private Promise ReleaseEach(IReadOnlyList<IMistType> declared, IReadOnlyList<IMistType> parts, IReadOnlyList<IMistType> templates, List<ReleaseVisit> releasing, ReleaseOrigin? origin)
     {
         var promise = Promise.All;
         foreach(var part in parts)
@@ -119,13 +120,13 @@ internal sealed partial class PurityInference
                 source = new ReleaseOrigin(written, closing);
             }
 
-            promise = promise.Meet(Release(slot, part, releasing, source));
+            promise = promise.Meet(Release(declared, part, releasing, source));
         }
 
         return promise;
     }
 
-    private Promise ReleaseStorage(Method slot, ConcreteType owner, IMistType held, List<ReleaseVisit> releasing, IMistType? via)
+    private Promise ReleaseStorage(IReadOnlyList<IMistType> declared, ConcreteType owner, IMistType held, List<ReleaseVisit> releasing, IMistType? via)
     {
         if(releasing.Exists(visit => ContextKeys.Same(visit.Type, held)))
         {
@@ -143,20 +144,20 @@ internal sealed partial class PurityInference
         {
             if(owner.IsDisposableDrop)
             {
-                return ReleaseCalls.Drops(flowGraphs.Clones, owner, awaitable: false).FirstOrDefault().Drop is { } dispose ? Through(slot, dispose) : Promise.None;
+                return ReleaseCalls.Drops(flowGraphs.Clones, owner, awaitable: false).FirstOrDefault().Drop is { } dispose ? Through(dispose, closing, declared) : Promise.None;
             }
 
             var promise = Promise.All;
             var drop = owner.IsIntrinsic ? null : OwnedTypes.DeclaredDrop(owner);
             if(drop is not null)
             {
-                promise = Through(slot, drop).Meet(ReleaseWritten(slot, drop.ReturnType, closing, releasing));
+                promise = Through(drop, closing, declared).Meet(ReleaseWritten(declared, drop.ReturnType, closing, releasing));
             }
             else if(DropSynthesis.Synthesizes(flowGraphs.Clones, owner) || owner is StructType)
             {
                 foreach(var stored in InstanceStorage.Of(owner))
                 {
-                    promise = promise.Meet(ReleaseWritten(slot, stored.Type, closing, releasing));
+                    promise = promise.Meet(ReleaseWritten(declared, stored.Type, closing, releasing));
                 }
             }
 
@@ -165,7 +166,7 @@ internal sealed partial class PurityInference
                 var closed = closing.Apply(parent, interner);
                 if(PurityJudge.DefinitionOf(closed) is ConcreteType baseType)
                 {
-                    promise = promise.Meet(ReleaseStorage(slot, baseType, closed, releasing, ReferenceEquals(parent, closed) ? null : parent));
+                    promise = promise.Meet(ReleaseStorage(declared, baseType, closed, releasing, ReferenceEquals(parent, closed) ? null : parent));
                 }
             }
 

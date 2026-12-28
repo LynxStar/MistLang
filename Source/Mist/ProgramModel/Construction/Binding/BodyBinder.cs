@@ -106,6 +106,7 @@ internal static class BodyBinder
 
         constructor.ChainedConstructor = choice.Selected;
         constructor.ChainParameterTypes = parameterTypes;
+        constructor.ChainContextTypes = ContextBinding.TypesOf(choice.Selected, type => choice.Substitution.Apply(type, interner));
         constructor.ChainWrittenRef = writtenRef;
     }
 

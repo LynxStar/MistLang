@@ -312,7 +312,13 @@ internal static class ConformanceAnswers
             ?? TypeSubstitution.Empty;
     }
 
-    internal sealed record MethodAnswer(Method Member, TypeSubstitution Source, TypeSubstitution Target);
+    internal sealed record MethodAnswer(Method Member, TypeSubstitution Source, TypeSubstitution Target)
+    {
+        public MethodAnswer WithQualifiedSource(ConcreteType conformer)
+        {
+            return Member.ImplementedClosing is null ? this : this with { Source = SourceClosing(Member, [], conformer) };
+        }
+    }
 
     internal sealed record PropertyAnswer(Property Member, TypeSubstitution Source, TypeSubstitution Target);
 }

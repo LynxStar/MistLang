@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,4 +16,6 @@ internal sealed record CountedSlice(Property Count, Indexer? Indexer, Method? Me
     public PropertyResult? CountLookup { get; init; }
 
     public IReadOnlyList<ConstructedType>? MethodPath { get; init; }
+
+    public IReadOnlyList<IMistType> ContextTypes { get; init; } = ContextBinding.TypesOf(Method);
 }

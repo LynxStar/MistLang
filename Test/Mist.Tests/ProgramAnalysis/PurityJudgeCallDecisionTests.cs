@@ -10,6 +10,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -41,9 +42,10 @@ public sealed class PurityJudgeCallDecisionTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AGenericCallRequiresTheInputBoundAtTheCall(bool declaresInput)
+    [InlineData("closed", true)]
+    [InlineData("missing", false)]
+    [InlineData("different open parameter", false)]
+    public void AGenericCallRequiresTheInputBoundAtTheCall(string inputKind, bool admitted)
     {
         var host = HandBuiltModel.Class("Host");
         var input = new TypeParameter("T", 0, new Scope(null), null);
@@ -51,25 +53,32 @@ public sealed class PurityJudgeCallDecisionTests
         callee.TypeParametersList.Add(input);
         callee.ContextBindingsList.Add(new ContextBinding(input, "x"));
 
+        IMistType required = inputKind == "different open parameter" ? input : integer;
         var call = new InvocationExpression(
             HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(), callee), [], integer, callee, [])
         {
-            ContextTypes = [integer],
+            ContextTypes = [required],
         };
         var caller = new Method("Read", integer, [], Pure with { IsStatic = true })
         {
             DeclaringType = host,
             Body = HandBuiltModel.Block(new ReturnStatement(call, integer)),
         };
-        if(declaresInput)
+        if(inputKind == "closed")
         {
             caller.ContextBindingsList.Add(new ContextBinding(integer, "n"));
+        }
+        else if(inputKind == "different open parameter")
+        {
+            var other = new TypeParameter("T", 0, new Scope(null), null);
+            caller.TypeParametersList.Add(other);
+            caller.ContextBindingsList.Add(new ContextBinding(other, "n"));
         }
 
         host.MethodsList.AddRange([callee, caller]);
         var findings = model.Analyze(new PurityAnalyzer(), caller.Body, [host], host, caller);
 
-        if(declaresInput)
+        if(admitted)
         {
             Assert.Empty(findings);
             return;
@@ -77,7 +86,89 @@ public sealed class PurityJudgeCallDecisionTests
 
         var finding = Assert.Single(findings);
         Assert.Equal("MIST0138", finding.Number.Value);
-        Assert.Contains($"the ambient '{TypeDisplay.Mist(integer)}' through 'Get'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains($"the ambient '{TypeDisplay.Mist(required)}' through 'Get'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APureAllocationUsesItsBoundConstructorInputs()
+    {
+        var host = HandBuiltModel.Class("Host");
+        var box = HandBuiltModel.Class("Box<>");
+        var input = new TypeParameter("T", 0, box.Scope, box);
+        box.TypeParametersList.Add(input);
+        var closed = new ConstructedType(box, [integer]);
+        var constructor = new Constructor("Box", box, [], Pure) { DeclaringType = box };
+        constructor.ContextBindingsList.Add(new ContextBinding(input, "x"));
+        box.ConstructorsList.Add(constructor);
+        var allocation = new NewExpression(HandBuiltModel.Node(37), closed, [], constructor, [], []) { ContextTypes = [integer] };
+        var caller = new Method("Make", closed, [], Pure with { IsStatic = true })
+        {
+            DeclaringType = host,
+            Body = HandBuiltModel.Block(new ReturnStatement(allocation, closed)),
+        };
+        caller.ContextBindingsList.Add(new ContextBinding(integer, "n"));
+        host.MethodsList.Add(caller);
+
+        Assert.Empty(model.Analyze(new PurityAnalyzer(), caller.Body, [host, box], host, caller));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APureBaseChainUsesTheInputForItsClosedBase(bool written)
+    {
+        var root = HandBuiltModel.Class("Base<>");
+        var input = new TypeParameter("T", 0, root.Scope, root);
+        root.TypeParametersList.Add(input);
+        var target = new Constructor("Base", root, [], Pure) { DeclaringType = root };
+        target.ContextBindingsList.Add(new ContextBinding(input, "x"));
+        root.ConstructorsList.Add(target);
+        var derived = HandBuiltModel.Class("Derived", new ConstructedType(root, [integer]));
+        var constructor = new Constructor("Derived", derived, [], Pure)
+        {
+            DeclaringType = derived,
+            DeclarationNode = HandBuiltModel.Node(37),
+            Body = HandBuiltModel.Block(),
+            ChainKind = written ? ConstructorChainKind.Base : ConstructorChainKind.None,
+            ChainedConstructor = written ? target : null,
+            ChainContextTypes = written ? [integer] : null,
+        };
+        constructor.ContextBindingsList.Add(new ContextBinding(integer, "n"));
+        derived.ConstructorsList.Add(constructor);
+
+        Assert.Empty(model.Analyze(new PurityAnalyzer(), constructor.Body, [root, derived], derived, constructor));
+    }
+
+    [Fact]
+    public void APureSliceUsesTheInputBoundForTheSliceMethod()
+    {
+        var strip = HandBuiltModel.Class("Strip<>");
+        var input = new TypeParameter("T", 0, strip.Scope, strip);
+        strip.TypeParametersList.Add(input);
+        var closed = new ConstructedType(strip, [integer]);
+        var count = new Property("Count", integer, Pure) { DeclaringType = strip, Getter = new PropertyAccessor { IsAuto = true } };
+        var slice = new Method("Slice", integer, [new Parameter("start", integer), new Parameter("length", integer)], Pure)
+        {
+            DeclaringType = strip,
+        };
+        slice.ContextBindingsList.Add(new ContextBinding(input, "x"));
+        strip.PropertiesList.Add(count);
+        strip.MethodsList.Add(slice);
+        var range = new RangeExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 0L), HandBuiltModel.Literal(integer, 1L), model.Type("Range"));
+        var read = new IndexExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(closed), range, integer)
+        {
+            Slice = new CountedSlice(count, null, slice) { ContextTypes = [integer] },
+        };
+        var host = HandBuiltModel.Class("Host");
+        var caller = new Method("Read", integer, [], Pure with { IsStatic = true })
+        {
+            DeclaringType = host,
+            Body = HandBuiltModel.Block(new ReturnStatement(read, integer)),
+        };
+        caller.ContextBindingsList.Add(new ContextBinding(integer, "n"));
+        host.MethodsList.Add(caller);
+
+        Assert.Empty(model.Analyze(new PurityAnalyzer(), caller.Body, [strip, host], host, caller));
     }
 
     [Fact]

@@ -158,12 +158,12 @@ internal static class IndexBinder
             slots = [];
         }
 
-        Indexability.RecordIndexer(selected, choice.Substitution, node, ctx.Scope, context, recordCount: true);
+        var slice = Indexability.BindSelectedIndexer(selected, choice.Substitution, node, ctx.Scope, context, recordCount: true);
         var type = arrayElement ?? Indexability.IndexerType(selected, choice.Substitution, context);
-        if(selected.ProjectedSlice is { Method: { } method } projected)
+        if(slice is { Method: { } method })
         {
             context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, method);
-            return new IndexExpression(node, receiver, index, type) { Slice = projected };
+            return new IndexExpression(node, receiver, index, type) { Slice = slice };
         }
 
         var parameterTypes = selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));

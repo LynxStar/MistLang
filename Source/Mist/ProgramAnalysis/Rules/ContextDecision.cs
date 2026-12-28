@@ -28,9 +28,9 @@ internal static class ContextDecision
             return null;
         }
 
-        var differences = slot.Where(required => !answering.Any(declared => ContextKeys.Same(required, declared)))
+        var differences = ContextKeys.Missing(slot, answering)
             .Select(required => $"`with {TypeDisplay.Mist(required)}` is missing")
-            .Concat(answering.Where(declared => !slot.Any(required => ContextKeys.Same(required, declared)))
+            .Concat(ContextKeys.Missing(answering, slot)
                 .Select(declared => $"`with {TypeDisplay.Mist(declared)}` is not declared by the slot"))
             .ToList();
 

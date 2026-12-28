@@ -24,6 +24,28 @@ internal static class ConstructionCalls
         };
     }
 
+    public static IReadOnlyList<IMistType> ChainContextTypes(object from, Constructor called)
+    {
+        if(from is Constructor { ChainContextTypes: { } bound } written && ReferenceEquals(written.ChainedConstructor, called))
+        {
+            return bound;
+        }
+
+        if(called.ContextBindingsList.Count == 0)
+        {
+            return [];
+        }
+
+        var owner = from switch
+        {
+            Constructor { ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType type } => type,
+            ConcreteType type => type,
+            _ => null,
+        };
+        var closing = TypeSubstitution.ForReceiver(owner?.BaseType as ConstructedType);
+        return ContextBinding.TypesOf(called, key => closing.Apply(key, interner: null));
+    }
+
     public static object? ConstructorOf(NewExpression allocation)
     {
         return allocation.Constructor ?? (object?)ImplicitConstructorOf(allocation);

@@ -12,7 +12,13 @@ internal sealed partial class PurityInference
 {
     public IReadOnlyList<object> AnswersTo(object slot, AbstractType abstractType)
     {
-        return Settled(() => ImplementationsOf(slot, abstractType));
+        return Settled(() => ImplementationsOf(slot, abstractType)
+            .Select(answer => answer switch
+            {
+                ConformanceAnswers.MethodAnswer method => method.Member,
+                SynthesizedAnswer synthesized => synthesized.Receiver,
+                _ => answer,
+            }).ToArray());
     }
 
     private IReadOnlyList<object> ImplementationsOf(object slot, AbstractType abstractType)
@@ -43,7 +49,7 @@ internal sealed partial class PurityInference
 
                 var answering = slot switch
                 {
-                    Method method => QualifiedAnswers.Method(flowGraphs.Clones, concrete, closing, method, substitution, interner) ?? AnsweringMethod(concrete, method, substitution, interner),
+                    Method method => AnsweringMethod(concrete, closing, method, substitution),
                     PropertyAccessor accessor => QualifiedAccessor(concrete, closing, accessor, substitution) ?? AnsweringAccessor(concrete, accessor, substitution, interner),
                     _ => null,
                 };
@@ -68,8 +74,8 @@ internal sealed partial class PurityInference
             return null;
         }
 
-        var method = Settled(() => ImplementationsOf(slot, abstractType).OfType<Method>()
-            .FirstOrDefault(filler => !PurityJudge.Admits(kind, Through(slot, filler), receiver)));
+        var method = Settled(() => ImplementationsOf(slot, abstractType).OfType<ConformanceAnswers.MethodAnswer>()
+            .FirstOrDefault(filler => !PurityJudge.Admits(kind, Through(slot, filler), receiver)))?.Member;
         if(method is null)
         {
             return null;
@@ -81,20 +87,38 @@ internal sealed partial class PurityInference
         return new CloneImplementationRefusal(method, dispatch);
     }
 
-    private object? AnsweringMethod(ConcreteType concrete, Method slot, TypeSubstitution substitution, TypeInterner interner)
+    private object? AnsweringMethod(ConcreteType concrete, IMistType closing, Method slot, TypeSubstitution substitution)
     {
+        if(QualifiedAnswers.Method(flowGraphs.Clones, concrete, closing, slot, substitution, interner) is { } qualified)
+        {
+            return closeAnswer(qualified, TypeSubstitution.Empty).WithQualifiedSource(concrete);
+        }
+
         var fillers = FillersOf(concrete);
         var mapped = concrete.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
-            .FirstOrDefault(mapping => mapping.TargetName == slot.Name && Declares(mapping.Declarer, slot.DeclaringType)
-                && SlotSignatures.Answers(flowGraphs.Clones, slot, mapping.Source, substitution, ConformanceAnswers.SourceClosing(mapping.Source, fillers), interner));
+            .Where(mapping => mapping.TargetName == slot.Name && Declares(mapping.Declarer, slot.DeclaringType))
+            .Select(mapping => (mapping.Source, Closing: ConformanceAnswers.SourceClosing(mapping.Source, fillers)))
+            .FirstOrDefault(mapping => SlotSignatures.Answers(flowGraphs.Clones, slot, mapping.Source, substitution, mapping.Closing, interner));
 
-        var answering = mapped?.Source
-            ?? SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-                && SlotSignatures.Answers(flowGraphs.Clones, slot, method, substitution, filler.Substitution, interner))?.Method;
+        if(mapped.Source is { } source)
+        {
+            return closeAnswer(source, mapped.Closing);
+        }
 
-        return answering ?? (SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner) && SlotFillers.HasSynthesizedDrop(flowGraphs.Clones, concrete)
-            ? (object)concrete
-            : null);
+        if(SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(candidate => candidate.Method is { } method && method.Name == slot.Name
+            && SlotSignatures.Answers(flowGraphs.Clones, slot, method, substitution, candidate.Substitution, interner)) is { Method: { } ordinary } filler)
+        {
+            return closeAnswer(ordinary, filler.Substitution);
+        }
+
+        return SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner) && SlotFillers.HasSynthesizedDrop(flowGraphs.Clones, concrete)
+            ? new SynthesizedAnswer(concrete, substitution)
+            : null;
+
+        ConformanceAnswers.MethodAnswer closeAnswer(Method member, TypeSubstitution sourceClosing)
+        {
+            return new ConformanceAnswers.MethodAnswer(member, sourceClosing, SlotSignatures.Closing(slot, member, substitution));
+        }
     }
 
     private PropertyAccessor? QualifiedAccessor(ConcreteType concrete, IMistType closing, PropertyAccessor slot, TypeSubstitution substitution)
@@ -146,6 +170,8 @@ internal sealed partial class PurityInference
 
         return known;
     }
+
+    private sealed record SynthesizedAnswer(ConcreteType Receiver, TypeSubstitution Target);
 }
 
 internal sealed record CloneImplementationRefusal(Method Method, CloneDispatch.Evidence? Dispatch)

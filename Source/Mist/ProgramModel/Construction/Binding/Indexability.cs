@@ -415,18 +415,18 @@ internal static class Indexability
             return null;
         }
 
-        RecordIndexer(indexer, choice.Substitution, node, scope, context, recordCount: false);
-        return (IndexerType(indexer, choice.Substitution, context), indexer.ProjectedSlice ?? new CountedSlice(count, indexer, null));
+        var projected = BindSelectedIndexer(indexer, choice.Substitution, node, scope, context, recordCount: false);
+        return (IndexerType(indexer, choice.Substitution, context), projected ?? new CountedSlice(count, indexer, null));
     }
 
-    public static void RecordIndexer(
+    public static CountedSlice? BindSelectedIndexer(
         Indexer indexer, TypeSubstitution closing, Storm.Runtime.SyntaxNode node, Scope scope, BuilderContext context, bool recordCount)
     {
         var registry = context.ProgramModel.ConstructorConstraintClosures;
         if(indexer.ProjectedSlice is not { Method: { } method } projected)
         {
             registry.RecordMember(indexer.Scope, closing, node, scope);
-            return;
+            return indexer.ProjectedSlice;
         }
 
         var interner = context.ProgramModel.TypeInterner;
@@ -435,7 +435,10 @@ internal static class Indexability
             registry.RecordStorageMember(count, closing.ThroughPath(count.BaseConstructions, interner), node, scope);
         }
 
-        registry.RecordMember(method.Scope, closing.ThroughPath(projected.MethodPath, interner), node, scope);
+        var sliceClosing = closing.ThroughPath(projected.MethodPath, interner);
+        registry.RecordMember(method.Scope, sliceClosing, node, scope);
+        return method.ContextBindingsList.Count == 0 ? projected
+            : projected with { ContextTypes = ContextBinding.TypesOf(method, type => sliceClosing.Apply(type, interner)) };
     }
 
     public static bool Takes(OverloadChoice<Indexer>? choice, IMistType argumentType, BuilderContext context)

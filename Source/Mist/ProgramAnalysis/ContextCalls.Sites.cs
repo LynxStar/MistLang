@@ -5,7 +5,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -123,7 +122,7 @@ internal sealed partial class ContextCalls
 
                     if(access is IndexExpression index)
                     {
-                        RecordReads(index.Node, index, new IndexCalls(index).Potential(), frame);
+                        RecordReads(index.Node, index, new IndexCalls(index).Potential(), index.Slice?.ContextTypes ?? [], frame);
                     }
 
                     break;
@@ -133,7 +132,7 @@ internal sealed partial class ContextCalls
                     break;
 
                 case ListPattern list:
-                    RecordReads(list.Node, about: null, PatternCalls.Counted(list), frame);
+                    RecordReads(list.Node, about: null, PatternCalls.Counted(list), list.Slice?.ContextTypes ?? [], frame);
                     break;
 
                 case BinaryExpression or UnaryExpression or CastExpression or ImplicitConversionExpression:
@@ -174,13 +173,13 @@ internal sealed partial class ContextCalls
         }
     }
 
-    private void RecordReads(SyntaxNode node, Expression? about, IEnumerable<object> members, Frame frame)
+    private void RecordReads(SyntaxNode node, Expression? about, IEnumerable<object> members, IReadOnlyList<IMistType> sliceContexts, Frame frame)
     {
         foreach(var member in members)
         {
             if(((object?)AccessorSlot.Read(member) ?? member as Method) is { } called)
             {
-                Record(node, about, called, ContextBinding.TypesOf(called as Method), frame);
+                Record(node, about, called, called is Method ? sliceContexts : [], frame);
             }
         }
     }
@@ -197,15 +196,11 @@ internal sealed partial class ContextCalls
 
     private static IEnumerable<(Constructor From, Constructor Chained, IReadOnlyList<IMistType> Keys)> Chains(ConcreteType type)
     {
-        var throughBase = TypeSubstitution.ForReceiver(type.BaseType as ConstructedType);
-
         foreach(var constructor in type.ConstructorsList)
         {
             if(!constructor.Modifiers.IsStatic && ConstructionCalls.ChainedOf(constructor) is Constructor chained)
             {
-                var closing = constructor.ChainKind == ConstructorChainKind.This ? TypeSubstitution.Empty : throughBase;
-
-                yield return (constructor, chained, ContextBinding.TypesOf(chained, key => closing.Apply(key, interner: null)));
+                yield return (constructor, chained, ConstructionCalls.ChainContextTypes(constructor, chained));
             }
         }
     }

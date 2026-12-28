@@ -20,7 +20,7 @@ internal static partial class PurityJudge
     {
         var chained = ChainedOf(constructor);
         var undeclared = chained is Constructor called
-            ? UndeclaredContext((constructor as Constructor)?.ContextBindingsList ?? [], ContextBinding.TypesOf(called))
+            ? UndeclaredContext(ContextBinding.TypesOf(constructor as Constructor), ConstructionCalls.ChainContextTypes(constructor, called))
             : null;
 
         if(chained is null || (Admits(kind, promiseOf(chained), Origin.Own) && undeclared is null))
@@ -104,9 +104,9 @@ internal static partial class PurityJudge
         } : null;
     }
 
-    private static string? UndeclaredContext(IReadOnlyList<ContextBinding> declared, IReadOnlyList<IMistType> required)
+    private static string? UndeclaredContext(IReadOnlyList<IMistType> declared, IReadOnlyList<IMistType> required)
     {
-        return required.FirstOrDefault(needed => !declared.Any(binding => ContextKeys.Same(binding.ContextType, needed))) is { } missing
+        return ContextKeys.Missing(required, declared).FirstOrDefault() is { } missing
             ? TypeDisplay.Mist(missing)
             : null;
     }
@@ -233,7 +233,7 @@ internal static partial class PurityJudge
 
         private void JudgeContexts(IReadOnlyList<IMistType> required, string through, Expression at)
         {
-            if(silenced.Contains(at) || UndeclaredContext((origins.Member as Method)?.ContextBindingsList ?? [], required) is not { } context)
+            if(required.Count == 0 || silenced.Contains(at) || UndeclaredContext(ContextBinding.TypesOf(origins.Member as Method), required) is not { } context)
             {
                 return;
             }
@@ -368,7 +368,7 @@ internal static partial class PurityJudge
             if(allocation.Constructor is { } declared)
             {
                 JudgeLends(allocation.Arguments, declared.ParametersList, declared.DeclaringType?.Name ?? declared.Name);
-                JudgeContexts(ContextBinding.TypesOf(declared), $"the constructor of '{TypeDisplay.Mist(allocation.Type)}'", allocation);
+                JudgeContexts(allocation.ContextTypes, $"the constructor of '{TypeDisplay.Mist(allocation.Type)}'", allocation);
             }
         }
 

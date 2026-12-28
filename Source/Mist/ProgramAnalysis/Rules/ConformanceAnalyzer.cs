@@ -143,7 +143,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                     ReportContract(context, concrete, abstractType, answering.Name, answering.DeclarationNode ?? at);
                 }
 
-                kept &= CheckPromise(context, inference.ThroughSlot(slot, answering), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
+                kept &= CheckPromise(context, inference.ThroughSlot(slot, answer!.WithQualifiedSource(concrete)), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
 
                 // A filler that breaks the slot's promise needs a higher level for the same write, so the level is judged only once the promise is kept.
                 if(kept && !CloneCalls.IsSlot(slot))
@@ -165,7 +165,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             {
                 if(Promise.Declared(slot.Modifiers) != Promise.None)
                 {
-                    var kept = inference.ThroughSlot(slot, concrete);
+                    var kept = inference.ThroughSlot(slot, concrete, substitution);
                     if(slot.Modifiers.IsReadonly && !kept.Readonly)
                     {
                         ReportContract(context, concrete, abstractType, slot.Name, at);

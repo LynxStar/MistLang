@@ -4,7 +4,10 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -414,24 +417,33 @@ internal sealed partial class PurityInference(FlowGraphs flowGraphs,
         return declared;
     }
 
-    public Promise ThroughSlot(Method slot, object filler)
+    public Promise ThroughSlot(Method slot, ConformanceAnswers.MethodAnswer filler)
     {
         return Settled(() => Through(slot, filler));
     }
 
+    public Promise ThroughSlot(Method slot, ConcreteType receiver, TypeSubstitution? target = null)
+    {
+        return Settled(() => SynthesizedDrop(slot, receiver, target ?? TypeSubstitution.Empty));
+    }
+
     private Promise Through(Method slot, object filler)
     {
-        if(filler is ConcreteType receiver)
+        if(filler is SynthesizedAnswer synthesized)
         {
-            return SynthesizedDrop(slot, receiver);
+            return SynthesizedDrop(slot, synthesized.Receiver, synthesized.Target);
         }
 
-        var kept = Answer(filler);
+        var answer = (ConformanceAnswers.MethodAnswer)filler;
+        return Through(answer.Member, answer.Source, ContextBinding.TypesOf(slot, key => answer.Target.Apply(key, interner)));
+    }
 
-        return filler is Method implementation
-            && implementation.ContextBindingsList.Exists(needed => !slot.ContextBindingsList.Exists(binding => binding.ContextType.FullyQualifiedName == needed.ContextType.FullyQualifiedName))
-                ? new Promise(kept.Readonly, false, false)
-                : kept;
+    private Promise Through(Method member, TypeSubstitution source, IReadOnlyList<IMistType> declared)
+    {
+        var kept = Answer(member);
+        var required = ContextBinding.TypesOf(member, key => source.Apply(key, interner));
+
+        return ContextKeys.Missing(required, declared).Any() ? new Promise(kept.Readonly, false, false) : kept;
     }
 
     private Promise Bodiless(PropertyAccessor accessor)

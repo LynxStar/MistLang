@@ -1,0 +1,6 @@
+public abstract Reader { pure T Read<T>() with T value; }
+public class C : Reader
+{
+    public pure U Read<U>() with U value { return value; }
+    public static void Main() { }
+}

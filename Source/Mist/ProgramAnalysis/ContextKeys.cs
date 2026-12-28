@@ -36,6 +36,11 @@ internal static class ContextKeys
         };
     }
 
+    public static IEnumerable<IMistType> Missing(IReadOnlyList<IMistType> required, IReadOnlyList<IMistType> declared)
+    {
+        return required.Where(key => !declared.Any(input => Same(key, input)));
+    }
+
     public static bool IsOpen(IMistType type)
     {
         var keyed = Keyed(type);

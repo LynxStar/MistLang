@@ -39,5 +39,7 @@ internal sealed class Constructor(
 
     public IReadOnlyList<IMistType>? ChainParameterTypes { get; internal set; }
 
+    public IReadOnlyList<IMistType>? ChainContextTypes { get; internal set; }
+
     public IReadOnlyList<bool> ChainWrittenRef { get; internal set; } = [];
 }

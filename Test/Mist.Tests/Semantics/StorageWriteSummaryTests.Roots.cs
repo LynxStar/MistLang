@@ -30,6 +30,7 @@ public sealed partial class StorageWriteSummaryTests
         var parkedStatements = body.Statements;
         var parkedArgument = Local("prior", box.T);
         IReadOnlyList<IMistType> parkedTypes = [box.T];
+        IReadOnlyList<IMistType> parkedContexts = [Int32];
         IReadOnlyList<bool> parkedRefs = [true];
         var previouslySelected = writesStorage ? null : new Constructor(
             box.Type.Name, box.Type, [new Parameter("value", box.T)], DeclarationFragments.Public)
@@ -43,6 +44,7 @@ public sealed partial class StorageWriteSummaryTests
             ChainNode = chain,
             ChainedConstructor = previouslySelected,
             ChainParameterTypes = parkedTypes,
+            ChainContextTypes = parkedContexts,
             ChainWrittenRef = parkedRefs,
         };
         chained.ChainArgumentsList.Add(parkedArgument);
@@ -53,6 +55,7 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Same(previouslySelected, chained.ChainedConstructor);
         Assert.Same(parkedArgument, Assert.Single(chained.ChainArgumentsList));
         Assert.Same(parkedTypes, chained.ChainParameterTypes);
+        Assert.Same(parkedContexts, chained.ChainContextTypes);
         Assert.Same(parkedRefs, chained.ChainWrittenRef);
     }
 

@@ -1,0 +1,9 @@
+public class Box<T>
+{
+    public pure Box() with T value { }
+}
+public class C
+{
+    public static pure Box<int> Make() with int n { return new Box<int>(); }
+    public static void Main() { }
+}

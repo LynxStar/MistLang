@@ -1,0 +1,9 @@
+public class Base<T>
+{
+    public pure Base() with T value { }
+}
+public class Child : Base<int>
+{
+    public pure Child() with int n : base() { }
+    public static void Main() { }
+}

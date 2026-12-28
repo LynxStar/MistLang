@@ -1,7 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -212,15 +212,9 @@ internal static class IndexTarget
 
     private static bool HoldsAPartToMore(Expression index, TypeInterner interner)
     {
-        return BodyWalker.DescendantsAndSelf(index).Any(part => part switch
-        {
-            SwitchExpression selection => selection.Arms.Any(arm => !ConversionClassifier.IsImplicit(arm.Result.Type, selection.Type, interner)),
-            ArrayLiteralExpression { IsTargetTyped: true } literal =>
-                literal.Elements.Any(element => !ConversionClassifier.IsImplicit(element.Type, literal.ElementType, interner)),
-            LambdaExpression { Result: { } result } lambda =>
-                ClosingSites.ResultTarget(lambda) is { } returned && !ConversionClassifier.IsImplicit(result.Type, returned, interner),
-            _ => false,
-        });
+        return BodyWalker.DescendantsAndSelf(index).Any(part =>
+            part is SwitchExpression or ArrayLiteralExpression { IsTargetTyped: true } or LambdaExpression
+            && ValueDestination.Of(part).Any(destination => !ConversionClassifier.IsImplicit(destination.Value.Type, destination.Type, interner)));
     }
 
     private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted, bool followed = false)

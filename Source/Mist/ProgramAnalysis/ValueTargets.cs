@@ -77,26 +77,6 @@ internal static class ValueTargets
                 yield return ValueTarget.Of(index.Index, parameter);
                 break;
 
-            case CoalesceExpression coalesce:
-                yield return ValueTarget.Of(coalesce.Right, coalesce.Type);
-                break;
-
-            case SwitchExpression switchExpression:
-                foreach(var arm in switchExpression.Arms)
-                {
-                    yield return ValueTarget.Of(arm.Result, switchExpression.Type);
-                }
-
-                break;
-
-            case ArrayLiteralExpression literal:
-                foreach(var element in literal.Elements)
-                {
-                    yield return ValueTarget.Of(element, BorrowedElements.EntryTarget(literal.ElementType, element));
-                }
-
-                break;
-
             case FlagsLiteralExpression literal:
                 foreach(var element in literal.Elements)
                 {
@@ -114,10 +94,6 @@ internal static class ValueTargets
                 yield return ValueTarget.Of(change.On, change.OnType);
                 break;
 
-            case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                yield return ValueTarget.Of(result, target);
-                break;
-
             case ForEachStatement { ElementConversion: null } loop when EnumerableElement.OfLoop(loop.Collection.Type) is { } element:
                 yield return new ValueTarget(null, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection]);
                 break;
@@ -130,10 +106,22 @@ internal static class ValueTargets
 
                 break;
 
-            case WithBlockStatement ambient when !ReferenceEquals(ambient.KeyType, ambient.Value.Type):
-                yield return ValueTarget.Of(ambient.Value, ambient.KeyType);
+            default:
+                foreach(var destination in ValueDestination.Of(node))
+                {
+                    yield return Conversion(destination);
+                }
+
                 break;
         }
+    }
+
+    private static ValueTarget Conversion(ValueDestination destination)
+    {
+        var target = destination.Kind == DestinationKind.ArrayElement
+            ? BorrowedElements.EntryTarget(destination.Type, destination.Value)
+            : destination.Type;
+        return ValueTarget.Of(destination.Value, target);
     }
 
     public static IEnumerable<ValueTarget> Declared(MistType type, TypeInterner interner)
@@ -154,33 +142,10 @@ internal static class ValueTargets
             yield break;
         }
 
-        foreach(var property in member.PropertiesList)
+        var declarations = member.PropertiesList.Cast<object>().Concat(member.IndexersList).Concat((member as ConcreteType)?.FieldsList ?? []);
+        foreach(var destination in declarations.SelectMany(ValueDestination.DeclaredBy))
         {
-            if(property.Initializer is { } initializer)
-            {
-                yield return ValueTarget.Of(initializer, property.Type);
-            }
-
-            if(property.Getter?.ExpressionBody is { } body)
-            {
-                yield return ValueTarget.Of(body, property.Type);
-            }
-        }
-
-        foreach(var indexer in member.IndexersList)
-        {
-            if(indexer.Getter?.ExpressionBody is { } body)
-            {
-                yield return ValueTarget.Of(body, indexer.Type);
-            }
-        }
-
-        foreach(var field in (member as ConcreteType)?.FieldsList ?? [])
-        {
-            if(field.Initializer is { } initializer)
-            {
-                yield return ValueTarget.Of(initializer, field.Type);
-            }
+            yield return Conversion(destination);
         }
 
         foreach(var pair in Defaults((member as ConcreteType)?.DefaultBlock?.Entries ?? [], member as ConcreteType, interner))
@@ -219,7 +184,7 @@ internal static class ValueTargets
 
             if(entry is DefaultValueEntry valued)
             {
-                yield return ValueTarget.Of(valued.Value, type);
+                yield return Conversion(ValueDestination.Default(valued.Value, type, field));
             }
             else if(entry is DefaultBindingEntry { BoundType: { } bound } binding)
             {
@@ -235,13 +200,8 @@ internal static class ValueTargets
 
     public static IEnumerable<ValueTarget> Getters(ExtensionBlock block)
     {
-        foreach(var property in block.PropertiesList)
-        {
-            if(property.Getter?.ExpressionBody is { } body)
-            {
-                yield return ValueTarget.Of(body, property.Type);
-            }
-        }
+        return block.PropertiesList.SelectMany(ValueDestination.DeclaredBy)
+            .Where(destination => destination.Kind == DestinationKind.Getter).Select(Conversion);
     }
 
     private static IEnumerable<ValueTarget> Arguments(
@@ -371,17 +331,4 @@ internal static class ValueTargets
             _ => null,
         };
     }
-
-    private static IMistType? ResultTarget(LambdaExpression lambda)
-    {
-        if(lambda.Type is not IFunctionType function)
-        {
-            return null;
-        }
-
-        var declared = lambda.IsAsync ? TaskResult.Of(function.ReturnType) ?? function.ReturnType : function.ReturnType;
-
-        return OptionalUnion.IsVoid(declared) ? null : declared;
-    }
-
 }

@@ -82,7 +82,7 @@ When implementing a new feature causes a pre-existing sample or test to fail, yo
 
 The ONLY permitted modification to other sample apps is adding a sample to the orchestrator, `samples/AllFeaturesV2`: its reference in `samples/AllFeaturesV2/mist.toml`, its `RunDemo()` call in `samples/AllFeaturesV2/Program.mist`, and its output lines in `samples/__baselines__/AllFeaturesV2.out`. This is how progress is recorded (see the testing philosophy, `.claude/skills/testing-philosophy/SKILL.md`, Tier 6).
 
-No other changes to any other sample are allowed.
+No other changes to any other sample are allowed, except a change declared and reviewed under Rule 6.
 
 **Forbidden:**
 - Removing lines from other samples because the emitter broke them
@@ -164,3 +164,40 @@ If a sample triggers a diagnostic:
 3. If the sample genuinely has redundant or suboptimal code, fix the sample.
 
 After any change to samples or to analyzer/diagnostic code, verify by building the affected sample AND `samples/AllFeaturesV2` and confirming zero diagnostic output.
+
+## Rule 6: Every Change to Banked Output Is Declared, Justified and Reviewed
+
+Banked output is the lines of `samples/__baselines__/AllFeaturesV2.out`, the sample sources
+that print them, and the list of samples the orchestrator runs.
+
+**Prefer adding.** New behaviour goes in new lines. An existing line is changed or removed
+only when it was wrong, or when a decision changed what the program should do. The compiler
+printing something else is never the reason; that is Rule 1.
+
+**Declare it.** A task that touches banked output puts a banking statement in its report. It
+lists every line added, changed and removed, and gives for each:
+
+- **added:** the line, the source that prints it, why the program prints that, and what the
+  compiler did with that source before this change;
+- **changed:** the old line, the new line, why the old one was wrong or which decision retired
+  it, and why the new one is right;
+- **removed:** the line, and why nothing should print it any more.
+
+A decision is cited by the owner's words or by the spec requirement. A task number is not a
+justification. A changed sample source, and a sample added to or taken out of the
+orchestrator, are declared the same way. Expected output is worked out from the program; the
+run is the check on it.
+
+**Review it.** A change to banked output reaches `main` only after review by someone who did
+not write it. In Carbonek that is the project's Implement, Review, Deliver workflow. The
+reviewer tries to show the change is not a net gain, and passes it only on failing to:
+
+- works out each expected line from the program before reading the captured output;
+- for every changed or removed line, looks for the regression it could be hiding, and says
+  what observation was lost;
+- applies Rule 2 to every added line, using what the compiler did before the change: a line
+  that printed the same before proves nothing about this change;
+- refuses any difference under `samples/` that the statement does not list.
+
+The provenance table at the top of this file records what was banked and when. It is not the
+justification.

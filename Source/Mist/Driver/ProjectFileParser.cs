@@ -31,9 +31,6 @@ public static partial class ProjectFileParser
         "EnableNETAnalyzers"
     };
 
-    [GeneratedRegex(@"^[a-zA-Z0-9\-_\.]+$")]
-    private static partial Regex ValidNamePattern();
-
     [GeneratedRegex(@"^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$")]
     private static partial Regex ValidNamespacePattern();
 
@@ -173,7 +170,7 @@ public static partial class ProjectFileParser
                     return null;
                 }
 
-                if(!ValidNamePattern().IsMatch(refName))
+                if(ManifestNameRejection(refName) is not null)
                 {
                     diagnostics.ReportTyped(DriverDiagnostics.ProjectReferenceInvalidName, new FileOnly(filePath), new NameValue(refName), new PathValue(filePath));
                     return null;
@@ -459,7 +456,7 @@ public static partial class ProjectFileParser
             return null;
         }
 
-        // The manifest name pattern's end anchor allows a single final LF after a nonempty name.
+        // The manifest format allows a single final LF after an otherwise valid name.
         if(name.Length > 1 && invalidCharacters is [NameValue { Name: "\n" }] && name.IndexOf('\n') == name.Length - 1)
         {
             return null;
@@ -488,14 +485,7 @@ public static partial class ProjectFileParser
             return false;
         }
 
-        ImmutableArray<SlotValue> invalidCharacters =
-        [
-            .. key.EnumerateRunes()
-                .Where(character => !character.IsAscii || (!Rune.IsLetterOrDigit(character) && character.Value is not ('-' or '_' or '.')))
-                .Distinct()
-                .Order()
-                .Select(character => new NameValue(character.ToString()))
-        ];
+        var invalidCharacters = FindInvalidNameCharacters(key);
 
         if(!invalidCharacters.IsEmpty)
         {

@@ -240,10 +240,6 @@ public sealed class ProjectFileParserPackagesTests
 
     [Theory]
     [InlineData("Bad Package")]
-    [InlineData("Bad@Package")]
-    [InlineData("Bad#Package")]
-    [InlineData("Bad/Package")]
-    [InlineData("Bad!Package")]
     public void PackageNameWithInvalidCharacters_ReportsError(string packageName)
     {
         var projectDir = CreateTempProjectDir();

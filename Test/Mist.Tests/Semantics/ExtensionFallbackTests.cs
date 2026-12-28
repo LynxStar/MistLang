@@ -212,7 +212,7 @@ public sealed class ExtensionFallbackTests
             LessSpecific = [new Method("Put", number, [], default)],
         };
 
-        return ExtensionFallback.Bind(calls[level], group, arguments: null, fragments.Binding, fragments.Builder, candidates =>
+        return ExtensionFallback.Bind(calls[level], group, arguments: null, fragments.Binding, fragments.Builder, (candidates, _) =>
         {
             bindings++;
             return answers(candidates) ? HandBuiltModel.Literal(number) : new ErrorExpression(calls[level]);

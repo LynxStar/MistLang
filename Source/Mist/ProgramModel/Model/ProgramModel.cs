@@ -28,6 +28,7 @@ public sealed class ProgramModel : IProgramModel
         // compilation's ambient or synthetic types from another's.
         assemblies.Add(MistAssembly.Ambient);
         assemblies.Add(MistAssembly.Synthetic);
+        attempts.Push(new BindingRecords(new TypeInterner()));
     }
 
     public IReadOnlyList<MistAssembly> Assemblies => assemblies;
@@ -43,74 +44,44 @@ public sealed class ProgramModel : IProgramModel
 
     public IReadOnlyDictionary<string, IMistType> TypesByFQN => typesByFQN;
 
-    internal TypeInterner TypeInterner { get; private set; } = new();
+    private readonly Stack<BindingRecords> attempts = new();
 
-    internal ConstraintClosureRegistry ConstructorConstraintClosures { get; private set; } = new();
+    internal BindingRecords Records => attempts.Peek();
 
-    internal VariadicUseRegistry VariadicUses { get; private set; } = new();
+    internal TypeInterner TypeInterner => Records.Interner;
 
-    internal GenericCallRegistry GenericCalls { get; private set; } = new();
+    internal ConstraintClosureRegistry ConstructorConstraintClosures => Records.ConstructorConstraintClosures;
 
-    internal TaskDropRegistry TaskDrops { get; private set; } = new();
+    internal VariadicUseRegistry VariadicUses => Records.VariadicUses;
 
-    internal OptionalApplicationRegistry OptionalApplications { get; private set; } = new();
+    internal GenericCallRegistry GenericCalls => Records.GenericCalls;
 
-    internal CompositeApplicationRegistry CompositeApplications { get; private set; } = new();
+    internal TaskDropRegistry TaskDrops => Records.TaskDrops;
 
-    internal TypeNamingRegistry TypeNamings { get; private set; } = new();
+    internal OptionalApplicationRegistry OptionalApplications => Records.OptionalApplications;
+
+    internal CompositeApplicationRegistry CompositeApplications => Records.CompositeApplications;
+
+    internal TypeNamingRegistry TypeNamings => Records.TypeNamings;
 
     internal CloneDerivation Clones { get; set; } = new([]);
 
-    /// <summary>
-    /// Runs <paramref name="trial"/> against empty registries and restores these after, so a binding
-    /// made only to answer a question -- what a lambda returns under one candidate's parameter types --
-    /// records nothing a consumer reads. Nothing reads a registry during binding, which is what makes
-    /// swapping them safe.
-    /// </summary>
-    internal T Discarding<T>(Func<T> trial, bool isolateTypes = false, bool keepsTree = false)
+    internal bool IsProbing(object owner)
     {
-        var interner = TypeInterner;
-        if(isolateTypes)
-        {
-            TypeInterner = interner.Isolated();
-        }
+        return attempts.Any(frame => ReferenceEquals(frame.ProbeOwner, owner));
+    }
 
-        var kept = (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings);
-        (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings) =
-            (new(), new(), new(), new(), new(), new(), new());
-
+    internal T Collect<T>(BindingRecords child, Func<T> bind)
+    {
+        attempts.Push(child);
         try
         {
-            return keepsTree ? trial() : TypeInterner.Trying(trial);
+            return child.Interner.Collect(child.Captures, bind);
         }
         finally
         {
-            TypeInterner = interner;
-            (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings) = kept;
+            _ = attempts.Pop();
         }
-    }
-
-    internal (T Result, Action Keep) Attempting<T>(Func<T> attempt, bool keepsTree = false)
-    {
-        return Discarding<(T, Action)>(() =>
-        {
-            var result = attempt();
-            var (closures, widths, calls, drops, optionals, composites, namings) =
-                (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings);
-
-            return (result, keep);
-
-            void keep()
-            {
-                ConstructorConstraintClosures.Absorb(closures);
-                VariadicUses.Absorb(widths);
-                GenericCalls.Absorb(calls);
-                TaskDrops.Absorb(drops);
-                OptionalApplications.Absorb(optionals);
-                CompositeApplications.Absorb(composites);
-                TypeNamings.Absorb(namings);
-            }
-        }, keepsTree: keepsTree);
     }
 
     internal List<ConformanceDeclaration> ConformancesList { get; } = [];

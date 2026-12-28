@@ -31,7 +31,7 @@ internal static class OperandFacts
 
         for(var current = scope; current is not null; current = current.Parent)
         {
-            if(current is BodyScope body && store.TryGetValue(body, out var facts) && facts.TryGetValue(local, out var values))
+            if(current is BodyScope body && store.TryGetValue((body, local), out var values))
             {
                 if(values.IsEverything)
                 {
@@ -73,10 +73,10 @@ internal static class OperandFacts
         DecimalOperandFacts.Declared(ctx, scope, local, initializer);
         if(!IsMutable(ctx, local) && initializer is not null)
         {
-            Facts(ctx, scope)[local] = For(ctx, scope, initializer);
+            ctx.ArithmeticFacts.Set((scope, local), For(ctx, scope, initializer));
             if(IntegerOperandValue.Exact(ctx, scope, initializer) is { } constant)
             {
-                ctx.IntegerConstants[local] = constant;
+                ctx.IntegerConstants.Set(local, constant);
             }
         }
     }
@@ -265,19 +265,8 @@ internal static class OperandFacts
 
     private static void Record(BindingContext ctx, BodyScope scope, LocalVariable local, Admitted values)
     {
-        var facts = Facts(ctx, scope);
-        facts[local] = facts.TryGetValue(local, out var existing) && !existing.IsEverything ? existing.And(values) : values;
-    }
-
-    private static Dictionary<LocalVariable, Admitted> Facts(BindingContext ctx, BodyScope scope)
-    {
-        if(!ctx.ArithmeticFacts.TryGetValue(scope, out var facts))
-        {
-            facts = new Dictionary<LocalVariable, Admitted>(ReferenceEqualityComparer.Instance);
-            ctx.ArithmeticFacts[scope] = facts;
-        }
-
-        return facts;
+        var facts = ctx.ArithmeticFacts;
+        facts.Set((scope, local), facts.TryGetValue((scope, local), out var existing) && !existing.IsEverything ? existing.And(values) : values);
     }
 
     private static ComparisonKind? Compare(BinaryOperatorKind kind)

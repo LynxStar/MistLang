@@ -124,19 +124,19 @@ internal sealed class BindingContext
     /// scope that recorded them. One store is shared down the nested-block contexts so a fact a guard
     /// proves reaches the block it guards, which binds under a context of its own.
     /// </summary>
-    public Dictionary<BodyScope, Dictionary<LocalVariable, Admitted>> ArithmeticFacts { get; }
+    public BindingFacts<(BodyScope, LocalVariable), Admitted> ArithmeticFacts { get; }
 
-    public Dictionary<BodyScope, Dictionary<LocalVariable, RealSet>> DecimalFacts { get; }
+    public BindingFacts<(BodyScope, LocalVariable), RealSet> DecimalFacts { get; }
 
-    public Dictionary<LocalVariable, Int128> IntegerConstants { get; }
+    public BindingFacts<LocalVariable, Int128> IntegerConstants { get; }
 
     public IReadOnlySet<string> AssignedLocals { get; set; } = EmptyNames;
 
-    public IndexReadings IndexReadings { get; } = new();
+    public IndexReadings IndexReadings { get; }
 
-    public ExtensionReadings ExtensionReadings { get; } = new();
+    public ExtensionReadings ExtensionReadings { get; }
 
-    public LambdaReadings LambdaReadings { get; } = new();
+    public LambdaReadings LambdaReadings { get; }
 
     private static readonly IReadOnlySet<string> EmptyNames = ImmutableHashSet<string>.Empty;
 
@@ -145,9 +145,13 @@ internal sealed class BindingContext
         Scope = scope;
         ReturnType = returnType;
         Flags = new FlagsReading();
-        IntegerConstants = new Dictionary<LocalVariable, Int128>(ReferenceEqualityComparer.Instance);
-        DecimalFacts = new Dictionary<BodyScope, Dictionary<LocalVariable, RealSet>>(ReferenceEqualityComparer.Instance);
-        ArithmeticFacts = new Dictionary<BodyScope, Dictionary<LocalVariable, Admitted>>(ReferenceEqualityComparer.Instance);
+        Enums = new();
+        IndexReadings = new(collecting: false);
+        LambdaReadings = new();
+        ExtensionReadings = new();
+        IntegerConstants = new();
+        DecimalFacts = new();
+        ArithmeticFacts = new();
     }
 
     /// <summary>
@@ -155,8 +159,9 @@ internal sealed class BindingContext
     /// property added to this class reaches a nested block only once it is copied here.
     /// </summary>
     public BindingContext(BodyScope scope, IMistType? returnType, BindingContext enclosing)
-        : this(scope, returnType ?? enclosing.ReturnType)
     {
+        Scope = scope;
+        ReturnType = returnType ?? enclosing.ReturnType;
         Flags = enclosing.Flags;
         Enums = enclosing.Enums;
         ArithmeticFacts = enclosing.ArithmeticFacts;
@@ -174,9 +179,30 @@ internal sealed class BindingContext
         InLambda = enclosing.InLambda;
     }
 
+    internal BindingContext(BindingContext parent, bool nestedScope, bool replayIndexes)
+        : this(nestedScope ? new BodyScope(parent.Scope) : parent.Scope, null, parent)
+    {
+        IsOutsideBody = parent.IsOutsideBody;
+        IsErrorPattern = parent.IsErrorPattern;
+        ResultMatch = parent.ResultMatch;
+        TargetType = parent.TargetType;
+        TargetTypeIsFailed = parent.TargetTypeIsFailed;
+        TupleTargetElements = parent.TupleTargetElements;
+        SettledMethodGroup = parent.SettledMethodGroup;
+        WriteTargetNode = parent.WriteTargetNode;
+        WriteAccess = parent.WriteAccess;
+        IsOperand = parent.IsOperand;
+        ArithmeticFacts = new(parent.ArithmeticFacts);
+        DecimalFacts = new(parent.DecimalFacts);
+        IntegerConstants = new(parent.IntegerConstants);
+        Flags = parent.Flags.Fork();
+        Enums = parent.Enums.Fork();
+        IndexReadings = parent.IndexReadings.Fork(replayIndexes);
+    }
+
     public FlagsReading Flags { get; }
 
-    public EnumReading Enums { get; } = new();
+    public EnumReading Enums { get; }
 
     /// <summary>
     /// Whether what is being bound is a part of the value the target type is for rather than that value. The

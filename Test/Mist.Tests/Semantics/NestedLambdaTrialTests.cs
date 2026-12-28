@@ -75,33 +75,36 @@ public sealed class NestedLambdaTrialTests
     public void AnAnswerTakenAgainStillSaysThatItWantedAFlagsValue()
     {
         var readings = fragments.Binding.LambdaReadings;
-        var flags = fragments.Binding.Flags;
         var outer = Lambda(BindingFragments.Expression(BindingFragments.Identifier("text")));
         var inner = Lambda(BindingFragments.Expression(BindingFragments.Identifier("text")));
         var bindings = 0;
         var wanted = new List<bool>();
 
-        _ = attempt(outer, () =>
+        _ = attempt(fragments.Binding, outer, enclosing =>
         {
             for(var i = 0; i < 2; i++)
             {
-                wanted.Add(flags.Withhold(() => attempt(inner, () =>
+                enclosing.Enums.WasWanted = false;
+                wanted.Add(enclosing.Flags.Withhold(() => attempt(enclosing, inner, child =>
                 {
                     bindings++;
-                    flags.WasWanted = true;
+                    child.Flags.WasWanted = true;
+                    child.Enums.WasWanted = true;
                 })).Wanted);
+                Assert.True(enclosing.Enums.WasWanted);
             }
         });
 
         Assert.Equal(1, bindings);
         Assert.Equal([true, true], wanted);
+        Assert.True(fragments.Binding.Enums.WasWanted);
 
-        LambdaReadings.Reading attempt(LambdaExpressionNode lambda, Action bind)
+        LambdaReadings.Reading attempt(BindingContext parent, LambdaExpressionNode lambda, Action<BindingContext> bind)
         {
-            return readings.Try(lambda, [null], isTarget: true, fragments.Binding, () =>
+            return readings.Try(lambda, [null], isTarget: true, parent, fragments.Builder, child =>
             {
-                bind();
-                return new LambdaReadings.Reading(new ErrorExpression(lambda), Failed: true);
+                bind(child);
+                return new ErrorExpression(lambda);
             });
         }
     }

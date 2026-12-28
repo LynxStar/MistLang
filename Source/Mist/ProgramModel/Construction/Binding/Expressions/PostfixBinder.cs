@@ -216,7 +216,7 @@ internal static partial class PostfixBinder
         }
 
         return ExtensionFallback.Bind(
-            node, group, arguments, ctx, context, answering => BindMethodInvocation(node, receiver, answering, arguments, typeArguments, ctx, context, isImplicit, captures));
+            node, group, arguments, ctx, context, (answering, child) => BindMethodInvocation(node, receiver, answering, arguments, typeArguments, child, context, isImplicit, captures));
     }
 
     private static Expression BindMethodInvocation(

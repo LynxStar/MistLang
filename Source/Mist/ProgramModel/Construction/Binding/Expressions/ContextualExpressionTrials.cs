@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -20,12 +19,9 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
     {
         if(!outcomes.TryGetValue((expression, target), out var outcome))
         {
-            Expression bound = null!;
-            var trial = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(
-                () => BindAgainst(expression, target, ctx, context)));
-            var reports = trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-            trial.Discard();
-            outcome = reports ? Outcome.Refused
+            var trial = ctx.Attempt(context, child => BindAgainst(expression, target, child, context));
+            var bound = trial.Bound;
+            outcome = trial.Failed ? Outcome.Refused
                 : PriorFailure.Of(bound) ? Outcome.FailedEarlier
                 : (!ArrayArguments.IsNonEmpty(bound) || AcceptsElements(expression, bound))
                     && !FlagsBinder.HoldsForeignElement(bound, ctx.Flags.IsSecondChoice || bound is SwitchExpression, context.ProgramModel.TypeInterner)

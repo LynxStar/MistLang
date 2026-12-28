@@ -30,7 +30,11 @@ internal sealed class NewtypeSourceDeclarations
     public void Discover(Action discover)
     {
         // A construction interned during discovery can still name a placeholder that this pass replaces.
-        context.ProgramModel.Discarding(() => context.Diagnostics.Withhold(discover), isolateTypes: true).Discard();
+        _ = BindingAttempt.Probe(context, () =>
+        {
+            discover();
+            return 0;
+        }, isolateTypes: true);
     }
 
     public IMistType Find(TypeReferenceNode reference, Scope scope)

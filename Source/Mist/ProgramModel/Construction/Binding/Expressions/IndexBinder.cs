@@ -31,22 +31,11 @@ internal static class IndexBinder
             return BindElement(node, receiver, ctx, context);
         }
 
-        var untouched = ctx.Scope.Remember();
-        var (bound, keepRecords) = (default(Expression)!, default(Action)!);
-        var wantsEnums = false;
-        var reported = context.Diagnostics.Withhold(() => ((bound, wantsEnums), keepRecords) = context.ProgramModel.Attempting(
-            () => ctx.Enums.Withhold(() => BindElement(node, receiver, ctx, context)), keepsTree: true));
-
-        if(wantsEnums && (bound is ErrorExpression || PriorFailure.Of(bound) || reported.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)))
-        {
-            reported.Discard();
-            untouched();
-            return BindElement(node, receiver, ctx, context);
-        }
-
-        reported.Commit();
-        keepRecords();
-        return bound;
+        var first = ctx.Attempt(context, child => child.Enums.Withhold(() => BindElement(node, receiver, child, context)), replayIndexes: true);
+        var (bound, wantsEnums) = first.Bound;
+        return wantsEnums && (bound is ErrorExpression || PriorFailure.Of(bound) || first.Failed)
+            ? BindElement(node, receiver, ctx, context)
+            : first.Apply().Result;
     }
 
     private static Expression BindElement(

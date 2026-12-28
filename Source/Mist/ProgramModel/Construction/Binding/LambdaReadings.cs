@@ -10,52 +10,49 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// What each lambda of a body bound to, for the trials made while another lambda is tried. Every candidate around a
 /// lambda tries it again, so lambdas nested n deep in overloaded calls would be tried 2^n times. A trial depends on
 /// what the candidate gives the lambda and on the locals its text names, which is what an answer is kept under. A
-/// trial that no other holds is always made anew: its scope is the one the program goes on in, and what the lambda's
-/// body writes has to end a narrowing there.
+/// trial outside another lambda trial always uses the current scope and its own symbols.
 /// </summary>
 internal sealed class LambdaReadings
 {
     private readonly Dictionary<Meeting, Reading> readings = [];
     private readonly Dictionary<LambdaExpressionNode, IReadOnlySet<string>?> named = new(ReferenceEqualityComparer.Instance);
-    private bool isTrying;
 
-    internal sealed record Reading(Expression Bound, bool Failed)
+    internal sealed record Reading(Expression Bound, bool Failed, BindingRequests Requests)
     {
-        public bool WantedFlags { get; init; }
-
-        public bool WantedEnums { get; init; }
+        public void Deconstruct(out Expression bound, out bool failed)
+        {
+            bound = Bound;
+            failed = Failed;
+        }
     }
 
-    public Reading Try(LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, BindingContext ctx, Func<Reading> bind)
+    public Reading Try(
+        LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, BindingContext ctx,
+        BuilderContext context, Func<BindingContext, Expression> bind)
     {
-        if(!isTrying)
+        if(!context.ProgramModel.IsProbing(this))
         {
-            isTrying = true;
-
-            try
-            {
-                return ctx.IndexReadings.Trying(bind, followed: false);
-            }
-            finally
-            {
-                isTrying = false;
-            }
+            return attempt();
         }
 
         var meeting = At(lambda, given, isTarget, ctx);
-
         if(!readings.TryGetValue(meeting, out var reading))
         {
-            var wanted = (ctx.Flags.WasWanted, ctx.Enums.WasWanted);
-            (ctx.Flags.WasWanted, ctx.Enums.WasWanted) = (false, false);
-            reading = ctx.IndexReadings.Trying(bind, followed: false) with { WantedFlags = ctx.Flags.WasWanted, WantedEnums = ctx.Enums.WasWanted };
-            (ctx.Flags.WasWanted, ctx.Enums.WasWanted) = wanted;
+            reading = attempt();
             readings.Add(meeting, reading);
         }
+        else
+        {
+            reading.Requests.Relay(ctx);
+        }
 
-        ctx.Flags.WasWanted |= reading.WantedFlags;
-        ctx.Enums.WasWanted |= reading.WantedEnums;
         return reading;
+
+        Reading attempt()
+        {
+            var trial = ctx.Attempt(context, bind, probeOwner: this);
+            return new Reading(trial.Bound, trial.Failed || trial.Bound is ErrorExpression, trial.Requests);
+        }
     }
 
     private Meeting At(LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, BindingContext ctx)

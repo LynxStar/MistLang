@@ -6,7 +6,6 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -149,7 +148,7 @@ internal static class FlagsBinder
 
     internal static EnumType? Compared(RelationalNode operand, BindingContext ctx, BuilderContext context)
     {
-        return Compared(Trial(() => OperatorBinder.BindRelational(operand, ctx, context, out _), ctx, context).Bound, context);
+        return Compared(ctx.Attempt(context, child => OperatorBinder.BindRelational(operand, child, context, out _), nestedScope: true).Bound, context);
     }
 
     internal static string? Comparison(IMistType type, BuilderContext context)
@@ -180,7 +179,7 @@ internal static class FlagsBinder
             return false;
         }
 
-        var (bound, failed) = Trial(() => ContextualExpressionTrials.BindAgainst(new UnboundContextualExpression(expression), null, ctx, context), ctx, context);
+        var (bound, failed) = AsArray(expression, ctx, context);
 
         return failed && MayCombine(bound, context);
     }
@@ -260,7 +259,7 @@ internal static class FlagsBinder
             return null;
         }
 
-        var (natural, failed) = Trial(() => ExpressionBinder.BindExpression(written, ctx, context), ctx, context);
+        var (natural, failed) = ctx.Attempt(context, child => ExpressionBinder.BindExpression(written, child, context), nestedScope: true);
 
         if(!MayCombine(natural, context) || (!failed && select(natural) is { } first && Answers(first, [natural], context)))
         {
@@ -314,7 +313,12 @@ internal static class FlagsBinder
             && ArgumentBinder.TargetTypedArguments(written) is { } given
             && context.ProgramModel.TypeInterner.Emitted.IsPrimitive(choice.Form.Arguments[i].Target)
             && given.GetAllExpressions().Any(expression => IsLiteral(expression)
-                && MayCombine(Trial(() => ContextualExpressionTrials.BindAgainst(new(expression), null, ctx, context), ctx, context).Bound, context))).Any());
+                && MayCombine(AsArray(expression, ctx, context).Bound, context))).Any());
+    }
+
+    private static BindingAttempt<Expression> AsArray(ExpressionNode expression, BindingContext ctx, BuilderContext context)
+    {
+        return ctx.Attempt(context, child => ContextualExpressionTrials.BindAgainst(new(expression), null, child, context), nestedScope: true);
     }
 
     private static bool Answers<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BuilderContext context)
@@ -371,24 +375,5 @@ internal static class FlagsBinder
             ErrorExpression failed => failed.Children,
             _ => [],
         };
-    }
-
-    internal static (T Bound, bool Failed) Trial<T>(Func<T> bind, BindingContext ctx, BuilderContext context)
-    {
-        T bound = default!;
-        var enclosing = ctx.Scope;
-        ctx.Scope = new BodyScope(enclosing);
-
-        try
-        {
-            var withheld = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(bind));
-            withheld.Discard();
-
-            return (bound, withheld.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        }
-        finally
-        {
-            ctx.Scope = enclosing;
-        }
     }
 }

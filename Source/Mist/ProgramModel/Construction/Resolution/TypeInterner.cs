@@ -26,8 +26,8 @@ internal sealed class TypeInterner(IEmittedConversions? conversions = null)
     private readonly InternedSequence<ConstructedType> constructedSequence = new();
     private readonly InternedSequence<UnionType> unionSequence = new();
     private readonly InternedSequence<LiftedType> liftedSequence = new();
-    private readonly HashSet<SlotCapture> trialCaptures = new(ReferenceEqualityComparer.Instance);
-    private int trials;
+    private readonly HashSet<SlotCapture> pending = new(ReferenceEqualityComparer.Instance);
+    private readonly Stack<List<SlotCapture>> attempts = new();
 
     private IEmittedConversions? emitted = conversions;
 
@@ -53,35 +53,44 @@ internal sealed class TypeInterner(IEmittedConversions? conversions = null)
         return Emitted.Describe(value, this);
     }
 
-    public T Trying<T>(Func<T> trial)
+    internal T Collect<T>(List<SlotCapture> captures, Func<T> bind)
     {
-        trials++;
-
+        attempts.Push(captures);
         try
         {
-            return trial();
+            return bind();
         }
         finally
         {
-            trials--;
+            _ = attempts.Pop();
         }
     }
 
-    /// <summary>
-    /// A trial's tree is dropped, so no body holds a capture made in one and nothing proves its value. A type that
-    /// mentions such a capture is interned but not listed, because the lists are the types the program holds.
-    /// </summary>
     public void Made(SlotCapture capture)
     {
-        if(trials > 0)
+        if(attempts.TryPeek(out var captures))
         {
-            _ = trialCaptures.Add(capture);
+            captures.Add(capture);
+            _ = pending.Add(capture);
+        }
+    }
+
+    // Intern even the types of discarded trees. List a type only once every capture it names belongs to a retained tree.
+    internal void Retain(List<SlotCapture> captures)
+    {
+        if(attempts.TryPeek(out var enclosing))
+        {
+            enclosing.AddRange(captures);
+        }
+        else
+        {
+            pending.ExceptWith(captures);
         }
     }
 
     private bool IsListed(IMistType type)
     {
-        return trialCaptures.Count == 0 || !TypeParameterOccurrences.BearsCapture(type, trialCaptures.Contains);
+        return pending.Count == 0 || !TypeParameterOccurrences.BearsCapture(type, pending.Contains);
     }
 
     public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership)
@@ -243,10 +252,7 @@ internal sealed class TypeInterner(IEmittedConversions? conversions = null)
         var constructed = new ConstructedType(definition, typeArguments, enclosing, clrNonVectorArrayRank);
         constructedTypes[key] = constructed;
 
-        if(IsListed(constructed))
-        {
-            constructedSequence.Add(constructed);
-        }
+        constructedSequence.Add(constructed, IsListed(constructed) ? null : IsListed);
 
         return constructed;
     }
@@ -277,10 +283,7 @@ internal sealed class TypeInterner(IEmittedConversions? conversions = null)
         var union = new UnionType(normalized);
         unionTypes[key] = union;
 
-        if(IsListed(union))
-        {
-            unionSequence.Add(union);
-        }
+        unionSequence.Add(union, IsListed(union) ? null : IsListed);
 
         return union;
     }

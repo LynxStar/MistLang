@@ -16,6 +16,11 @@ internal sealed class EnumReading
 
     public bool WasWanted { get; set; }
 
+    internal EnumReading Fork()
+    {
+        return new EnumReading { IsWithheld = IsWithheld };
+    }
+
     public (T Result, bool Wanted) Withhold<T>(Func<T> attempt)
     {
         var (withheld, wanted) = (IsWithheld, WasWanted);

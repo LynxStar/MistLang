@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 
@@ -10,61 +11,48 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// n deep is tried 2^n times. An answer is taken only for the same index against the same target, and the first
 /// one that is not ends the taking.
 /// </summary>
-internal sealed class IndexReadings
+internal sealed class IndexReadings(bool collecting = true)
 {
-    private List<(ExpressionNode Index, IMistType Target, bool Stands)>? made;
-    private List<(ExpressionNode Index, IMistType Target, bool Stands)> tried = [];
-    private Queue<(ExpressionNode Index, IMistType Target, bool Stands)>? known;
+    private readonly List<Reading>? made = collecting ? [] : null;
+    private ImmutableQueue<Reading> known = ImmutableQueue<Reading>.Empty;
+
+    private readonly record struct Reading(ExpressionNode Index, IMistType Target, bool Stands);
+
+    internal IndexReadings Fork(bool replay)
+    {
+        return replay ? new IndexReadings { known = known } : new IndexReadings();
+    }
+
+    internal void Absorb(IndexReadings child, bool replay)
+    {
+        made?.AddRange(child.made!);
+        if(replay)
+        {
+            known = child.known;
+        }
+    }
 
     public bool? Known(ExpressionNode index, IMistType target)
     {
-        if(known is not null && known.TryPeek(out var next) && ReferenceEquals(next.Index, index) && ReferenceEquals(next.Target, target))
+        if(!known.IsEmpty && known.Peek() is var next && ReferenceEquals(next.Index, index) && ReferenceEquals(next.Target, target))
         {
-            return known.Dequeue().Stands;
+            known = known.Dequeue();
+            return next.Stands;
         }
 
-        known = null;
+        known = ImmutableQueue<Reading>.Empty;
         return null;
     }
 
     public void Made(ExpressionNode index, IMistType target, bool stands)
     {
-        made?.Add((index, target, stands));
+        made?.Add(new Reading(index, target, stands));
     }
 
-    public T Trying<T>(Func<T> trial, bool followed)
-    {
-        var (outerMade, outerTried, outerKnown) = (made, tried, known);
-        (made, known) = ([], null);
-
-        try
-        {
-            return trial();
-        }
-        finally
-        {
-            tried = followed ? made : outerTried;
-            (made, known) = (outerMade, outerKnown);
-        }
-    }
-
-    public (T Result, Action Keep) Attempting<T>(Func<T> attempt)
-    {
-        List<(ExpressionNode, IMistType, bool)> attempted = [];
-        var result = Trying(() =>
-        {
-            var bound = attempt();
-            attempted = made!;
-            return bound;
-        }, followed: false);
-
-        return (result, () => made?.AddRange(attempted));
-    }
-
-    public T AsTried<T>(Func<T> binding)
+    public T AsTried<T>(IndexReadings trial, Func<T> binding)
     {
         var outer = known;
-        known = new(tried);
+        known = ImmutableQueue.CreateRange(trial.made!);
 
         try
         {

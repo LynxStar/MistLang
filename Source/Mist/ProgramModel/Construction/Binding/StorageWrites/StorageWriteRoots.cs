@@ -27,10 +27,9 @@ internal static class StorageWriteRoots
 {
     public static IReadOnlyList<StorageWriteRoot> Gather(BuilderContext context, ISet<object> complete)
     {
-        var roots = new List<StorageWriteRoot>();
-
-        context.Diagnostics.Withhold(() => context.ProgramModel.Discarding(() =>
+        return BindingAttempt.Probe(context, () =>
         {
+            var roots = new List<StorageWriteRoot>();
             foreach(var type in SourceMemberTypes(context.ProgramModel))
             {
                 GatherType(type, context, complete, roots);
@@ -44,10 +43,8 @@ internal static class StorageWriteRoots
                 }
             }
 
-            return 0;
-        })).Discard();
-
-        return roots;
+            return roots;
+        });
     }
 
     private static IEnumerable<MemberType> SourceMemberTypes(Model.ProgramModel model)

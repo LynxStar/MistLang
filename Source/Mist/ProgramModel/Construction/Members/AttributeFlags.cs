@@ -143,11 +143,11 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
             && !FlagsBinder.HoldsForeignElement(bound, inSecondChoice: false, interner);
     }
 
-    private (Expression Bound, bool Failed) Trial(UnboundContextualExpression literal, IMistType? target)
+    private BindingAttempt<Expression> Trial(UnboundContextualExpression literal, IMistType? target)
     {
         var ctx = new BindingContext(new BodyScope(new InitializerScope(scope)), returnType: null);
 
-        return FlagsBinder.Trial(() => ContextualExpressionTrials.BindAgainst(literal, target, ctx, context), ctx, context);
+        return ctx.Attempt(context, child => ContextualExpressionTrials.BindAgainst(literal, target, child, context), nestedScope: true);
     }
 
     private EnumType? Shared(IEnumerable<IMistType> slots)

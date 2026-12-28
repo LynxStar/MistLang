@@ -301,8 +301,7 @@ internal static partial class PatternBinder
         }
 
         var owner = new QualifiedIdentifierNode { IDENTIFIER = named.Nested.IDENTIFIER, IDENTIFIERs = path, Origin = named.Nested.Origin, Span = named.Nested.Span };
-        EnumMember? variant = null;
-        context.Diagnostics.Withhold(() => variant = context.ProgramModel.Discarding(() => declared(closing(new SlotValueBinder(ctx, context))))).Discard();
+        var variant = ctx.Attempt(context, child => declared(closing(new SlotValueBinder(child, context)))).Bound;
 
         if(variant is null)
         {

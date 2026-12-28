@@ -57,19 +57,16 @@ internal static class ParenthesizedValue
 
     private static bool IsType(TypeReferenceNode type, BindingContext ctx, BuilderContext context)
     {
-        var resolved = false;
-        context.Diagnostics.Withhold(() => resolved = context.ProgramModel.Discarding(
-            () => resolves(type.First) && type.SingleTypeRefs.All(resolves))).Discard();
-        return resolved;
+        return ctx.Attempt(context, child => resolves(type.First, child) && type.SingleTypeRefs.All(part => resolves(part, child))).Bound;
 
-        bool resolves(SingleTypeRefNode part)
+        bool resolves(SingleTypeRefNode part, BindingContext child)
         {
             return part switch
             {
-                ParenthesizedTypeRefSingleTypeRefNode nested => resolves(nested.Inner.First) && nested.Inner.SingleTypeRefs.All(resolves),
-                NamedSingleTypeRefSingleTypeRefNode named => context.Resolver.ResolveNamed(named.Name, null, ctx.Scope, part) is not ErrorType,
+                ParenthesizedTypeRefSingleTypeRefNode nested => resolves(nested.Inner.First, child) && nested.Inner.SingleTypeRefs.All(inner => resolves(inner, child)),
+                NamedSingleTypeRefSingleTypeRefNode named => context.Resolver.ResolveNamed(named.Name, null, child.Scope, part) is not ErrorType,
                 NestedGenericSingleTypeRefSingleTypeRefNode generic => context.Resolver.ResolveNestedGeneric(
-                    generic.Outer, generic.OuterArgs, generic.Nested, generic.TypeArgs, ctx.Scope, part, generic.Continuation) is not ErrorType,
+                    generic.Outer, generic.OuterArgs, generic.Nested, generic.TypeArgs, child.Scope, part, generic.Continuation) is not ErrorType,
                 _ => throw new InvalidOperationException(),
             };
         }

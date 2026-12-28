@@ -8,13 +8,13 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// </summary>
 internal sealed class InternedSequence<T> : IReadOnlyCollection<T>
 {
-    private readonly List<T> items = [];
+    private readonly List<(T Item, Func<T, bool>? Visible)> items = [];
 
-    public int Count => items.Count;
+    public int Count => items.Count(entry => entry.Visible?.Invoke(entry.Item) != false);
 
-    public void Add(T item)
+    public void Add(T item, Func<T, bool>? visible = null)
     {
-        items.Add(item);
+        items.Add((item, visible));
     }
 
     public IEnumerator<T> GetEnumerator()
@@ -23,7 +23,11 @@ internal sealed class InternedSequence<T> : IReadOnlyCollection<T>
 
         for(var i = 0; i < count; i++)
         {
-            yield return items[i];
+            var (item, visible) = items[i];
+            if(visible?.Invoke(item) != false)
+            {
+                yield return item;
+            }
         }
     }
 

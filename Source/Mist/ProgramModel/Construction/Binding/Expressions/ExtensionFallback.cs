@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -14,22 +13,20 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// specific ones join the choice only where none does (extension-methods Requirements 11.3 and 11.5). A lone method
 /// is chosen without asking whether it takes the arguments, so the call it would make is judged as Stage 5 judges it.
 /// A call nothing answers keeps the error the most specific blocks give it. The attempt that decides a call is kept
-/// as its binding, so asking costs nothing where the most specific blocks answer. Each attempt therefore binds in the
-/// call's own scope, where what its arguments declare or narrow has to stand afterwards, and one that is not kept is
-/// undone there.
+/// as its binding, so asking costs nothing where the most specific blocks answer. Only its declarations and narrowings belong to the call's scope.
 /// </summary>
 internal static class ExtensionFallback
 {
     internal static Expression Bind(
         SyntaxNode node, MethodGroupExpression group, ArgumentListNode? arguments, BindingContext ctx, BuilderContext context,
-        Func<MethodGroupExpression, Expression> bind)
+        Func<MethodGroupExpression, BindingContext, Expression> bind)
     {
         var written = arguments?.GetAllExpressions() ?? [];
 
         if(!group.LessSpecific.Any(method => ValuePack.AcceptsCount(method.ParametersList, written.Length))
             && !(group.LessSpecific.Count > 0 && written.Any(HoldsSpread)))
         {
-            return bind(group);
+            return bind(group, ctx);
         }
 
         var readings = ctx.ExtensionReadings;
@@ -37,58 +34,38 @@ internal static class ExtensionFallback
 
         if(readings.Known(meeting) is { } known)
         {
-            return bind(known ? group : group.Widened());
+            return bind(known ? group : group.Widened(), ctx);
         }
 
-        var untouched = ctx.Scope.Remember();
         var (decided, wantsEnums) = ctx.Enums.Withhold(decide);
 
-        if(wantsEnums && !decided.Kept.Answers && !ctx.Enums.IsWithheld)
+        if(wantsEnums && !decided.Answers && !ctx.Enums.IsWithheld)
         {
-            untouched();
             decided = decide();
         }
 
-        readings.Made(meeting, decided.Answered);
-        decided.Kept.Keep();
-        return decided.Kept.Bound;
+        readings.Made(meeting, decided.Specific);
+        return decided.Kept.Apply();
 
-        (Attempt Kept, bool Answered) decide()
+        (BindingAttempt<Expression> Kept, bool Specific, bool Answers) decide()
         {
-            var first = attempt(group);
-
-            if(first.Answers)
+            var first = ctx.Attempt(context, child => bind(group, child));
+            if(answers(first))
             {
-                return (first, true);
+                return (first, true, true);
             }
 
-            var asFirstLeft = ctx.Scope.Remember();
-            untouched();
-
-            if(attempt(group.Widened()) is { Answers: true } second)
-            {
-                return (second, false);
-            }
-
-            asFirstLeft();
-            return (first, true);
+            var second = ctx.Attempt(context, child => bind(group.Widened(), child));
+            return answers(second) ? (second, false, true) : (first, true, false);
         }
 
-        Attempt attempt(MethodGroupExpression candidates)
+        bool answers(BindingAttempt<Expression> attempt)
         {
-            var (bound, keepIndexes, keepRecords) = (default(Expression)!, default(Action)!, default(Action)!);
-            var withheld = context.Diagnostics.Withhold(() => ((bound, keepIndexes), keepRecords) =
-                context.ProgramModel.Attempting(() => ctx.IndexReadings.Attempting(() => bind(candidates))));
-            var answers = !withheld.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-                && !PriorFailure.Of(bound)
-                && bound is not ErrorExpression
-                && CallsOf(bound, node).All(call => Takes(call, context.ProgramModel.TypeInterner));
-
-            return new Attempt(bound, answers, withheld.Commit + keepIndexes + keepRecords);
+            return !attempt.Failed && !PriorFailure.Of(attempt.Bound)
+                && attempt.Bound is not ErrorExpression
+                && CallsOf(attempt.Bound, node).All(call => Takes(call, context.ProgramModel.TypeInterner));
         }
     }
-
-    private sealed record Attempt(Expression Bound, bool Answers, Action Keep);
 
     private static bool HoldsSpread(ExpressionNode argument)
     {

@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -31,7 +30,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
     {
         if(!stated.TryGetValue(lambda, out var types))
         {
-            types = Run(() => LambdaBinder.StatedParameterTypes(lambda.Lambda, ctx, context), context).Bound;
+            types = ctx.Attempt(context, child => LambdaBinder.StatedParameterTypes(lambda.Lambda, child, context)).Bound;
             stated[lambda] = types;
         }
 
@@ -55,7 +54,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
         if(trial is null)
         {
-            trial = Try(lambda.Lambda, parameterTypes, isTarget: false, () => LambdaBinder.BindWithParameters(lambda.Lambda, parameterTypes, ctx, context), ctx, context);
+            trial = Try(lambda.Lambda, parameterTypes, isTarget: false, child => LambdaBinder.BindWithParameters(lambda.Lambda, parameterTypes, child, context), ctx, context);
             byParameters.Add((lambda, parameterTypes, trial));
         }
 
@@ -203,34 +202,19 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
     internal static LambdaReadings.Reading TryAgainst(
         UnboundLambdaExpression lambda, IMistType? target, BindingContext ctx, BuilderContext context)
     {
-        return Try(lambda.Lambda, [target], isTarget: true, () => BindAgainst(lambda, target, ctx, context), ctx, context);
+        return Try(lambda.Lambda, [target], isTarget: true, child => BindAgainst(lambda, target, child, context), ctx, context);
     }
 
     private static LambdaReadings.Reading Try(
-        LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, Func<Expression> bind, BindingContext ctx, BuilderContext context)
+        LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, Func<BindingContext, Expression> bind, BindingContext ctx, BuilderContext context)
     {
-        return ctx.LambdaReadings.Try(lambda, given, isTarget, ctx, () =>
+        return ctx.LambdaReadings.Try(lambda, given, isTarget, ctx, context, child =>
         {
-            var (bound, failed) = Run(() =>
+            using(child.PushTargetType(null))
             {
-                using(ctx.PushTargetType(null))
-                {
-                    return bind();
-                }
-            }, context);
-
-            return new LambdaReadings.Reading(bound, failed || bound is ErrorExpression);
+                return bind(child);
+            }
         });
-    }
-
-    private static (T Bound, bool Failed) Run<T>(Func<T> trial, BuilderContext context)
-    {
-        T bound = default!;
-        var withheld = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(trial));
-        var failed = withheld.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-        withheld.Discard();
-
-        return (bound, failed);
     }
 
     private static bool Produces(LambdaExpression lambda, IMistType returnType, TypeInterner interner)

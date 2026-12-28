@@ -12,8 +12,6 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed partial class ScopeResolver
 {
-    private bool bindingInheritedTypeDiagnosticArguments;
-
     // Resolving a bare name is the scopes' own job -- see Scope.Lookup. What remains here
     // are the two callers that need something narrower than a raw symbol: a type reference,
     // which must reject non-types, and a qualification step off a namespace.
@@ -161,7 +159,7 @@ internal sealed partial class ScopeResolver
     private void ReportInheritedTypeAmbiguity(
         string stem, TypeArgumentListNode? typeArguments, TypeResult[] candidates, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        if(bindingInheritedTypeDiagnosticArguments)
+        if(context.ProgramModel.IsProbing(this))
         {
             // Each candidate binds its own arguments, so expanding a nested ambiguity would repeat that work at every level.
             MarkResolutionFailure();
@@ -191,18 +189,7 @@ internal sealed partial class ScopeResolver
     private IReadOnlyList<IMistType> BindInheritedTypeDiagnosticArguments(
         IMistType candidate, TypeArgumentListNode syntax, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        bindingInheritedTypeDiagnosticArguments = true;
-        try
-        {
-            IReadOnlyList<IMistType> arguments = [];
-            context.Diagnostics.Withhold(() => arguments = context.ProgramModel.Discarding(() =>
-                BindPack(candidate, ResolveTypeArguments(syntax, scope, candidate), node))).Discard();
-            return arguments;
-        }
-        finally
-        {
-            bindingInheritedTypeDiagnosticArguments = false;
-        }
+        return BindingAttempt.Probe(context, () => BindPack(candidate, ResolveTypeArguments(syntax, scope, candidate), node), probeOwner: this);
     }
 
     private static string? WrittenTypeArguments(TypeArgumentListNode? syntax)

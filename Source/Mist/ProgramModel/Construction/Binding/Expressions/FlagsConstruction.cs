@@ -21,14 +21,14 @@ internal static class FlagsConstruction
         Storm.Runtime.SyntaxNode node,
         BindingContext ctx,
         BuilderContext context,
-        Func<(ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice)> asWritten)
+        Func<BindingContext, (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice)> asWritten)
     {
         if(argumentList is null || parameter.HasInvalidConstraints || !HoldsLiteral(argumentList))
         {
             return null;
         }
 
-        var (first, failed) = ctx.Flags.Withhold(() => FlagsBinder.Trial(asWritten, ctx, context)).Result;
+        var (first, failed) = ctx.Flags.Withhold(() => ctx.Attempt(context, asWritten, nestedScope: true)).Result;
 
         if(!failed && first.Choice.FailureExpression is null)
         {
@@ -36,17 +36,13 @@ internal static class FlagsConstruction
         }
 
         var overloads = ConstructorConstraintSelection.Overloads(parameter);
-        var second = FlagsBinder.Trial(choose, ctx, context).Bound;
+        var second = ctx.Attempt(context, child => Choose(parameter, overloads, argumentList, node, child, context));
 
-        return (second.Choice.FailureExpression is null || second.Choice.Ambiguous.Count > 0)
-            && CouldCombine(second.Bound.Arguments, overloads, context)
-                ? choose()
+        var (bound, choice) = second.Bound;
+        return (choice.FailureExpression is null || choice.Ambiguous.Count > 0)
+            && CouldCombine(bound.Arguments, overloads, context)
+                ? second.Apply()
                 : null;
-
-        (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) choose()
-        {
-            return Choose(parameter, overloads, argumentList, node, ctx, context);
-        }
     }
 
     public static bool IsCombination(Expression value, IMistType target, TypeInterner interner)

@@ -1,10 +1,8 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -28,11 +26,11 @@ internal static class TypeParameterConstruction
         BindingContext ctx,
         BuilderContext context)
     {
-        return FlagsConstruction.Bind(parameter, argumentList, node, ctx, context, asWritten) ?? asWritten();
+        return FlagsConstruction.Bind(parameter, argumentList, node, ctx, context, asWritten) ?? asWritten(ctx);
 
-        (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) asWritten()
+        (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) asWritten(BindingContext binding)
         {
-            return BindAsWritten(parameter, argumentList, node, ctx, context);
+            return BindAsWritten(parameter, argumentList, node, binding, context);
         }
     }
 
@@ -174,10 +172,12 @@ internal static class TypeParameterConstruction
             {
                 var fits = ConstructorConstraintSelection.Fits(arguments[i], target, context);
                 var fixedArgument = writtenRef[i] || arguments[i] is MethodGroupExpression;
+                var attempt = fits || fixedArgument ? null : Trial(bound.Written[i], target, ctx, context);
                 var targeted = fits ? ConversionEvidence.Proven(ConversionReason.Assignable)
-                    : fixedArgument ? ConversionEvidence.Impossible(ConversionReason.FixedArgument)
-                    : trial(i, target);
-                result = new ArgumentCheck(fits, targeted);
+                    : attempt is null ? ConversionEvidence.Impossible(ConversionReason.FixedArgument)
+                    : attempt.Failed || PriorFailure.Of(attempt.Bound) ? ConversionEvidence.Impossible(ConversionReason.BindingFailure)
+                    : interner.Describe(attempt.Bound).To(target);
+                result = new ArgumentCheck(fits, targeted, attempt);
                 checks[i].Add(target, result);
             }
 
@@ -191,20 +191,10 @@ internal static class TypeParameterConstruction
                 : emitted[i].To(target).CanPass;
         }
 
-        ConversionEvidence trial(int i, IMistType target)
-        {
-            var (value, failed) = Trial(bound.Written[i], target, ctx, context, keep: false);
-
-            return failed || PriorFailure.Of(value)
-                ? ConversionEvidence.Impossible(ConversionReason.BindingFailure)
-                : interner.Describe(value).To(target);
-        }
-
         Expression boundAgainst(int i, IMistType target)
         {
-            return check(i, target).Fits
-                ? entering(i, target)
-                : Trial(bound.Written[i], target, ctx, context, keep: true).Bound;
+            var result = check(i, target);
+            return result.Fits ? entering(i, target) : result.Attempt!.Apply(report: false);
         }
 
         Expression entering(int i, IMistType target)
@@ -219,26 +209,13 @@ internal static class TypeParameterConstruction
         }
     }
 
-    private static (Expression Bound, bool Failed) Trial(
-        ExpressionNode expression, IMistType target, BindingContext ctx, BuilderContext context, bool keep)
+    private static BindingAttempt<Expression> Trial(
+        ExpressionNode expression, IMistType target, BindingContext ctx, BuilderContext context)
     {
-        Expression bound = null!;
-        var enclosing = ctx.Scope;
-        ctx.Scope = new BodyScope(enclosing);
-        var withheld = context.Diagnostics.Withhold(() => bound = keep ? bind() : context.ProgramModel.Discarding(bind));
-        ctx.Scope = enclosing;
-        var failed = withheld.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-        withheld.Discard();
-
-        return (bound, failed);
-
-        Expression bind()
-        {
-            return ImplicitConversions.At(
-                ContextualExpressionTrials.BindAgainst(new UnboundContextualExpression(expression), target, ctx, context),
-                target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
-        }
+        return ctx.Attempt(context, child => ImplicitConversions.At(
+            ContextualExpressionTrials.BindAgainst(new UnboundContextualExpression(expression), target, child, context),
+            target, context.ProgramModel.TypeInterner, (child.Scope, context)), nestedScope: true);
     }
 
-    private readonly record struct ArgumentCheck(bool Fits, ConversionEvidence Targeted);
+    private readonly record struct ArgumentCheck(bool Fits, ConversionEvidence Targeted, BindingAttempt<Expression>? Attempt);
 }

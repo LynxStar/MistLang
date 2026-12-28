@@ -12,6 +12,11 @@ internal sealed class FlagsReading
 
     public bool IsSecondChoice { get; private set; }
 
+    internal FlagsReading Fork()
+    {
+        return new FlagsReading { IsWithheld = IsWithheld, IsSecondChoice = IsSecondChoice };
+    }
+
     public (T Result, bool Wanted) Withhold<T>(Func<T> attempt)
     {
         var (withheld, wanted, second) = (IsWithheld, WasWanted, IsSecondChoice);

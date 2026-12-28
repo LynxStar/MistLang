@@ -167,7 +167,7 @@ internal static partial class UsesTable
             _ => ThisOf(method.Modifiers.IsStatic, method.DeclaringType, node, view),
         };
         var parameters = node.Parameters ?? (method is null ? node.ParameterTypes?.Select(type => new Parameter("", type)).ToList() : null);
-        var arguments = Arguments(node.Arguments, parameters, node.WrittenRef, node.ParameterTypes, declared: node.Signature?.SourceDeclaration?.ParametersList);
+        var arguments = Arguments(node.Arguments, parameters, node.WrittenRef, node.ParameterTypes, node.Signature?.SourceDeclaration?.ParametersList, node.Form);
 
         return [.. RequireStorage(node, view), .. CallOf(method, signature, receiver, arguments, node, view, Result(node))];
     }
@@ -238,7 +238,7 @@ internal static partial class UsesTable
         var made = ConstructionCalls.StorageOwner(node);
         var signature = made is null ? MemberSignature.Nothing : view.Signatures.Of(made);
 
-        return CallOf(made, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef, node.ParameterTypes), node, view, Result(node));
+        return CallOf(made, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef, node.ParameterTypes, form: node.Form), node, view, Result(node));
     }
 
     private static ImmutableArray<Call> Initializing(ObjectInitializerAssignment node, BodyView view)
@@ -255,7 +255,7 @@ internal static partial class UsesTable
         {
             return entry.Add is { ParametersList.Count: > 0 } add
                 ? CallOf(add, view.Signatures.Of(add), made,
-                    Arguments([entry.Value], add.ParametersList, [], node.AddParameterTypes, add.SourceDeclaration?.ParametersList), node, view)
+                    Arguments([entry.Value], add.ParametersList, [], node.AddParameterTypes, add.SourceDeclaration?.ParametersList, node.AddForm), node, view)
                 : [];
         }
 

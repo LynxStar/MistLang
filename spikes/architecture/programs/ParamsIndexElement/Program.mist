@@ -1,0 +1,11 @@
+using Standard;
+namespace IndexElement;
+public class Box {
+    public static implicit operator Box(int[] v) { Console.WriteLine("cast"); return new Box(); }
+}
+public class Bag {
+    public int this[params Box[] xs] { get => xs.Length; }
+}
+public class Program {
+    public static void Main(string[] args) { int[] a = [1, 2]; Console.WriteLine(new Bag()[a]); }
+}

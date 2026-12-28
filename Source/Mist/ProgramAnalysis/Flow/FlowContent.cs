@@ -197,7 +197,7 @@ internal sealed partial class FlowContent
         {
             NewExpression creation => [Construction(creation)],
             Constructor chain when ConstructionCalls.ChainedOf(chain) is { } target => [new MemberRun(chain, RunKind.Delegate, target, new(ReceiverKind.Self),
-                    Bind(chain.ChainedConstructor?.ParametersList ?? [], chain.ChainArgumentsList, chain.ChainParameterTypes, chain.ChainWrittenRef))
+                    Bind(chain.ChainedConstructor?.ParametersList ?? [], chain.ChainArgumentsList, chain.ChainParameterTypes, chain.ChainWrittenRef, form: chain.ChainForm))
                 {
                     Context = ContextBinding.TypesOf(target as Method, Close),
                 }],

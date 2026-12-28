@@ -1,0 +1,6 @@
+using Standard;
+namespace Wrap;
+public class Program {
+    public static void Show(params Result<int[], string>[] xs) { Console.WriteLine(xs.Length); }
+    public static void Main(string[] args) { int[] a = [1,2]; Show(a); }
+}

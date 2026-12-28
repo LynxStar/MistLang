@@ -168,25 +168,46 @@ public sealed class NativeCallSelectionTests
         Assert.Same(value, match.Parameter.Type);
     }
 
-    [Fact]
-    public void AConversionFromAnArrayToOneElementIsNotInsertedForAnEnumerableArgument()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnImplicitOperatorConvertsToTheSelectedElementOrCollection(bool whole)
     {
-        var element = HandBuiltModel.Class("Box");
-        var input = Array(built.Type("Int32"));
-        var collection = Array(element);
-        element.CastOperatorsList.Add(new CastOperator(element, new Parameter("value", input), true, new MemberModifiers { IsStatic = true })
+        var box = HandBuiltModel.Class("Box");
+        var array = Array(built.Type("Int32"));
+        IMistType input = whole ? box : array;
+        IMistType target = whole ? array : box;
+        var conversion = new CastOperator(target, new Parameter("value", input), true, new MemberModifiers { IsStatic = true })
         {
-            DeclaringType = element,
-        });
-        var method = Method("Show", [new Parameter("items", collection) { IsFlattened = true }]);
+            DeclaringType = box,
+        };
+        box.CastOperatorsList.Add(conversion);
+        var method = Method("Show", [new Parameter("items", whole ? array : Array(box)) { IsFlattened = true }]);
         var value = HandBuiltModel.Literal(input);
 
         var choice = OverloadResolution.Select([method], [value], null, null, built.Interner);
+        var converted = Assert.Single(ImplicitConversions.AtParameters([value], choice.Form, built.Interner));
 
-        var match = Assert.Single(choice.Form.Arguments);
-        Assert.Same(element, match.Target);
-        Assert.Same(collection, match.ConversionTarget);
-        Assert.Same(value, Assert.Single(ImplicitConversions.AtParameters([value], choice.Form, built.Interner)));
+        Assert.Same(target, Assert.Single(choice.Form.Arguments).Target);
+        Assert.Equal(whole, choice.Form.TakesCollectionWhole(0));
+        Assert.Same(conversion, Assert.IsType<ImplicitConversionExpression>(converted).Operator);
+    }
+
+    [Fact]
+    public void AnArrayPayloadConstructsOneResultElement()
+    {
+        var payload = Array(built.Type("Int32"));
+        var result = new ResultModel().Result(payload, built.Type("String"));
+        var method = Method("Show", [new Parameter("items", Array(result)) { IsFlattened = true }]);
+        var value = HandBuiltModel.Literal(payload);
+
+        var choice = OverloadResolution.Select([method], [value], null, null, built.Interner);
+        var converted = Assert.Single(ImplicitConversions.AtParameters([value], choice.Form, built.Interner));
+
+        Assert.Same(result, Assert.Single(choice.Form.Arguments).Target);
+        var construction = Assert.IsType<ResultConstructionExpression>(converted);
+        Assert.Same(value, construction.Payload);
+        Assert.Equal(ResultCase.Success, construction.Case);
     }
 
     private OverloadChoice<Method> Select(List<Method> candidates, string arguments)

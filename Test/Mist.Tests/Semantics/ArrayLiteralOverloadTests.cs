@@ -62,20 +62,26 @@ public sealed class ArrayLiteralOverloadTests
         Assert.Empty(f.Errors);
     }
 
-    [Fact]
-    public void AParamsCandidateLeftAloneAfterInferenceCanRetypeTheWholeLiteral()
+    [Theory]
+    [InlineData("Int64")]
+    [InlineData("Byte")]
+    public void AParamsCandidateLeftAloneAfterInferenceCanRetypeTheWholeLiteral(string name)
     {
-        var collection = f.Array(Wide);
+        var element = f.Built.Type(name);
+        var collection = f.Array(element);
         var chosen = Declare(collection);
         chosen.ParametersList[0].IsFlattened = true;
         _ = BindingFragments.Parameter(Declare(f.Text), "T");
 
-        var call = Pick(Literal(Local("number")));
+        var value = name == "Byte"
+            ? BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") })
+            : Local("number");
+        var call = Pick(Literal(value));
 
         Assert.Same(chosen, call.Method);
         Assert.False(call.Form!.Value.Expanded);
         Assert.Same(collection, Assert.Single(call.Form.Value.Arguments).Target);
-        Assert.Same(Wide, Assert.IsType<ArrayLiteralExpression>(Assert.Single(call.Arguments)).ElementType);
+        Assert.Same(element, Assert.IsType<ArrayLiteralExpression>(Assert.Single(call.Arguments)).ElementType);
         Assert.Empty(f.Errors);
     }
 

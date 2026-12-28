@@ -407,7 +407,7 @@ internal static partial class UsesTable
 
     private static List<CallArgument> Arguments(
         IReadOnlyList<Expression> values, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef,
-        IReadOnlyList<IMistType>? boundTypes = null, IReadOnlyList<Parameter>? declared = null)
+        IReadOnlyList<IMistType>? boundTypes = null, IReadOnlyList<Parameter>? declared = null, CallForm? form = null)
     {
         var passed = new List<CallArgument>();
 
@@ -416,7 +416,7 @@ internal static partial class UsesTable
             if(input.Formal is { } parameter)
             {
                 var bound = input.In(boundTypes) ?? parameter.Type;
-                var destination = ArgumentDestination(input.Source, input.In(declared) ?? parameter, bound, input.PackSize ?? 1);
+                var destination = ArgumentDestination(input, input.In(declared) ?? parameter, bound, form);
                 passed.Add(new CallArgument(input.Source, parameter, input.WrittenRef == true, destination) { Ordinal = input.Ordinal });
             }
         }
@@ -424,15 +424,16 @@ internal static partial class UsesTable
         return passed;
     }
 
-    private static IMistType ArgumentDestination(Expression value, Parameter parameter, IMistType bound, int collected)
+    private static IMistType ArgumentDestination(ArgumentInput input, Parameter parameter, IMistType bound, CallForm? form)
     {
-        if(parameter.IsFlattened && ParamsCollection.ElementOf(parameter.Type) is { } element && TypeParameterOccurrences.In(element).Count == 0
-            && !(collected == 1 && (ConversionRelation.IsImplicit(value.Type, bound) || ConstantConversion.Fits(value, bound))))
+        if(ValuePack.ElementOf(parameter) is not { } element || TypeParameterOccurrences.In(element).Count != 0)
         {
-            return element;
+            return parameter.Type;
         }
 
-        return parameter.Type;
+        var whole = form?.TakesCollectionWhole(input.Index)
+            ?? (input.PackSize is null or 1 && (ConversionRelation.IsImplicit(input.Source.Type, bound) || ConstantConversion.Fits(input.Source, bound)));
+        return whole ? parameter.Type : element;
     }
 
     private static (object? Member, Parameter Parameter)? SlotOf(Expression argument, BodyView view)

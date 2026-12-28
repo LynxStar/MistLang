@@ -1,0 +1,7 @@
+using Standard;
+namespace Retype;
+public class Program {
+    public static void Show(params byte[] xs) { Console.WriteLine(xs.Length); }
+    public static void Show<T>(string x) { Console.WriteLine("other"); }
+    public static void Main(string[] args) { Show([1,2]); }
+}

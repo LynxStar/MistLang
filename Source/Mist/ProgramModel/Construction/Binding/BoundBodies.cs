@@ -12,7 +12,7 @@ internal readonly record struct BoundDelegate(Block Body, BoundChain? Chain)
     {
         var chain = method is Constructor constructor
             ? new BoundChain(constructor.ChainArgumentsList, constructor.ChainedConstructor, constructor.ChainParameterTypes,
-                constructor.ChainContextTypes, constructor.ChainWrittenRef)
+                constructor.ChainContextTypes, constructor.ChainWrittenRef, constructor.ChainForm)
             : null;
         return new BoundDelegate(method.Body!, chain);
     }
@@ -27,6 +27,7 @@ internal readonly record struct BoundDelegate(Block Body, BoundChain? Chain)
             constructor.ChainParameterTypes = chain.ParameterTypes;
             constructor.ChainContextTypes = chain.ContextTypes;
             constructor.ChainWrittenRef = chain.WrittenRef;
+            constructor.ChainForm = chain.Form;
         }
     }
 }
@@ -36,7 +37,8 @@ internal sealed record BoundChain(
     Constructor? Target,
     IReadOnlyList<IMistType>? ParameterTypes,
     IReadOnlyList<IMistType>? ContextTypes,
-    IReadOnlyList<bool> WrittenRef);
+    IReadOnlyList<bool> WrittenRef,
+    CallForm? Form = null);
 
 internal readonly record struct BoundAccessor(Block? Body, Expression? ExpressionBody, LocalVariable? ValueParameter)
 {

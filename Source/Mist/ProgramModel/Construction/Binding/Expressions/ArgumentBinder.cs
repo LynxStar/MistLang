@@ -616,7 +616,7 @@ internal static class ArgumentBinder
         }).ToList();
 
         var placed = SpreadPlaces.Lent(contextuallyBound, form);
-        return MethodGroupConversion.Settle(placed, form.Parameters, TypeSubstitution.Empty, context, ctx.Scope);
+        return MethodGroupConversion.Settle(placed, form, context, ctx.Scope);
     }
 
     /// <summary>

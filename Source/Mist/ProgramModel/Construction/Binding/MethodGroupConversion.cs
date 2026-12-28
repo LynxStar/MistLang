@@ -257,8 +257,7 @@ internal static class MethodGroupConversion
 
     internal static IReadOnlyList<Expression> Settle(
         IReadOnlyList<Expression> arguments,
-        IReadOnlyList<Parameter>? parameters,
-        TypeSubstitution substitution,
+        CallForm form,
         BuilderContext context,
         Scope? boundIn = null)
     {
@@ -267,7 +266,6 @@ internal static class MethodGroupConversion
             return arguments;
         }
 
-        var interner = context.ProgramModel.TypeInterner;
         var settled = new List<Expression>(arguments.Count);
 
         for(var i = 0; i < arguments.Count; i++)
@@ -278,10 +276,7 @@ internal static class MethodGroupConversion
                 continue;
             }
 
-            var target = parameters is not null && i < parameters.Count
-                ? substitution.Apply(parameters[i].Type, interner)
-                : null;
-
+            var target = i < form.Arguments.Count ? form.Arguments[i].Target : null;
             settled.Add(SettleArgument(group, target, context, boundIn));
         }
 

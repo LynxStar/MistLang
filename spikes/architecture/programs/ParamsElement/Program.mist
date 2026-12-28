@@ -1,0 +1,9 @@
+using Standard;
+namespace Element;
+public class Box {
+    public static implicit operator Box(int[] v) { Console.WriteLine("cast"); return new Box(); }
+}
+public class Program {
+    public static void Show(params Box[] xs) { Console.WriteLine(xs.Length); }
+    public static void Main(string[] args) { int[] a = [1, 2]; Show(a); }
+}

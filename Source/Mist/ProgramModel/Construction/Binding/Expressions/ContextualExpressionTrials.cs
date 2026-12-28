@@ -62,9 +62,7 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
         {
             var match = form.Arguments[i];
             var argument = creation.Arguments[i];
-            if(!AcceptsConstruction(argument)
-                || (!Converts(argument, match.Target, interner)
-                    && !(match.Alternative is { } other && Converts(argument, other, interner))))
+            if(!AcceptsConstruction(argument) || !Converts(argument, match.Target, interner))
             {
                 return false;
             }

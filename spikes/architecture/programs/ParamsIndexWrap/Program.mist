@@ -1,0 +1,8 @@
+using Standard;
+namespace IndexWrap;
+public class Bag {
+    public int this[params Result<int[], string>[] xs] { get => xs.Length; }
+}
+public class Program {
+    public static void Main(string[] args) { int[] a = [1,2]; Console.WriteLine(new Bag()[a]); }
+}

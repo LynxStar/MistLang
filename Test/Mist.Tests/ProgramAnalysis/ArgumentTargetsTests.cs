@@ -71,8 +71,8 @@ public sealed class ArgumentTargetsTests
         var array = built.Interner.GetOrCreateConstructedType(
             built.Type("Array<,>"), [UnknownType.Instance, built.Interner.GetOrCreateUnknownValue(built.Type("Int32"))]);
         var parameter = new Parameter("items", array) { IsFlattened = true };
-        var match = new ArgumentMatch(0, parameter, parameter, array, UnknownType.Instance, array);
-        var form = new CallForm(false, 1, 0, array, [parameter], [match]);
+        var match = new ArgumentMatch(0, parameter, parameter, array);
+        var form = new CallForm(false, 1, 0, array, [match]);
 
         var targets = ArgumentTargets.Of([parameter], [array], [array], built.Interner, form);
 
@@ -80,31 +80,30 @@ public sealed class ArgumentTargetsTests
     }
 
     [Theory]
-    [InlineData(false, "Int32")]
-    [InlineData(true, "Int32[]")]
-    public void OnlyAnUncheckedElementCanFallBackToTheCollectionForARefusal(bool uncheckedElement, string expected)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusalDoesNotChangeTheSelectedElement(bool uncheckedElement)
     {
         var (declared, closed) = Signature("params Int32[]");
         var item = Type("Int32");
-        var match = new ArgumentMatch(0, declared[0], declared[0], item, closed[0], item);
-        var form = new CallForm(true, 1, 0, closed[0], declared, [match], UncheckedElement: uncheckedElement);
+        var match = new ArgumentMatch(0, declared[0], declared[0], item);
+        var form = new CallForm(true, 1, 0, closed[0], [match], UncheckedElement: uncheckedElement);
 
         var targets = ArgumentTargets.Of(declared, closed, [Type("String[]")], built.Interner, form);
 
-        Assert.Same(Type(expected), Assert.Single(targets!));
+        Assert.Same(item, Assert.Single(targets!));
     }
 
     [Fact]
-    public void AConversionToTheElementLeavesTheRankingTargetsCollectionUnsettled()
+    public void AWholeArrayTargetSurvivesAScalarArgument()
     {
         var (declared, closed) = Signature("params Int32[]");
-        var item = Type("Int32");
-        var match = new ArgumentMatch(0, declared[0], declared[0], closed[0], item, item);
-        var form = new CallForm(false, 1, 0, closed[0], declared, [match]);
+        var match = new ArgumentMatch(0, declared[0], declared[0], closed[0]);
+        var form = new CallForm(false, 1, 0, closed[0], [match]);
 
         var targets = ArgumentTargets.Of(declared, closed, [Type("Box")], built.Interner, form);
 
-        Assert.Same(item, Assert.Single(targets!));
+        Assert.Same(closed[0], Assert.Single(targets!));
     }
 
     [Fact]
@@ -113,8 +112,8 @@ public sealed class ArgumentTargetsTests
         var (declared, closed) = Signature("params Int32[][]");
         var row = Type("Int32[]");
         var input = new ArgumentInput(HandBuiltModel.Literal(row), 0, declared[0], 0, false, 1);
-        var match = new ArgumentMatch(0, declared[0], declared[0], row, closed[0], row);
-        var form = new CallForm(true, 1, 0, closed[0], declared, [match]);
+        var match = new ArgumentMatch(0, declared[0], declared[0], row);
+        var form = new CallForm(true, 1, 0, closed[0], [match]);
 
         Assert.False(input.ReadsWholeCollection(form, row));
         Assert.True(input.ReadsWholeCollection(null, row));

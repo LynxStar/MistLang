@@ -20,19 +20,14 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal readonly record struct CallForm(
     bool Expanded, int Collected, int Omitted, IMistType? Collection,
-    IReadOnlyList<Parameter> Parameters, IReadOnlyList<ArgumentMatch> Arguments, bool HasValuePack = false, bool UncheckedElement = false)
+    IReadOnlyList<ArgumentMatch> Arguments, bool HasValuePack = false, bool UncheckedElement = false)
 {
-    public static CallForm Empty => new(false, 0, 0, null, [], []);
+    public static CallForm Empty => new(false, 0, 0, null, []);
 
     public bool? TakesCollectionWhole(int index)
     {
-        if(Collection is null || index >= Arguments.Count || Arguments[index] is not { Parameter.IsFlattened: true } match)
-        {
-            return null;
-        }
-
-        // A ranking target that differs from the conversion target does not settle the supplied value's destination.
-        return ReferenceEquals(match.Target, match.ConversionTarget) ? !Expanded : null;
+        return Collection is not null && index < Arguments.Count && Arguments[index].Parameter.IsFlattened
+            ? !Expanded : null;
     }
 
     public static CallForm Of(IReadOnlyList<Parameter> parameters, IReadOnlyList<Expression> arguments)
@@ -83,55 +78,34 @@ internal readonly record struct CallForm(
             var parameter = parameters[position];
             var original = ValuePack.SlotOf(declared, count, i);
             var target = expanded && position == flattened ? element! : parameter.Type;
-            var alternative = either && position == flattened ? (expanded ? collection : element) : null;
             if(interner is not null)
             {
                 target = ClrInboundLifting.Parameter(parameter, target, arguments![i].Type, interner);
             }
 
-            var conversion = alternative is not null && interner is not null
-                ? ConversionTarget(arguments![i], target, alternative, expanded, interner)
-                : target;
-            matches.Add(new ArgumentMatch(original, declared[original], parameter, target, alternative, conversion));
+            matches.Add(new ArgumentMatch(original, declared[original], parameter, target));
         }
 
-        return new CallForm(expanded, collected, ValuePack.OmittedDefaults(parameters, count), collection, parameters, matches,
+        return new CallForm(expanded, collected, ValuePack.OmittedDefaults(parameters, count), collection, matches,
             HasValuePack: collection is null && ValuePack.FlattenedSlot(declared) is not null);
-    }
-
-    // Inserting an operator or constructing a Result can turn an existing refusal into a successful call.
-    private static IMistType ConversionTarget(Expression value, IMistType target, IMistType alternative, bool expanded, TypeInterner interner)
-    {
-        if(ConversionRelation.IsIdentity(value.Type, target) || value is UnboundContextualExpression or MethodGroupExpression or UnboundLambdaExpression)
-        {
-            return target;
-        }
-
-        return ParamsCollection.IsHandedWhole(value.Type) == expanded && (materializes(target) || materializes(alternative))
-            ? alternative
-            : target;
-
-        bool materializes(IMistType type)
-        {
-            return ResultTypes.Of(type) is not null || CastOperatorSelection.Implicit(value, type, interner).Count > 0;
-        }
     }
 
     public CallForm ForLoneCandidate(IReadOnlyList<Expression> arguments, TypeInterner interner)
     {
-        if(!Expanded || Collected != 1)
+        if(!Expanded || Collected != 1 || Collection is not { } whole)
         {
             return this;
         }
 
+        // Until the last candidate closes, a literal's own element type only provisionally determines expansion.
         for(var i = 0; i < Arguments.Count; i++)
         {
             var match = Arguments[i];
-            if(match.Alternative is { } whole && arguments[i] is ArrayLiteralExpression literal
+            if(match.Parameter.IsFlattened && arguments[i] is ArrayLiteralExpression literal
                 && (!ArrayLiteralConversion.IsNeeded(literal, whole, interner) || ArrayLiteralConversion.Fits(literal, whole, interner)))
             {
                 var matches = Arguments.ToArray();
-                matches[i] = match with { Target = whole, Alternative = match.Target, ConversionTarget = whole };
+                matches[i] = match with { Target = whole };
                 return this with { Expanded = false, Arguments = matches };
             }
         }
@@ -177,7 +151,7 @@ internal readonly record struct CallForm(
 }
 
 internal readonly record struct ArgumentMatch(
-    int OriginalSlot, Parameter Declared, Parameter Parameter, IMistType Target, IMistType? Alternative, IMistType ConversionTarget)
+    int OriginalSlot, Parameter Declared, Parameter Parameter, IMistType Target)
 {
     public bool RequiresStorageIdentity => Parameter.Modifier.RequiresStorageIdentity;
 }

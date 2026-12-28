@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -36,6 +37,8 @@ internal sealed class Constructor(
     /// when there is no chain, or the chained type names no constructor to choose between.
     /// </summary>
     public Constructor? ChainedConstructor { get; internal set; }
+
+    public CallForm? ChainForm { get; internal set; }
 
     public IReadOnlyList<IMistType>? ChainParameterTypes { get; internal set; }
 

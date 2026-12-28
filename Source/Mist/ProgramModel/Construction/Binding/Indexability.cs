@@ -110,7 +110,7 @@ internal static class Indexability
     public static IMistType? WrittenAgainst(OverloadChoice<Indexer>? choice)
     {
         return choice is { Selected: { } selected, Form.Arguments: [var match] }
-            ? Written(selected, match.ConversionTarget)
+            ? Written(selected, match.Target)
             : null;
     }
 

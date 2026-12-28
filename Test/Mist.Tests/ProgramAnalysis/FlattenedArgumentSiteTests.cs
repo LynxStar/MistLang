@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -97,6 +98,22 @@ public sealed class FlattenedArgumentSiteTests
             HandBuiltModel.Node(90), HandBuiltModel.Class("Holder"), Arguments("Int32, String, Boolean"), constructor, [], closed);
 
         Assert.Equal(11, Assert.Single(Analyze(creation)).Position().Start.Column);
+    }
+
+    [Fact]
+    public void AnUncheckedEnumerableRefusalNamesTheDeclaredCollection()
+    {
+        var integer = input.Type("Int32");
+        var array = Array(integer);
+        var items = new Parameter("items", array) { IsFlattened = true };
+        var method = new Method("Take", integer, [items], default);
+        var form = new CallForm(true, 1, 0, array, [new ArgumentMatch(0, items, items, integer)], UncheckedElement: true);
+        var call = new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer), Arguments("String[]"), integer, method, [array], form);
+
+        var diagnostic = Assert.Single(Analyze(call));
+
+        Assert.Equal("MIST0157", diagnostic.Number.Value);
+        Assert.Contains("'string[]' to 'int[]'", diagnostic.Message);
     }
 
     [Fact]

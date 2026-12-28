@@ -102,7 +102,7 @@ internal static class BodyBinder
                 context.ProgramModel.Clones,
                 ImplicitConversions.AtParameters(arguments, choice.Form, interner, (scope, context)), choice.Selected?.ParametersList);
         var contextTypes = ContextBinding.TypesOf(choice.Selected, type => choice.Substitution.Apply(type, interner));
-        return new BoundChain(bound, choice.Selected, parameterTypes, contextTypes, writtenRef);
+        return new BoundChain(bound, choice.Selected, parameterTypes, contextTypes, writtenRef, choice.Form);
     }
 
     /// <summary>

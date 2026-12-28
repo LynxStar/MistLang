@@ -1,0 +1,9 @@
+using Standard;
+namespace Whole;
+public class Box {
+    public static implicit operator int[](Box v) { Console.WriteLine("cast"); return [1,2]; }
+}
+public class Program {
+    public static void Show(params int[] xs) { Console.WriteLine(xs.Length); }
+    public static void Main(string[] args) { Show(new Box()); }
+}

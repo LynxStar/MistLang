@@ -1,0 +1,7 @@
+using Standard;
+namespace GroupGeneric;
+public class Program {
+    public static void Show<T>(T tag, params Func<int>[] xs) { Console.WriteLine(xs.Length); }
+    public static int One() { return 1; }
+    public static void Main(string[] args) { Show(1, One, One); }
+}

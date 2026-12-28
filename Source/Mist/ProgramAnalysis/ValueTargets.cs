@@ -15,6 +15,8 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed record ValueTarget(Expression? Value, IMistType From, IMistType To, SyntaxNode? At, IReadOnlyList<Expression> About, bool RequiresIdentity = false)
 {
+    public IMistType? ReportedParameterType { get; init; }
+
     public Parameter? AbstractParameter { get; init; }
 
     public static ValueTarget Of(Expression value, IMistType to, params Expression[] alsoAbout)
@@ -161,7 +163,7 @@ internal static class ValueTargets
         {
             foreach(var pair in Arguments(
                 constructor.ChainArgumentsList, constructor.ChainParameterTypes, constructor.ChainedConstructor,
-                constructor.DeclarationNode, interner))
+                constructor.DeclarationNode, interner, constructor.ChainForm))
             {
                 yield return pair;
             }
@@ -252,7 +254,12 @@ internal static class ValueTargets
                 }
                 else
                 {
-                    yield return ValueTarget.Of(argument, target) with { AbstractParameter = declared };
+                    yield return ValueTarget.Of(argument, target) with
+                    {
+                        AbstractParameter = declared,
+                        ReportedParameterType = form is { UncheckedElement: true } selected && parameter?.IsFlattened == true
+                            && ParamsCollection.IsHandedWhole(argument.Type) ? selected.Collection : null,
+                    };
                 }
             }
         }

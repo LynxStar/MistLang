@@ -19,7 +19,7 @@ internal sealed partial class RefinementAnalyzer
         {
             var arguments = constructor.ChainArgumentsList;
             var closings = ArgumentClosing.Of(context.Model.TypeInterner, arguments, constructor.ChainParameterTypes,
-                chained.ParametersList, null, chained, null, null, null);
+                chained.ParametersList, null, chained, null, null, null, constructor.ChainForm);
             var replay = ProofReplay.Empty;
             NeedArguments(ref replay, FactFlow.Nothing, arguments, closings, chained, chained.ParametersList, null);
         }

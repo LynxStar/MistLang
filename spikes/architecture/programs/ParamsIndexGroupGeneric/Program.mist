@@ -1,0 +1,10 @@
+using Standard;
+namespace IndexGroupGeneric;
+public class Bag {
+    public int this[string tag, params Func<int>[] xs] { get => 0; }
+    public int this[int tag, params Func<int>[] xs] { get => xs.Length; }
+}
+public class Program {
+    public static int One() { return 1; }
+    public static void Main(string[] args) { Console.WriteLine(new Bag()[1, One, One]); }
+}

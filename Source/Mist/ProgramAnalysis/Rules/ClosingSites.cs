@@ -246,7 +246,7 @@ internal sealed class ClosingSites
             }
 
             foreach(var argument in ArgumentClosing.Of(interner, constructor.ChainArgumentsList, constructor.ChainParameterTypes,
-                chained.ParametersList, null, chained, null, null, null).Where(argument => !argument.TypeOnly))
+                chained.ParametersList, null, chained, null, null, null, constructor.ChainForm).Where(argument => !argument.TypeOnly))
             {
                 MeetTuple(argument.Value, argument.Target, argument.Meeting, interner);
             }

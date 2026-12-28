@@ -87,8 +87,8 @@ public sealed class PuritySpreadArgumentTests
         var count = new Method("Count", integer, [parameter], Pure with { IsStatic = true }) { DeclaringType = hold };
         var local = new LocalVariable("items", row) { Parameter = new Parameter("items", row) };
         var argument = new LocalReferenceExpression(HandBuiltModel.Node(), local);
-        var match = new ArgumentMatch(0, parameter, parameter, row, rows, row);
-        var form = new CallForm(true, 1, 0, rows, [parameter], [match]);
+        var match = new ArgumentMatch(0, parameter, parameter, row);
+        var form = new CallForm(true, 1, 0, rows, [match]);
         var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), count),
             [argument], integer, count, [rows], form);
 

@@ -195,13 +195,13 @@ public sealed class IndexabilityBindingTests
         var form = read.Form!.Value;
         Assert.Equal(!whole, form.Expanded);
         Assert.Same(array, Assert.Single(read.ParameterTypes!));
-        Assert.Same(count == 1 ? form.Arguments[0].ConversionTarget : null, read.ParameterType);
+        Assert.Same(count == 1 ? form.Arguments[0].Target : null, read.ParameterType);
         Assert.Equal(count, read.Arguments.Count);
         Assert.Equal(count, form.Arguments.Count);
         Assert.All(form.Arguments, match =>
         {
             Assert.Same(items, match.Declared);
-            Assert.Same(whole ? array : f.Int32, match.ConversionTarget);
+            Assert.Same(whole ? array : f.Int32, match.Target);
         });
     }
 
@@ -242,7 +242,7 @@ public sealed class IndexabilityBindingTests
         Assert.Empty(f.Errors());
         var match = Assert.Single(read.Form!.Value.Arguments);
         Assert.Same(items, match.Declared);
-        Assert.Same(f.Int32, match.ConversionTarget);
+        Assert.Same(f.Int32, match.Target);
         Assert.Same(chosen, Assert.Single(read.ReceiverPath));
     }
 

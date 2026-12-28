@@ -72,12 +72,12 @@ public sealed class NativeCallFormTests
     }
 
     [Fact]
-    public void ASelectedIndexUsesTheConversionTargetWhenItDiffersFromRanking()
+    public void ASelectedIndexUsesTheElementOfAnExpandedParameter()
     {
         var items = Assert.Single(Signature("params Int32[]"));
         var element = Type("Int32");
-        var match = new ArgumentMatch(0, items, items, items.Type, element, element);
-        var choice = new OverloadChoice<Indexer>(new CallForm(false, 1, 0, items.Type, [items], [match]))
+        var match = new ArgumentMatch(0, items, items, element);
+        var choice = new OverloadChoice<Indexer>(new CallForm(true, 1, 0, items.Type, [match]))
         {
             Selected = new Indexer(element, [items], default),
         };
@@ -96,7 +96,7 @@ public sealed class NativeCallFormTests
 
         Assert.Equal(expanded, form.Expanded);
         Assert.Same(Type(supplied), match.Target);
-        Assert.Same(Type(expanded ? "Int32[][]" : "Int32[]"), match.Alternative);
+        Assert.Equal(!expanded, form.TakesCollectionWhole(0));
     }
 
     [Theory]

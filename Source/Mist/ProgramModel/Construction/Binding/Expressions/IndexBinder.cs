@@ -256,7 +256,7 @@ internal static class IndexBinder
         var settled = index is TupleLiteralExpression or ArrayLiteralExpression or UnboundLambdaExpression or UnboundContextualExpression
             ? ArgumentBinder.Settle([index], choice.Form, choice.Substitution, ctx, context)[0]
             : index;
-        var target = choice.Form.Arguments is [var match] ? match.ConversionTarget : null;
+        var target = choice.Form.Arguments is [var match] ? match.Target : null;
         var converted = ImplicitConversions.At(settled, target, interner, (ctx.Scope, context));
 
         return new IndexExpression(node, receiver, converted, type, choice.Form)

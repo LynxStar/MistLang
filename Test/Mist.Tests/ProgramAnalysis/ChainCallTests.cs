@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,6 +17,19 @@ public sealed class ChainCallTests
     {
         Assert.Null(ChainCalls.Of(Chaining([], [])));
         Assert.Null(ChainCalls.Of(new Constructor("Widget", f.Box, [], new MemberModifiers()) { DeclaringType = f.Box }));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void TheChainCallKeepsTheSelectedArgumentForm()
+    {
+        var array = f.Model.Interner.GetOrCreateConstructedType(
+            f.Model.Type("Array<,>"), [f.Int32, f.Model.Interner.GetOrCreateUnknownValue(f.Int32)]);
+        var items = new Parameter("items", array) { IsFlattened = true };
+        var form = new CallForm(true, 1, 0, array, [new ArgumentMatch(0, items, items, f.Int32)]);
+        var chain = Chaining([items], [HandBuiltModel.Literal(f.Int32)], form);
+
+        Assert.Equal(form, ChainCalls.Of(chain)?.Form);
     }
 
     [Fact]
@@ -78,12 +92,13 @@ public sealed class ChainCallTests
         return new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen));
     }
 
-    private Constructor Chaining(Parameter[] parameters, Expression[] arguments)
+    private Constructor Chaining(Parameter[] parameters, Expression[] arguments, CallForm? form = null)
     {
         var chained = new Constructor("Widget", f.Box, [.. parameters], new MemberModifiers()) { DeclaringType = f.Box };
         var source = new Constructor("Widget", f.Box, [], new MemberModifiers())
         {
             DeclaringType = f.Box,
+            ChainForm = form,
             ChainKind = ConstructorChainKind.This,
             ChainedConstructor = chained,
             ChainParameterTypes = [.. parameters.Select(parameter => parameter.Type)],

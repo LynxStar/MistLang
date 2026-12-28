@@ -188,7 +188,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         if(descriptor is not null && target.At is { } at
             && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
-            context.Report(descriptor, at, target.About, Assignability.Reported(descriptor, target.From, target.To, interner));
+            context.Report(descriptor, at, target.About, Assignability.Reported(descriptor, target.From, target.ReportedParameterType ?? target.To, interner));
         }
 
         if(descriptor is null && !target.RequiresIdentity)

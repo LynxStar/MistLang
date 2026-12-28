@@ -90,8 +90,8 @@ public sealed class IndexerArgumentTests
         var owner = Class("Bag");
         var indexer = new Indexer(h.Int, [items], default) { DeclaringType = owner, Getter = new(), Setter = new() };
         var destination = whole ? array : element;
-        var match = new ArgumentMatch(0, items, items, destination, whole ? element : array, destination);
-        var form = new CallForm(!whole, arguments.Length, 0, array, [items], [.. Enumerable.Repeat(match, arguments.Length)]);
+        var match = new ArgumentMatch(0, items, items, destination);
+        var form = new CallForm(!whole, arguments.Length, 0, array, [.. Enumerable.Repeat(match, arguments.Length)]);
         return new IndexExpression(Node(), Literal(owner), arguments, h.Int, form) { Indexer = indexer, ParameterTypes = [array] };
     }
 }

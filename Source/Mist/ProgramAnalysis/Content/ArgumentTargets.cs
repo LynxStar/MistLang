@@ -68,20 +68,14 @@ internal static class ArgumentTargets
     {
         if(ParamsCollection.ElementOf(slot.Type) is { } element)
         {
+            if(form?.TakesCollectionWhole(index) is { } whole)
+            {
+                return whole ? slot.Type : element;
+            }
+
             if(slot.Count != 1 || arguments[index] is not { } alone)
             {
                 return element;
-            }
-
-            if(form is { } selected && selected.TakesCollectionWhole(index) is { } whole)
-            {
-                // A lone candidate can win unchecked. Keep the collection diagnostic if its element cannot take the argument.
-                if(selected.UncheckedElement && Assignability.Judge(alone, element, interner) is not null)
-                {
-                    return ParamsCollection.IsHandedWhole(alone) ? slot.Type : element;
-                }
-
-                return whole ? slot.Type : element;
             }
 
             return ParamsCollection.IsHandedWhole(alone) && Assignability.Judge(alone, element, interner) is not null

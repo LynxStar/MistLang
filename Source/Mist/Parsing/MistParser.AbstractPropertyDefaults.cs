@@ -6,6 +6,7 @@ using Mist.Generated;
 
 using Token = Storm.Runtime.Token;
 using TokenStream = Storm.Runtime.TokenStream;
+using WithPositions = Mist.Generated.MistParser.WithPositions;
 
 namespace Mist.Parsing;
 
@@ -80,13 +81,13 @@ public sealed partial class MistParser
         {
             if(!members.TryGetValue(tokens[start].Span.Start, out var member))
             {
-                member = Grammar.ReadAt(stream, start, Generated.MistParser.ParseMemberDeclaration).Root;
+                member = Grammar.ReadAt(stream, start, WithPositions.ParseMemberDeclaration).Root;
             }
 
             if(member is null)
             {
                 var end = SkipUnparsedMember(tokens, start);
-                var recovery = Grammar.ReadAt(stream, start, Generated.MistParser.ParseRecoveringAbstractPropertyDefault, end).Root;
+                var recovery = Grammar.ReadAt(stream, start, WithPositions.ParseRecoveringAbstractPropertyDefault, end).Root;
                 if(recovery is not null)
                 {
                     yield return recovery.Marker;

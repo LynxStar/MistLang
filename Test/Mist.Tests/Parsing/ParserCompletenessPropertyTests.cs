@@ -8,7 +8,7 @@ using Mist.Common.Diagnostics;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class ParserCompletenessPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();
@@ -107,12 +107,7 @@ public class ParserCompletenessPropertyTests
 
         var hasCorrectStage = incompleteDiag?.Stage == PipelineStage.Parsing;
 
-        // Determine the expected line by finding the first unconsumed token in the stream.
-        var lastPos = Generated.MistParser.LastPosition;
-        var defaultTokens = tokens.DefaultChannelTokens;
-        var expectedLine = lastPos < defaultTokens.Length
-            ? defaultTokens[lastPos].Start.Line
-            : -1;
+        var expectedLine = scenario.ValidPrefix.Count(c => c == '\n') + 1;
         var hasCorrectLine = incompleteDiag?.Position().Start.Line == expectedLine;
 
         var hasFilePath = incompleteDiag?.Location.Path == "test.mist";
@@ -128,7 +123,6 @@ public class ParserCompletenessPropertyTests
                 + $"actualLine={incompleteDiag?.Position().Start.Line}, "
                 + $"expectedLine={expectedLine}, "
                 + $"filePath={incompleteDiag?.Location.Path}\n"
-                + $"lastPos={lastPos}, tokenCount={defaultTokens.Length}\n"
                 + $"all diagnostics: [{string.Join("; ", diagnostics.Select(d => $"{d.Number.Value}@L{d.Position().Start.Line}"))}]\n"
                 + $"source:\n{scenario.CombinedSource}");
     }

@@ -4,16 +4,18 @@ namespace Mist.Parsing;
 
 internal static class Grammar
 {
+    public delegate (T? Root, int End, int Farthest) Rule<T>(TokenStream stream, DiagnosticBag diagnostics)
+        where T : SyntaxNode;
+
     public static (T? Root, int End, int Farthest) Read<T>(
-        TokenStream stream, Func<TokenStream, DiagnosticBag, T?> rule, DiagnosticBag? diagnostics = null)
+        TokenStream stream, Rule<T> rule, DiagnosticBag? diagnostics = null)
         where T : SyntaxNode
     {
-        var root = rule(stream, diagnostics ?? new DiagnosticBag());
-        return (root, Generated.MistParser.LastPosition, Generated.MistParser.FarthestPosition);
+        return rule(stream, diagnostics ?? new DiagnosticBag());
     }
 
     public static (T? Root, int End, int Farthest) ReadAt<T>(
-        TokenStream stream, int start, Func<TokenStream, DiagnosticBag, T?> rule, int? limit = null)
+        TokenStream stream, int start, Rule<T> rule, int? limit = null)
         where T : SyntaxNode
     {
         var tokens = stream.DefaultChannelTokens;

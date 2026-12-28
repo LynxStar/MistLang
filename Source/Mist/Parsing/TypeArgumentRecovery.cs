@@ -9,6 +9,7 @@ using Storm.Runtime;
 using DiagnosticBag = Mist.Common.Diagnostics.DiagnosticBag;
 using SourceSpan = Storm.Runtime.SourceSpan;
 using SourceText = Mist.Common.Source.SourceText;
+using WithPositions = Mist.Generated.MistParser.WithPositions;
 
 namespace Mist.Parsing;
 
@@ -212,7 +213,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
         while(start < angle)
         {
-            var (name, end, _) = Grammar.ReadAt(stream, start, Generated.MistParser.ParseQualifiedIdentifier, angle);
+            var (name, end, _) = Grammar.ReadAt(stream, start, WithPositions.ParseQualifiedIdentifier, angle);
             if(name is not null && end == angle)
             {
                 return start;
@@ -240,7 +241,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         var boundary = new Token((int)TokenKind.RIGHT_BRACE, angle.Span, angle.Start, angle.End, TokenChannel.Default, angle.Lexeme);
         var trial = new TokenStream(source, [.. input.AsSpan()[start..close], boundary]);
         var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
-        var (list, end, _) = Grammar.Read(trial, Generated.MistParser.ParseRecoveringTypeArgumentList, trialDiagnostics);
+        var (list, end, _) = Grammar.Read(trial, WithPositions.ParseRecoveringTypeArgumentList, trialDiagnostics);
         return trialDiagnostics.Entries.Count == 0 && end == close - start + 1 ? list : null;
     }
 
@@ -251,8 +252,8 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         var repairedTokens = ReplaceExpressions(tokens, construction ? typeStart - 1 : 0, start, expressions);
         var trial = new TokenStream(stream.Source, repairedTokens);
         SyntaxNode? root = construction
-            ? Grammar.Read(trial, Generated.MistParser.ParsePrimary).Root
-            : Grammar.Read(trial, Generated.MistParser.ParseCompilationUnit).Root;
+            ? Grammar.Read(trial, WithPositions.ParsePrimary).Root
+            : Grammar.Read(trial, WithPositions.ParseCompilationUnit).Root;
         var boundary = new TypeArgumentListBoundary(tokens[start].Span.Start, tokens[close].Span.End);
         if(root is not null && ContainsList(root, boundary))
         {
@@ -264,7 +265,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             return false;
         }
 
-        var field = Grammar.ReadAt(trial, typeStart, Generated.MistParser.ParseFieldDeclaration).Root;
+        var field = Grammar.ReadAt(trial, typeStart, WithPositions.ParseFieldDeclaration).Root;
         return (field?.Type is { } type && ContainsList(type, boundary))
             || CanReadAsParameterType(repairedTokens, start, boundary);
     }
@@ -347,7 +348,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
             if(kind == TokenKind.LEFT_BRACE)
             {
-                var body = Grammar.Read(new TokenStream(stream.Source, input[i..]), Generated.MistParser.ParseIndexerBody);
+                var body = Grammar.Read(new TokenStream(stream.Source, input[i..]), WithPositions.ParseIndexerBody);
                 return body.Root is null ? -1 : i + body.End;
             }
         }
@@ -358,7 +359,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     private bool ContainsParameterTypeInCompilationUnit(ImmutableArray<Token> input, TypeArgumentListBoundary boundary)
     {
         var trial = new TokenStream(stream.Source, input);
-        var root = Grammar.Read(trial, Generated.MistParser.ParseCompilationUnit).Root;
+        var root = Grammar.Read(trial, WithPositions.ParseCompilationUnit).Root;
         return root is not null && ContainsParameterType(root, boundary);
     }
 
@@ -385,7 +386,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     private ParameterListNode? ReadParameterList(ImmutableArray<Token> input, out int failure)
     {
         var trial = new TokenStream(stream.Source, input);
-        var (parameters, end, farthest) = Grammar.Read(trial, Generated.MistParser.ParseParameterList);
+        var (parameters, end, farthest) = Grammar.Read(trial, WithPositions.ParseParameterList);
         failure = Math.Min(farthest, input.Length - 1);
         return end == input.Length - 1 ? parameters : null;
     }

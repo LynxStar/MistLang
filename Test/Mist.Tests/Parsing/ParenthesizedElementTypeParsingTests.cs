@@ -3,7 +3,7 @@ using Storm.Runtime;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class ParenthesizedElementTypeParsingTests
 {
     [Theory]
@@ -18,10 +18,10 @@ public sealed class ParenthesizedElementTypeParsingTests
         var parts = source.Split(' ');
         var (tokens, diagnostics) = Tokens(source, parts);
 
-        var primary = MistParser.ParsePrimary(tokens, diagnostics);
+        var (primary, end, _) = MistParser.WithPositions.ParsePrimary(tokens, diagnostics);
 
         Assert.Equal(expected, primary?.GetType().Name);
-        Assert.Equal(parts.Length, MistParser.LastPosition);
+        Assert.Equal(parts.Length, end);
         Assert.Empty(diagnostics.Entries);
     }
 

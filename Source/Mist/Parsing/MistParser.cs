@@ -6,6 +6,7 @@ using Mist.Lexing.Contracts;
 using Mist.Parsing.Contracts;
 
 using TokenKind = Mist.Generated.TokenKind;
+using WithPositions = Mist.Generated.MistParser.WithPositions;
 
 namespace Mist.Parsing;
 
@@ -24,7 +25,7 @@ public sealed partial class MistParser : IParser
         (Storm.Runtime.SyntaxNode? Root, int End, int Farthest) parse = default;
         try
         {
-            parse = Grammar.Read(stormTokenStream, Generated.MistParser.ParseCompilationUnit, stormDiagnostics);
+            parse = Grammar.Read(stormTokenStream, WithPositions.ParseCompilationUnit, stormDiagnostics);
         }
         catch(NotImplementedException)
         {
@@ -154,7 +155,7 @@ public sealed partial class MistParser : IParser
                 trialLimit = FindStackallocTrialLimit(tokens, i + 1);
             }
 
-            var (type, end, _) = Grammar.ReadAt(stream, i + 1, Generated.MistParser.ParseElementTypeRef, trialLimit);
+            var (type, end, _) = Grammar.ReadAt(stream, i + 1, WithPositions.ParseElementTypeRef, trialLimit);
             if(type is null or Generated.ResultlessFuncElementTypeRefElementTypeRefNode
                 { ResultlessFunctionType: Generated.BareKeywordFunctionTypeResultlessFunctionTypeNode })
             {
@@ -251,8 +252,7 @@ public sealed partial class MistParser : IParser
                 continue;
             }
 
-            // Storm numbers tokens in import order. tokens.storm imports keywords first, then operators starting at WHITESPACE.
-            if(inName && kind is >= TokenKind.NAMESPACE and < TokenKind.WHITESPACE)
+            if(inName && Generated.MistLexer.IsDeclaredIn(kind, "tokens/keywords.storm"))
             {
                 result ??= tokens.ToBuilder();
                 result[i] = new Storm.Runtime.Token((int)TokenKind.IDENTIFIER, token.Span, token.Start, token.End, token.Channel, token.Lexeme);

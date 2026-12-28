@@ -263,8 +263,11 @@ internal sealed partial class HeldValues
             case ReplaceExpression replace:
                 return Of(scope, replace.Slot);
 
-            case SwitchExpression choice:
-                return Union(scope, choice.Arms.Select(arm => arm.Result));
+            case var _ when Operands.Alternatives(expression) is { } alternatives:
+                return Union(scope, alternatives);
+
+            case var _ when Operands.Conversion(expression) is { Operator: null } conversion:
+                return Union(scope, SlotCapture.Of(expression).Select(capture => capture.Initializer).Append(conversion.Operand));
 
             case InvocationExpression when ResultTransfers.Source(expression) is { } payload:
                 return Of(scope, payload);

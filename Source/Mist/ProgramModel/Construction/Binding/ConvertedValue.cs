@@ -9,17 +9,10 @@ internal readonly record struct ConvertedValue(IMistType Type, IMistType As, boo
 {
     public static IEnumerable<ConvertedValue> Yielded(IUnionRepresentation representation, Expression expression)
     {
-        IReadOnlyList<Expression> sources = expression switch
-        {
-            ImplicitConversionExpression { Operator: null } conversion => [conversion.Operand],
-            CastExpression { Operator: null } cast => [cast.Operand],
-            AsExpression converted => [converted.Operand],
-            SwitchExpression choice => [.. choice.Arms.Select(arm => arm.Result)],
-            CoalesceExpression coalesce => [coalesce.Left, coalesce.Right],
-            _ => [],
-        };
+        var sources = Operands.Conversion(expression) is { Operator: null } conversion
+            ? [conversion.Operand] : Operands.Alternatives(expression);
 
-        return sources.Count == 0
+        return sources is not { Count: > 0 }
             ? [new ConvertedValue(expression.Type, (expression as TupleLiteralExpression)?.UnionEntry?.Constituent ?? expression.Type, Written: expression as TupleLiteralExpression)]
             : sources.SelectMany(source => Yielded(representation, source).SelectMany(leaf => Carried(representation, leaf, source.Type, expression.Type)));
     }

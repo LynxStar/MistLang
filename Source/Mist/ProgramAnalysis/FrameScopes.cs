@@ -36,11 +36,8 @@ internal static class FrameScopes
             BinaryExpression or UnaryExpression when AppliedOperator.Of(expression) is { } applied && RefStructs.Is(applied.Site.Type)
                 => Narrowest([.. Lent(applied.Operands, applied.Method.ParametersList, locals)]),
             IndexExpression index when RefStructs.Is(index.Type) => Narrowest([Held(index.Receiver, locals), Held(index.Index, locals)]),
-            ImplicitConversionExpression conversion => Value(conversion.Operand, locals),
-            CastExpression cast => Value(cast.Operand, locals),
-            AsExpression converted => Value(converted.Operand, locals),
-            SwitchExpression switched => Narrowest([.. switched.Arms.Select(arm => Value(arm.Result, locals))]),
-            CoalesceExpression coalesce => Narrowest([Value(coalesce.Left, locals), Value(coalesce.Right, locals)]),
+            _ when Operands.Conversion(expression) is { } conversion => Value(conversion.Operand, locals),
+            _ when Operands.Alternatives(expression) is { } alternatives => Narrowest([.. alternatives.Select(value => Value(value, locals))]),
             _ when SourceWrite.Yielded(expression) is { } yielded => Value(yielded, locals),
             _ => null,
         };

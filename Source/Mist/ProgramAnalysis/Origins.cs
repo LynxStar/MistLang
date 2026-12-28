@@ -108,19 +108,14 @@ internal sealed partial class Origins
             InvocationExpression call when ResultTransfers.Payloads(call.Type).Count > 0
                 => IsUnchangeable(call.Type) || ResultTransfers.Discipline(call.Type) != SubstructuralDiscipline.None ? Origin.Own : Origin.External,
             _ when SourcePlace.Of(expression).ReturnsRef => OfReferent(expression),
-            ImplicitConversionExpression { Operator: null } conversion => Of(conversion.Operand),
-            ImplicitConversionExpression { Operator: { } called } conversion when OwnedProvenance.Yields(called) => OfOwnedConversion(called, conversion.Operand),
-            CastExpression { Operator: null } cast => Narrows(cast.Operand.Type, cast.Type) ? Origin.External : Of(cast.Operand),
-            CastExpression { Operator: { } called } cast when OwnedProvenance.Yields(called) => OfOwnedConversion(called, cast.Operand),
-            AsExpression converted => Narrows(converted.Operand.Type, converted.Type) ? Origin.External : Of(converted.Operand),
+            _ when Operands.Conversion(expression) is { } conversion => OfConversion(conversion),
+            _ when Operands.Alternatives(expression) is { } alternatives => alternatives.Select(Of).Aggregate(Origin.Own, Worst),
             SpreadExpression spread => Of(spread.Operand),
             SpreadSourceExpression source => Of(source.Operand),
             SpreadSourceReadExpression read => Of(read.Source),
             AssignmentExpression assignment => Of(assignment.Value),
             ReplaceExpression replace => OwnedTypes.IsOwnedValue(replace.Slot.Type, Graphs.Clones) ? Origin.Own : Of(replace.Slot),
             SwapExpression => Origin.Own,
-            CoalesceExpression coalesce => Worst(Of(coalesce.Left), Of(coalesce.Right)),
-            SwitchExpression chosen => chosen.Arms.Select(arm => Of(arm.Result)).Aggregate(Origin.Own, Worst),
             LocalReferenceExpression local => OfLocal(local.Local),
             ThisExpression => This,
             _ when SourcePlace.Of(expression) is { Field: { } field, Receiver: { } holder } => Through(Graphs,
@@ -129,7 +124,7 @@ internal sealed partial class Origins
             MemberAccessExpression { Member: EnumMemberResult } variant => IsUnchangeable(variant.Type) ? Origin.Own : Origin.External,
             BackingFieldReferenceExpression backing => Through(This, backing.Property),
             IndexExpression { Indexer: null } element => OwnedTypes.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
-            _ => OwnedTypes.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
+            _ => ByType(expression.Type),
         };
     }
 
@@ -155,8 +150,7 @@ internal sealed partial class Origins
             { Call: not null } or { Property: not null } or { Extension: not null } or { Index: not null } => Origin.Own,
             { Site: ImplicitConversionExpression { Operator: null } conversion } => OfStorage(conversion.Operand),
             { Site: AssignmentExpression assignment } => OfStorage(assignment.Value),
-            { Site: CoalesceExpression coalesce } => Worst(OfStorage(coalesce.Left), OfStorage(coalesce.Right)),
-            { Site: SwitchExpression chosen } => chosen.Arms.Select(arm => OfStorage(arm.Result)).Aggregate(Origin.Own, Worst),
+            _ when Operands.Alternatives(expression) is { } alternatives => alternatives.Select(OfStorage).Aggregate(Origin.Own, Worst),
             _ => Of(expression),
         };
     }
@@ -456,8 +450,24 @@ internal sealed partial class Origins
         return Operands.ReceiverOf(call) is { } receiver ? Of(receiver) : This;
     }
 
-    private Origin OfOwnedConversion(CastOperator called, Expression operand)
+    private static Origin ByType(IMistType type)
     {
+        return OwnedTypes.IsValue(type) && !IsView(type) ? Origin.Own : Origin.External;
+    }
+
+    private Origin OfConversion(OperandConversion conversion)
+    {
+        var (site, operand, called) = conversion;
+        if(called is null)
+        {
+            return conversion.CanNarrow && Narrows(operand.Type, site.Type) ? Origin.External : Of(operand);
+        }
+
+        if(!OwnedProvenance.Yields(called))
+        {
+            return ByType(site.Type);
+        }
+
         return called.ClonesThrough switch
         {
             null => Origin.Own,

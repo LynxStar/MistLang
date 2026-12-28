@@ -253,16 +253,14 @@ internal sealed class OriginSurvey
 
     private static IEnumerable<LocalVariable> Sources(Expression value)
     {
-        return Stripped(value) switch
+        return Operands.Selected(value).SelectMany(source => source switch
         {
             LocalReferenceExpression reference => [reference.Local],
             MethodGroupExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Origins.Shares(local.Type)),
             FunctionReferenceExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Origins.Shares(local.Type)),
-            SwitchExpression chosen => chosen.Arms.SelectMany(arm => Sources(arm.Result)),
-            CoalesceExpression coalesce => Sources(coalesce.Left).Concat(Sources(coalesce.Right)),
             AssignmentExpression assignment => Sources(assignment.Value),
             _ => [],
-        };
+        });
     }
 
     private bool Leaks(ExtensionPropertyAccessExpression access)
@@ -421,17 +419,6 @@ internal sealed class OriginSurvey
                 _ = escaped.Add(reference.Local);
             }
         }
-    }
-
-    private static Expression Stripped(Expression expression)
-    {
-        return expression switch
-        {
-            ImplicitConversionExpression { Operator: null } conversion => Stripped(conversion.Operand),
-            CastExpression { Operator: null } cast => Stripped(cast.Operand),
-            AsExpression converted => Stripped(converted.Operand),
-            _ => expression,
-        };
     }
 
     private void MarkStructAssigned(Expression? receiver)

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Handling;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -45,6 +46,24 @@ public sealed class HandlingEffectsTests
             Assert.Equal(conditional, before.Contains(new Held(field)));
             Assert.Empty(effects.Exit!.Moves.Replacements[field]);
         }
+    }
+
+    [Fact]
+    public void AConvertedResultKeepsBothTheOperandAndTheCapturedValue()
+    {
+        var method = f.Define(f.Host, "View", f.Box, true, [f.Box, f.Box], p =>
+        {
+            var view = new CastExpression(Node(), p[0], f.Box, [], f.Box)
+            {
+                Captures = [new SlotCapture("key", f.Box, f.Box, p[1], 0)],
+            };
+            return [Give(view)];
+        });
+
+        var sources = Signatures().Of(method, f.Host).Results;
+
+        Assert.Contains(new Held(method.ParametersList[0]), sources);
+        Assert.Contains(new Held(method.ParametersList[1]), sources);
     }
 
     [Fact]

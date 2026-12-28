@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using ValueOperands = Mist.ProgramModel.Model.Expressions.Operands;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -217,7 +218,7 @@ internal sealed partial class FactFlow
             }
 
             var locals = from call in calls
-                         let local = Owned(ProgramAnalysis.Operands.Unwrapped(call.Receiver))
+                         let local = Owned(ValueOperands.Unwrapped(call.Receiver))
                          where local is not null && !effects.KeepsReceiver(call.Member)
                          select local!;
             return [.. locals.Distinct()];

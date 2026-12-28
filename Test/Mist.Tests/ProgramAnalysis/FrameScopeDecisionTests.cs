@@ -72,6 +72,15 @@ public sealed class FrameScopeDecisionTests
     }
 
     [Fact]
+    public void AConversionCallCanCarryItsArgumentsFrame()
+    {
+        var op = HandBuiltModel.Conversion(f.Holder, f.Span, f.Holder);
+        var value = new ImplicitConversionExpression(HandBuiltModel.Node(), FrameFragments.Ref(stack), f.Holder, [new ConversionFunction(op, f.Span, f.Holder)]);
+
+        Assert.Equal(FrameScopes.StackMemory, FrameScopes.Value(value, locals));
+    }
+
+    [Fact]
     public void ARefStructBuiltOverALentLocalRefersToThatLocal()
     {
         var pin = new ProgramModel.Model.Types.StructType("Pin", "Probe", new ProgramModel.Model.Scopes.Scope(null), null, null)

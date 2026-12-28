@@ -1,3 +1,5 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -5,7 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.ProgramModel.Construction.Binding.Expressions;
+namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 
 /// <summary>
 /// What C# sees of a Mist type once it is emitted, where that differs from what Mist sees: an optional reference

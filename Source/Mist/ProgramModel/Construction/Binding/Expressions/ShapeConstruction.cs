@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -42,18 +43,6 @@ internal static class ShapeConstruction
     {
         return PriorFailure.Of(argument)
             || Assignability.Judge(argument, held, interner) is null
-            || (!IsOutOfRange(argument, held) && !MayBeAbsent(argument, interner) && TypeParameterConstruction.MayTake(argument, held, interner));
-    }
-
-    private static bool IsOutOfRange(Expression argument, IMistType held)
-    {
-        return IntegralConstant.IsIntegral(held) && IntegralConstant.Fold(argument) is { } constant && !IntegralConstant.Fits(constant, held);
-    }
-
-    private static bool MayBeAbsent(Expression argument, TypeInterner interner)
-    {
-        return OptionalUnion.InnerType(ConversionRelation.Unrefined(argument.Type)) is { } present
-            && EmittedType.IsValue(present)
-            && !EmittedType.IsDynamic(argument, interner);
+            || new EmittedArgument(argument, interner).ToPresentValue(held).CanPass;
     }
 }

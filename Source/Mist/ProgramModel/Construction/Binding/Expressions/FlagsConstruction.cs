@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -86,15 +87,9 @@ internal static class FlagsConstruction
 
     private static bool CouldCombine(IReadOnlyList<Expression> arguments, List<Constructor> overloads, BuilderContext context)
     {
-        return arguments.Any(argument => HoldsCombination(argument, context.ProgramModel.TypeInterner))
+        return arguments.Any(argument => new EmittedArgument(argument, context.ProgramModel.TypeInterner).Contains<FlagsLiteralExpression>())
             || overloads.Exists(overload => overload.ParametersList.Count == arguments.Count
                 && arguments.Zip(overload.ParametersList).Any(pair => IsLiteral(pair.First) && FlagsBinder.Target(pair.Second.Type, context) is not null));
-    }
-
-    private static bool HoldsCombination(Expression value, TypeInterner interner)
-    {
-        return value is FlagsLiteralExpression
-            || TypeParameterConstruction.Parts(value, value.Type, interner).Any(part => HoldsCombination(part.Value, interner));
     }
 
     private static bool IsLiteral(Expression argument)

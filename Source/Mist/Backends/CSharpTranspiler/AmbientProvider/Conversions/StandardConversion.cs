@@ -1,29 +1,32 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.ProgramModel.Construction.Binding.Expressions;
+namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 
 /// <summary>
 /// Whether C# itself converts one emitted type to another, which is how it ranks the targets of several declared
 /// conversions. <see cref="ConversionRelation"/> cannot answer for it: that relation declines the variance of arrays
-/// and delegates, and it takes a derived struct for its base, where the two are emitted as unrelated structs. A rule
-/// may refuse on a false answer, so what the interfaces of a CLR type leave unknown is answered true.
+/// and delegates, and it takes a derived struct for its base, where the two are emitted as unrelated structs.
+/// A rule may refuse only on impossibility, so <see cref="Exists"/> includes possible CLR interface conversions.
 /// </summary>
 internal static class StandardConversion
 {
     public static bool Exists(IMistType from, IMistType to, TypeInterner? interner)
     {
-        return Exists(from, to, interner, elementsMayCallOperators: true);
+        return Check(from, to, interner).CanPass;
     }
 
-    private static bool Exists(IMistType from, IMistType to, TypeInterner? interner, bool elementsMayCallOperators)
+    public static ConversionEvidence Check(IMistType from, IMistType to, TypeInterner? interner, bool elementsMayCallOperators = true)
     {
         if(EmittedType.IsSame(from, to, interner))
         {
-            return true;
+            return ConversionEvidence.Proven(ConversionReason.Identity);
         }
 
         from = EmittedType.Stored(from, interner);
@@ -31,24 +34,41 @@ internal static class StandardConversion
 
         if(EmittedType.NullableValue(to) is { } slot)
         {
-            return IsValue(from) && Exists(EmittedType.NullableValue(from) ?? from, slot, interner, elementsMayCallOperators);
+            return IsValue(from)
+                ? Check(EmittedType.NullableValue(from) ?? from, slot, interner, elementsMayCallOperators)
+                : ConversionEvidence.Impossible(ConversionReason.Nullable);
         }
 
         if(EmittedType.Elements(from) is { } fromElements && EmittedType.Elements(to) is { } toElements)
         {
-            return fromElements.Count == toElements.Count && fromElements.Zip(toElements).All(pair =>
-                Exists(pair.First, pair.Second, interner, elementsMayCallOperators)
-                || (elementsMayCallOperators && CallsAnOperator(pair.First, pair.Second, interner)));
+            return fromElements.Count == toElements.Count
+                ? ConversionEvidence.Weakest(fromElements.Zip(toElements, element))
+                : ConversionEvidence.Impossible(ConversionReason.Parts);
         }
 
         if(IsValue(to))
         {
-            return WidensNumerically(from.FullyQualifiedName, to.FullyQualifiedName);
+            return WidensNumerically(from.FullyQualifiedName, to.FullyQualifiedName)
+                ? ConversionEvidence.Proven(ConversionReason.Numeric)
+                : ConversionEvidence.Impossible(ConversionReason.Numeric);
         }
 
-        return EmittedType.IsRoot(to) || EmittedType.IsDynamic(to)
-            || (IsValue(from) && to.FullyQualifiedName == "System.ValueType")
-            || ReachesReference(from, to, interner);
+        if(EmittedType.IsRoot(to) || (IsValue(from) && to.FullyQualifiedName == "System.ValueType"))
+        {
+            return ConversionEvidence.Proven(IsValue(from) ? ConversionReason.Boxing : ConversionReason.Reference);
+        }
+
+        return EmittedType.IsDynamic(to)
+            ? ConversionEvidence.Possible(ConversionReason.Dynamic)
+            : Reference(from, to, interner);
+
+        ConversionEvidence element(IMistType source, IMistType target)
+        {
+            var standard = Check(source, target, interner, elementsMayCallOperators);
+            return !standard.CanPass && elementsMayCallOperators && CallsAnOperator(source, target, interner)
+                ? ConversionEvidence.Possible(ConversionReason.Operator)
+                : standard;
+        }
     }
 
     private static bool CallsAnOperator(IMistType from, IMistType to, TypeInterner? interner)
@@ -69,37 +89,41 @@ internal static class StandardConversion
 
         bool converts(IMistType source, IMistType target)
         {
-            return Exists(source, target, interner, elementsMayCallOperators: false);
+            return Check(source, target, interner, elementsMayCallOperators: false).CanPass;
         }
     }
 
-    private static bool ReachesReference(IMistType from, IMistType to, TypeInterner? interner)
+    private static ConversionEvidence Reference(IMistType from, IMistType to, TypeInterner? interner)
     {
         if(LiteralBinder.ArrayElementType(from) is { } element)
         {
-            return ElementSlot(to) is { } target
+            return ConversionEvidence.PossibleIf(ConversionReason.Variance, ElementSlot(to) is { } target
                 ? ConvertsReference(element, target, interner)
-                : EmittedType.Definition(to) is AbstractType || to.FullyQualifiedName == "System.Array";
+                : EmittedType.Definition(to) is AbstractType || to.FullyQualifiedName == "System.Array");
         }
 
         if(DelegateShape.Of(from) is { } source && DelegateShape.Of(to) is { } shape)
         {
             return IsSameDelegate(from, to)
-                && source.ParameterTypes.Count == shape.ParameterTypes.Count
-                && source.ParameterTypes.Zip(shape.ParameterTypes).All(pair => ConvertsReference(pair.Second, pair.First, interner))
-                && ConvertsReference(source.ReturnType, shape.ReturnType, interner);
+                ? EmittedConversion.DelegateVariance(source, shape, (given, taken) => ConvertsReference(given, taken, interner))
+                : ConversionEvidence.Impossible(ConversionReason.Variance);
         }
 
         if(TaskResult.Of(to) is { } result && OptionalUnion.IsVoid(result))
         {
-            return TaskResult.IsTask(from) && !IsValue(from) && !IsValue(to);
+            return ConversionEvidence.PossibleIf(ConversionReason.Reference, TaskResult.IsTask(from) && !IsValue(from) && !IsValue(to));
         }
 
         var wider = Wider(from);
+        if(wider.Exists(type => EmittedType.IsSame(type, to, interner))
+            || (from is IFunctionType && ConversionRelation.IsWithinAsItself(from, to)))
+        {
+            return ConversionEvidence.Proven(ConversionReason.Reference);
+        }
 
-        return wider.Exists(type => EmittedType.IsSame(type, to, interner))
-            || (from is IFunctionType && ConversionRelation.IsWithinAsItself(from, to))
-            || (EmittedType.IsForeign(to) && EmittedType.Definition(to) is AbstractType && MayImplement([from, .. wider], to, interner));
+        return EmittedType.IsForeign(to) && EmittedType.Definition(to) is AbstractType
+            ? ConversionEvidence.PossibleIf(ConversionReason.ForeignType, MayImplement([from, .. wider], to, interner))
+            : ConversionEvidence.Impossible(ConversionReason.Reference);
     }
 
     private static IMistType? ElementSlot(IMistType type)

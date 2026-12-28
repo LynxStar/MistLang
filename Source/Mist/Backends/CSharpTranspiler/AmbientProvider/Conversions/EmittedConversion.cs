@@ -1,4 +1,7 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -7,108 +10,171 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.ProgramModel.Construction.Binding.Expressions;
+namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 
-/// <summary>
-/// Whether C# may convert where Mist knows no conversion: a folded constant, two spellings of one emitted type, a
-/// variant or covariant reference conversion, a boxing, an interface a CLR type implements that its Mist
-/// declaration leaves out, or a declared implicit operator reached or left through one of those. A true answer
-/// proves nothing, so it may only stop Mist from deciding what C# has still to judge.
-/// </summary>
-internal static class UnprovenConversion
+internal static class EmittedConversion
 {
-    public static bool MayExist(Expression value, IMistType target, TypeInterner interner)
+    public static ConversionEvidence BetweenTargets(IMistType from, IMistType to, TypeInterner interner)
     {
-        return EmittedType.IsDynamic(value, interner) || MayExist(value.Type, target, interner) || MayFoldInto(value, target, interner)
-            || Operators(value.Type, target, interner).Any(function =>
-                ConstantConversion.Fits(value, function.Parameter) || MayFoldInto(value, function.Parameter, interner));
+        return ProvesTarget(from, to, interner)
+            ? ConversionEvidence.Proven(ConversionReason.Assignable)
+            : BeyondMist(from, to, interner, throughOperator: true);
     }
 
-    public static bool MayExist(IMistType from, IMistType to, TypeInterner interner)
+    public static bool SameTarget(IMistType left, IMistType right, TypeInterner interner)
     {
-        return MayExist(from, to, interner, throughOperator: true);
+        return EmittedType.IsSame(left, right, interner)
+            || (ProvesTarget(left, right, interner) && ProvesTarget(right, left, interner));
     }
 
-    private static bool MayExist(IMistType from, IMistType to, TypeInterner interner, bool throughOperator)
+    public static bool SameTargets(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, TypeInterner interner)
     {
-        from = ConversionRelation.Unrefined(ConversionClassifier.Normalized(from, interner));
-        to = ConversionRelation.Unrefined(ConversionClassifier.Normalized(to, interner));
+        return left.Count == right.Count && left.Zip(right).All(pair => SameTarget(pair.First, pair.Second, interner));
+    }
 
-        if(EmittedType.IsSame(from, to, interner) || EmittedType.IsDynamic(from) || EmittedType.IsDynamic(to)
-            || (to.FullyQualifiedName == "System.ValueType" && EmittedType.IsValue(from)))
+    private static bool ProvesTarget(IMistType from, IMistType to, TypeInterner interner)
+    {
+        from = Plain(from, interner);
+        to = Plain(to, interner);
+
+        return ConversionClassifier.IsImplicit(from, to, interner)
+            || (LiteralBinder.ArrayElementType(from) is { } fromElement && LiteralBinder.ArrayElementType(to) is { } toElement
+                && ProvesTarget(fromElement, toElement, interner))
+            || (EmittedType.Elements(from) is { } fromElements && EmittedType.Elements(to) is { } toElements
+                && fromElements.Count == toElements.Count
+                && fromElements.Zip(toElements).All(pair => ProvesTarget(pair.First, pair.Second, interner)));
+    }
+
+    public static ConversionEvidence BeyondMist(Expression value, IMistType target, TypeInterner interner)
+    {
+        if(EmittedType.IsDynamic(value, interner))
         {
-            return true;
+            return ConversionEvidence.Possible(ConversionReason.Dynamic);
+        }
+
+        var conversion = BeyondMist(value.Type, target, interner, throughOperator: true);
+        if(conversion.CanPass)
+        {
+            return conversion;
+        }
+
+        if(MayFoldInto(value, target, interner))
+        {
+            return ConversionEvidence.Possible(ConversionReason.Constant);
+        }
+
+        return Operators(value.Type, target, interner).Any(function =>
+            ConstantConversion.Fits(value, function.Parameter) || MayFoldInto(value, function.Parameter, interner))
+                ? ConversionEvidence.Possible(ConversionReason.Operator)
+                : conversion;
+    }
+
+    private static IMistType Plain(IMistType type, TypeInterner interner)
+    {
+        return ConversionRelation.Unrefined(ConversionClassifier.Normalized(type, interner));
+    }
+
+    private static ConversionEvidence BeyondMist(IMistType from, IMistType to, TypeInterner interner, bool throughOperator)
+    {
+        from = Plain(from, interner);
+        to = Plain(to, interner);
+
+        if(EmittedType.IsSame(from, to, interner))
+        {
+            return ConversionEvidence.Possible(ConversionReason.Identity);
+        }
+
+        if(EmittedType.IsDynamic(from) || EmittedType.IsDynamic(to))
+        {
+            return ConversionEvidence.Possible(ConversionReason.Dynamic);
+        }
+
+        if(to.FullyQualifiedName == "System.ValueType" && EmittedType.IsValue(from))
+        {
+            return ConversionEvidence.Possible(ConversionReason.Boxing);
         }
 
         if(throughOperator && (Operators(from, to, interner).Any(function => Converts(from, function.Parameter, interner))
             || (EnumClosings.Underlying(from) is { } underlying && !EmittedType.IsForeign(from) && Converts(underlying, to, interner))))
         {
-            return true;
+            return ConversionEvidence.Possible(ConversionReason.Operator);
         }
 
         if(from is TypeParameter parameter && Bounds(parameter).Any(bound => Converts(bound, to, interner, throughOperator)))
         {
-            return true;
+            return ConversionEvidence.Possible(ConversionReason.TypeConstraint);
         }
 
         if(from is ConstructedType && EmittedType.NullableValue(from) is { } value)
         {
-            return Converts(value, to, interner, throughOperator);
+            return ConversionEvidence.PossibleIf(ConversionReason.Nullable, Converts(value, to, interner, throughOperator));
         }
 
         if(to is ConstructedType && EmittedType.NullableValue(to) is { } slot)
         {
-            return Converts(from, slot, interner, throughOperator);
+            return ConversionEvidence.PossibleIf(ConversionReason.Nullable, Converts(from, slot, interner, throughOperator));
         }
 
         if(from is UnionType source)
         {
-            return source.Constituents.All(part => OptionalUnion.IsVoid(part) || Converts(part, to, interner, throughOperator));
+            return ConversionEvidence.PossibleIf(ConversionReason.Union, source.Constituents.All(part => OptionalUnion.IsVoid(part) || Converts(part, to, interner, throughOperator)));
         }
 
         if(to is UnionType union)
         {
-            return union.Constituents.Any(part => !OptionalUnion.IsVoid(part) && MayExist(from, part, interner, throughOperator));
+            return ConversionEvidence.PossibleIf(ConversionReason.Union, union.Constituents.Any(part => !OptionalUnion.IsVoid(part) && BeyondMist(from, part, interner, throughOperator).CanPass));
         }
 
         if(EmittedType.Elements(from) is { } fromElements && EmittedType.Elements(to) is { } toElements)
         {
-            return fromElements.Count == toElements.Count
-                && fromElements.Zip(toElements).All(pair => Converts(pair.First, pair.Second, interner, throughOperator));
+            return ConversionEvidence.PossibleIf(ConversionReason.Parts, fromElements.Count == toElements.Count
+                && fromElements.Zip(toElements).All(pair => Converts(pair.First, pair.Second, interner, throughOperator)));
         }
 
         if(DelegateShape.Of(from) is { } fromShape && DelegateShape.Of(to) is { } toShape)
         {
-            return fromShape.ParameterTypes.Count == toShape.ParameterTypes.Count
-                && fromShape.ParameterTypes.Zip(toShape.ParameterTypes).All(pair => ConvertsReference(pair.Second, pair.First, interner))
-                && ConvertsReference(fromShape.ReturnType, toShape.ReturnType, interner);
+            return DelegateVariance(fromShape, toShape, (source, target) => ConvertsReference(source, target, interner));
         }
 
         if(LiteralBinder.ArrayElementType(to) is { } toElement)
         {
-            return LiteralBinder.ArrayElementType(from) is { } fromElement && ConvertsReference(fromElement, toElement, interner);
+            return ConversionEvidence.PossibleIf(ConversionReason.Variance, LiteralBinder.ArrayElementType(from) is { } fromElement && ConvertsReference(fromElement, toElement, interner));
         }
 
         if(EmittedType.IsPrimitive(to))
         {
-            return from.FullyQualifiedName is "System.IntPtr" or "System.UIntPtr";
+            return ConversionEvidence.PossibleIf(ConversionReason.Numeric, from.FullyQualifiedName is "System.IntPtr" or "System.UIntPtr");
         }
 
         if(to.FullyQualifiedName == WellKnownTypes.Regex.FullyQualifiedName || from.FullyQualifiedName == "System.Object" || (RefStructs.Is(from) && !RefStructs.Is(to)))
         {
-            return false;
+            return ConversionEvidence.Impossible();
         }
 
         if(EmittedType.IsForeign(to) && EmittedType.IsForeign(from) && from is not TypeParameter)
         {
-            return MayReachBetweenForeign(from, to, interner);
+            return ConversionEvidence.PossibleIf(ConversionReason.ForeignType, MayReachBetweenForeign(from, to, interner));
         }
 
-        return (EmittedType.IsForeign(to) && (from is IFunctionType || ((from is ITupleType || EnumClosings.Declared(from) is not null) && EmittedType.Definition(to) is AbstractType)))
-            || ConversionRelation.Bases(from).Any(wider => MayExist(wider, to, interner, throughOperator: false));
+        if(EmittedType.IsForeign(to) && (from is IFunctionType
+            || ((from is ITupleType || EnumClosings.Declared(from) is not null) && EmittedType.Definition(to) is AbstractType)))
+        {
+            return ConversionEvidence.Possible(ConversionReason.ForeignType);
+        }
+
+        return ConversionEvidence.PossibleIf(ConversionReason.Reference,
+            ConversionRelation.Bases(from).Any(wider => BeyondMist(wider, to, interner, throughOperator: false).CanPass));
     }
 
-    internal static HashSet<IMistType> Bounds(TypeParameter parameter)
+    internal static ConversionEvidence DelegateVariance(IFunctionType source, IFunctionType target, Func<IMistType, IMistType, bool> converts)
+    {
+        return ConversionEvidence.PossibleIf(ConversionReason.Variance,
+            source.ParameterTypes.Count == target.ParameterTypes.Count
+            && source.ParameterTypes.Zip(target.ParameterTypes).All(pair => converts(pair.Second, pair.First))
+            && converts(source.ReturnType, target.ReturnType));
+    }
+
+    private static HashSet<IMistType> Bounds(TypeParameter parameter)
     {
         var bounds = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         var pending = new Queue<TypeParameter>([parameter]);
@@ -149,16 +215,16 @@ internal static class UnprovenConversion
     {
         var known = throughOperator ? ConversionClassifier.Classify(from, to, interner) : ConversionClassifier.ClassifyBuiltInCast(from, to, interner);
 
-        return known is ConversionKind.Identity or ConversionKind.Implicit || MayExist(from, to, interner, throughOperator);
+        return known is ConversionKind.Identity or ConversionKind.Implicit || BeyondMist(from, to, interner, throughOperator).CanPass;
     }
 
     private static IEnumerable<ConversionFunction> Operators(IMistType from, IMistType to, TypeInterner interner)
     {
-        to = ConversionRelation.Unrefined(ConversionClassifier.Normalized(to, interner));
+        to = Plain(to, interner);
 
         return to is UnionType union
             ? union.Constituents.SelectMany(part => Operators(from, part, interner))
-            : ConversionRelation.DeclaredOn(ConversionRelation.Unrefined(ConversionClassifier.Normalized(from, interner)))
+            : ConversionRelation.DeclaredOn(Plain(from, interner))
                 .Concat(ConversionRelation.DeclaredOn(to))
                 .Where(function => function.Operator.IsImplicit && Converts(function.Result, to, interner));
     }
@@ -176,7 +242,7 @@ internal static class UnprovenConversion
     /// </summary>
     private static bool MayFoldInto(Expression value, IMistType target, TypeInterner interner)
     {
-        target = ConversionRelation.Unrefined(ConversionClassifier.Normalized(target, interner));
+        target = Plain(target, interner);
 
         if(target is UnionType union)
         {

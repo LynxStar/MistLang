@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -33,6 +34,8 @@ internal static class RuntimeConstructorJudgment
         var constructed = type as ConstructedType;
         var (_, choice) = ExpressionBinder.ChooseConstructor(runtime, arguments, argumentIsRef, constructed, written, ctx, context, judgesLone: true);
 
+        var interner = context.ProgramModel.TypeInterner;
+        var emitted = EmittedArgument.Describe(arguments, interner);
         if((!choice.NoArityMatch && choice.Unresolvable.Count == 0) || choice.Unresolvable.Any(mayTake))
         {
             return null;
@@ -49,7 +52,8 @@ internal static class RuntimeConstructorJudgment
             var closing = TypeSubstitution.ForReceiver(constructed);
             var parameters = candidate.ParametersList;
             var rest = Enumerable.Range(0, Math.Min(parameters.Count, arguments.Count))
-                .Where(i => argumentIsRef[i] || !IsTakenByCSharp(arguments[i], closing.Apply(parameters[i].Type, context.ProgramModel.TypeInterner), ctx, context))
+                .Where(i => argumentIsRef[i] || !emitted[i].StandardTo(
+                    closing.Apply(parameters[i].Type, interner), target => accepts(arguments[i], target)).CanPass)
                 .ToList();
 
             if(rest.Count == 0 || rest.Count == arguments.Count)
@@ -66,51 +70,13 @@ internal static class RuntimeConstructorJudgment
                 [remaining], rest.ConvertAll(i => arguments[i]), rest.ConvertAll(i => argumentIsRef[i]), constructed, written: null, ctx, context,
                 judgesLone: true).Choice.Selected is not null;
         }
-    }
 
-    private static bool IsTakenByCSharp(Expression argument, IMistType slot, BindingContext ctx, BuilderContext context)
-    {
-        var interner = context.ProgramModel.TypeInterner;
-
-        if(slot is IFunctionType function && argument is LambdaExpression or MethodGroupExpression)
+        bool accepts(Expression argument, IFunctionType target)
         {
-            var target = interner.GetOrCreateFunctionType(
-                [.. function.ParameterTypes.Select(taken => EmittedType.IsRoot(taken) ? UnknownType.Instance : taken)], function.ReturnType);
-
             return argument is MethodGroupExpression group
                 ? MethodGroupConversion.Accepts(group, target, interner, context.Resolver.ConstructTask)
-                : argument is LambdaExpression { Node: LambdaExpressionNode written } lambda
-                    && new LambdaTrials(ctx, context).Fits(new UnboundLambdaExpression(written), target)
-                    && (!OptionalUnion.IsVoid(function.ReturnType) || IsStatement(lambda));
+                : argument is LambdaExpression { Node: LambdaExpressionNode written }
+                    && new LambdaTrials(ctx, context).Fits(new UnboundLambdaExpression(written), target);
         }
-
-        return SpannedElement(argument.Type) is { } element
-                && slot is ConstructedType { Definition: var spanning, TypeArguments: [var spanned, ..] } && RunTimeClosings.IsSpan(spanning)
-            ? element == spanned.FullyQualifiedName
-            : StandardConversion.Exists(argument.Type, slot, interner);
-    }
-
-    private static bool IsStatement(LambdaExpression lambda)
-    {
-        var result = ((IFunctionType)lambda.Type).ReturnType;
-
-        return OptionalUnion.IsVoid(lambda.IsAsync ? TaskResult.Of(result) ?? result : result)
-            || lambda.Result is InvocationExpression or NewExpression or AssignmentExpression or CompoundAssignmentExpression;
-    }
-
-    private static string? SpannedElement(IMistType written)
-    {
-        var type = EmittedType.Stored(written, interner: null);
-
-        if(type.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName)
-        {
-            return WellKnownTypes.Char.FullyQualifiedName;
-        }
-
-        var element = type is ConstructedType { Definition: var definition, TypeArguments: [var spanned, ..] } && RunTimeClosings.IsSpan(definition)
-            ? spanned
-            : Indexability.ArrayElement(type);
-
-        return element?.FullyQualifiedName;
     }
 }

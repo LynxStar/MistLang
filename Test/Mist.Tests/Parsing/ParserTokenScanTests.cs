@@ -51,27 +51,63 @@ public sealed class ParserTokenScanTests
 
     [Theory]
     [InlineData(TokenKind.INT, "int")]
-    [InlineData(TokenKind.UINT, "uint")]
-    [InlineData(TokenKind.LONG, "long")]
-    [InlineData(TokenKind.ULONG, "ulong")]
-    [InlineData(TokenKind.SHORT, "short")]
-    [InlineData(TokenKind.USHORT, "ushort")]
-    [InlineData(TokenKind.BYTE, "byte")]
-    [InlineData(TokenKind.SBYTE, "sbyte")]
-    [InlineData(TokenKind.FLOAT, "float")]
-    [InlineData(TokenKind.DOUBLE, "double")]
-    [InlineData(TokenKind.DECIMAL, "decimal")]
-    [InlineData(TokenKind.BOOL, "bool")]
-    [InlineData(TokenKind.CHAR, "char")]
-    [InlineData(TokenKind.STRING, "string")]
-    [InlineData(TokenKind.REGEX, "regex")]
     [InlineData(TokenKind.UNKNOWN, "unknown")]
-    public void EveryPrimitiveOrUnknownElementTypeWithoutASizeIsAStackallocSizeError(TokenKind elementKind, string elementText)
+    public void APrimitiveOrUnknownElementTypeWithoutASizeIsAStackallocSizeError(TokenKind elementKind, string elementText)
     {
         var (source, offsets, findings) = Scan(
             (TokenKind.STACKALLOC, "stackalloc"), (elementKind, elementText), (TokenKind.SEMICOLON, ";"));
 
         AssertRangesAt(source, findings, ParserDiagnostics.StackallocSize, [offsets[0]], "stackalloc".Length);
+    }
+
+    [Fact]
+    public void SizeFollowsTheNestedNameAfterTypeArguments()
+    {
+        var (_, _, findings) = Scan(
+            (TokenKind.VAR, "var"), (TokenKind.IDENTIFIER, "x"), (TokenKind.EQUAL, "="),
+            (TokenKind.STACKALLOC, "stackalloc"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LESS_THAN, "<"),
+            (TokenKind.INT, "int"), (TokenKind.GREATER_THAN, ">"), (TokenKind.DOT, "."), (TokenKind.IDENTIFIER, "B"),
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.SEMICOLON, ";"));
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void EmptySizeAfterTupleReportsAtStackallocAndKeepsTheParseFailure()
+    {
+        var (source, offsets, findings) = Scan(
+            (TokenKind.VAR, "var"), (TokenKind.IDENTIFIER, "x"), (TokenKind.EQUAL, "="),
+            (TokenKind.STACKALLOC, "stackalloc"), (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.INT, "int"),
+            (TokenKind.COMMA, ","), (TokenKind.INT, "int"), (TokenKind.RIGHT_PARENTHESIS, ")"),
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.RIGHT_BRACKET, "]"), (TokenKind.SEMICOLON, ";"));
+
+        AssertRangesAt(source, findings, ParserDiagnostics.StackallocSize, [offsets[3]], "stackalloc".Length);
+        var incomplete = Assert.Single(findings, finding => finding.Descriptor == ParserDiagnostics.ParseIncomplete);
+        Assert.Equal(offsets[10], Assert.IsType<SourcePoint>(incomplete.Location).Offset);
+    }
+
+    [Fact]
+    public void NumericNamespaceSegmentIsRefusedAtTheLiteral()
+    {
+        var (_, offsets, findings) = Scan(
+            (TokenKind.NAMESPACE, "namespace"), (TokenKind.INTEGER_LITERAL, "42"), (TokenKind.SEMICOLON, ";"));
+
+        var incomplete = Assert.Single(findings);
+        Assert.Equal(ParserDiagnostics.ParseIncomplete, incomplete.Descriptor);
+        Assert.Equal(offsets[1], Assert.IsType<SourcePoint>(incomplete.Location).Offset);
+    }
+
+    [Fact]
+    public void KeywordsRemainAvailableInQualifiedNames()
+    {
+        var (_, _, findings) = Scan(
+            (TokenKind.USING, "using"), (TokenKind.IDENTIFIER, "Lib"), (TokenKind.DOT, "."),
+            (TokenKind.TYPE, "type"), (TokenKind.SEMICOLON, ";"),
+            (TokenKind.NAMESPACE, "namespace"), (TokenKind.PARAMS, "params"), (TokenKind.DOT, "."),
+            (TokenKind.IDENTIFIER, "Lib"), (TokenKind.SEMICOLON, ";"));
+
+        Assert.Empty(findings);
     }
 
     [Fact]

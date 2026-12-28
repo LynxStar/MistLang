@@ -1,0 +1,1 @@
+var x = stackalloc A<int>.B[1];

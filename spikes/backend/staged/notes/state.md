@@ -207,3 +207,58 @@ No comparison sorted the generated text. The current `Representation`
 builds an ordered slot lookup by declaration position, preserving reach
 order for ties. Both forwarder paths use it. See [wave three](wave-3.md)
 for the five consecutive comparisons of each sample.
+
+## Closing paths and field assignments (MIST-4641)
+
+Entry and declaration roots start with an empty path. Each dequeued body
+supplies its path to both type and call discovery. Discovery extends the path
+for the current closing and passes it through member, type and view discovery
+to the next queue item. The census callback takes its discovery input as an
+argument.
+
+I checked field stores in `Mist.Core.dll` against the staged source, including
+nested types, primary constructor captures and mutable auto-properties. This
+table lists assignments outside a field's declaration and constructor.
+The earlier inventory covers changes to collection contents. Init-only
+properties are assigned when their objects are created or copied.
+
+| Field | Writers | Purpose |
+| --- | --- | --- |
+| `BodyLowering.temporaries` | `Temporary` in `Steps/BodyLowering.cs`, `Acquire` in `Steps/BodyLowering.Places.cs`, and `Flag` in `Steps/BodyLowering.Releases.cs` | Issues names from one sequence per lowered body. |
+| Backing field of `WaitSafety.Scope.After` | `Scope.set_After`, called by `Visit` in `Safety/WaitSafety.cs` | Keeps the current statement's suffix within one block scope. `StepWalk.Visit` supplies the statement index to the visit callback. The callback that enters a child block reads the suffix from that same scope. Passing the index directly would change the shared traversal callback contract. |
+
+The comparison uses base `4ef65a7ea` and SDK 10.0.113. All 1,343 staged C#
+files for `AllFeaturesV2` match by path and raw bytes. Both runs exited 0 with
+empty stderr and wrote the 112,314-byte stdout baseline. The 248 standard C#
+files and the 10,782-line staged census TSV also match across revisions.
+
+Staged `GrowingUse` exited 1 both times with empty stdout and the same stderr.
+
+```text
+error MIST0736: The staged pipeline cannot emit unbounded specialization of 'Grow'.
+```
+
+The standard build of `GrowingUse` exited 0 on both revisions. With the
+optional census enabled, both revisions exited 134 with the same stack
+overflow in the wait analysis.
+
+The sweep covered all 403 checked-in manifests: 125 samples, 201 staged
+programs, 39 facts probes, and 38 older probes. It used the same source,
+working, and output paths on each revision. Libraries and `GrowingUse`
+used `build`, and the other executables used `run`. Exit status, stdout, and
+stderr matched exactly in all 806 comparisons across the two pipelines.
+
+| Pipeline | Exit 0 | Exit 1 | Exit 7 | Exit 134 |
+| --- | ---: | ---: | ---: | ---: |
+| Staged | 369 | 32 | 1 | 1 |
+| Standard | 364 | 36 | 1 | 2 |
+
+Both pipelines also passed all five `samples/Testing` tests on both
+revisions. Only the restore and test durations varied in that command's
+stdout.
+
+`dotnet build Mist.slnx` reported zero warnings and zero errors.
+`dotnet format Mist.slnx --verify-no-changes` exited 0. The full solution test
+run passed all 39,941 tests, including all seven unchanged Tier 2
+`ClosingPathTests` cases. The ledger is
+`TestResults/ledger/20261227-195518-2-q6nIQ8`.

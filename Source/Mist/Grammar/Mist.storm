@@ -299,7 +299,7 @@ rule PropertyDeclaration
       LEFT_BRACE accessors:AccessorDeclaration+ RIGHT_BRACE
       initializer:(EQUAL Expression SEMICOLON)?                    as BlockProperty : HasModifiers
     | attributes:AttributeList* modifiers:Modifier* type:TypeReference closing:ClosingQualifier? name:IDENTIFIER
-      SUCH_THAT body:Expression SEMICOLON                          as ExpressionBodiedProperty : HasModifiers
+      bodyMarker:SUCH_THAT body:Expression SEMICOLON               as ExpressionBodiedProperty : HasModifiers
     ;
 
 rule AccessorDeclaration
@@ -330,6 +330,20 @@ rule IndexerDeclaration : HasModifiers = attributes:AttributeList* modifiers:Mod
 rule IndexerBody
     = LEFT_BRACE accessors:AccessorDeclaration+ RIGHT_BRACE       as BlockIndexerBody
     ;
+
+rule RecoveringAbstractPropertyDefault
+    = AttributeList* Modifier* RecoveringPropertyType ClosingQualifier? IDENTIFIER marker:SUCH_THAT
+    | AttributeList* Modifier* RecoveringPropertyType ClosingQualifier? IDENTIFIER marker:LEFT_BRACE RecoveringAccessorSlot* RecoveringAccessorBody
+    | AttributeList* Modifier* RecoveringPropertyType THIS LEFT_BRACKET ParameterList RIGHT_BRACKET WhereClause*
+      marker:LEFT_BRACE RecoveringAccessorSlot* RecoveringAccessorBody
+    ;
+
+// Keep the member boundary when TypeReference leaves a postfix suffix for ordinary syntax diagnosis.
+rule RecoveringPropertyType = TypeReference QUESTION? (ArrayRankSuffix QUESTION?)*;
+
+rule RecoveringAccessorHeader = AccessorPromise? Modifier? (GET | SET | INIT);
+rule RecoveringAccessorSlot = RecoveringAccessorHeader SEMICOLON;
+rule RecoveringAccessorBody = RecoveringAccessorHeader (LEFT_BRACE | SUCH_THAT);
 
 trait HasAttributes = attributes:AttributeList*;
 trait HasModifiers = modifiers:Modifier*;

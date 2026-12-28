@@ -1,0 +1,1 @@
+abstract A { int P => x => 1; }

@@ -83,48 +83,41 @@ public sealed partial class MistParser
                 member = Grammar.ReadAt(stream, start, Generated.MistParser.ParseMemberDeclaration).Root;
             }
 
-            var declaration = member?.Children().FirstOrDefault();
-            var (accessors, open, close) = declaration switch
+            if(member is null)
             {
-                BlockPropertyPropertyDeclarationNode property => (property.Accessors, property.LEFT_BRACE, property.RIGHT_BRACE),
-                IndexerDeclarationNode { Body: BlockIndexerBodyIndexerBodyNode body } => (body.Accessors, body.LEFT_BRACE, body.RIGHT_BRACE),
-                _ => default,
-            };
-            if(!accessors.IsDefault)
-            {
-                if(accessors.Any(HasBody))
+                var end = SkipUnparsedMember(tokens, start);
+                var recovery = Grammar.ReadAt(stream, start, Generated.MistParser.ParseRecoveringAbstractPropertyDefault, end).Root;
+                if(recovery is not null)
                 {
-                    yield return open;
+                    yield return recovery.Marker;
                 }
 
-                start = tokens.IndexOf(close, start) + 1;
+                start = end;
                 continue;
             }
 
-            switch(declaration)
+            switch(member)
             {
-                case ExpressionBodiedPropertyPropertyDeclarationNode property:
-                    yield return property.SUCH_THAT;
-                    start = tokens.IndexOf(property.SUCH_THAT, start) + 1;
+                case PropertyMemberMemberDeclarationNode { Property: ExpressionBodiedPropertyPropertyDeclarationNode property }:
+                    yield return property.BodyMarker;
                     break;
 
-                case IHasBodyNode or TypeBodyDeclarationNode or EnumDeclarationNode:
-                    do
-                    {
-                        start++;
-                    }
-                    while(start < tokens.Length && tokens[start].Span.Start < member!.Span.End);
+                case PropertyMemberMemberDeclarationNode { Property: BlockPropertyPropertyDeclarationNode property }
+                    when property.Accessors.Any(HasBody):
+                    yield return property.LEFT_BRACE;
+                    break;
 
-                    continue;
+                case IndexerMemberMemberDeclarationNode { Indexer.Body: BlockIndexerBodyIndexerBodyNode body }
+                    when body.Accessors.Any(HasBody):
+                    yield return body.LEFT_BRACE;
+                    break;
             }
 
-            var recovery = RecoverMember(stream, start);
-            foreach(var marker in recovery.Markers)
+            do
             {
-                yield return marker;
+                start++;
             }
-
-            start = recovery.End;
+            while(start < tokens.Length && tokens[start].Span.Start < member.Span.End);
         }
     }
 
@@ -133,119 +126,34 @@ public sealed partial class MistParser
         return accessor.Children().Any(child => child is BlockNode or ExpressionNode);
     }
 
-    // When a declaration backtracks, keep its markers and resume at the next direct member, even beyond the unit's failure.
-    private static (int End, List<Token> Markers) RecoverMember(TokenStream stream, int start)
+    private static int SkipUnparsedMember(ImmutableArray<Token> tokens, int start)
     {
-        var tokens = stream.DefaultChannelTokens;
-        var markers = new List<Token>();
-        var skipBody = false;
-        var bodyOpen = start;
         var depth = 0;
         for(var i = start; i < tokens.Length; i++)
         {
-            var kind = (TokenKind)tokens[i].Kind;
-            if(kind == TokenKind.RIGHT_BRACE)
-            {
-                if(depth == 0)
-                {
-                    return (i, markers);
-                }
-
-                if(--depth == 0)
-                {
-                    return (i + 1, markers);
-                }
-
-                continue;
-            }
-
-            if(depth == 1 && !skipBody && kind is TokenKind.LEFT_BRACE or TokenKind.SUCH_THAT)
-            {
-                markers.Add(tokens[bodyOpen]);
-                skipBody = true;
-            }
-
-            if(kind == TokenKind.LEFT_BRACE)
-            {
-                if(depth++ == 0)
-                {
-                    bodyOpen = i;
-                }
-
-                continue;
-            }
-
-            if(depth != 0)
-            {
-                continue;
-            }
-
-            if(kind == TokenKind.SEMICOLON)
-            {
-                return (i + 1, markers);
-            }
-
-            if(kind == TokenKind.LEFT_BRACKET && (i == start || tokens[i - 1].Kind == (int)TokenKind.RIGHT_BRACKET))
-            {
-                var attribute = Grammar.ReadAt(stream, i, Generated.MistParser.ParseAttributeList);
-                if(attribute.Root is not null)
-                {
-                    i = attribute.End - 1;
-                    continue;
-                }
-            }
-
-            if(kind == TokenKind.LEFT_PARENTHESIS && (TokenKind)tokens[i - 1].Kind is not (TokenKind.IDENTIFIER or TokenKind.GREATER_THAN))
-            {
-                var type = Grammar.ReadAt(stream, i, Generated.MistParser.ParseTypeReference);
-                if(type.Root is not null)
-                {
-                    i = type.End - 1;
-                    continue;
-                }
-
-                var close = FindClosingParenthesis(tokens, i);
-                if(close >= 0)
-                {
-                    i = close;
-                    continue;
-                }
-            }
-
-            if(kind is TokenKind.LEFT_PARENTHESIS or TokenKind.OPERATOR or TokenKind.ENUM
-                || Grammar.ReadAt(stream, i, Generated.MistParser.ParseTypeKeyword, i + 1).Root is not null)
-            {
-                skipBody = true;
-            }
-            else if(kind == TokenKind.SUCH_THAT && !skipBody)
-            {
-                markers.Add(tokens[i]);
-            }
-        }
-
-        return (tokens.Length, markers);
-    }
-
-    private static int FindClosingParenthesis(ImmutableArray<Token> tokens, int open)
-    {
-        var depth = 1;
-        for(var i = open + 1; i < tokens.Length; i++)
-        {
             switch((TokenKind)tokens[i].Kind)
             {
-                case TokenKind.LEFT_PARENTHESIS:
+                case TokenKind.LEFT_BRACE:
                     depth++;
                     break;
-                case TokenKind.RIGHT_PARENTHESIS:
+
+                case TokenKind.RIGHT_BRACE when depth == 0:
+                case TokenKind.EndOfFile:
+                    return i;
+
+                case TokenKind.RIGHT_BRACE:
                     if(--depth == 0)
                     {
-                        return i;
+                        return i + 1;
                     }
 
                     break;
+
+                case TokenKind.SEMICOLON when depth == 0:
+                    return i + 1;
             }
         }
 
-        return -1;
+        return tokens.Length;
     }
 }

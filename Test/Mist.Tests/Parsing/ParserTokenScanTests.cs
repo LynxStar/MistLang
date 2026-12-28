@@ -120,20 +120,51 @@ public sealed class ParserTokenScanTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EmptyLambdaParametersPreserveAbstractMemberMarkers(bool isProperty)
+    [InlineData(false, "")]
+    [InlineData(false, "()")]
+    [InlineData(false, "x")]
+    [InlineData(true, "")]
+    [InlineData(true, "()")]
+    [InlineData(true, "x")]
+    public void OnlyThePropertyBodyIntroducesADefault(bool isProperty, string lambdaParameters)
+    {
+        (TokenKind Kind, string Text)[] lambda = lambdaParameters switch
+        {
+            "()" => [(TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.SUCH_THAT, "=>")],
+            "x" => [(TokenKind.IDENTIFIER, "x"), (TokenKind.SUCH_THAT, "=>")],
+            _ => [],
+        };
+        var (source, offsets, findings) = Scan(
+        [
+            (TokenKind.ABSTRACT, "abstract"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LEFT_BRACE, "{"),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, isProperty ? "P" : "f"),
+            isProperty ? (TokenKind.SUCH_THAT, "=>") : (TokenKind.EQUAL, "="),
+            .. lambda, (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"),
+        ]);
+
+        if(isProperty)
+        {
+            _ = Assert.Single(findings);
+            AssertRangesAt(source, findings, ParserDiagnostics.AbstractPropertyDefault, [offsets[5]], "=>".Length);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Fact]
+    public void BrokenPropertyWithALambdaReportsOnlyTheMemberMarkerAndContinues()
     {
         var (source, offsets, findings) = Scan(
             (TokenKind.ABSTRACT, "abstract"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LEFT_BRACE, "{"),
-            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "Member"),
-            isProperty ? (TokenKind.SUCH_THAT, "=>") : (TokenKind.EQUAL, "="),
-            (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")"),
-            (TokenKind.SUCH_THAT, "=>"), (TokenKind.INTEGER_LITERAL, "1"),
-            (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"));
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "P"), (TokenKind.SUCH_THAT, "=>"),
+            (TokenKind.IDENTIFIER, "x"), (TokenKind.SUCH_THAT, "=>"), (TokenKind.SEMICOLON, ";"),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "Q"), (TokenKind.SUCH_THAT, "=>"),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"));
 
-        AssertRangesAt(source, findings, ParserDiagnostics.AbstractPropertyDefault,
-            isProperty ? [offsets[5], offsets[8]] : [offsets[8]], "=>".Length);
+        AssertRangesAt(source, findings, ParserDiagnostics.AbstractPropertyDefault, [offsets[5], offsets[11]], "=>".Length);
+        _ = Assert.Single(findings, finding => finding.Descriptor == ParserDiagnostics.ParseIncomplete);
     }
 
     [Fact]

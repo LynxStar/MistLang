@@ -1,15 +1,17 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private readonly ReachOrder<IMistType> types = new();
-    private readonly ReachOrder<MethodKey> calls = new();
+    private readonly OrderedDictionary<IMistType, SyntaxNode?> types = new();
+    private readonly OrderedDictionary<MethodKey, SyntaxNode?> calls = new();
     private readonly ReachOrder<Field> fields = new();
 
     private void CheckBody(LoweredBlock body)
@@ -18,15 +20,27 @@ internal sealed partial class BodyLowering
         CheckClosed(Close(method.ReturnType));
         foreach(var local in locals.Values)
         {
-            CheckClosed(local.Type);
+            CheckClosed(local.Type, local.Origin);
         }
 
         CheckClosed(body);
     }
 
-    private void CheckClosed(IMistType? type)
+    private static SyntaxNode? Site(object? origin)
     {
-        if(type is not null && types.Add(type) && TypeClasses.IsOpen(type))
+        return origin switch
+        {
+            Expression expression => expression.Node,
+            Field field => field.DeclarationNode,
+            Parameter parameter => parameter.DeclarationNode,
+            SyntaxNode node => node,
+            _ => null,
+        };
+    }
+
+    private void CheckClosed(IMistType? type, object? origin = null)
+    {
+        if(type is not null && types.TryAdd(type, Site(origin)) && TypeClasses.IsOpen(type))
         {
             Refuse("type: stays open after the type arguments are applied");
         }
@@ -42,7 +56,7 @@ internal sealed partial class BodyLowering
         switch(statement)
         {
             case DelegateConstruction chain:
-                _ = calls.Add(chain.Target);
+                _ = calls.TryAdd(chain.Target, Site(chain.Origin));
                 foreach(var argument in chain.Arguments)
                 {
                     CheckClosed(argument.Value);
@@ -51,7 +65,7 @@ internal sealed partial class BodyLowering
                 break;
 
             case Declare declare:
-                CheckClosed(declare.Local.Type);
+                CheckClosed(declare.Local.Type, declare.Origin);
                 CheckClosed(declare.Initial);
                 break;
 
@@ -85,7 +99,7 @@ internal sealed partial class BodyLowering
 
     private void CheckClosed(Operation? operation)
     {
-        CheckClosed(operation?.Type);
+        CheckClosed(operation?.Type, operation?.Origin);
         switch(operation)
         {
             case Copy copy:
@@ -106,14 +120,14 @@ internal sealed partial class BodyLowering
                 break;
 
             case Call call:
-                _ = calls.Add(call.Target);
+                _ = calls.TryAdd(call.Target, Site(call.Origin));
                 CheckClosed(call.Receiver);
-                CheckClosed(call.Target.Owner);
+                CheckClosed(call.Target.Owner, call.Origin);
                 foreach(var argument in call.Target.Arguments)
                 {
                     if(argument is not (UnknownValueType or LiftedType))
                     {
-                        CheckClosed(argument);
+                        CheckClosed(argument, call.Origin);
                     }
                 }
 
@@ -125,13 +139,13 @@ internal sealed partial class BodyLowering
                 break;
 
             case GetProperty get:
-                _ = calls.Add(get.Target);
+                _ = calls.TryAdd(get.Target, Site(get.Origin));
                 CheckClosed(get.Receiver);
-                CheckClosed(get.Target.Owner);
+                CheckClosed(get.Target.Owner, get.Origin);
                 break;
 
             case AllocateArray allocation:
-                CheckClosed(allocation.Element);
+                CheckClosed(allocation.Element, allocation.Origin);
                 CheckClosed(allocation.Size);
                 break;
 
@@ -147,12 +161,12 @@ internal sealed partial class BodyLowering
             case Construct construct:
                 if(construct.Target is { } constructor)
                 {
-                    _ = calls.Add(constructor);
+                    _ = calls.TryAdd(constructor, Site(construct.Origin));
                 }
                 else if(TypeClasses.IsView(construct.Type))
                 {
                     var owner = (ClassType)TypeClasses.Declaration(construct.Type);
-                    _ = calls.Add(new MethodKey(facts.Values.Implicit(owner), construct.Type, []));
+                    _ = calls.TryAdd(new MethodKey(facts.Values.Implicit(owner), construct.Type, []), Site(construct.Origin));
                 }
 
                 foreach(var argument in construct.Arguments)
@@ -169,7 +183,7 @@ internal sealed partial class BodyLowering
             case Clone clone:
                 if(clone.Target is { } target)
                 {
-                    _ = calls.Add(target);
+                    _ = calls.TryAdd(target, Site(clone.Origin));
                 }
 
                 CheckClosed(clone.Value);
@@ -205,7 +219,7 @@ internal sealed partial class BodyLowering
 
             case Test test:
                 CheckClosed(test.Value);
-                CheckClosed(test.Tested);
+                CheckClosed(test.Tested, test.Origin);
                 break;
         }
     }
@@ -214,11 +228,11 @@ internal sealed partial class BodyLowering
     {
         StepWalk.WalkParts(operand, (part, role) =>
         {
-            CheckClosed(part.Type);
+            CheckClosed(part.Type, part.Origin);
             switch(part)
             {
                 case Constant { Kind: ConstantKind.TypeObject, Value: IMistType referent }:
-                    CheckClosed(referent);
+                    CheckClosed(referent, part.Origin);
                     break;
 
                 case MemberPlace { Field: { } field }:
@@ -233,7 +247,7 @@ internal sealed partial class BodyLowering
         {
             if(part is StaticPlace storage)
             {
-                CheckClosed(storage.Holder);
+                CheckClosed(storage.Holder, storage.Origin);
             }
         });
     }

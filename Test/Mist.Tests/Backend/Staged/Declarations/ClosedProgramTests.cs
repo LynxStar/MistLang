@@ -31,7 +31,7 @@ public sealed class ClosedProgramTests
         var closure = new CloseDeclarations(signature =>
         {
             var references = new BodyReferences([], signature.Key.Declaration != main ? []
-                : slotFirst ? [slot, constructor] : [constructor, slot], []);
+                : slotFirst ? [(slot, null), (constructor, null)] : [(constructor, null), (slot, null)], []);
             return new LoweredBody(signature, [], null, new LoweredBlock(signature), references);
         });
 
@@ -62,7 +62,7 @@ public sealed class ClosedProgramTests
         {
             var method = signature.Key.Declaration;
             visits.Add(method);
-            var references = new BodyReferences([], method == main ? [MethodKey.Plain(main), MethodKey.Plain(reached)] : [], []);
+            var references = new BodyReferences([], method == main ? [(MethodKey.Plain(main), null), (MethodKey.Plain(reached), null)] : [], []);
             return new LoweredBody(method, [], null, new LoweredBlock(method), references);
         });
 
@@ -91,7 +91,7 @@ public sealed class ClosedProgramTests
         var closure = new CloseDeclarations(signature =>
         {
             var method = signature.Key.Declaration;
-            return new LoweredBody(method, [], null, new LoweredBlock(method), new BodyReferences([], method == main ? [MethodKey.Plain(slot)] : [], []));
+            return new LoweredBody(method, [], null, new LoweredBlock(method), new BodyReferences([], method == main ? [(MethodKey.Plain(slot), null)] : [], []));
         });
 
         var program = closure.From(main, [project]);
@@ -141,7 +141,7 @@ public sealed class ClosedProgramTests
         {
             visits.Add(signature);
             var references = new BodyReferences([], signature.Key.Declaration == main
-                ? [new(map, holder, [project]), new(map, new ConstructedType(box, [project]), [project]), new(map, holder, [holder])]
+                ? [(new(map, holder, [project]), null), (new(map, new ConstructedType(box, [project]), [project]), null), (new(map, holder, [holder]), null)]
                 : [], []);
             return new LoweredBody(signature, [], null, new LoweredBlock(signature), references);
         });

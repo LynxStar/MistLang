@@ -61,7 +61,7 @@ internal static class StagedEmission
         }
         catch(UnsupportedConstructException unsupported)
         {
-            diagnostics.ReportTyped(BackendDiagnostics.UnsupportedStagedConstruct, new Absent(AbsenceReason.Unavailable), new TextValue(unsupported.Message));
+            unsupported.Report(diagnostics);
             return new Emission(new CompilerResult(false, null, diagnostics.ToImmutableArray()), 0);
         }
     }

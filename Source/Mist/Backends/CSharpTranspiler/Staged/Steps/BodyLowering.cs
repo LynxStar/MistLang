@@ -162,7 +162,10 @@ internal sealed partial class BodyLowering
         });
 
         lowering.CheckBody(block);
-        var references = new BodyReferences([.. lowering.types.Items], [.. lowering.calls.Items], [.. lowering.fields.Items]);
+        var references = new BodyReferences(
+            [.. lowering.types.Select(pair => (pair.Key, pair.Value))],
+            [.. lowering.calls.Select(pair => (pair.Key, pair.Value))],
+            [.. lowering.fields.Items]);
         return new LoweredBody(body, parameters, lowering.receiverLocal, block, references);
     }
 

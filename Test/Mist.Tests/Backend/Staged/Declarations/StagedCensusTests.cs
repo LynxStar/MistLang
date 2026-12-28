@@ -35,8 +35,8 @@ public sealed class StagedCensusTests
                 throw new UnsupportedConstructException("statement: refused test construct");
             }
 
-            var calls = signature.Key.Declaration == kept ? new[] { MethodKey.Plain(reached) } : [];
-            return new LoweredBody(signature, [], null, new LoweredBlock(signature), new BodyReferences([], [.. calls], []));
+            var references = new BodyReferences([], signature.Key.Declaration == kept ? [(MethodKey.Plain(reached), null)] : [], []);
+            return new LoweredBody(signature, [], null, new LoweredBlock(signature), references);
         }, census);
 
         var closed = closure.From(refused, [project]);

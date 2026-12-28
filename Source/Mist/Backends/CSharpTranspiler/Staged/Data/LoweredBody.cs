@@ -1,11 +1,19 @@
 using System.Collections.Immutable;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
+using Storm.Runtime;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
 internal sealed record BodyReferences(
-    ImmutableArray<IMistType> Types, ImmutableArray<MethodKey> Calls, ImmutableArray<Field> Fields);
+    ImmutableArray<(IMistType Type, SyntaxNode? Site)> TypeUses,
+    ImmutableArray<(MethodKey Target, SyntaxNode? Site)> CallUses,
+    ImmutableArray<Field> Fields)
+{
+    public IEnumerable<IMistType> Types => TypeUses.Select(use => use.Type);
+
+    public IEnumerable<MethodKey> Calls => CallUses.Select(use => use.Target);
+}
 
 internal sealed class LoweredBody(object origin, IReadOnlyList<LoweredLocal> parameters, LoweredLocal? self, LoweredBlock block, BodyReferences references)
 {

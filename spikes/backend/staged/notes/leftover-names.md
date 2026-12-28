@@ -17,7 +17,7 @@ folders keep their names, and the pipeline selector remains `standard`.
 | `StagedCensusTests` | `EmitterCensusTests` | Census tests |
 | `MIST_STAGED_CENSUS` | `MIST_EMITTER_CENSUS` | Sets the emitter census output path |
 | `BackendDiagnostics.UnsupportedStagedConstruct` | `BackendDiagnostics.UnsupportedConstruct` | Descriptor field for MIST0736 |
-| `StandardStageDetails` | `StandardStageSummary` | Formats the pipeline's stage completion details |
+| `StandardStageDetails` | `StandardStageDetails` (restored in MIST-4661) | Formats the pipeline's stage completion details |
 | `StandardStageDetailsTests` | `StandardStageSummaryTests` | Stage summary tests |
 | `staged` | `temporaryPath` | Temporary file in the SDK reference-path cache |
 | `staged` | `pending_link` | Temporary symlink in the test ledger |

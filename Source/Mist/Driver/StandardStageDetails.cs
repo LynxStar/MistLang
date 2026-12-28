@@ -3,7 +3,7 @@ using Mist.ProgramAnalysis;
 
 namespace Mist.Driver;
 
-internal static class StandardStageSummary
+internal static class StandardStageDetails
 {
     public static IReadOnlyList<string> Model(int topLevelConstructs)
     {

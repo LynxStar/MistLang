@@ -104,7 +104,7 @@ The Mist CLI reports progress through the standard compilation pipeline. It repo
 4. Types declared in a referenced project SHALL be counted. Types declared in Standard SHALL NOT be counted.
 5. Nested types SHALL NOT be counted, because `Types` holds only top-level declarations. Monomorphs, union carriers and closures SHALL NOT be counted, because the emitter produces them and they never appear in `Types`.
 6. Enums and type aliases SHALL NOT be counted. A newtype's clone, which replaces the newtype in its compilation unit as a class or struct, SHALL NOT be counted.
-7. THE detail line for Stage 4 SHALL be built by `StandardStageSummary` in the format `{N} top-level constructs`, formatted in the invariant culture and passed to the reporter unindented; the indentation is the reporter's (Requirement 10).
+7. THE detail line for Stage 4 SHALL be built by `StandardStageDetails` in the format `{N} top-level constructs`, formatted in the invariant culture and passed to the reporter unindented; the indentation is the reporter's (Requirement 10).
 8. WHEN model construction produces no model, THE `StandardPipeline` SHALL complete Stage 4 with a count of `0` and SHALL NOT start Stage 5 or Stage 6.
 9. WHEN Stage 4 completes, THE `ConsoleProgressReporter` SHALL emit the elapsed time for the program model step in the format `Took X.XXs`.
 
@@ -118,7 +118,7 @@ The Mist CLI reports progress through the standard compilation pipeline. It repo
 
 1. WHEN Stage 4 produced a program model, THE `StandardPipeline` SHALL run Stage 5 under the title `Analysis`, including when Stage 4 reported errors.
 2. `ProgramAnalysis/AnalysisTimings.cs` SHALL time each `IProgramAnalyzer.Analyze` call and add it to the entry of that analyzer instance, over every scope the runner analyzes: the program, each clone conversion that is judged (one with a `BindingFailure` is not), and each cloned type.
-3. WHEN the pipeline finishes running all analyzers, THE `ICompilationProgressReporter` SHALL be notified of Stage 5 completion with detail lines built by `StandardStageSummary`, in this order: one scope line, one line per analyzer instance, one remainder line.
+3. WHEN the pipeline finishes running all analyzers, THE `ICompilationProgressReporter` SHALL be notified of Stage 5 completion with detail lines built by `StandardStageDetails`, in this order: one scope line, one line per analyzer instance, one remainder line.
 4. THE scope line SHALL follow the format `{A} analyzers over {S} scopes: {P} program, {C} clone conversions, {K} cloned types`.
 5. THE detail SHALL include one line per analyzer instance, in registration order, in the format `{Id} ({TypeName})  {X.XXs}`, where `{Id}` is its `IProgramAnalyzer.Id` and `{TypeName}` is the name of its type. Entries SHALL NOT be summed under an `Id`, because several analyzers share one and the type name is what keeps them apart.
 6. THE remainder line SHALL follow the format `outside analyzers  {X.XXs}`, reporting the stage's elapsed time minus the sum of the analyzer entries, clamped at zero, so that the lines account for the whole stage.

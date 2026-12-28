@@ -5,18 +5,18 @@ using Mist.ProgramAnalysis;
 namespace Mist.Tests.Driver;
 
 [Trait("Tier", "1")]
-public sealed class StandardStageSummaryTests
+public sealed class StandardStageDetailsTests
 {
     [Fact]
     public void TheModelStageReportsItsConstructCount()
     {
-        Assert.Equal(["3 top-level constructs"], StandardStageSummary.Model(3));
+        Assert.Equal(["3 top-level constructs"], StandardStageDetails.Model(3));
     }
 
     [Fact]
     public void AnalysisOpensWithTheAnalyzersAndTheScopesTheyRanOverByKind()
     {
-        var details = StandardStageSummary.Analysis(Timings(), TimeSpan.FromSeconds(2));
+        var details = StandardStageDetails.Analysis(Timings(), TimeSpan.FromSeconds(2));
 
         Assert.Equal("2 analyzers over 4 scopes: 1 program, 2 clone conversions, 1 cloned types", details[0]);
     }
@@ -24,7 +24,7 @@ public sealed class StandardStageSummaryTests
     [Fact]
     public void AnalysisListsEachAnalyzerByIdAndTypeSoASharedIdStaysTwoLines()
     {
-        var details = StandardStageSummary.Analysis(Timings(), TimeSpan.FromSeconds(2));
+        var details = StandardStageDetails.Analysis(Timings(), TimeSpan.FromSeconds(2));
 
         Assert.Equal(["shared (First)  1.50s", "shared (Second)  0.25s"], details.Skip(1).Take(2));
     }
@@ -32,7 +32,7 @@ public sealed class StandardStageSummaryTests
     [Fact]
     public void AnalysisEndsWithTheStageTimeNoAnalyzerAccountsFor()
     {
-        var details = StandardStageSummary.Analysis(Timings(), TimeSpan.FromSeconds(2));
+        var details = StandardStageDetails.Analysis(Timings(), TimeSpan.FromSeconds(2));
 
         Assert.Equal("outside analyzers  0.25s", details[^1]);
         Assert.Equal(4, details.Count);
@@ -41,7 +41,7 @@ public sealed class StandardStageSummaryTests
     [Fact]
     public void TimeOutsideAnalyzersIsNeverNegative()
     {
-        var details = StandardStageSummary.Analysis(Timings(), TimeSpan.FromSeconds(1));
+        var details = StandardStageDetails.Analysis(Timings(), TimeSpan.FromSeconds(1));
 
         Assert.Equal("outside analyzers  0.00s", details[^1]);
     }
@@ -54,7 +54,7 @@ public sealed class StandardStageSummaryTests
 
         try
         {
-            var details = StandardStageSummary.Analysis(Timings(), TimeSpan.FromSeconds(2));
+            var details = StandardStageDetails.Analysis(Timings(), TimeSpan.FromSeconds(2));
 
             Assert.Equal(["shared (First)  1.50s", "shared (Second)  0.25s", "outside analyzers  0.25s"], details.Skip(1));
         }
@@ -67,20 +67,20 @@ public sealed class StandardStageSummaryTests
     [Fact]
     public void EmissionReportsTheFilesWrittenThenTheArtifact()
     {
-        Assert.Equal(["9 .cs files written", "bin/Probe.dll"], StandardStageSummary.Emission(9, "bin/Probe.dll"));
+        Assert.Equal(["9 .cs files written", "bin/Probe.dll"], StandardStageDetails.Emission(9, "bin/Probe.dll"));
     }
 
     [Fact]
     public void EmissionWithoutAnArtifactReportsOnlyTheFilesWritten()
     {
-        Assert.Equal(["4 .cs files written"], StandardStageSummary.Emission(4, null));
+        Assert.Equal(["4 .cs files written"], StandardStageDetails.Emission(4, null));
     }
 
     [Fact]
     public void EmissionReportsDeployedRuntimeAssetsOnlyWhenThereAreAny()
     {
-        Assert.Equal(["9 .cs files written", "bin/Probe.dll", "3 runtime assets deployed"], StandardStageSummary.Emission(9, "bin/Probe.dll", 3));
-        Assert.Equal(["9 .cs files written", "bin/Probe.dll"], StandardStageSummary.Emission(9, "bin/Probe.dll", 0));
+        Assert.Equal(["9 .cs files written", "bin/Probe.dll", "3 runtime assets deployed"], StandardStageDetails.Emission(9, "bin/Probe.dll", 3));
+        Assert.Equal(["9 .cs files written", "bin/Probe.dll"], StandardStageDetails.Emission(9, "bin/Probe.dll", 0));
     }
 
     private static AnalysisTimings Timings()

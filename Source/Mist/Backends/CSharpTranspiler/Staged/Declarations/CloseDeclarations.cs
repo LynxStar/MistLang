@@ -23,7 +23,6 @@ internal sealed partial class CloseDeclarations(
     private readonly List<SignatureOnly> signatures = [];
     private readonly HashSet<MethodKey> methods = [];
     private readonly Queue<(ClosedSignature Signature, ClosingPath? Path)> pending = new();
-    private ClosingPath? path;
     private readonly List<ClosedSignature> supplied = [];
     private readonly List<ClosedMember> members = [];
 
@@ -32,7 +31,7 @@ internal sealed partial class CloseDeclarations(
         var start = entry is null ? null : MethodKey.Plain(entry);
         if(start is not null)
         {
-            Reach(start);
+            Reach(start, path: null);
         }
 
         foreach(var root in roots.SelectMany(WithNested))
@@ -46,7 +45,7 @@ internal sealed partial class CloseDeclarations(
             {
                 if(enumeration.TypeParametersList.Count == 0)
                 {
-                    Reach(root);
+                    Reach(root, path: null);
                 }
 
                 continue;
@@ -60,7 +59,7 @@ internal sealed partial class CloseDeclarations(
                     throw new UnsupportedConstructException(reason);
                 }
 
-                Reach(root);
+                Reach(root, path: null);
                 census.Refuse(root.FullyQualifiedName, "", StagedCensus.Origin(root), reason);
                 continue;
             }
@@ -70,17 +69,16 @@ internal sealed partial class CloseDeclarations(
                 continue;
             }
 
-            Reach(type);
+            Reach(type, path: null);
             if(declarations.TryGetValue(type, out var declared))
             {
-                ReachMembers(declared.Table);
+                ReachMembers(declared.Table, path: null);
             }
         }
 
         while(pending.TryDequeue(out var item))
         {
             var signature = item.Signature;
-            path = item.Path;
             var body = census is null ? lower(signature) : census.Lower(signature, lower, inspect);
             if(body is null)
             {
@@ -90,12 +88,12 @@ internal sealed partial class CloseDeclarations(
             members.Add(new ClosedMember(signature, body));
             foreach(var type in body.References.Types)
             {
-                Reach(type);
+                Reach(type, item.Path);
             }
 
             foreach(var called in body.References.Calls)
             {
-                Reach(called);
+                Reach(called, item.Path);
             }
         }
 
@@ -123,7 +121,7 @@ internal sealed partial class CloseDeclarations(
         }
     }
 
-    private void Reach(MethodKey key)
+    private void Reach(MethodKey key, ClosingPath? path)
     {
         if(!methods.Add(key))
         {
@@ -132,44 +130,31 @@ internal sealed partial class CloseDeclarations(
 
         if(census is null)
         {
-            ReachMember(key);
+            Discover(key, path);
         }
         else
         {
             census.Reach(key);
-            census.Attempt(key.Owner.FullyQualifiedName, StagedCensus.MemberName(key), StagedCensus.Origin(key.Owner), () => ReachMember(key));
+            census.Attempt(key.Owner.FullyQualifiedName, StagedCensus.MemberName(key), StagedCensus.Origin(key.Owner), () => Discover(key, path));
         }
     }
 
-    private void ReachMember(MethodKey key)
+    private void Discover(MethodKey key, ClosingPath? parentPath)
     {
-        var parent = path;
-        path = ClosingPath.For(key, path);
-        try
-        {
-            Discover(key);
-        }
-        finally
-        {
-            path = parent;
-        }
-    }
-
-    private void Discover(MethodKey key)
-    {
+        var path = ClosingPath.For(key, parentPath);
         var method = key.Declaration;
         if(method.TypeParametersList.Count != key.Arguments.Length)
         {
             throw new UnsupportedConstructException($"open method {method.Name}");
         }
 
-        Reach(key.Owner);
+        Reach(key.Owner, path);
         var table = declarations.GetValueOrDefault(key.Owner)?.Table;
         var signature = key.Close(ProgramFacts.Writer(table, method), values);
-        Reach(signature.Result);
+        Reach(signature.Result, path);
         foreach(var parameter in signature.Parameters)
         {
-            Reach(parameter);
+            Reach(parameter, path);
         }
 
         if(method is MemberBody { Origin: MemberType } && TypeClasses.Declaration(key.Owner) is ConcreteType { IsTargetStored: true })
@@ -183,15 +168,15 @@ internal sealed partial class CloseDeclarations(
             return;
         }
 
-        ReachAttributes(method.DeclaredAttributesList);
+        ReachAttributes(method.DeclaredAttributesList, path);
         foreach(var parameter in method.ParametersList)
         {
-            ReachAttributes(parameter.DeclaredAttributesList);
+            ReachAttributes(parameter.DeclaredAttributesList, path);
         }
 
         if(declarations.GetValueOrDefault(key.Owner) is { IsView: true } view && method is not MemberBody { Origin: Field or DefaultValueEntry })
         {
-            ReachViewSlot(view, signature);
+            ReachViewSlot(view, signature, path);
             return;
         }
 
@@ -202,7 +187,7 @@ internal sealed partial class CloseDeclarations(
             {
                 foreach(var concrete in declarations.Values.ToArray())
                 {
-                    ReachImplementations(concrete.Table, key);
+                    ReachImplementations(concrete.Table, key, path);
                 }
             }
 
@@ -229,7 +214,7 @@ internal sealed partial class CloseDeclarations(
             foreach(var sibling in table.Methods.Where(candidate => candidate.Declaration is MemberBody other
                 && (!accessor.Automatic || !other.Automatic) && (other.SetterFor ?? other.Origin) == (accessor.SetterFor ?? accessor.Origin)))
             {
-                Reach(sibling);
+                Reach(sibling, path);
             }
         }
 
@@ -237,21 +222,21 @@ internal sealed partial class CloseDeclarations(
         {
             foreach(var reached in declarations.Values.ToArray())
             {
-                ReachClone(reached);
+                ReachClone(reached, path);
             }
         }
     }
 
-    private void ReachClone(ClosedType type)
+    private void ReachClone(ClosedType type, ClosingPath? path)
     {
         if(type.Declaration is ClassType { DerivedClone: { } clone } && !type.IsView
             && CloneSlot.Overrides(type.Table, methods.Contains))
         {
-            Reach(new MethodKey(clone, type.Type, []));
+            Reach(new MethodKey(clone, type.Type, []), path);
         }
     }
 
-    private void Reach(IMistType type)
+    private void Reach(IMistType type, ClosingPath? path)
     {
         if(!types.Add(type))
         {
@@ -260,47 +245,34 @@ internal sealed partial class CloseDeclarations(
 
         if(census is null)
         {
-            ReachType(type);
+            Discover(type, path);
         }
         else
         {
             census.Reach(type);
-            census.Attempt(type.FullyQualifiedName, "", StagedCensus.Origin(type), () => ReachType(type));
+            census.Attempt(type.FullyQualifiedName, "", StagedCensus.Origin(type), () => Discover(type, path));
         }
     }
 
-    private void ReachType(IMistType type)
+    private void Discover(IMistType type, ClosingPath? parentPath)
     {
-        var parent = path;
-        path = ClosingPath.For(type, path);
-        try
-        {
-            Discover(type);
-        }
-        finally
-        {
-            path = parent;
-        }
-    }
-
-    private void Discover(IMistType type)
-    {
+        var path = ClosingPath.For(type, parentPath);
         var underlying = TypeClasses.Unaliased(type);
         if(!ReferenceEquals(underlying, type))
         {
-            Reach(underlying);
+            Reach(underlying, path);
             return;
         }
 
         if(TypeClasses.SequenceElement(type) is { } element)
         {
-            Reach(element);
+            Reach(element, path);
             return;
         }
 
         if(type is QualifiedType qualified)
         {
-            Reach(qualified.ReferentType);
+            Reach(qualified.ReferentType, path);
             return;
         }
 
@@ -308,7 +280,7 @@ internal sealed partial class CloseDeclarations(
         {
             foreach(var field in anonymous.Fields)
             {
-                Reach(field.Type);
+                Reach(field.Type, path);
             }
 
             return;
@@ -318,7 +290,7 @@ internal sealed partial class CloseDeclarations(
         {
             foreach(var part in tuple.ElementTypes)
             {
-                Reach(part);
+                Reach(part, path);
             }
 
             return;
@@ -326,10 +298,10 @@ internal sealed partial class CloseDeclarations(
 
         if(type is FunctionType function)
         {
-            Reach(function.ReturnType);
+            Reach(function.ReturnType, path);
             foreach(var parameter in function.ParameterTypes)
             {
-                Reach(parameter);
+                Reach(parameter, path);
             }
 
             return;
@@ -337,14 +309,14 @@ internal sealed partial class CloseDeclarations(
 
         if(TypeClasses.Awaited(type) is { } awaited)
         {
-            Reach(awaited);
+            Reach(awaited, path);
             return;
         }
 
         if(ResultTypes.Of(type) is { } result)
         {
-            Reach(result.Success);
-            Reach(result.Error);
+            Reach(result.Success, path);
+            Reach(result.Error, path);
             return;
         }
 
@@ -352,7 +324,7 @@ internal sealed partial class CloseDeclarations(
         {
             foreach(var part in union.Constituents)
             {
-                Reach(part);
+                Reach(part, path);
             }
 
             return;
@@ -360,12 +332,12 @@ internal sealed partial class CloseDeclarations(
 
         if(TypeClasses.Declaration(type) is DeclaredType { Assembly.HasMistSource: true, DeclaringType: { } outer })
         {
-            Reach((type as ConstructedType)?.Enclosing ?? outer);
+            Reach((type as ConstructedType)?.Enclosing ?? outer, path);
         }
 
         if(TypeClasses.Declaration(type) is EnumType { Assembly.HasMistSource: true } enumeration)
         {
-            ReachEnum(type, enumeration);
+            ReachEnum(type, enumeration, path);
             return;
         }
 
@@ -374,12 +346,12 @@ internal sealed partial class CloseDeclarations(
         {
             if(construction.Enclosing is { } enclosing)
             {
-                Reach(enclosing);
+                Reach(enclosing, path);
             }
 
             foreach(var argument in construction.TypeArguments)
             {
-                Reach(argument);
+                Reach(argument, path);
             }
         }
 
@@ -395,7 +367,7 @@ internal sealed partial class CloseDeclarations(
             var wrapper = new MemberTable(type, null, [new ClosedField(backing, backing.Type, null)], [.. conversions], [], []);
             declarations.Add(type, new ClosedType(type, declaration, wrapper, [], []));
             census?.Reach(type, backing);
-            Reach(backing.Type);
+            Reach(backing.Type, path);
             return;
         }
 
@@ -414,7 +386,7 @@ internal sealed partial class CloseDeclarations(
             return;
         }
 
-        var table = Table(type, declaration);
+        var table = Table(type, declaration, path);
         var closed = new ClosedType(type, declaration, table, [], []);
         if(TypeClasses.IsView(type))
         {
@@ -428,28 +400,28 @@ internal sealed partial class CloseDeclarations(
 
         if(declaration is ClassType { BaseType: { } parent } derived && TypeClasses.Declaration(parent).Assembly.Kind == MistAssemblyKind.Ambient)
         {
-            Reach(parent);
+            Reach(parent, path);
             closed = closed with { Overrides = (overrides?.Invoke(derived) ?? []).ToImmutableDictionary(fill => fill.Filler, fill => fill.Slot) };
         }
 
         declarations.Add(type, closed);
-        ReachClone(closed);
-        ReachAttributes(declaration.DeclaredAttributesList);
+        ReachClone(closed, path);
+        ReachAttributes(declaration.DeclaredAttributesList, path);
         foreach(var property in declaration.PropertiesList)
         {
-            ReachAttributes(property.DeclaredAttributesList);
+            ReachAttributes(property.DeclaredAttributesList, path);
         }
 
         foreach(var indexer in declaration.IndexersList)
         {
-            ReachAttributes(indexer.DeclaredAttributesList);
+            ReachAttributes(indexer.DeclaredAttributesList, path);
         }
 
         foreach(var view in Views(closed).ToArray())
         {
             foreach(var slot in signatures.Where(slot => Defaultability.ClosingComparer.Equals(slot.Signature.Key.Owner, view.Type)).ToArray())
             {
-                Reach(slot.Signature.Key with { Owner = type });
+                Reach(slot.Signature.Key with { Owner = type }, path);
             }
         }
 
@@ -457,7 +429,7 @@ internal sealed partial class CloseDeclarations(
         {
             foreach(var slot in signatures.Select(item => item.Signature.Key).Where(key => !key.Arguments.IsEmpty).ToArray())
             {
-                ReachImplementations(table, slot);
+                ReachImplementations(table, slot, path);
             }
         }
 
@@ -468,22 +440,22 @@ internal sealed partial class CloseDeclarations(
                 throw new UnsupportedConstructException($"supplied contract slot {binding.Slot.Declaration.Name}");
             }
 
-            Reach(binding.Slot);
+            Reach(binding.Slot, path);
         }
 
         foreach(var contract in table.Contracts)
         {
-            Reach(contract);
+            Reach(contract, path);
         }
 
         foreach(var field in table.Fields)
         {
-            ReachAttributes(field.Declaration.DeclaredAttributesList);
+            ReachAttributes(field.Declaration.DeclaredAttributesList, path);
             census?.Reach(type, field.Declaration);
-            Reach(field.Type);
+            Reach(field.Type, path);
             if(!closed.IsView && field.Initializer is { } initializer)
             {
-                Reach(initializer);
+                Reach(initializer, path);
             }
         }
 
@@ -491,59 +463,59 @@ internal sealed partial class CloseDeclarations(
         {
             foreach(var key in table.Methods.Where(key => key.Declaration is Constructor { Modifiers.IsStatic: true }))
             {
-                Reach(key);
+                Reach(key, path);
             }
         }
 
         if(declaration is AbstractType || table.Base is not null || !table.Contracts.IsEmpty
             || type is ClassType { Assembly.Kind: MistAssemblyKind.Reference })
         {
-            ReachMembers(table);
+            ReachMembers(table, path);
         }
         else if(PackedStorage.IsPacked(type))
         {
             foreach(var key in table.Methods.Where(key => key.Declaration.Name is "Equals" or "GetHashCode"))
             {
-                Reach(key);
+                Reach(key, path);
             }
         }
     }
 
-    private void ReachAttributes(List<DeclaredAttribute> attributes)
+    private void ReachAttributes(List<DeclaredAttribute> attributes, ClosingPath? path)
     {
-        void argument(Expression value)
-        {
-            Reach(value.Type);
-            if(value is TypeLiteralExpression literal)
-            {
-                Reach(literal.ReferencedType);
-            }
-            else if(value is ArrayLiteralExpression array)
-            {
-                Reach(array.ElementType);
-                foreach(var item in array.Elements)
-                {
-                    argument(item);
-                }
-            }
-        }
-
         foreach(var attribute in attributes)
         {
-            Reach(attribute.AttributeType);
+            Reach(attribute.AttributeType, path);
             if(declarations.TryGetValue(attribute.AttributeType, out var owner))
             {
-                ReachMembers(owner.Table);
+                ReachMembers(owner.Table, path);
             }
 
             foreach(var value in attribute.PositionalArguments.Concat(attribute.NamedArguments.Select(pair => pair.Value)))
             {
-                argument(value);
+                ReachAttributeArgument(value, path);
             }
         }
     }
 
-    private void ReachEnum(IMistType owner, EnumType type)
+    private void ReachAttributeArgument(Expression value, ClosingPath? path)
+    {
+        Reach(value.Type, path);
+        if(value is TypeLiteralExpression literal)
+        {
+            Reach(literal.ReferencedType, path);
+        }
+        else if(value is ArrayLiteralExpression array)
+        {
+            Reach(array.ElementType, path);
+            foreach(var item in array.Elements)
+            {
+                ReachAttributeArgument(item, path);
+            }
+        }
+    }
+
+    private void ReachEnum(IMistType owner, EnumType type, ClosingPath? path)
     {
         if(owner is not ConstructedType && (TypeClasses.Enclosing(type) || type.TypeParametersList.Count != 0))
         {
@@ -553,34 +525,34 @@ internal sealed partial class CloseDeclarations(
         var definition = EnumFacts.Definition(type, owner);
         var table = new MemberTable(owner, null, [], [], [], []);
         declarations.Add(owner, new ClosedType(owner, type, table, [], []) { Enumeration = definition });
-        ReachAttributes(type.DeclaredAttributesList);
-        Reach(definition.Payload);
+        ReachAttributes(type.DeclaredAttributesList, path);
+        Reach(definition.Payload, path);
         foreach(var variant in definition.Variants)
         {
             if(variant.Number is null && !type.IsFlags)
             {
-                Reach(MemberBody.Initializer(variant.Member, type) with { Owner = owner });
+                Reach(MemberBody.Initializer(variant.Member, type) with { Owner = owner }, path);
             }
         }
     }
 
-    private void ReachImplementations(MemberTable table, MethodKey slot)
+    private void ReachImplementations(MemberTable table, MethodKey slot, ClosingPath? path)
     {
         foreach(var binding in table.Bindings.Where(binding => binding.Slot == (slot with { Arguments = [] })))
         {
-            Reach(binding.Target with { Arguments = slot.Arguments });
+            Reach(binding.Target with { Arguments = slot.Arguments }, path);
         }
     }
 
-    private void ReachMembers(MemberTable table)
+    private void ReachMembers(MemberTable table, ClosingPath? path)
     {
         foreach(var key in table.Methods)
         {
-            Reach(key);
+            Reach(key, path);
         }
     }
 
-    private MemberTable Table(IMistType type, MemberType declaration)
+    private MemberTable Table(IMistType type, MemberType declaration, ClosingPath? path)
     {
         if(declaration is AbstractType contract)
         {
@@ -597,7 +569,7 @@ internal sealed partial class CloseDeclarations(
         if(concrete.BaseType is { } baseType && TypeClasses.Declaration(baseType).Assembly.Kind != MistAssemblyKind.Ambient)
         {
             var ancestor = values.Canonical(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null));
-            Reach(ancestor);
+            Reach(ancestor, path);
             parent = declarations.GetValueOrDefault(ancestor)?.Table
                 ?? (TypeClasses.Declaration(ancestor) is ClassType { IsSupplied: true }
                     ? new MemberTable(ancestor, null, [], [], [], [])

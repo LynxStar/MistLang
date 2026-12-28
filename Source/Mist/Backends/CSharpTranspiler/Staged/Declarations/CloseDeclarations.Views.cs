@@ -13,7 +13,7 @@ internal sealed partial class CloseDeclarations
             candidate.IsView && ConversionFacts.ImplementsView(concrete.Type, candidate.Type));
     }
 
-    private void ReachViewBody(ClosedSignature signature)
+    private void ReachViewBody(ClosedSignature signature, ClosingPath? path)
     {
         if(signature.Key.Declaration is not MemberBody { Automatic: true })
         {
@@ -21,7 +21,7 @@ internal sealed partial class CloseDeclarations
         }
     }
 
-    private void ReachViewSlot(ClosedType view, ClosedSignature signature)
+    private void ReachViewSlot(ClosedType view, ClosedSignature signature, ClosingPath? path)
     {
         var key = signature.Key;
         if(key.Declaration is Constructor)
@@ -32,14 +32,14 @@ internal sealed partial class CloseDeclarations
                 declarations[view.Type] = view with { InstantiatedView = true };
                 foreach(var slot in signatures.Where(slot => Defaultability.ClosingComparer.Equals(slot.Signature.Key.Owner, view.Type)))
                 {
-                    ReachViewBody(slot.Signature);
+                    ReachViewBody(slot.Signature, path);
                 }
 
                 foreach(var field in view.Fields)
                 {
                     if(field.Initializer is { } initializer)
                     {
-                        Reach(initializer);
+                        Reach(initializer, path);
                     }
                 }
             }
@@ -57,13 +57,13 @@ internal sealed partial class CloseDeclarations
         signatures.Add(new SignatureOnly(signature, null));
         if(view.InstantiatedView)
         {
-            ReachViewBody(signature);
+            ReachViewBody(signature, path);
         }
 
         foreach(var concrete in declarations.Values.Where(type =>
             !type.IsView && ConversionFacts.ImplementsView(type.Type, view.Type)).ToArray())
         {
-            Reach(key with { Owner = concrete.Type });
+            Reach(key with { Owner = concrete.Type }, path);
         }
     }
 }

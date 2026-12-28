@@ -29,7 +29,7 @@ internal sealed class WaitFacts : IWaitFacts
 
         var roots = program.Declarations.SelectMany(type => type.Members)
             .SelectMany(member => Roots(readings[member.Signature.Key], member.Body.Block));
-        waits = MemberWaits.Analyze(flowGraphs, roots);
+        waits = MemberWaits.Analyze(flowGraphs, roots, RecursiveCalls.SharesBody);
         Members = [.. readings.Where(pair => waits.CanWait(pair.Value)).Select(pair => pair.Key)];
         Types = waits.WaitingTypes.ToImmutableHashSet(Defaultability.ClosingComparer);
     }

@@ -14,6 +14,7 @@ namespace Mist.ProgramAnalysis.Flow;
 internal sealed partial class MemberWaits
 {
     private readonly FlowGraphs flowGraphs;
+    private readonly Func<WaitMember, WaitMember, bool>? sharesBody;
 
     private sealed class Node
     {
@@ -31,14 +32,15 @@ internal sealed partial class MemberWaits
     private readonly Queue<WaitMember> pending = new();
     private readonly Queue<Node> seeds = new();
 
-    private MemberWaits(FlowGraphs flowGraphs)
+    private MemberWaits(FlowGraphs flowGraphs, Func<WaitMember, WaitMember, bool>? sharesBody)
     {
         this.flowGraphs = flowGraphs;
+        this.sharesBody = sharesBody;
     }
 
-    public static MemberWaits Analyze(FlowGraphs flowGraphs, IEnumerable<WaitMember> roots)
+    public static MemberWaits Analyze(FlowGraphs flowGraphs, IEnumerable<WaitMember> roots, Func<WaitMember, WaitMember, bool>? sharesBody = null)
     {
-        var result = new MemberWaits(flowGraphs);
+        var result = new MemberWaits(flowGraphs, sharesBody);
         foreach(var member in roots)
         {
             _ = result.Require(member);
@@ -254,7 +256,7 @@ internal sealed partial class MemberWaits
 
         if(content.TargetOf(run, owner) is { } target)
         {
-            var callee = Require(target);
+            var callee = Require(sharesBody?.Invoke(owner, target) == true ? owner : target);
             Arguments(owner, target, run, sources);
             if(!DeclaredAsync(target))
             {

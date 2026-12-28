@@ -1,18 +1,20 @@
 using Standard;
 
-public ref struct Window : Span<int>
+public ref struct Window : Span<int, 2>
 {
-    public Window(int[] items) : base(items) {}
+    public Window(int[2] items) : base(items) {}
 }
 
 public class Program
 {
     public static void Main()
     {
-        int[] items = [3, 8];
+        int[2] items = [3, 8];
         var window = new Window(items);
+        window[0] = 5;
+        Console.WriteLine(window[0]);
         foreach (var item in window) { Console.WriteLine(item); }
-        Span<int> copy = window;
+        Span<int, 2> copy = window;
         Console.WriteLine(copy.Length);
     }
 }

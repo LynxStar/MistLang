@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -63,6 +64,32 @@ public sealed class IntrinsicBaseTests
 
         Assert.True(body.Block.Statements is [Declare { Initial: GetProperty { Receiver: MemberPlace place, Target: var key } }, Return]
             && place.Field == storage && key == target);
+    }
+
+    [Fact]
+    public void AReadAndWriteUseTheIndexerOnTheChildOfAClosedSequence()
+    {
+        var f = new LifetimeFragments();
+        var parent = new ConstructedType(f.Model.Type("Span<,>"), [f.Int32, new UnknownValueType(f.Int32)]);
+        child.BaseType = parent;
+        var input = new Parameter("items", child);
+        IndexExpression access(int position)
+        {
+            return new IndexExpression(Node(), LifetimeFragments.Ref(input), Literal(f.Int32, position), f.Int32)
+            {
+                ReceiverPath = [parent],
+            };
+        }
+
+        var write = new AssignmentExpression(Node(), access(0), access(1), f.Int32);
+        var block = Block(LifetimeFragments.Run(write));
+        var method = f.Function("Copy", block, input);
+        var request = TestRequests.Create(method, block, TypeSubstitution.Empty, LifetimePlan.Empty, new([]), f.Boolean, f.Int32);
+
+        var steps = BodyLowering.Lower(request).Block.Statements;
+
+        Assert.True(steps is [.., Declare { Initial: Read { Place: ElementPlace read } }, Store { Target: ElementPlace target }]
+            && read.Holder.Type == child && target.Holder.Type == child);
     }
 
     [Theory]

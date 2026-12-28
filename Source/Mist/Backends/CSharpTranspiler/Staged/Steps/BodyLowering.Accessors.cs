@@ -106,7 +106,7 @@ internal sealed partial class BodyLowering
             return null;
         }
 
-        var storage = Acquire(frame, plan, retain: true);
+        var storage = Acquire(frame, plan, retain: true) ?? IndexedCopy(frame, plan);
         if(write.Kind == WriteKind.Assign && plan.Source is not BackingFieldReferenceExpression
             && storage is MemberPlace { Property: { } property } member && MemberBody.ReplacesStorage(property, member.Holder.Type))
         {

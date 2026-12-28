@@ -14,7 +14,14 @@ internal sealed partial class BodyLowering
     private Place? PlaceOf(StepScope frame, Expression expression, Operand? opened = null)
     {
         var plan = facts.Content.Location(expression);
-        return Acquire(frame, plan, opened);
+        return Acquire(frame, plan, opened) ?? IndexedCopy(frame, plan);
+    }
+
+    private ElementPlace? IndexedCopy(StepScope frame, FlowPlace plan)
+    {
+        // An inherited element uses the forwarded indexer for reads and writes, but cannot supply a ref.
+        return plan is { Access: Acquisition.Copy, Hops: [.., { Kind: HopKind.Element }], Site: IndexExpression { ReceiverPath: [.., var owner] } }
+            && TypeClasses.SequenceElement(Close(owner)) is { } element ? IndexedPlace(frame, plan, element) : null;
     }
 
     private Place? Acquire(StepScope frame, FlowPlace plan, Operand? opened = null, bool retain = false)

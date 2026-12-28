@@ -1,35 +1,36 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
-using Moves = System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
-/// <summary>
-/// What each field of the member's own instance holds at each point, where <c>bodyOf</c> says what the instance's own methods
-/// leave in it. A method that links two fields matters only to what runs after it and until the field is given something else,
-/// so the record that has no order cannot answer a read of a field. A value whose field is not known is left out.
-/// </summary>
 internal sealed partial class HeldValues
 {
-    private readonly Func<CalledMember, HeldValues?>? bodyOf;
-    private readonly Dictionary<string, FieldSlot> slots = new(StringComparer.Ordinal);
+    private readonly Func<CalledMember, HandlingEffects?>? effectsOf;
 
     public bool HasMoves { get; private set; }
 
-    public Moves? Left { get; private set; }
+    public HandlingEffects? Effects { get; }
 
-    public IReadOnlyList<Moves> Amid { get; private set; } = [];
+    public IEnumerable<Placed> LeftAtExit => Effects?.Exit?.Moves.Replacements.Where(entry => !entry.Key.IsSure)
+        .SelectMany(entry => entry.Value.Where(held => held.Source is not InstancePart && (IsInstanceFollowed || !HandlingPromises.IsPromised(held.Source)))
+            .Select(held => new Placed(entry.Key.Place, held))) ?? [];
 
-    public ImmutableHashSet<Held> LetGo { get; private set; } = Held.Nothing;
+    private HandlingEffects OrderedEffects(EffectSnapshot? exit, ImmutableArray<FieldChanges> amid)
+    {
+        var parameters = ranIn.SelectMany(entry => entry.Value.Select(ran => new ParameterRun(entry.Key, [.. ran.Run.Offered()], Snapshot(ran.State))));
+        var storedRuns = ranKept.Select(ran => new StoredRun(ran.Place, [.. ran.Contexts], Snapshot(isCut || ranKept.Count == RunsFollowed ? MadeUnsure(ran.State) : ran.State)));
 
-    public ImmutableHashSet<Placed> LeftAtExit => [.. (Left ?? ImmutableDictionary<string, ImmutableHashSet<Held>>.Empty).Where(entry => !IsSurePlace(entry.Key)).SelectMany(entry => entry.Value
-        .Where(held => held.Source is not InstancePart && (IsInstanceFollowed || !HandlingPromises.IsPromised(held.Source))).Select(held => new Placed(entry.Key, held)))];
+        return new HandlingEffects([.. parameters], [.. storedRuns], amid, exit, MayFinishLater, Nodes.Any(ReplacesInstance));
+    }
+
+    private EffectSnapshot Snapshot(Holdings state)
+    {
+        var handed = HeldBy(state, HandedOver);
+        return new EffectSnapshot(LeftBy(state), handed.Any(value => !ReferenceEquals(value.Source, OthersRan)), handed.Contains(new Held(OthersRan)));
+    }
 
     private static bool IsOwnPlace(object? node)
     {
@@ -37,71 +38,76 @@ internal sealed partial class HeldValues
             or Property { Modifiers.IsStatic: false, Getter.IsAuto: true };
     }
 
-    private void Leave(FlowSolution<Holdings> solution)
+    private FieldChanges LeftBy(Holdings state, bool includeShared = true, bool local = false)
     {
-        Left = bodyOf is null || !solution.ReachesExit ? null : LeftBy(solution.AtExit);
-        LetGo = Left is null ? Held.Nothing : HeldBy(solution.AtExit, HandedOver);
-    }
+        var sharedFields = includeShared ? sharedPlaces.SelectMany(place => new[] { new InstancePart(place), SureIn(place) }) : [];
+        var fields = state.Slots.Keys.OfType<InstancePart>().Union(sharedFields);
 
-    private Dictionary<string, ImmutableHashSet<Held>> LeftBy(Holdings state)
-    {
-        return state.Keys.OfType<FieldSlot>().Select(slot => slot.Name).Union(sharedPlaces)
-            .ToDictionary(place => place, place => HeldBy(state, SlotOf(place)), StringComparer.Ordinal);
-    }
+        return new FieldChanges(fields.ToImmutableDictionary(slot => slot, sources), state.IsUnsure);
 
-    private void Find(Expression place, Holdings state)
-    {
-        if(bodyOf is not null)
+        ImmutableHashSet<Held> sources(InstancePart slot)
         {
-            Read(place, isSure ? ValuesOf(state, HeldBy(state, SlotOf(SureIn(PlaceOf(place)))), place.Type) : HeldBy(state, SlotOf(PlaceOf(place))));
+            var held = HeldBy(state, slot);
+            return local || !slot.IsSure ? held : [.. held.Where(value => value.Source is not Expression)];
+        }
+    }
+
+    private void Find(Evaluation scope, Expression place, Holdings state)
+    {
+        if(IsOrdered)
+        {
+            Read(scope, place, scope.IsSure ? ValuesOf(state, HeldBy(state, SureIn(PlaceOf(place))), place.Type) : HeldBy(state, new InstancePart(PlaceOf(place))));
         }
     }
 
     private Holdings Fill(Holdings state, Expression target, ImmutableHashSet<Held> held, bool mayKeep)
     {
-        return bodyOf is null || !IsOwnPlace(target) ? state
-            : state.SetItem(SlotOf(PlaceOf(target)), mayKeep ? held.Union(HeldBy(state, SlotOf(PlaceOf(target)))) : held);
-    }
-
-    private Holdings Move(Holdings state, CalledMember called)
-    {
-        var body = BodyOnInstance(called);
-
-        foreach(var amid in body?.Amid ?? [])
+        if(!IsOrdered || !IsOwnPlace(target))
         {
-            Meet(Moved(state, amid, called));
+            return state;
         }
 
-        return body?.Left is { } moves ? Moved(state, moves, called) : state;
+        var slot = new InstancePart(PlaceOf(target));
+        return state.SetItem(slot, mayKeep ? held.Union(HeldBy(state, slot)) : held);
     }
 
-    private HeldValues? BodyOnInstance(CalledMember called)
+    private Holdings Move(Evaluation scope, Holdings state, CalledMember called)
     {
-        return bodyOf is not null && IsOnOwnInstance(called) && called is { RunsOnInstance: true, DeclaringType: ConcreteType } ? bodyOf(called) : null;
+        var effects = EffectsOnInstance(called);
+
+        foreach(var amid in effects?.Amid ?? [])
+        {
+            Meet(scope, Moved(scope, state, amid, called));
+        }
+
+        return effects?.Exit?.Moves is { } moves ? Moved(scope, state, moves, called) : state;
     }
 
-    private Holdings Moved(Holdings state, Moves moves, CalledMember called)
+    private HandlingEffects? EffectsOnInstance(CalledMember called)
     {
-        return moves.Aggregate(state, (current, move) => current.SetItem(SlotOf(move.Key), [.. move.Value.SelectMany(held => Moved(state, called, move.Key, held))]));
+        return OnInstance(called) ? effectsOf?.Invoke(called) : null;
     }
 
-    private IEnumerable<Held> Moved(Holdings state, CalledMember called, string place, Held held)
+    private static bool OnInstance(CalledMember called)
+    {
+        return IsOnOwnInstance(called) && called is { RunsOnInstance: true, DeclaringType: ConcreteType };
+    }
+
+    private Holdings Moved(Evaluation scope, Holdings state, FieldChanges moves, CalledMember called)
+    {
+        return moves.Replacements.Aggregate(moves.IsUnsure ? MadeUnsure(state) : state, (current, move) => current.SetItem(move.Key, [.. move.Value.SelectMany(held => Moved(scope, state, called, move.Key, held))]));
+    }
+
+    private IEnumerable<Held> Moved(Evaluation scope, Holdings state, CalledMember called, InstancePart place, Held held)
     {
         return held.Source switch
         {
-            not InstancePart when IsSurePlace(place) => place is Unsure || called.Member is null ? [held] : Handed(called, state, held.Source),
+            not InstancePart when place.IsSure => called.Member is null ? [held] : Handed(called, state, held.Source),
             InstancePart { Place: WholeInstance } => [],
             InstancePart part => changeability.Closed(held.OnlyIf, called.Closing)
-                .SelectMany(parameter => HeldBy(state, SlotOf(part.Place)).Select(value => value with { OnlyIf = value.OnlyIf ?? parameter })),
+                .SelectMany(parameter => HeldBy(state, part).Select(value => value with { OnlyIf = value.OnlyIf ?? parameter })),
             _ when called.Member is null => [held],
-            var source => called.LocalFunction is not null || TakesFromCaller(called, source) || IsParameterOf(called, source) ? Mapped(called, source, held.OnlyIf) : [],
+            var source => called.LocalFunction is not null || TakesFromCaller(called, source) || IsParameterOf(called, source) ? Mapped(scope, called, source, held.OnlyIf) : [],
         };
     }
-
-    private FieldSlot SlotOf(string place)
-    {
-        return slots.TryGetValue(place, out var slot) ? slot : slots[place] = new FieldSlot(place);
-    }
-
-    private sealed class FieldSlot(string place) : LocalVariable(place, ErrorType.Instance);
 }

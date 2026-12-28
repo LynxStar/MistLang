@@ -6,7 +6,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -107,6 +106,6 @@ internal sealed partial class HeldValues
     private Holdings WithoutRenewed(object function, Holdings entry)
     {
         return !loose.Contains(function) ? entry
-            : renewed.Where(name => !reachOf[function].Own.Contains(name)).Aggregate(entry, (current, name) => name is Parameter ? current.SetItem(SureOf(name), Held.Nothing) : current.Remove(SureOf(name)));
+            : renewed.Where(name => !reachOf[function].Own.Contains(name)).Aggregate(entry, (current, name) => name is Parameter ? current.SetItem(new SureSlot(name), Held.Nothing) : current.Remove(new SureSlot(name)));
     }
 }

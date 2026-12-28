@@ -1,10 +1,8 @@
 using System.Collections.Immutable;
-using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
-using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -18,12 +16,8 @@ internal sealed partial class HeldValues
 {
     private readonly object member;
     private readonly IReadOnlyList<object> roots;
-    private readonly List<(string Place, Holdings State)> ranKept = [];
-    private readonly Dictionary<object, LeftSlot> lefts = new(ReferenceEqualityComparer.Instance);
-    private bool? mayFinishLater;
+    private readonly List<(string Place, Holdings State, List<ImmutableArray<IMistType>> Contexts)> ranKept = [];
     private bool isCut;
-
-    private IReadOnlyList<(string Place, Leaving Before)> KeptRuns => [.. ranKept.Select(ran => (ran.Place, LeavingAt(isCut || ranKept.Count == RunsFollowed ? MadeUnsure(ran.State) : ran.State)))];
 
     private IEnumerable<object> Nodes => roots.SelectMany(BodyWalker.DescendantsAndSelf);
 
@@ -31,30 +25,20 @@ internal sealed partial class HeldValues
 
     private bool AreFieldsSure => member is Constructor ? IsBuiltInSight && !MayFinishLater : !IsShifting;
 
-    private bool MayFinishLater => mayFinishLater ??= OnInstance().Any(body => body.IsAsync || body.IsShifting);
+    private bool MayFinishLater => IsShifting || HasAsyncCalls;
 
-    private bool IsAsync => member is Method { Modifiers.IsAsync: true } || Nodes.Any(node =>
-        node is AsyncBlockExpression or AsyncExpression or LambdaExpression { IsAsync: true } or LocalFunctionStatement { Function.Modifiers.IsAsync: true });
+    private bool HasAsyncCalls { get; }
 
-    private IEnumerable<HeldValues> OnInstance()
+    private bool MayRunLater(object node)
     {
-        var found = new HashSet<HeldValues>(ReferenceEqualityComparer.Instance) { this };
-        var pending = new Stack<HeldValues>([this]);
-
-        while(pending.TryPop(out var body))
-        {
-            yield return body;
-
-            foreach(var next in body.Nodes.SelectMany(body.CallsAt).Select(body.BodyOnInstance).OfType<HeldValues>().Where(found.Add))
-            {
-                pending.Push(next);
-            }
-        }
+        return node is AsyncBlockExpression or AsyncExpression or LambdaExpression { IsAsync: true } or LocalFunctionStatement { Function.Modifiers.IsAsync: true }
+            || CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node))
+                .Any(call => OnInstance(call) && Published(call)?.MayFinishLater == true);
     }
 
-    private Holdings RunSurely(Holdings before, Holdings after, Expression evaluated)
+    private Holdings RunSurely(Evaluation scope, Holdings before, Holdings after, Expression evaluated)
     {
-        if(!IsOrdered || !isLive || isRunningOthers || IsAwaited(before) || IsAwaited(after) || IsUnsure(before))
+        if(!IsOrdered || !scope.IsLive || scope.IsRunningOthers || IsAwaited(before) || IsAwaited(after) || before.IsUnsure)
         {
             return after;
         }
@@ -67,19 +51,19 @@ internal sealed partial class HeldValues
         {
             if(called.Member is null && evaluated is InvocationExpression { Receiver: var receiver, Arguments: var given } && !IsOwnPlace(receiver))
             {
-                if(FunctionsOf(before, receiver).Any(held => !IsKnown(held)))
+                if(FunctionsOf(scope, before, receiver).Any(held => !IsKnown(held)))
                 {
-                    judge(before, Surely(before, receiver), given, RunAt.In(ambientAt.GetValueOrDefault(evaluated), [], here));
+                    judge(before, Surely(before, receiver), given, RunAt.In(ambientAt.GetValueOrDefault(evaluated), [], scope.Here));
                 }
 
                 continue;
             }
 
-            foreach(var (place, at) in KeptRunsAt(before, evaluated, called))
+            foreach(var (place, at, contexts) in KeptRunsAt(scope, before, evaluated, called))
             {
                 if(member is not Constructor)
                 {
-                    Record(place, at);
+                    Record(scope, place, at, contexts);
                 }
                 else if(place is WholeInstance)
                 {
@@ -87,77 +71,97 @@ internal sealed partial class HeldValues
                 }
                 else if(AreFieldsSure)
                 {
-                    judge(at, IsUnsure(at) ? [] : HeldBy(at, SlotOf(SureIn(place))), [], null);
+                    judge(at, at.IsUnsure ? [] : HeldBy(at, SureIn(place)), [], null);
                 }
             }
         }
 
-        return ran.Exists(IsAwaited) ? Awaited : ran.Count == 0 ? after : Keep(after, ran, functions, among);
+        return ran.Exists(IsAwaited) ? Awaited : ran.Count == 0 ? after : Keep(scope, after, ran, functions, among);
 
         void judge(Holdings at, IEnumerable<Held> sure, IReadOnlyList<Expression> given, RunAt? run)
         {
             var known = sure.Select(held => held.Source).OfType<Expression>().ToList();
             functions.UnionWith(known);
-            ran.AddRange(known.Count == 0 ? [Holdings.Empty] : known.Select(function => Judged(at, function, given, run)));
+            ran.AddRange(known.Count == 0 ? [Holdings.Empty] : known.Select(function => Judged(scope, at, function, given, run)));
         }
     }
 
-    private Holdings Judged(Holdings at, object function, IReadOnlyList<Expression> given, RunAt? run, bool isSupposed = false)
+    private Holdings Judged(Evaluation scope, Holdings at, object function, IReadOnlyList<Expression> given, RunAt? run, bool isSupposed = false)
     {
-        var outer = (met, isSure, isRunningOthers);
-        (met, isSure, isRunningOthers) = (null, true, isSupposed);
-        var ran = Ran(at, function, InPlace, Given((Expression)function, given), run).State;
-        (met, isSure, isRunningOthers) = outer;
-        return ran;
+        scope = scope with { Met = null, IsSure = true, IsRunningOthers = isSupposed };
+        return Ran(scope, at, function, InPlace, Given((Expression)function, given), run).State;
     }
 
-    private Holdings Keep(Holdings after, List<Holdings> ran, HashSet<object> functions, List<Holdings> among)
+    private Holdings Keep(Evaluation scope, Holdings after, List<Holdings> ran, HashSet<object> functions, List<Holdings> among)
     {
         if(!writtenOnce.Any(name => left(ran, name).Count > 0))
         {
             return after;
         }
 
-        ran = [.. ran, .. among.SelectMany(at => functions.Select(function => Judged(at, function, [], null, isSupposed: true)))];
+        ran = [.. ran, .. among.SelectMany(at => functions.Select(function => Judged(scope, at, function, [], null, isSupposed: true)))];
 
-        return ran.Exists(IsAwaited) ? Awaited : writtenOnce.Aggregate(after, (state, name) => left(ran, name) is { Count: > 0 } held ? state.SetItem(LeftIn(name), held) : state);
+        return ran.Exists(IsAwaited) ? Awaited : writtenOnce.Aggregate(after, (state, name) => left(ran, name) is { Count: > 0 } held ? state.SetItem(new LeftSlot(name), held) : state);
 
         ImmutableHashSet<Held> left(List<Holdings> states, object name)
         {
-            return AreFieldsSure ? states.Select(state => IsUnsure(state) ? Held.Nothing : [.. Values(HeldBy(state, SureOf(name)))]).Aggregate((held, other) => held.Intersect(other)) : Held.Nothing;
+            return AreFieldsSure ? states.Select(state => state.IsUnsure ? Held.Nothing : [.. Values(HeldBy(state, new SureSlot(name)))]).Aggregate((held, other) => held.Intersect(other)) : Held.Nothing;
         }
     }
 
-    private Holdings WithoutLeft(Holdings state)
+    private static Holdings WithoutLeft(Holdings state)
     {
-        return lefts.Count == 0 ? state : state.RemoveRange(lefts.Values);
+        return state.RemoveRange(state.Slots.Keys.OfType<LeftSlot>());
     }
 
-    private IEnumerable<(string Place, Holdings At)> KeptRunsAt(Holdings state, Expression evaluated, CalledMember called)
+    private IEnumerable<(string Place, Holdings At, IEnumerable<ImmutableArray<IMistType>> Contexts)> KeptRunsAt(
+        Evaluation scope, Holdings state, Expression evaluated, CalledMember called)
     {
-        return called.Member is null ? [(PlaceOf(((InvocationExpression)evaluated).Receiver), state)]
-            : BodyOnInstance(called)?.KeptRuns.Select(ran => (ran.Place, Within(state, InContext(called, evaluated), ran.Before))) ?? [];
+        var ambient = ambientAt.GetValueOrDefault(evaluated);
+
+        if(called.Member is null)
+        {
+            yield return (PlaceOf(((InvocationExpression)evaluated).Receiver), state, [offered([])]);
+            yield break;
+        }
+
+        foreach(var ran in EffectsOnInstance(called)?.Stored ?? [])
+        {
+            var before = Within(scope, state, InContext(scope, called, evaluated), ran.Before);
+            yield return (ran.Place, before, ran.Contexts.Select(offered));
+        }
+
+        ImmutableArray<IMistType> offered(ImmutableArray<IMistType> under)
+        {
+            return [.. RunAt.In(ambient, [.. under.Select(key => called.Closing.Apply(key, interner: null))], scope.Here).Offered()];
+        }
     }
 
-    private void Record(string place, Holdings at)
+    private void Record(Evaluation scope, string place, Holdings at, IEnumerable<ImmutableArray<IMistType>>? contexts = null)
     {
-        if(member is Constructor || !isLive || isRunningOthers || IsAwaited(at) || ranKept.Count == RunsFollowed || (place is WholeInstance && ranKept.Count == 0))
+        if(member is Constructor || !scope.IsLive || scope.IsRunningOthers || IsAwaited(at) || ranKept.Count == RunsFollowed || (place is WholeInstance && ranKept.Count == 0))
         {
             return;
         }
 
-        var seen = at.RemoveRange(at.Keys.Where(slot => slot is not FieldSlot && !ReferenceEquals(slot, HandedOver)));
+        var seen = at.RemoveRange(at.Slots.Keys.Where(slot => slot is not InstancePart && !ReferenceEquals(slot, HandedOver)));
 
-        if(!ranKept.Exists(ran => ran.Place == place && Same(ran.State, seen)))
+        var index = ranKept.FindIndex(ran => ran.Place == place && Same(ran.State, seen));
+        if(index < 0)
         {
-            ranKept.Add((place, seen));
+            index = ranKept.Count;
+            ranKept.Add((place, seen, []));
+        }
+
+        var known = ranKept[index].Contexts;
+        foreach(var offered in contexts ?? [])
+        {
+            if(known.Count < RunsFollowed && !known.Exists(keys => CallbackContext.Same(keys, offered)))
+            {
+                known.Add(offered);
+            }
         }
     }
 
-    private LeftSlot LeftIn(object named)
-    {
-        return lefts.TryGetValue(named, out var slot) ? slot : lefts[named] = new LeftSlot();
-    }
-
-    private sealed class LeftSlot() : LocalVariable("", ErrorType.Instance);
+    private sealed record LeftSlot(object Named);
 }

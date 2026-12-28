@@ -10,13 +10,14 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Handling;
 
 /// <summary>
-/// A member's signature is proved the first time it is asked for, together with those of what it calls. Every proof starts
-/// from nothing and only grows, so members that call one another settle.
+/// A member's signature is proved the first time it is asked for, together with those of what it calls. Changes to an ordered snapshot also
+/// invalidate readers when the unordered sources are unchanged.
 /// </summary>
 internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference purity, CloneDerivation clones)
 {
     private readonly Dictionary<object, HandlingSignature> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HashSet<object>> askedBy = new(ReferenceEqualityComparer.Instance);
+    private readonly EffectCycles cycles = new();
     private readonly Dictionary<object, Body> bodies = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> queued = new(ReferenceEqualityComparer.Instance);
     private readonly Queue<Body> pending = new();
@@ -25,7 +26,7 @@ internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference 
 
     public HandlingSignature Of(object member, MistType? enclosing)
     {
-        Ask(member, () => [.. ReadonlyInference.Roots(member)], enclosing);
+        Ask(member, enclosing);
         Settle();
         return known[member];
     }
@@ -33,7 +34,7 @@ internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference 
     public IReadOnlyList<HandlingUse> UsesIn(SourceRoot root)
     {
         var member = MemberOf(root);
-        Ask(member, () => ReferenceEquals(member, root.Root) ? [root.Root] : [.. ReadonlyInference.Roots(member)], root.Owner);
+        Ask(member, root.Owner, ReferenceEquals(member, root.Root));
         Settle();
         return bodies[member].Uses.GetValueOrDefault(root.Root, []);
     }
@@ -66,7 +67,8 @@ internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference 
 
     private void Prove(Body body)
     {
-        foreach(var function in body.Functions)
+        var functions = body.Roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalFunctionStatement>().ToList();
+        foreach(var function in functions)
         {
             _ = known.TryAdd(function.Function, HandlingSignature.Nothing);
         }
@@ -86,22 +88,9 @@ internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference 
             }
 
             _ = asking.Add(body.Member);
-            Ask(called.Member, () => [.. ReadonlyInference.Roots(called.Member)], called.DeclaringType);
+            Ask(called.Member, called.DeclaringType);
             takesContext |= known[called.Member].Ambient.Count > 0;
             return known[called.Member];
-        }
-
-        var followed = new Dictionary<object, HeldValues?>(ReferenceEqualityComparer.Instance);
-
-        HeldValues? bodyOf(CalledMember called)
-        {
-            if(signatureOf(called) is null || followed.ContainsKey(called.Member!))
-            {
-                return called.Member is null ? null : followed.GetValueOrDefault(called.Member);
-            }
-
-            followed[called.Member!] = null;
-            return followed[called.Member!] = new HeldValues(flowGraphs, [.. ReadonlyInference.Roots(called.Member!)], called.Member!, called.DeclaringType, Changeability, signatureOf, bodyOf);
         }
 
         var values = new HeldValues(flowGraphs, body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
@@ -109,25 +98,64 @@ internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference 
         var uses = body.Roots.ToDictionary(root => root, root => check.Of(root).ToList(), ReferenceEqualityComparer.Instance);
         var unseen = check.Unseen;
         var isContextual = values.HasContext || takesContext;
-        var inOrder = isContextual || (body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty)
-            ? new HeldValues(flowGraphs, body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, bodyOf) : null;
-        var ordered = inOrder is null ? null : new HandlingCheck(flowGraphs, body.Member, body.Roots, inOrder, purity, Changeability, signatureOf, FormattedBy);
+        var component = cycles.Component(body.Member);
+        var orderedBody = orderedValues(body.Member);
+        var variants = component.Where(entry => !ReferenceEquals(entry, body.Member))
+            .ToImmutableDictionary(entry => entry, entry => orderedValues(entry).Effects!, ReferenceEqualityComparer.Instance);
+        var judgeInOrder = isContextual || (body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty);
+        var inOrder = judgeInOrder && !component.IsEmpty
+            ? new HeldValues(flowGraphs, body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, called => signatureOf(called)?.Effects)
+            : orderedBody;
+        var ordered = !judgeInOrder ? null : new HandlingCheck(flowGraphs, body.Member, body.Roots, inOrder, purity, Changeability, signatureOf, FormattedBy);
         body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. uses[root].Concat(ordered?.Of(root) ?? []).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
         ImmutableHashSet<Misuse> misuses = [.. ordered?.MisusedByChain() ?? [], .. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
 
-        foreach(var function in body.Functions)
+        foreach(var function in functions)
         {
             var own = Captures.OwnNames(function.Parameters, Captures.Inside(function));
-            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Union(inOrder is null || !isContextual ? [] : inOrder.ReturnedBy(function.Body).Where(held => held.Source is ContextBinding or AmbientValue)).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Linked, []));
+            var contextual = isContextual ? inOrder.ReturnedBy(function.Body).Where(held => held.Source is ContextBinding or AmbientValue) : [];
+            var returned = values.ReturnedBy(function.Body).Union(contextual).Where(held => held.Source is not LocalVariable local || !own.Contains(local));
+            Publish(function.Function, new HandlingSignature(misuses, [.. returned], values.Linked, []));
         }
 
         var handed = (body.Member as PropertyAccessor)?.ValueParameter;
         var results = body.Member is Constructor ? [] : body.Roots.SelectMany(returnedBy);
-        Publish(body.Member, new HandlingSignature([.. misuses.Where(misuse => misuse.Source is not AmbientValue { Function: not null })], outside(results), [.. values.Linked.Union(isContextual ? inOrder!.LeftAtExit : []).SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))], outside(unseen.Union(values.LinkedTo(unseen.Select(held => held.Source).OfType<InstancePart>())))));
+        var links = values.Linked.Union(isContextual ? inOrder.LeftAtExit : []);
+        Publish(body.Member, new HandlingSignature(
+            [.. misuses.Where(misuse => misuse.Source is not AmbientValue { Function: not null })],
+            outside(results),
+            [.. links.SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))],
+            outside(unseen.Union(values.LinkedTo(unseen.Select(held => held.Source).OfType<InstancePart>()))))
+        {
+            Effects = orderedBody.Effects,
+            InCycle = variants,
+        });
+
+        HeldValues orderedValues(object entry)
+        {
+            var back = component.IsEmpty ? null : cycles.BackEdges(entry);
+            return new HeldValues(flowGraphs, body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, effectsOf);
+
+            HandlingEffects? effectsOf(CalledMember called)
+            {
+                if(signatureOf(called) is not { } signature || called.Member is not { } target)
+                {
+                    return null;
+                }
+
+                cycles.Register(body.Member, target, changed => Enqueue(bodies[changed]));
+                if(!component.Contains(target))
+                {
+                    return signature.Effects;
+                }
+
+                return back!.Contains((body.Member, target)) ? null : signature.InCycle.GetValueOrDefault(entry);
+            }
+        }
 
         ImmutableHashSet<Held> returnedBy(object returning)
         {
-            return isContextual ? values.ReturnedBy(returning).Union(inOrder!.ReturnedBy(returning)) : values.ReturnedBy(returning);
+            return isContextual ? values.ReturnedBy(returning).Union(inOrder.ReturnedBy(returning)) : values.ReturnedBy(returning);
         }
 
         ImmutableHashSet<Held> outside(IEnumerable<Held> held)
@@ -151,11 +179,11 @@ internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference 
         }
     }
 
-    private void Ask(object member, Func<IReadOnlyList<object>> roots, MistType? enclosing)
+    private void Ask(object member, MistType? enclosing, bool isRoot = false)
     {
         if(known.TryAdd(member, HandlingSignature.Nothing))
         {
-            bodies[member] = new Body(member, roots(), enclosing);
+            bodies[member] = new Body(member, enclosing, isRoot);
             Enqueue(bodies[member]);
         }
     }
@@ -168,15 +196,15 @@ internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference 
         }
     }
 
-    private sealed class Body(object member, IReadOnlyList<object> roots, MistType? enclosing)
+    private sealed class Body(object member, MistType? enclosing, bool isRoot)
     {
+        private readonly Lazy<IReadOnlyList<object>> roots = new(() => isRoot ? [member] : [.. ReadonlyInference.Roots(member)]);
+
         public object Member { get; } = member;
 
-        public IReadOnlyList<object> Roots { get; } = roots;
+        public IReadOnlyList<object> Roots => roots.Value;
 
         public MistType? Enclosing { get; } = enclosing;
-
-        public IReadOnlyList<LocalFunctionStatement> Functions { get; } = [.. roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalFunctionStatement>()];
 
         public IReadOnlyDictionary<object, IReadOnlyList<HandlingUse>> Uses { get; set; } = new Dictionary<object, IReadOnlyList<HandlingUse>>();
     }

@@ -29,10 +29,10 @@ internal sealed partial class HeldValues
 
             if(called is not null)
             {
-                Link(called);
+                Link(Evaluation.Root, called);
             }
 
-            Link(WholeInstance, called is null ? [new Held(Held.This)] : Misused(called) ?? [new Held(Held.This)]);
+            Link(Evaluation.Root, WholeInstance, called is null ? [new Held(Held.This)] : Misused(called) ?? [new Held(Held.This)]);
         }
 
         if(site is ForEachStatement { Collection: var collection } loop && new IterationCalls(loop).Open is { } enumerate)
@@ -43,11 +43,16 @@ internal sealed partial class HeldValues
 
     public IEnumerable<CalledMember> ImpliedCalls(object node)
     {
+        return ImpliedCalls(Evaluation.Root, node);
+    }
+
+    private IEnumerable<CalledMember> ImpliedCalls(Evaluation scope, object node)
+    {
         foreach(var (receiver, member) in ImpliedAt(node))
         {
             if(CalledMember.Implied(node, member, receiver?.Type ?? enclosing) is { } called)
             {
-                yield return InContext(called with { Receiver = receiver }, node);
+                yield return InContext(scope, called with { Receiver = receiver }, node);
             }
         }
     }
@@ -56,11 +61,11 @@ internal sealed partial class HeldValues
     {
         var held = IsOnOwnInstance(called) && signatureOf(called) is { } signature
             ? OwnParts(signature.Results, called)
-            : Resulting(called).Where(value => value.Source is InstancePart || Stored.Contains(value)).ToImmutableHashSet();
+            : Resulting(Evaluation.Root, called).Where(value => value.Source is InstancePart || Stored.Contains(value)).ToImmutableHashSet();
 
         if(HoldsInstance(held) || (held.Any(value => value.Source is InstancePart) && held.Select(value => value.Source).Distinct().Skip(1).Any()))
         {
-            Link(WholeInstance, held);
+            Link(Evaluation.Root, WholeInstance, held);
         }
     }
 

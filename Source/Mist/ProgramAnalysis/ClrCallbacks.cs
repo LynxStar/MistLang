@@ -17,6 +17,18 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class ClrCallbacks
 {
+    public static bool RunsAtOnce(Method method, MistType? declaringType)
+    {
+        return MistType.StripArity(ClassType.Unprojected(declaringType ?? method.DeclaringBlock?.ResolvedReceiverType as MistType)?.FullyQualifiedName ?? "") switch
+        {
+            "Standard.List" or "System.Collections.Generic.List" or "System.Array" => method is not Constructor,
+            "Standard.Array" => true,
+            "System.Exception" => method.Name is "Catch",
+            "System.Linq.Enumerable" => PurityJudge.DefinitionOf(method.ReturnType) is not AbstractType,
+            _ => false,
+        };
+    }
+
     public static Method? ObjectFormatterOf(IMistType receiver, TypeInterner interner)
     {
         foreach(var (owner, _, _) in ConformanceAnalyzer.ReceiverChain(Ancestry.Unwrap(receiver)))

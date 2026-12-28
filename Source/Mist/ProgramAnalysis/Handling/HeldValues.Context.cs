@@ -7,7 +7,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -24,7 +23,7 @@ internal sealed partial class HeldValues
 
     public bool HasContext { get; private set; }
 
-    public bool IsOrdered => bodyOf is not null;
+    public bool IsOrdered => effectsOf is not null;
 
     /// <summary>
     /// <paramref name="called"/> with what it takes from context, for its own clauses and for what it calls in turn: from the
@@ -34,9 +33,14 @@ internal sealed partial class HeldValues
     /// </summary>
     public CalledMember InContext(CalledMember called, object node)
     {
+        return InContext(Evaluation.Root, called, node);
+    }
+
+    private CalledMember InContext(Evaluation scope, CalledMember called, object node)
+    {
         return InContext(called, key => node is FunctionReferenceExpression
-            ? RunsAt(node).SelectMany(run => Offering(run, key))
-            : Offering(ambientAt.GetValueOrDefault(node), here, key));
+            ? RunsAt(scope, node).SelectMany(run => Offering(scope, run, key))
+            : Offering(scope, ambientAt.GetValueOrDefault(node), scope.Here, key));
     }
 
     private CalledMember InContext(CalledMember called, Func<IMistType, IEnumerable<Ambient?>> offering)
@@ -48,24 +52,29 @@ internal sealed partial class HeldValues
 
     public ImmutableHashSet<Held> HeldBy(HandedContext given)
     {
-        return given.Sure ?? (given.Value is { } value ? given.IsOfRun ? Apart(value) : Of(value) : given.Own is { } own ? changeability.Narrowed([new Held(own)], given.Key) : Held.Nothing);
+        return ContextValue(Evaluation.Root, given);
+    }
+
+    private ImmutableHashSet<Held> ContextValue(Evaluation scope, HandedContext given)
+    {
+        return given.Sure ?? (given.Value is { } value ? given.IsOfRun ? Apart(scope, value) : Of(scope, value) : given.Own is { } own ? changeability.Narrowed([new Held(own)], given.Key) : Held.Nothing);
     }
 
     public ImmutableHashSet<Held> InstanceAt(object? call, InstancePart part)
     {
         return call is null || !entering.TryGetValue(call, out var state) ? Held.Nothing
-            : part.Place is not WholeInstance ? HeldBy(state, SlotOf(part.Place))
-            : state.Keys.OfType<FieldSlot>().Where(slot => !IsBeside(slot)).Aggregate(Held.Nothing, (held, slot) => held.Union(HeldBy(state, slot)));
+            : part.Place is not WholeInstance ? HeldBy(state, part)
+            : state.Slots.Keys.OfType<InstancePart>().Where(slot => !IsBeside(slot)).Aggregate(Held.Nothing, (held, slot) => held.Union(HeldBy(state, slot)));
     }
 
-    private void Enter(object call, Holdings state)
+    private void Enter(Evaluation scope, object call, Holdings state)
     {
-        if(isRunningOthers || IsAwaited(state))
+        if(scope.IsRunningOthers || IsAwaited(state))
         {
             return;
         }
 
-        state = isSure ? OnlySure(state) : state;
+        state = scope.IsSure ? OnlySure(state) : state;
         entering[call] = entering.TryGetValue(call, out var before) ? Join(before, state) : state;
         enteredThisRound.Add(call);
     }
@@ -96,7 +105,7 @@ internal sealed partial class HeldValues
                 continue;
             }
 
-            held = held.Union(Union(creation.Initializer.Where(entry => entry.MemberName == place).Select(entry => entry.Value)));
+            held = held.Union(Union(Evaluation.Root, creation.Initializer.Where(entry => entry.MemberName == place).Select(entry => entry.Value)));
 
             foreach(var placed in stored.Where(placed => placed.Place is WholeInstance || placed.Place == place))
             {
@@ -106,7 +115,7 @@ internal sealed partial class HeldValues
                 }
                 else
                 {
-                    held = held.Union(Mapped(built!, placed.Held.Source, placed.Held.OnlyIf));
+                    held = held.Union(Mapped(Evaluation.Root, built!, placed.Held.Source, placed.Held.OnlyIf));
                 }
             }
         }
@@ -157,21 +166,21 @@ internal sealed partial class HeldValues
         }
     }
 
-    private IEnumerable<Ambient?> Offering(RunAt run, IMistType key)
+    private IEnumerable<Ambient?> Offering(Evaluation scope, RunAt run, IMistType key)
     {
         return run.Under.Any(hidden => ContextKeys.Same(hidden, key)) ? []
-            : Offering(run.At, run.Within, key, run.Sure is not null).Select(ambient => ambient is { Value: not null, Run: null } ? ambient with { Run = run } : ambient);
+            : Offering(scope, run.At, run.Within, key, run.Sure is not null).Select(ambient => ambient is { Value: not null, Run: null } ? ambient with { Run = run } : ambient);
     }
 
-    private IEnumerable<Ambient?> Offering(Ambient? ambient, RunAt? within, IMistType key, bool isSettled = false)
+    private IEnumerable<Ambient?> Offering(Evaluation scope, Ambient? ambient, RunAt? within, IMistType key, bool isSettled = false)
     {
         while(ambient is not null && !(ambient.Key is { } offered && ContextKeys.Same(offered, key) && (within is null || ambient.Clause is null)))
         {
             if(ambient.IsBoundary)
             {
-                return within is not null ? Offering(within, key)
+                return within is not null ? Offering(scope, within, key)
                     : isSettled ? []
-                    : ambient.Lambda is { } lambda ? RunsAt(lambda).SelectMany(run => Offering(run, key))
+                    : ambient.Lambda is { } lambda ? RunsAt(scope, lambda).SelectMany(run => Offering(scope, run, key))
                     : [ambient];
             }
 
@@ -263,7 +272,7 @@ internal sealed partial class HeldValues
 
         if(IsOwnPlace(named))
         {
-            sharedPlaces.UnionWith([PlaceOf(named), SureIn(PlaceOf(named))]);
+            _ = sharedPlaces.Add(PlaceOf(named));
         }
         else if(named is LocalReferenceExpression { Local: var local })
         {

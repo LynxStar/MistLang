@@ -46,14 +46,8 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
     /// </summary>
     public bool RunsAtOnce(HandedArgument given)
     {
-        return IsForeign && Member is Method method && given.Parameter is Parameter { Type: not TypeParameter } && MistType.StripArity(ClassType.Unprojected(DeclaringType ?? method.DeclaringBlock?.ResolvedReceiverType as MistType)?.FullyQualifiedName ?? "") switch
-        {
-            "Standard.List" or "System.Collections.Generic.List" or "System.Array" => method is not Constructor,
-            "Standard.Array" => true,
-            "System.Exception" => method.Name is "Catch",
-            "System.Linq.Enumerable" => PurityJudge.DefinitionOf(method.ReturnType) is not AbstractType,
-            _ => false,
-        };
+        return IsForeign && Member is Method method && given.Parameter is Parameter { Type: not TypeParameter }
+            && ClrCallbacks.RunsAtOnce(method, DeclaringType);
     }
 
     public bool IsAbstract => RunsOnInstance && !IsForeign && DeclaringType is AbstractType;

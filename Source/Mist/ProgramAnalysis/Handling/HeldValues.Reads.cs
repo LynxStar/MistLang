@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
-using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -25,41 +25,38 @@ internal sealed partial class HeldValues
     private readonly Dictionary<object, HashSet<Holdings>> starts = new(ReferenceEqualityComparer.Instance);
     private Reads judged = new(null);
     private Reads judgedSurely = new(null);
-    private Reads? frame;
-    private Met? met;
-    private bool isUnfollowed;
 
-    private ImmutableHashSet<Held>? ReadAt(Expression read)
+    private ImmutableHashSet<Held>? ReadAt(Evaluation scope, Expression read)
     {
-        if(isSure || (IsOrdered && frame is null))
+        if(scope.IsSure || (IsOrdered && scope.Frame is null))
         {
-            var sure = isApart ? null : judgedSurely.At(read);
-            return frame?.At(read) ?? (isSure ? sure : judged.At(read)?.Union(sure ?? Held.Nothing) ?? sure);
+            var sure = scope.IsApart ? null : judgedSurely.At(read);
+            return scope.Frame?.At(read) ?? (scope.IsSure ? sure : judged.At(read)?.Union(sure ?? Held.Nothing) ?? sure);
         }
 
-        return frame?.At(read) ?? (IsOrdered ? judged.At(read) : null) ?? known.At(read);
+        return scope.Frame?.At(read) ?? (IsOrdered ? judged.At(read) : null) ?? known.At(read);
     }
 
-    private void Read(Expression read, ImmutableHashSet<Held> held)
+    private void Read(Evaluation scope, Expression read, ImmutableHashSet<Held> held)
     {
-        frame?.Set(read, held);
+        scope.Frame?.Set(read, held);
 
-        if(isSure)
+        if(scope.IsSure)
         {
-            _ = !isRunningOthers && judgedSurely.Add(read, held);
+            _ = !scope.IsRunningOthers && judgedSurely.Add(read, held);
         }
-        else if(!isRunningOthers)
+        else if(!scope.IsRunningOthers)
         {
             grew |= known.Add(read, held);
             _ = IsOrdered && judged.Add(read, held);
         }
     }
 
-    private Body? SolveNested(FlowGraph graph, FlowSolution<Holdings> solution)
+    private Body? SolveNested(Evaluation scope, FlowGraph graph, FlowSolution<Holdings> solution)
     {
         var mayRunOthers = IsOrdered && (written.Count > 0 || (solution.ReachesExit && HeldBy(solution.AtExit, HandedOver).Contains(new Held(OthersRan))));
 
-        if(isRunningOthers || isSure || (graph.Nested.Count == 0 && !mayRunOthers))
+        if(scope.IsRunningOthers || scope.IsSure || (graph.Nested.Count == 0 && !mayRunOthers))
         {
             return null;
         }
@@ -79,12 +76,11 @@ internal sealed partial class HeldValues
 
             foreach(var step in block.Steps)
             {
-                metAt.Add(met = new Met([], [], []));
-                state = Transfer(state, step);
+                metAt.Add(new Met([], [], []));
+                state = Transfer(scope with { Met = metAt[^1] }, state, step);
                 states.Add(state);
             }
 
-            met = null;
             var after = state;
 
             for(var i = block.Steps.Count - 1; i >= 0; i--)
@@ -105,7 +101,7 @@ internal sealed partial class HeldValues
                     created[node] = [(block, after)];
                 }
 
-                foreach(var function in HandedAt(node, states[i]))
+                foreach(var function in HandedAt(scope, node, states[i]))
                 {
                     handed[function] = [.. handed.GetValueOrDefault(function, []), (block, after)];
                 }
@@ -120,7 +116,7 @@ internal sealed partial class HeldValues
         {
             foreach(var (creation, nested) in graph.Nested)
             {
-                _ = Solve(nested, from(created.GetValueOrDefault(creation)));
+                _ = Solve(scope, nested, from(created.GetValueOrDefault(creation)));
             }
 
             return null;
@@ -129,7 +125,7 @@ internal sealed partial class HeldValues
         var kept = graph.Nested.Keys.Select(creation => (Creation: creation, Function: creation is LocalFunctionStatement local ? local.Function : creation))
             .Where(nested => !followedRuns.Contains(nested.Function) && !handed.ContainsKey(nested.Function));
 
-        return new Body(frame, [.. kept.Select(nested => (nested.Function, from(created.GetValueOrDefault(nested.Creation)))), .. handed.Select(function => (function.Key, from(function.Value)))],
+        return new Body(scope.Frame, [.. kept.Select(nested => (nested.Function, from(created.GetValueOrDefault(nested.Creation)))), .. handed.Select(function => (function.Key, from(function.Value)))],
             [.. runs.Select(ran => (ran.Run, following(ran.Block, ran.After)))], Distinct(amid));
 
         Holdings from(List<(FlowBlock Block, Holdings After)>? sites)
@@ -147,16 +143,16 @@ internal sealed partial class HeldValues
 
     private IReadOnlyList<Holdings> Distinct(IEnumerable<Holdings> amid)
     {
-        var places = amid.Select(state => Known(state.RemoveRange(state.Keys.Where(local => IsBeside(local) || (local is not FieldSlot && !IsValue(local)))))).Distinct<Holdings>(ReferenceEqualityComparer.Instance).ToList();
+        var places = amid.Select(state => Known(state.RemoveRange(state.Slots.Keys.Where(local => IsBeside(local) || (local is not InstancePart && local is not LocalVariable))))).Distinct<Holdings>(ReferenceEqualityComparer.Instance).ToList();
 
         return places.Count <= PlacesFollowed ? places : [.. places.Take(PlacesFollowed), places.Skip(PlacesFollowed).Aggregate(Throughout)];
     }
 
-    private void Meet(Holdings state)
+    private static void Meet(Evaluation scope, Holdings state)
     {
-        if(met is not null && !isRunningOthers && !IsAwaited(state))
+        if(scope.Met is not null && !scope.IsRunningOthers && !IsAwaited(state))
         {
-            met.Amid.Add(state);
+            scope.Met.Amid.Add(state);
         }
     }
 
@@ -176,7 +172,7 @@ internal sealed partial class HeldValues
             {
                 var lasting = Lasting(after, around.Function, around.After);
 
-                if(IsNewStart(run, IsAwaited(lasting) ? lasting : Known(Bare(Seen(lasting)))))
+                if(IsNewStart(run, IsAwaited(lasting) ? lasting : Known(Bare(Seen(Evaluation.Root, lasting)))))
                 {
                     pending.Enqueue((run.Body, run.Of.Function, lasting));
                 }
@@ -186,30 +182,26 @@ internal sealed partial class HeldValues
 
     private Holdings Lasting(Holdings after, object? function, Holdings afterRun)
     {
-        return function is null ? after : Throughout(after, afterRun).SetItems(after.Where(entry => reachOf[function].Own.Contains(NameOf(entry.Key))));
+        return function is null ? after : Throughout(after, afterRun).SetItems(after.Slots.Where(entry => reachOf[function].Own.Contains(NameOf(entry.Key))));
     }
 
-    private IEnumerable<object> HandedAt(Expression node, Holdings state)
+    private IEnumerable<object> HandedAt(Evaluation scope, Expression node, Holdings state)
     {
         return !IsOrdered || followed.Contains(node) || runWhereHanded.Contains(node) || node is not (LambdaExpression or FunctionReferenceExpression or LocalReferenceExpression) ? []
-            : FunctionsOf(state, node).Select(held => held.Source is FunctionReferenceExpression group ? CalledMember.ClosedAt(group, null).First().LocalFunction : held.Source)
+            : FunctionsOf(scope, state, node).Select(held => held.Source is FunctionReferenceExpression group ? CalledMember.ClosedAt(group, null).First().LocalFunction : held.Source)
                 .OfType<object>().Where(written.ContainsKey).Distinct(ReferenceEqualityComparer.Instance);
     }
 
     private Body? Start(object function, Holdings captured, Reads? around)
     {
-        var entry = IsAwaited(captured) ? captured : Known(SeenBy(function, Bare(Seen(captured))));
+        var entry = IsAwaited(captured) ? captured : Known(SeenBy(function, Bare(Seen(Evaluation.Root, captured))));
 
         if(!IsNewStart(function, entry))
         {
             return null;
         }
 
-        var outer = (here, isLive, isUnfollowed, frame);
-        (here, isLive, isUnfollowed, frame) = (null, false, true, around);
-        var body = Solve(written[function], entry);
-        (here, isLive, isUnfollowed, frame) = outer;
-        return body;
+        return Solve(new Evaluation(Frame: around, IsLive: false, IsUnfollowed: true), written[function], entry);
     }
 
     private bool IsNewStart(object started, Holdings entry)
@@ -226,9 +218,9 @@ internal sealed partial class HeldValues
             return Join(left, right);
         }
 
-        var both = left;
+        var both = right.IsUnsure ? MadeUnsure(left) : left;
 
-        foreach(var local in left.Keys.Union(right.Keys).Where(local => !IsUnchanged(left, right, local)))
+        foreach(var local in left.Slots.Keys.Union(right.Slots.Keys).Where(local => !IsUnchanged(left, right, local)))
         {
             var (before, after) = (HeldBy(left, local), HeldBy(right, local));
 

@@ -11,7 +11,6 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -35,10 +34,10 @@ internal sealed partial class HeldValues
     private readonly Dictionary<object, NewExpression> building = new(ReferenceEqualityComparer.Instance);
 
     public HeldValues(FlowGraphs flowGraphs, IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
-        Func<CalledMember, HeldValues?>? bodyOf = null)
+        Func<CalledMember, HandlingEffects?>? effectsOf = null)
     {
         this.flowGraphs = flowGraphs;
-        this.bodyOf = bodyOf;
+        this.effectsOf = effectsOf;
         this.changeability = changeability;
         this.signatureOf = signatureOf;
         this.enclosing = enclosing;
@@ -53,9 +52,12 @@ internal sealed partial class HeldValues
             Relate(root, null, clauses);
         }
 
+        HasAsyncCalls = IsOrdered && (member is Method { Modifiers.IsAsync: true } || Nodes.Any(MayRunLater));
+        (EffectSnapshot? Exit, ImmutableArray<FieldChanges> Amid) effects = (null, []);
+
         foreach(var argument in roots.OfType<Expression>())
         {
-            Follow(argument, member);
+            effects = Follow(argument, member);
         }
 
         IsBuiltInSight = member is Constructor;
@@ -63,27 +65,30 @@ internal sealed partial class HeldValues
         if(member is Constructor constructor && CalledMember.Chaining(constructor) is { } chained)
         {
             IsBuiltInSight = false;
-            Keep(WholeInstance, StoredBy(chained));
-            Link(chained);
-            Link(WholeInstance, Misused(chained) ?? []);
+            Keep(Evaluation.Root, WholeInstance, StoredBy(Evaluation.Root, chained));
+            Link(Evaluation.Root, chained);
+            Link(Evaluation.Root, WholeInstance, Misused(chained) ?? []);
 
-            if(bodyOf?.Invoke(chained) is { } building)
+            if(effectsOf?.Invoke(chained) is { } building)
             {
                 var taking = InContext(chained, constructor);
                 IsBuiltInSight = !HoldsInstance(links.GetValueOrDefault(WholeInstance, Held.Nothing)) && !building.MayFinishLater;
-                entered = After(taking.Context.Count > 0 && building.Left is { } moves ? Moved(entered, moves, taking) : entered, building.LetGo);
+                var before = taking.Context.Count > 0 && building.Exit is { Moves: var moves } ? Moved(Evaluation.Root, entered, moves, taking) : entered;
+                entered = After(Evaluation.Root, before, building.Exit);
             }
         }
 
         foreach(var root in roots.Where(root => root is not Expression))
         {
-            Follow(root, member);
+            effects = Follow(root, member);
         }
 
         foreach(var site in implied)
         {
             LinkImplied(site);
         }
+
+        Effects = IsOrdered ? OrderedEffects(effects.Exit, effects.Amid) : null;
     }
 
     public bool IsInstanceFollowed { get; }
@@ -92,14 +97,24 @@ internal sealed partial class HeldValues
 
     public ImmutableHashSet<Held> Of(Expression expression)
     {
-        return expression.Type is ErrorType ? Held.Nothing : changeability.Narrowed(Reached(expression), expression.Type);
+        return Of(Evaluation.Root, expression);
+    }
+
+    private ImmutableHashSet<Held> Of(Evaluation scope, Expression expression)
+    {
+        return expression.Type is ErrorType ? Held.Nothing : changeability.Narrowed(Reached(scope, expression), expression.Type);
     }
 
     public ImmutableHashSet<Held> ReturnedBy(object body)
     {
+        return ReturnedBy(Evaluation.Root, body);
+    }
+
+    private ImmutableHashSet<Held> ReturnedBy(Evaluation scope, object body)
+    {
         var returned = body is Expression result ? [result] : BodyWalker.Returns(body).Select(statement => statement.Value).OfType<Expression>();
 
-        return Union(returned);
+        return Union(scope, returned);
     }
 
     public AccessDirection DirectionOf(object node)
@@ -160,29 +175,39 @@ internal sealed partial class HeldValues
 
     public IEnumerable<CalledMember> CallsAt(object node)
     {
-        return CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node)).Select(called => InContext(called, node));
+        return CallsAt(Evaluation.Root, node);
+    }
+
+    private IEnumerable<CalledMember> CallsAt(Evaluation scope, object node)
+    {
+        return CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node)).Select(called => InContext(scope, called, node));
     }
 
     public CalledMember? SetterAt(Expression target, Expression value)
     {
-        return CalledMember.Setting(target, value, enclosing) is { } setter ? InContext(setter, target) : null;
+        return SetterAt(Evaluation.Root, target, value);
     }
 
-    private ImmutableHashSet<Held> Reached(Expression expression)
+    private CalledMember? SetterAt(Evaluation scope, Expression target, Expression value)
+    {
+        return CalledMember.Setting(target, value, enclosing) is { } setter ? InContext(scope, setter, target) : null;
+    }
+
+    private ImmutableHashSet<Held> Reached(Evaluation scope, Expression expression)
     {
         switch(expression)
         {
             case LocalReferenceExpression local:
-                return ReadAt(local) ?? Held.Nothing;
+                return ReadAt(scope, local) ?? Held.Nothing;
 
-            case InvocationExpression or AsyncBlockExpression when ReadAt(expression) is { } returned:
+            case InvocationExpression or AsyncBlockExpression when ReadAt(scope, expression) is { } returned:
                 return returned;
 
             case ThisExpression or BackingFieldReferenceExpression:
                 return Instance;
 
             case var place when IsOwnPlace(place):
-                return InstanceAt(place);
+                return InstanceAt(scope, place);
 
             case FieldReferenceExpression or LiteralExpression or TypeReferenceExpression:
                 return Held.Nothing;
@@ -191,65 +216,65 @@ internal sealed partial class HeldValues
                 return Held.Nothing;
 
             case SpreadSourceReadExpression read:
-                return Of(read.Source);
+                return Of(scope, read.Source);
 
             case ElementReadExpression element:
-                return (element.OwnershipSource ?? readFrom.GetValueOrDefault(element)) is { } source ? Of(source) : Held.Nothing;
+                return (element.OwnershipSource ?? readFrom.GetValueOrDefault(element)) is { } source ? Of(scope, source) : Held.Nothing;
 
             case NewExpression when ResultTransfers.Source(expression) is { } payload:
-                return Of(payload);
+                return Of(scope, payload);
 
             case NewExpression creation:
-                return Built(creation);
+                return Built(scope, creation);
 
             case StackallocExpression or DefaultExpression:
                 return Held.Nothing;
 
             case ArrayLiteralExpression array:
                 return array.Elements.Aggregate(Held.Nothing, (held, element) => held.Union(element is SpreadExpression spread
-                    ? ElementsOf(Of(spread.Operand), array.Type) : Of(element)));
+                    ? ElementsOf(Of(scope, spread.Operand), array.Type) : Of(scope, element)));
 
             case IndexExpression { Indexer: null, Slice: null } slice when Indexability.IsRange(slice.Index.Type) && Indexability.ArrayElement(slice.Receiver.Type) is not null:
-                return ElementsOf(Of(slice.Receiver), slice.Type);
+                return ElementsOf(Of(scope, slice.Receiver), slice.Type);
 
             case CloneExpression { CopiesOwnedFields: false } clone:
                 return CopyCalls.Declared(clone.Type) switch
                 {
                     { IsDerivedClone: true } => Held.Nothing,
-                    { } declared => Resulting(new CalledMember(declared, declared.Name, TypeSubstitution.ForReceiver(clone.Type as ConstructedType), [])
+                    { } declared => Resulting(scope, new CalledMember(declared, declared.Name, TypeSubstitution.ForReceiver(clone.Type as ConstructedType), [])
                     {
                         Receiver = clone.Source,
                         RunsOnInstance = true,
                         DeclaringType = declared.DeclaringType,
                         IsForeign = ForeignMembers.Is(declared),
                     }),
-                    null => Of(clone.Source),
+                    null => Of(scope, clone.Source),
                 };
 
             case LambdaExpression lambda:
-                return ((object?)lambda.Body ?? lambda.Result) is { } body ? ReturnedBy(body) : Held.Nothing;
+                return ((object?)lambda.Body ?? lambda.Result) is { } body ? ReturnedBy(scope, body) : Held.Nothing;
 
             case AsyncBlockExpression block:
-                return ReturnedBy(block.Body);
+                return ReturnedBy(scope, block.Body);
 
             case AssignmentExpression assignment:
-                return Of(assignment.Value);
+                return Of(scope, assignment.Value);
 
             case ReplaceExpression replace:
-                return Of(replace.Slot);
+                return Of(scope, replace.Slot);
 
             case SwitchExpression choice:
-                return Union(choice.Arms.Select(arm => arm.Result));
+                return Union(scope, choice.Arms.Select(arm => arm.Result));
 
             case InvocationExpression when ResultTransfers.Source(expression) is { } payload:
-                return Of(payload);
+                return Of(scope, payload);
         }
 
-        var called = CallsAt(expression).ToList();
+        var called = CallsAt(scope, expression).ToList();
 
         return called.Count > 0
-            ? called.Aggregate(Held.Nothing, (held, member) => held.Union(Resulting(member, expression)))
-            : Union(BodyWalker.ChildrenOf(expression).OfType<Expression>());
+            ? called.Aggregate(Held.Nothing, (held, member) => held.Union(Resulting(scope, member, expression)))
+            : Union(scope, BodyWalker.ChildrenOf(expression).OfType<Expression>());
     }
 
     private ImmutableHashSet<Held> ElementsOf(ImmutableHashSet<Held> held, IMistType container)
@@ -257,27 +282,27 @@ internal sealed partial class HeldValues
         return Indexability.ArrayElement(container) is { } element ? changeability.Narrowed(held, element) : held;
     }
 
-    private ImmutableHashSet<Held> Resulting(CalledMember called, Expression? at = null)
+    private ImmutableHashSet<Held> Resulting(Evaluation scope, CalledMember called, Expression? at = null)
     {
         if(signatureOf(called) is not { } signature)
         {
-            return Union(called.Arguments.Select(argument => argument.Value)).Union(ReceiverOf(called))
-                .Union(called.Member is null && at is InvocationExpression call ? Of(call.Receiver) : Held.Nothing);
+            return Union(scope, called.Arguments.Select(argument => argument.Value)).Union(ReceiverOf(scope, called))
+                .Union(called.Member is null && at is InvocationExpression call ? Of(scope, call.Receiver) : Held.Nothing);
         }
 
-        return [.. signature.Results.SelectMany(result => Mapped(called, result.Source, result.OnlyIf))];
+        return [.. signature.Results.SelectMany(result => Mapped(scope, called, result.Source, result.OnlyIf))];
     }
 
-    private IEnumerable<Held> Mapped(CalledMember called, object source, TypeParameter? onlyIf)
+    private IEnumerable<Held> Mapped(Evaluation scope, CalledMember called, object source, TypeParameter? onlyIf)
     {
         var passed = source switch
         {
             InstancePart part when called.RunsOnInstance => IsOnOwnInstance(called)
-                ? [.. ReceiverOf(called).Select(held => held.Source is InstancePart ? held with { Source = part } : held)]
-                : ReceiverOf(called),
+                ? [.. ReceiverOf(scope, called).Select(held => held.Source is InstancePart ? held with { Source = part } : held)]
+                : ReceiverOf(scope, called),
             ContextBinding or AmbientValue when TakesFromCaller(called, source)
-                => called.Context.Where(given => Equals(given.Source, source)).Aggregate(Held.Nothing, (held, given) => held.Union(HeldBy(given))),
-            _ when IsParameterOf(called, source) => Union(called.Arguments.Where(argument => ReferenceEquals(argument.Parameter, source)).Select(argument => argument.Value)),
+                => called.Context.Where(given => Equals(given.Source, source)).Aggregate(Held.Nothing, (held, given) => held.Union(ContextValue(scope, given))),
+            _ when IsParameterOf(called, source) => Union(scope, called.Arguments.Where(argument => ReferenceEquals(argument.Parameter, source)).Select(argument => argument.Value)),
             _ => [new Held(source)],
         };
 
@@ -293,9 +318,9 @@ internal sealed partial class HeldValues
         return unseen.SelectMany(handed => handed.Source switch
         {
             InstancePart when called.Building is { } building => called.Member is Constructor ? [] : Of(building),
-            InstancePart => Mapped(called, handed.Source, handed.OnlyIf),
+            InstancePart => Mapped(Evaluation.Root, called, handed.Source, handed.OnlyIf),
             var source when ReferenceEquals(source, Held.Anything) => [handed],
-            var source when IsParameterOf(called, source) => Mapped(called, source, handed.OnlyIf),
+            var source when IsParameterOf(called, source) => Mapped(Evaluation.Root, called, source, handed.OnlyIf),
             _ => [],
         });
     }
@@ -306,14 +331,14 @@ internal sealed partial class HeldValues
             : source is Parameter parameter && called.Member is Method method && method.ParametersList.Contains(parameter);
     }
 
-    private ImmutableHashSet<Held> ReceiverOf(CalledMember called)
+    private ImmutableHashSet<Held> ReceiverOf(Evaluation scope, CalledMember called)
     {
-        return called.Receiver is { } receiver ? Of(receiver) : called.RunsOnInstance ? Instance : Held.Nothing;
+        return called.Receiver is { } receiver ? Of(scope, receiver) : called.RunsOnInstance ? Instance : Held.Nothing;
     }
 
-    private ImmutableHashSet<Held> Union(IEnumerable<Expression> values)
+    private ImmutableHashSet<Held> Union(Evaluation scope, IEnumerable<Expression> values)
     {
-        return values.Aggregate(Held.Nothing, (held, value) => held.Union(Of(value)));
+        return values.Aggregate(Held.Nothing, (held, value) => held.Union(Of(scope, value)));
     }
 
     private void Relate(object node, Expression? scrutinee, Ambient? ambient)

@@ -4,9 +4,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
-using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
-using Moves = System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -25,8 +22,7 @@ internal sealed partial class HeldValues
     private const int StatesFollowed = 256;
     private const int SureFollowed = 16;
 
-    private static readonly LocalVariable Pending = new("", ErrorType.Instance);
-    private static readonly Holdings Awaited = Holdings.Empty.Add(Pending, Held.Nothing);
+    private static readonly Holdings Awaited = Holdings.Empty with { IsPending = true };
 
     private readonly Dictionary<FunctionRun, List<Summary>> summaries = [];
     private readonly Dictionary<(FunctionRun Of, Holdings Entry), Summary> solvedFrom = [];
@@ -43,15 +39,16 @@ internal sealed partial class HeldValues
     private int sureStates;
     private int sureVariants;
 
-    private void SolveInRounds(FlowGraph graph)
+    private (EffectSnapshot? Exit, ImmutableArray<FieldChanges> Amid) SolveInRounds(FlowGraph graph)
     {
         var (settled, settledSurely) = (judged, judgedSurely);
         Body? outermostBody;
+        EffectSnapshot? exit = null;
 
         do
         {
             isSettling = isAwaited && !grew;
-            (grew, isAwaited, isLive) = (false, false, true);
+            (grew, isAwaited) = (false, false);
             (judged, judgedSurely) = (new Reads(settled), new Reads(settledSurely));
             ranSurely.Clear();
             starts.Clear();
@@ -59,28 +56,28 @@ internal sealed partial class HeldValues
             enteredThisRound.Clear();
             ranKept.Clear();
             round++;
-            outermostBody = Solve(graph, entered, Leave);
+            outermostBody = Solve(Evaluation.Root, graph, entered, (_, solution) => exit = IsOrdered && solution.ReachesExit ? Snapshot(solution.AtExit) : null);
             SolveDeferred();
             StartHanded(outermostBody);
             SolveDeferred();
         }
         while(grew || isAwaited);
 
-        Amid = [.. (outermostBody?.Amid ?? []).Select(LeftBy)];
         enteredThisRound.Clear();
+        return (exit, [.. (outermostBody?.Amid ?? []).Select(state => LeftBy(state))]);
     }
 
     private void SolveDeferred()
     {
         while(deferred.TryPop(out var summary))
         {
-            Solve(summary);
+            Solve(Evaluation.Root, summary);
         }
     }
 
-    private bool IsAwaited(Holdings state)
+    private static bool IsAwaited(Holdings state)
     {
-        return IsOrdered && state.ContainsKey(Pending);
+        return state.IsPending;
     }
 
     private void FindWritten(FlowGraph graph)
@@ -148,92 +145,92 @@ internal sealed partial class HeldValues
             }
         }
 
-        return entry.RemoveRange(entry.Keys.Where(local => !ReferenceEquals(local, HandedOver)
-            && !(local is FieldSlot place ? isWhole || place.Name is Unsure || places.Contains(place.Name.TrimEnd(OfSure)) : names.Contains(NameOf(local)))));
+        return entry.RemoveRange(entry.Slots.Keys.Where(local => !ReferenceEquals(local, HandedOver)
+            && !(local is InstancePart place ? isWhole || places.Contains(place.Place) : names.Contains(NameOf(local)))));
 
         IEnumerable<object> heldBy(object name)
         {
-            return HeldBy(entry, SlotOf(name)).Select(held => held.Source);
+            return HeldBy(entry, new FunctionSlot(name)).Select(held => held.Source);
         }
     }
 
-    private Holdings Seen(Holdings state)
+    private Holdings Seen(Evaluation scope, Holdings state)
     {
-        var bare = isRunningOthers ? state.Remove(HandedOver) : state;
+        var bare = scope.IsRunningOthers ? state.Remove(HandedOver) : state;
 
-        return bare.RemoveRange(bare.Where(entry => !IsSeen(entry.Key) || entry.Value.SetEquals(HeldBy(Holdings.Empty, entry.Key))).Select(entry => entry.Key));
+        return bare.RemoveRange(bare.Slots.Where(entry => !IsSeen(entry.Key) || entry.Value.SetEquals(HeldBy(Holdings.Empty, entry.Key))).Select(entry => entry.Key));
     }
 
-    private bool IsSeen(LocalVariable local)
+    private bool IsSeen(object local)
     {
         var name = NameOf(local);
 
-        return local is FieldSlot || ReferenceEquals(local, HandedOver) || captured.Contains(name) || shared.Contains(name);
+        return local is InstancePart || ReferenceEquals(local, HandedOver) || captured.Contains(name) || shared.Contains(name);
     }
 
-    private Outcome Within(Holdings state, object function, CalledMember called, Holdings entry, RunAt? run)
+    private Outcome Within(Evaluation scope, Holdings state, object function, CalledMember called, Holdings entry, RunAt? run)
     {
         if(IsAwaited(state) || !written.ContainsKey(function))
         {
             return new Outcome(state, null);
         }
 
-        if(!isRunningOthers && !isSure)
+        if(!scope.IsRunningOthers && !scope.IsSure)
         {
             grew |= followedRuns.Add(function) && starts.ContainsKey(function);
         }
 
-        var isLiveRun = isLive && !isRunningOthers && (run is not null || isSure || function is AsyncBlockExpression);
-        var asked = new FunctionRun(function, isLiveRun, isRunningOthers, run, isSure);
+        var isLiveRun = scope.IsLive && !scope.IsRunningOthers && (run is not null || scope.IsSure || function is AsyncBlockExpression);
+        var asked = new FunctionRun(function, isLiveRun, scope.IsRunningOthers, run, scope.IsSure);
         entry = Known(WithoutRenewed(function, entry));
 
-        if(isSure && sureStates == RunsFollowed && !solvedFrom.ContainsKey((asked, entry)))
+        if(scope.IsSure && sureStates == RunsFollowed && !solvedFrom.ContainsKey((asked, entry)))
         {
             return new Outcome(MadeUnsure(state), null);
         }
 
-        if(SolvedBy(asked, entry) is not { } summary)
+        if(SolvedBy(scope, asked, entry) is not { } summary)
         {
             return new Outcome(Awaited, null);
         }
 
-        if(!isRunningOthers && met is not null)
+        if(!scope.IsRunningOthers && scope.Met is not null)
         {
-            (isHanded ? met.Handed : met.Runs).Add(summary);
+            (scope.IsHanded ? scope.Met.Handed : scope.Met.Runs).Add(summary);
 
             foreach(var amid in summary.Body?.Amid ?? [])
             {
-                Meet(state.SetItems(amid.Select(entry => KeyValuePair.Create(entry.Key, Brought(called, entry.Value)))));
+                Meet(scope, state.SetItems(amid.Slots.Select(entry => KeyValuePair.Create(entry.Key, Brought(scope, called, entry.Value)))));
             }
         }
 
         var before = state;
         state = WithoutLeft(state);
 
-        foreach(var (local, held) in (summary.Exit ?? Holdings.Empty).OrderBy(entry => IsBeside(entry.Key)))
+        foreach(var (local, held) in (summary.Exit ?? Holdings.Empty).Slots.OrderBy(entry => IsBeside(entry.Key)))
         {
             state = ReferenceEquals(local, HandedOver) ? LetGoOf(state, held)
                 : IsBeside(local) ? state.SetItem(local, BroughtSurely(called, before, held))
-                : HeldBy(state, local).SetEquals(held) ? local is FieldSlot ? state.SetItem(local, held) : state
-                : local is FieldSlot ? state.SetItem(local, Brought(called, held))
-                : Set(state, local, Brought(called, held), mayKeep: false);
+                : HeldBy(state, local).SetEquals(held) ? local is InstancePart ? state.SetItem(local, held) : state
+                : local is InstancePart ? state.SetItem(local, Brought(scope, called, held))
+                : Set(scope, state, (LocalVariable)local, Brought(scope, called, held), mayKeep: false);
         }
 
-        return new Outcome(IsUnsure(summary.Entry) ? MadeUnsure(state) : state, Brought(called, summary.Returned));
+        return new Outcome(summary.Entry.IsUnsure || summary.Exit?.IsUnsure == true ? MadeUnsure(state) : state, Brought(scope, called, summary.Returned));
     }
 
-    private ImmutableHashSet<Held> Brought(CalledMember called, ImmutableHashSet<Held> held)
+    private ImmutableHashSet<Held> Brought(Evaluation scope, CalledMember called, ImmutableHashSet<Held> held)
     {
-        return called.LocalFunction is null ? held : [.. held.SelectMany(value => value.Source is InstancePart ? [value] : Mapped(called, value.Source, value.OnlyIf))];
+        return called.LocalFunction is null ? held : [.. held.SelectMany(value => value.Source is InstancePart ? [value] : Mapped(scope, called, value.Source, value.OnlyIf))];
     }
 
-    private Summary? SolvedBy(FunctionRun run, Holdings entry)
+    private Summary? SolvedBy(Evaluation scope, FunctionRun run, Holdings entry)
     {
         var summary = SummaryOf(run, entry);
 
         if(summary.Round != round && depth < DepthFollowed)
         {
-            Solve(summary);
+            Solve(scope, summary);
         }
         else if(summary.Round != round || summary.IsRunning)
         {
@@ -250,42 +247,40 @@ internal sealed partial class HeldValues
         return summary;
     }
 
-    private Leaving? LeftBy(FunctionRun run, Holdings entry)
+    private Leaving? LeftFrom(Evaluation scope, FunctionRun run, Holdings entry)
     {
-        return SolvedBy(run, entry) is not { } summary ? null : summary.Left ?? LeavingAt(Holdings.Empty);
+        return SolvedBy(scope, run, entry) is not { } summary ? null : summary.Left ?? LeavingAt(Holdings.Empty);
     }
 
-    private Leaving LeavingAt(Holdings exit)
+    private Leaving LeavingAt(Holdings exit, bool includeShared = true)
     {
-        return new Leaving(LeftBy(exit), HeldBy(exit, HandedOver));
+        return new Leaving(LeftBy(exit, includeShared, local: true), HeldBy(exit, HandedOver));
     }
 
-    private void Solve(Summary summary)
+    private void Solve(Evaluation scope, Summary summary)
     {
         if(summary.Round == round)
         {
             return;
         }
 
-        var outer = (here, isLive, isRunningOthers, isUnfollowed, isSure);
-        (here, isLive, isRunningOthers, isUnfollowed, isSure) = (summary.Of.Run, summary.Of.IsLive, summary.Of.IsRunningOthers, false, summary.Of.IsSure);
+        var nested = new Evaluation(Here: summary.Of.Run, Frame: scope.Frame, IsLive: summary.Of.IsLive, IsRunningOthers: summary.Of.IsRunningOthers, IsSure: summary.Of.IsSure);
         (summary.Round, summary.IsRunning) = (round, true);
         depth++;
-        summary.Body = Solve(written[summary.Of.Function], summary.Entry, solution => Settle(summary, solution));
+        summary.Body = Solve(nested, written[summary.Of.Function], summary.Entry, (inside, solution) => Settle(inside, summary, solution));
         depth--;
-        (here, isLive, isRunningOthers, isUnfollowed, isSure) = outer;
     }
 
-    private void Settle(Summary summary, FlowSolution<Holdings> solution)
+    private void Settle(Evaluation scope, Summary summary, FlowSolution<Holdings> solution)
     {
         var exit = solution.ReachesExit ? solution.AtExit : Holdings.Empty;
 
         if(!IsAwaited(exit))
         {
             var own = reachOf[summary.Of.Function].Own;
-            exit = exit.RemoveRange(exit.Keys.Where(local => local is FunctionSlot or LeftSlot || ((IsValue(local) || local is SureSlot) && own.Contains(NameOf(local)))));
+            exit = exit.RemoveRange(exit.Slots.Keys.Where(local => local is FunctionSlot or LeftSlot || ((local is LocalVariable || local is SureSlot) && own.Contains(NameOf(local)))));
             var joined = summary.Exit is { } known ? Join(known, exit) : exit;
-            var returned = summary.Returned.Union(ReturnedFrom(summary.Of.Function));
+            var returned = summary.Returned.Union(ReturnedFrom(scope, summary.Of.Function));
 
             if(summary.Exit is null || !Same(summary.Exit, joined) || returned.Count != summary.Returned.Count)
             {
@@ -297,13 +292,13 @@ internal sealed partial class HeldValues
         (summary.IsRunning, summary.IsAssumed) = (false, false);
     }
 
-    private ImmutableHashSet<Held> ReturnedFrom(object function)
+    private ImmutableHashSet<Held> ReturnedFrom(Evaluation scope, object function)
     {
         return function switch
         {
-            Method { Body: { } body } => ReturnedBy(body),
-            LambdaExpression lambda when((object?)lambda.Body ?? lambda.Result) is { } result => ReturnedBy(result),
-            AsyncBlockExpression block => ReturnedBy(block.Body),
+            Method { Body: { } body } => ReturnedBy(scope, body),
+            LambdaExpression lambda when((object?)lambda.Body ?? lambda.Result) is { } result => ReturnedBy(scope, result),
+            AsyncBlockExpression block => ReturnedBy(scope, block.Body),
             _ => Held.Nothing,
         };
     }
@@ -372,12 +367,12 @@ internal sealed partial class HeldValues
     {
         public bool Equals(Holdings? left, Holdings? right)
         {
-            return ReferenceEquals(left, right) || (left is not null && right is not null && AreSame(left, right));
+            return ReferenceEquals(left, right) || (left is not null && right is not null && Same(left, right));
         }
 
         public int GetHashCode(Holdings holdings)
         {
-            return holdings.Aggregate(0, (hash, entry) => hash ^ HashCode.Combine(entry.Key, entry.Value.Count));
+            return holdings.Slots.Aggregate(HashCode.Combine(holdings.IsUnsure, holdings.IsPending), (hash, entry) => hash ^ HashCode.Combine(entry.Key, entry.Value.Count));
         }
     }
 
@@ -385,7 +380,7 @@ internal sealed partial class HeldValues
 
     private sealed record Reach(HashSet<object> Names, HashSet<object> Own, HashSet<object> Functions, HashSet<string>? Places, HashSet<object> Written);
 
-    private sealed record Leaving(Moves Moves, ImmutableHashSet<Held> LetGo);
+    private sealed record Leaving(FieldChanges Moves, ImmutableHashSet<Held> LetGo);
 
     private sealed class Summary(FunctionRun of, Holdings entry, Holdings bare)
     {

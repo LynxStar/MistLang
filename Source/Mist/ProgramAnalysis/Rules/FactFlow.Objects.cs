@@ -1,33 +1,25 @@
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    private FactState FollowObjects(FactState state, FlowStep step)
+    private FactState FollowObjects(FactState state, FlowStep step, StepChanges changes)
     {
-        var operation = step switch
+        foreach(var local in changes.ImplicitReceivers)
         {
-            { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression compound } => SourceWrite.Of(compound).Target,
-            { Kind: FlowStepKind.Evaluate } => step.Node,
-            _ => null,
-        };
-        if(operation is null)
-        {
-            return state;
+            state = ForgetMembers(state, local);
         }
 
         if(!state.Controlled.IsEmpty)
         {
-            foreach(var receiver in ObjectReach.Written(operation, effects))
+            foreach(var receiver in changes.ObjectReceivers)
             {
                 if(Named(reading.Evaluated(ref state, receiver)) is { } written)
                 {
@@ -43,71 +35,14 @@ internal sealed partial class FactFlow
             }
         }
 
-        return step.Node is NewExpression creation && Named(state.Results.GetValueOrDefault(creation)) is { } built
+        return step.Kind == FlowStepKind.Evaluate && step.Node is NewExpression creation && Named(state.Results.GetValueOrDefault(creation)) is { } built
             && holders.Objects.Keeps(creation) && ObjectMembers.BuildsPrivate(flowGraphs.ReceiverEscapes, creation)
             ? state with { Controlled = state.Controlled.Add(built) } : state;
-    }
-
-    private FactState ForgetStructReceiver(FactState state, object? operation)
-    {
-        var receiver = operation switch
-        {
-            InvocationExpression call => ProgramAnalysis.Operands.ReceiverOf(call),
-            MemberAccessExpression access => access.Receiver,
-            IndexExpression index => index.Receiver,
-            ExtensionPropertyAccessExpression extension => extension.Receiver,
-            _ => null,
-        };
-        return receiver is LocalReferenceExpression { Local: var local } && holders.OwnsStruct(local) ? ForgetMembers(state, local) : state;
     }
 
     private static FactState ForgetMembers(FactState state, LocalVariable local)
     {
         return state.Bindings.Get(local) is { } written ? Forget(state, written) : state;
-    }
-
-    // A written element's count is read before the value stored in it, so the index ends the facts as well as the store.
-    private FactState ForgetImplicitReceivers(FactState state, FlowStep step)
-    {
-        var calling = step switch
-        {
-            { Kind: FlowStepKind.Match or FlowStepKind.End, SelectionTarget: { } selection } => selection,
-            { Kind: FlowStepKind.Run, Node: ForEachStatement or IsPatternExpression } => step.Node,
-            { Kind: FlowStepKind.Evaluate or FlowStepKind.Assume } => step.Node,
-            _ => null,
-        };
-        if(calling is null)
-        {
-            return state;
-        }
-
-        state = ImplicitlyWritten(calling).Aggregate(state, ForgetMembers);
-        return countedIndexes.TryGetValue(calling, out var index) ? ImplicitlyWritten(index).Aggregate(state, ForgetMembers) : state;
-    }
-
-    private List<LocalVariable> ImplicitlyWritten(object node)
-    {
-        if(!implicitlyWritten.TryGetValue(node, out var written))
-        {
-            written = [.. ImplicitReceiverCalls.Of(node)
-                .Where(call => ProgramAnalysis.Operands.Unwrapped(call.Receiver) is LocalReferenceExpression { Local: var local } && holders.OwnsStruct(local)
-                    && !effects.KeepsReceiver(call.Member))
-                .Select(call => ((LocalReferenceExpression)ProgramAnalysis.Operands.Unwrapped(call.Receiver)).Local).Distinct()];
-            implicitlyWritten.Add(node, written);
-        }
-
-        return written;
-    }
-
-    private static Dictionary<object, IndexExpression> CountedIndexes(FlowGraph? graph)
-    {
-        var indexes = new Dictionary<object, IndexExpression>(ReferenceEqualityComparer.Instance);
-        foreach(var index in graph?.Blocks.SelectMany(block => block.Steps).Select(step => ImplicitReceiverCalls.CountedIndex(step.Node)).OfType<IndexExpression>() ?? [])
-        {
-            indexes[index.Index] = index;
-        }
-
-        return indexes;
     }
 
     private static Value? Named(Term? term)

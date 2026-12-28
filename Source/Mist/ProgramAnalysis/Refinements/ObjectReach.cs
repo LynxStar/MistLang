@@ -106,29 +106,6 @@ internal sealed class ObjectReach
         return iterated.Contains(occurrence);
     }
 
-    public static IEnumerable<Expression> Written(object node, FieldEffects effects)
-    {
-        var targets = SourceWrite.Direct(node).Select(write => write.Target);
-        foreach(var receiver in targets.Select(ReceiverOf).OfType<Expression>())
-        {
-            yield return receiver;
-        }
-
-        if(node is InvocationExpression { Receiver: MemberAccessExpression callee } call && effects.MayWrite(call))
-        {
-            yield return callee.Receiver;
-        }
-        else if(node is MemberAccessExpression or IndexExpression && effects.MayWrite(node))
-        {
-            yield return ReceiverOf((Expression)node)!;
-        }
-    }
-
-    private static Expression? ReceiverOf(Expression place)
-    {
-        return SourcePlace.Of(place) is { Site: MemberAccessExpression or IndexExpression } path ? path.Receiver : null;
-    }
-
     private IEnumerable<Expression> Keeps(object node, ThisEscapes escapes)
     {
         switch(node)

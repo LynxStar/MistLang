@@ -34,7 +34,7 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
         if(use.Update is { } write)
         {
             return !KeepsAccess(write.TargetSlot, AccessDirection.Write)
-                || (write.Kind == WriteKind.Compound && (Writes(write.Computed(flowGraphs.Compounds), handed) || Writes(write.Target, handed)));
+                || (write.Kind == WriteKind.Compound && Writes(write.Computed(flowGraphs.Compounds), handed));
         }
 
         return use switch

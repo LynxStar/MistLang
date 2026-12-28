@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;

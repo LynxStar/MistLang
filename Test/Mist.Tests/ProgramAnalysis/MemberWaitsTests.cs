@@ -1,7 +1,6 @@
-using Mist.ProgramModel;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;

@@ -1,6 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -52,7 +51,7 @@ internal sealed partial class HandlingCheck
     private IEnumerable<HandlingUse> DropsContext(object node)
     {
         if(!values.IsOrdered || node is not WithBlockStatement { Value: var value } scope || HeldBy(value) is not { IsEmpty: false } held || flowGraphs.Tiers.IsView(flowGraphs, scope)
-            || PurityJudge.DefinitionOf(value.Type) is not ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } type || DropOf(type) is not { } drop
+            || PurityJudge.DefinitionOf(value.Type) is not ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } type || ReleaseCalls.Inherited(type) is not { } drop
             || CalledMember.Implied(scope, drop, value.Type) is not { } called || signatureOf(called) is not { } signature)
         {
             yield break;
@@ -74,7 +73,7 @@ internal sealed partial class HandlingCheck
         var exits = (scope is null ? [] : PurityJudge.ExitDropEffects(flowGraphs, scope, member))
             .Where(exit => exit.Declaration?.Initializer is not null).Select(exit => (exit.Drop, At: (object)exit.Declaration!, Value: exit.Declaration!.Initializer!));
 
-        foreach(var (drop, at, value) in node is WithBlockStatement block ? DropsOf(flowGraphs, block).Select(drop => (drop, At: node, block.Value)) : exits)
+        foreach(var (drop, at, value) in node is WithBlockStatement block ? ReleaseCalls.ForScope(flowGraphs, block).Select(drop => (drop, At: node, block.Value)) : exits)
         {
             if(CalledMember.Implied(at, drop, value.Type) is not { } called || signatureOf(called) is null)
             {
@@ -86,17 +85,5 @@ internal sealed partial class HandlingCheck
                 yield return Passed(called, new HandedArgument(given.Value ?? value, given.Source, "", IsByWritableReference: false), held, misuse.Kind) with { At = value.Node, Site = value.Node };
             }
         }
-    }
-
-    private static IEnumerable<Method> DropsOf(FlowGraphs flowGraphs, WithBlockStatement scope)
-    {
-        return flowGraphs.Tiers.IsView(flowGraphs, scope) ? []
-            : ReleaseCalls.Drops(flowGraphs.Clones, scope.Value.Type, awaitable: false).Select(ending => ending.Drop)
-                .Union(PurityJudge.DefinitionOf(scope.Value.Type) is ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } type && DropOf(type) is { } drop ? [drop] : []);
-    }
-
-    private static Method? DropOf(ConcreteType type)
-    {
-        return OwnedTypes.DeclaredDrop(type) ?? (type.BaseType is { } parent && PurityJudge.DefinitionOf(parent) is ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } inherited ? DropOf(inherited) : null);
     }
 }

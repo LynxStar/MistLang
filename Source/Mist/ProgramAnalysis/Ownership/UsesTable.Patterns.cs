@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;

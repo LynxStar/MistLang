@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;

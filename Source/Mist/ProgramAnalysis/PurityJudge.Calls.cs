@@ -277,13 +277,20 @@ internal static partial class PurityJudge
             var receiver = origins.Of(collection);
             var isTrusted = SourceBodies.IsTrusted(getEnumerator);
 
-            foreach(var (callee, operation) in calls.Calls())
+            foreach(var (callee, role) in calls.Calls())
             {
                 if(silenced.Contains(collection) || (isTrusted && !ReferenceEquals(callee, getEnumerator)))
                 {
                     continue;
                 }
 
+                var operation = role switch
+                {
+                    RunKind.Call => "call 'GetEnumerator'",
+                    RunKind.Advance => "call 'MoveNext'",
+                    RunKind.Current => "read 'Current'",
+                    _ => "call 'Dispose'",
+                };
                 _ = JudgeCall(callee, receiver, $"{operation} to iterate {Spell(collection)}", collection.Node, [collection]);
             }
         }

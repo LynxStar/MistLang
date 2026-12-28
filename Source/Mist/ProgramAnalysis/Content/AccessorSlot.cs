@@ -69,13 +69,24 @@ internal readonly record struct AccessorSlot(Expression? Receiver, Property? Pro
 
 internal readonly record struct IndexCalls(IndexExpression Site)
 {
-    public Property? Count => Site.FromEnd?.Count ?? Site.Slice?.Count;
+    public Property? FromEnd => Site.FromEnd?.Count;
+    public Property? Count => FromEnd ?? Site.Slice?.Count;
     public Indexer? Indexer => Site.Indexer ?? Site.FromEnd?.Indexer ?? Site.Slice?.Indexer;
     public Method? Slice => Site.Slice?.Method;
     public object? Slicing => (object?)Slice ?? Site.Slice?.Indexer;
     public Property? RequiredCount => Site.FromEnd is null && Site.Index is RangeExpression { Start: var start, End: { } end }
         && (start is null || start.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName)
         && end.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName ? null : Count;
+
+    public object? Read(bool readsTarget)
+    {
+        if(Site.Indexer is { } direct)
+        {
+            return readsTarget ? direct : null;
+        }
+
+        return FromEnd is null ? Slicing : null;
+    }
 
     public IEnumerable<object> Potential()
     {

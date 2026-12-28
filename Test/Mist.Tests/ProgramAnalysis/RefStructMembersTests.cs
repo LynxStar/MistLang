@@ -105,7 +105,7 @@ public sealed class RefStructMembersTests
             "write" => new AssignmentExpression(node, access, value, Integer),
             "initializer" => new NewExpression(HandBuiltModel.Node(), leaf, [], null, [new ObjectInitializerAssignment(node, "P", value, Integer, member: member)], null),
             _ => new IsPatternExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(leaf), new PropertyPattern(HandBuiltModel.Node(), leaf,
-                [new PropertySubpattern(node, "P", new CatchAllPattern(HandBuiltModel.Node(), Integer, null), Integer, member)]), fragment.Built.Type("Boolean")),
+                [new PropertySubpattern(node, "P", new TypeTestPattern(HandBuiltModel.Node(), Integer, null), Integer, member)]), fragment.Built.Type("Boolean")),
         }), refused);
     }
 
@@ -338,7 +338,7 @@ public sealed class RefStructMembersTests
         var node = HandBuiltModel.Node();
         var member = new PropertyResult(property, type, []);
         return kind == "list" ? new ListPattern(node, [], type) { CountMember = member }
-            : new PropertyPattern(node, type, [new PropertySubpattern(node, property.Name, new CatchAllPattern(node, Integer, null), Integer, member)]);
+            : new PropertyPattern(node, type, [new PropertySubpattern(node, property.Name, new TypeTestPattern(node, Integer, null), Integer, member)]);
     }
 
     private Block Matching(string matched, Pattern pattern, bool isSwitch)

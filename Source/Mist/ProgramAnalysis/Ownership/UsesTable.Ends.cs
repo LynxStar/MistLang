@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -31,7 +32,7 @@ internal static partial class UsesTable
             (FlowStepKind.End, ForStatement loop) => loop.Condition is null ? [] : [.. Names(Within(loop.Condition), view)],
             (FlowStepKind.End, ForEachStatement loop) =>
             [
-                .. loop.GetEnumerator?.ReturnType is { } walker && view.IsOwnedValue(walker) ? Dropped(Stands.Temporary(loop), walker, loop, view) : [],
+                .. new IterationCalls(loop).Open?.ReturnType is { } walker && view.IsOwnedValue(walker) ? Dropped(Stands.Temporary(loop), walker, loop, view) : [],
                 .. Finished(loop.Collection, view),
             ],
             (FlowStepKind.End, SwitchArm arm) => EndingArm(arm, step.Holds ? step.SelectionTarget : null, view),

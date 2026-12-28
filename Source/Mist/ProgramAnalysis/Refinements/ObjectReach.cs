@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
@@ -35,7 +36,7 @@ internal sealed class ObjectReach
         foreach(var node in nodes)
         {
             lent.UnionWith(Lent(node, graphs.Compounds));
-            if(node is ForEachStatement { GetEnumerator.Modifiers.IsReadonly: false } loop)
+            if(node is ForEachStatement loop && new IterationCalls(loop).Open is { Modifiers.IsReadonly: false })
             {
                 _ = iterated.Add(loop.Collection);
             }
@@ -156,7 +157,7 @@ internal sealed class ObjectReach
                 yield return assignment.Value;
                 break;
 
-            case ForEachStatement { GetEnumerator: { DeclaringBlock: null } begins } loop when ObjectMembers.KeepsPrivate(escapes, begins):
+            case ForEachStatement loop when new IterationCalls(loop).Open is { DeclaringBlock: null } begins && ObjectMembers.KeepsPrivate(escapes, begins):
                 yield return loop.Collection;
                 break;
 
@@ -171,7 +172,7 @@ internal sealed class ObjectReach
 
             case IndexExpression { Indexer: { } indexer, Slice: null } index when !lent.Contains(index)
                 && ObjectMembers.KeepsPrivate(escapes, indexer.Getter, indexer.Setter, indexer.Modifiers, indexer.Type, indexer.DeclaringType)
-                && (index.FromEnd is not { Count: var count } || ObjectMembers.KeepsPrivate(escapes, count.Getter, count.Setter, count.Modifiers, count.Type, count.DeclaringType)):
+                && (new IndexCalls(index).FromEnd is not { } count || ObjectMembers.KeepsPrivate(escapes, count.Getter, count.Setter, count.Modifiers, count.Type, count.DeclaringType)):
                 yield return index.Receiver;
                 break;
         }

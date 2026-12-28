@@ -1,6 +1,6 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;

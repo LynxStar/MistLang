@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Resolution;

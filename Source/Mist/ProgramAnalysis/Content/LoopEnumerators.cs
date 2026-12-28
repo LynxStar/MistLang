@@ -8,14 +8,15 @@ internal static class LoopEnumerators
 {
     public static IEnumerable<Method> CallsReachingPastTheEnumerator(ForEachStatement loop)
     {
-        if(new IterationCalls(loop).Open is { } getEnumerator)
+        var calls = new IterationCalls(loop);
+        if(calls.Open is { } getEnumerator)
         {
             yield return getEnumerator;
         }
 
-        foreach(var method in new[] { new IterationCalls(loop).Advance, new IterationCalls(loop).Dispose })
+        foreach(var method in calls.OnEnumerator().OfType<Method>())
         {
-            if(method is not null && !WritesOnlyTheLoopsEnumerator(loop, method.Modifiers))
+            if(!WritesOnlyTheLoopsEnumerator(loop, method.Modifiers))
             {
                 yield return method;
             }

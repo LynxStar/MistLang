@@ -34,7 +34,7 @@ internal sealed partial class StructuredContextFragments
 
         IsPatternExpression listed(int offset)
         {
-            var middle = new ListPatternElement(new CatchAllPattern(HandBuiltModel.Node(), text, null), IsSlice: true, ScrutineeType: text);
+            var middle = new ListPatternElement(new TypeTestPattern(HandBuiltModel.Node(), text, null), IsSlice: true, ScrutineeType: text);
             var pattern = new ListPattern(HandBuiltModel.Node(offset), [middle], holder) { Slice = reads };
             return new IsPatternExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(holder), pattern, integer);
         }

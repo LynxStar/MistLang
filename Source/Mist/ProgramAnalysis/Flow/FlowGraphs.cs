@@ -1,6 +1,6 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;

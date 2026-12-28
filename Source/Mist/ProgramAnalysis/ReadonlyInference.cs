@@ -209,12 +209,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
             CompoundAssignmentExpression compound => Writes(compound.Target, origins, member)
                 || (AppliedOperator.Dispatch(compound) is { Method: var compoundOperator } && Unproven(compoundOperator, callees)),
             ObjectInitializerAssignment { IsTargetFailed: false } entry => StoresUnowned(origins, entry, cloneDerivation) || EntryWrites(entry, callees),
-            IndexExpression { Indexer: { } indexer } indexed =>
-                CountWrites(indexed.FromEnd, origins.Of(indexed.Receiver), callees)
-                || (readsTarget && !OwnLocalCallee(indexer.Getter, indexer.Modifiers, origins.Of(indexed.Receiver), indexer.DeclaringType)
-                    && UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees)),
-            IndexExpression { FromEnd: { } counted } indexed => CountWrites(counted, origins.Of(indexed.Receiver), callees),
-            IndexExpression { Slice: { } slice } sliced => SliceWrites(slice, origins.Of(sliced.Receiver), callees),
+            IndexExpression index => IndexWrites(index, readsTarget, origins, callees),
             ListPattern list => PatternCalls.Of(list).Any(accessor => accessor switch
             {
                 Property count => UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees),
@@ -267,29 +262,25 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
         return compared is not null && compared.Any(callee => Unproven(callee, callees));
     }
 
-    private bool CountWrites(CountedIndexer? counted, Origin holder, List<object> callees)
+    private bool IndexWrites(IndexExpression index, bool readsTarget, Origins origins, List<object> callees)
     {
-        return counted is { Count: var count }
-            && !OwnLocalCallee(count.Getter, count.Modifiers, holder, count.DeclaringType)
-            && UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees);
-    }
-
-    private bool SliceWrites(CountedSlice? slice, Origin holder, List<object> callees)
-    {
-        if(slice is null)
+        var calls = new IndexCalls(index);
+        var holder = origins.Of(index.Receiver);
+        var count = index.Indexer is null ? calls.Count : calls.FromEnd;
+        if(count is not null && !OwnLocalCallee(count.Getter, count.Modifiers, holder, count.DeclaringType)
+            && UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees))
         {
-            return false;
+            return true;
         }
 
-        var count = slice.Count;
-
-        return (!OwnLocalCallee(count.Getter, count.Modifiers, holder, count.DeclaringType) && UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees))
-            || (slice.Indexer is { } indexer
-                && !OwnLocalCallee(indexer.Getter, indexer.Modifiers, holder, indexer.DeclaringType)
-                && UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees))
-            || (slice.Method is { } method
-                && !(!method.Modifiers.IsStatic && holder is Origin.Own && IsLocalMember(method, method.Modifiers))
-                && Unproven(method, callees));
+        return calls.Read(readsTarget) switch
+        {
+            Indexer indexer => !OwnLocalCallee(indexer.Getter, indexer.Modifiers, holder, indexer.DeclaringType)
+                && UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees),
+            Method method => !(!method.Modifiers.IsStatic && holder is Origin.Own && IsLocalMember(method, method.Modifiers))
+                && Unproven(method, callees),
+            _ => false,
+        };
     }
 
     private bool EntryWrites(ObjectInitializerAssignment entry, List<object> callees)

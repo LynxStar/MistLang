@@ -28,22 +28,22 @@ internal readonly record struct IterationCalls(ForEachStatement Loop)
         }
     }
 
-    public IEnumerable<(object Callee, string Operation)> Calls()
+    public IEnumerable<(object Callee, RunKind Kind)> Calls()
     {
         if(Open is { } open)
         {
-            yield return (open, "call 'GetEnumerator'");
+            yield return (open, RunKind.Call);
         }
 
         foreach(var member in OnEnumerator())
         {
             if(member is Method method)
             {
-                yield return (method, method == Advance ? "call 'MoveNext'" : "call 'Dispose'");
+                yield return (method, method == Advance ? RunKind.Advance : RunKind.Dispose);
             }
             else if(AccessorSlot.Read(member) is { } getter)
             {
-                yield return (getter, "read 'Current'");
+                yield return (getter, RunKind.Current);
             }
         }
     }

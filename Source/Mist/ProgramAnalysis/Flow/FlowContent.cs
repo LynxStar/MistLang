@@ -355,7 +355,8 @@ internal sealed partial class FlowContent
     private MemberRun Operation(AppliedOperator applied)
     {
         return Operator(applied.Site, applied.Method, applied.Inputs, applied.Targets, applied.Closing)
-            with { Conditional = applied.Site is CastExpression { IsConditional: true } };
+            with
+        { Conditional = applied.Site is CastExpression { IsConditional: true } };
     }
 
     private IEnumerable<MemberRun> Compound(CompoundAssignmentExpression compound)

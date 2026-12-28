@@ -1,8 +1,7 @@
-using Mist.ProgramModel.Model.Members;
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -57,7 +56,7 @@ internal static partial class UsesTable
             InvocationExpression { Method: { } called } => signatures.Of(called).ReturnsFresh,
             Expression read when AccessorSlot.Of(read).Property is { } property => signatures.OfGetter(property).ReturnsFresh,
             IndexExpression index when new IndexCalls(index).Slice is { } sliced => signatures.Of(sliced).ReturnsFresh,
-            IndexExpression index when (new IndexCalls(index).Slicing ?? index.Indexer) is Indexer indexer => signatures.OfGetter(indexer).ReturnsFresh,
+            IndexExpression index when(new IndexCalls(index).Slicing ?? index.Indexer) is Indexer indexer => signatures.OfGetter(indexer).ReturnsFresh,
             Expression operation when operation is not CompoundAssignmentExpression && AppliedOperator.Of(operation) is { Method: Operator or CastOperator { CopiesClone: false, ClonesThrough: null } } applied
                 => signatures.Of(applied.Method).ReturnsFresh,
             _ => false,

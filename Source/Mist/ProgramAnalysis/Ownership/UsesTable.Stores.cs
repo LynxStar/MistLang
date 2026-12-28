@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -355,7 +355,7 @@ internal static partial class UsesTable
             : ThisOf(slot.Property!.Modifiers.IsStatic, slot.Property.DeclaringType, target, view);
 
         var index = target as IndexExpression;
-        var count = again ? null : index?.FromEnd?.Count;
+        var count = again || index is null ? null : new IndexCalls(index).FromEnd;
         List<CallArgument> arguments =
         [
             .. IndexArguments(index, member),

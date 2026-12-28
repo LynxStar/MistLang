@@ -1,13 +1,13 @@
 using Mist.ProgramModel.Model.Members;
 
-namespace Mist.ProgramAnalysis.Rules;
+namespace Mist.ProgramAnalysis.Content;
 
 /// <summary>
-/// C# calls these members implicitly; a list slice shares its elements' count read, so count is checked once.
+/// Accessibility checks the named shape even when a discard skips evaluation.
 /// </summary>
 internal static class CountedReads
 {
-    public static IReadOnlyList<object> Of(CountedIndexer? reads, CountedSlice? slice)
+    public static IReadOnlyList<object> Declared(CountedIndexer? reads, CountedSlice? slice)
     {
         var members = new List<object>();
 

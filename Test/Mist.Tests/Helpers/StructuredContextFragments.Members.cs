@@ -36,7 +36,7 @@ internal sealed partial class StructuredContextFragments
 
         IsPatternExpression tested(int offset)
         {
-            var subpattern = new PropertySubpattern(HandBuiltModel.Node(offset), "Shown", new CatchAllPattern(HandBuiltModel.Node(), text, null), text, new PropertyResult(shown, holder, []));
+            var subpattern = new PropertySubpattern(HandBuiltModel.Node(offset), "Shown", new TypeTestPattern(HandBuiltModel.Node(), text, null), text, new PropertyResult(shown, holder, []));
 
             return new IsPatternExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(holder), new PropertyPattern(HandBuiltModel.Node(), holder, [subpattern]), integer);
         }
@@ -90,7 +90,7 @@ internal sealed partial class StructuredContextFragments
 
         IsPatternExpression listed(int offset)
         {
-            var pattern = new ListPattern(HandBuiltModel.Node(offset), [new ListPatternElement(new CatchAllPattern(HandBuiltModel.Node(), text, null), IsSlice: false, ScrutineeType: text)], holder)
+            var pattern = new ListPattern(HandBuiltModel.Node(offset), [new ListPatternElement(new TypeTestPattern(HandBuiltModel.Node(), text, null), IsSlice: false, ScrutineeType: text)], holder)
             {
                 Reads = new CountedIndexer(indexer, integer, count),
             };

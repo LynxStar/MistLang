@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -8,10 +7,8 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Content;
 
@@ -337,5 +334,17 @@ internal static class ReleaseCalls
             MemberType open => [.. open.TypeParametersList, .. Closing(open.DeclaringType)],
             _ => [],
         };
+    }
+
+    public static IEnumerable<Method> ForScope(FlowGraphs flowGraphs, WithBlockStatement scope)
+    {
+        return flowGraphs.Tiers.IsView(flowGraphs, scope) ? []
+            : Drops(flowGraphs.Clones, scope.Value.Type, awaitable: false).Select(ending => ending.Drop)
+                .Union(PurityJudge.DefinitionOf(scope.Value.Type) is ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } type && Inherited(type) is { } drop ? [drop] : []);
+    }
+
+    public static Method? Inherited(ConcreteType type)
+    {
+        return OwnedTypes.DeclaredDrop(type) ?? (type.BaseType is { } parent && PurityJudge.DefinitionOf(parent) is ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } inherited ? Inherited(inherited) : null);
     }
 }

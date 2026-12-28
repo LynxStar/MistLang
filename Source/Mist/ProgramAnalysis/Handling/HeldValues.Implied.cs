@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -35,7 +35,7 @@ internal sealed partial class HeldValues
             Link(WholeInstance, called is null ? [new Held(Held.This)] : Misused(called) ?? [new Held(Held.This)]);
         }
 
-        if(site is ForEachStatement { GetEnumerator: { } enumerate, Collection: var collection })
+        if(site is ForEachStatement { Collection: var collection } loop && new IterationCalls(loop).Open is { } enumerate)
         {
             LinkEnumerator(CalledMember.Implied(site, enumerate, collection.Type)! with { Receiver = collection });
         }
@@ -73,7 +73,7 @@ internal sealed partial class HeldValues
             ListPattern list => PatternCalls.Of(list).Select(member => (ScrutineeOf(site), (object?)member)),
             IndexExpression index => new IndexCalls(index).Potential().Select(member => ((Expression?)index.Receiver, (object?)member)),
             CloneExpression { CopiesOwnedFields: false } clone when CopyCalls.Declared(clone.Type) is { IsDerivedClone: false } copy => [(clone.Source, copy)],
-            ForEachStatement loop when loop.GetEnumerator is not null || ClrCallbacks.IsUnrecorded(loop) => [(loop.Collection, loop.GetEnumerator)],
+            ForEachStatement loop when new IterationCalls(loop) is var calls && (calls.Open is not null || ClrCallbacks.IsUnrecorded(loop)) => [(loop.Collection, calls.Open)],
             _ => [],
         };
     }

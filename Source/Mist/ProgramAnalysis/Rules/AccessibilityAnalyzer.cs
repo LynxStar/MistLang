@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -33,15 +34,15 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
 
                 case IndexExpression { Indexer: { DeclaringType: { } declaring } indexer } index:
                     Judge(context, receivers, index, index.Node, [index], "this[]", indexer.Modifiers, declaring);
-                    JudgeCounted(context, receivers, index, index.Node, [index], index.FromEnd is { Count: var count } ? [count] : []);
+                    JudgeCounted(context, receivers, index, index.Node, [index], new IndexCalls(index).FromEnd is { } count ? [count] : []);
                     break;
 
                 case IndexExpression { Slice: { } slice } sliced:
-                    JudgeCounted(context, receivers, sliced, sliced.Node, [sliced], CountedReads.Of(null, slice));
+                    JudgeCounted(context, receivers, sliced, sliced.Node, [sliced], CountedReads.Declared(null, slice));
                     break;
 
                 case ListPattern list:
-                    JudgeCounted(context, receivers, list, list.Node, [], CountedReads.Of(list.Reads, list.Slice));
+                    JudgeCounted(context, receivers, list, list.Node, [], CountedReads.Declared(list.Reads, list.Slice));
                     break;
 
                 case ObjectInitializerAssignment { IsTargetFailed: false, MemberName: { } name, Member: { } member } entry:

@@ -1,6 +1,6 @@
-using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -200,7 +200,7 @@ internal static partial class PurityJudge
 
         private void JudgeFromEnd(IndexExpression index)
         {
-            if(index.FromEnd is { Count: var count } && !silenced.Contains(index))
+            if(new IndexCalls(index).FromEnd is { } count && !silenced.Contains(index))
             {
                 JudgeGetter(count, count.Modifiers.IsStatic ? Origin.External : origins.Of(index.Receiver), index.Node, [index]);
             }
@@ -384,13 +384,13 @@ internal static partial class PurityJudge
                         JudgeStorageRead(scrutinee.Origin, $"the elements of {Spell(about)}", list.Node, [about], chain: null);
                     }
 
-                    foreach(var member in PatternCalls.Of(list))
+                    foreach(var member in PatternCalls.Counted(list))
                     {
-                        if(member is Property count && (list.Reads is not null || list.Slice?.Count == count))
+                        if(member is Property count)
                         {
                             JudgeGetter(count, scrutinee.Origin, list.Node, [about]);
                         }
-                        else if(member is Indexer { Getter: { } getter } && (list.Reads is not null || list.Slice?.Indexer == member) && !silenced.Contains(about))
+                        else if(member is Indexer { Getter: { } getter } && !silenced.Contains(about))
                         {
                             _ = JudgeCall(getter, scrutinee.Origin, "read 'this[]'", list.Node, [about]);
                         }

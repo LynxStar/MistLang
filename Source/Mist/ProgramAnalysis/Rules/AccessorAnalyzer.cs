@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -48,15 +49,15 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
                     Judge(
                         context, receivers, Use.Of(context, index), Slot.Of(indexer),
                         index.Receiver is ThisExpression ? ConstructionAt(context, index, property: null, nested) : Construction.None);
-                    JudgeCounted(context, receivers, new Use(index, index.Node, [index], AccessDirection.Read), index.FromEnd is { Count: var count } ? [count] : []);
+                    JudgeCounted(context, receivers, new Use(index, index.Node, [index], AccessDirection.Read), new IndexCalls(index).FromEnd is { } count ? [count] : []);
                     break;
 
                 case IndexExpression { Slice: { } slice } sliced:
-                    JudgeCounted(context, receivers, new Use(sliced, sliced.Node, [sliced], AccessDirection.Read), CountedReads.Of(null, slice));
+                    JudgeCounted(context, receivers, new Use(sliced, sliced.Node, [sliced], AccessDirection.Read), CountedReads.Declared(null, slice));
                     break;
 
                 case ListPattern list:
-                    JudgeCounted(context, receivers, new Use(list, list.Node, [], AccessDirection.Read), CountedReads.Of(list.Reads, list.Slice));
+                    JudgeCounted(context, receivers, new Use(list, list.Node, [], AccessDirection.Read), CountedReads.Declared(list.Reads, list.Slice));
                     break;
 
                 case MemberAccessExpression { Member: PropertyResult { Property: var property } } access:

@@ -30,6 +30,12 @@ internal static class PatternCalls
         }
     }
 
+    public static IEnumerable<object> Counted(ListPattern list)
+    {
+        return list.Reads is not null ? Of(list) : list.Slice is { } slice
+            ? Of(list).Where(member => member == slice.Count || member == slice.Indexer || member == slice.Method) : [];
+    }
+
     public static Indexer? PositionOf(ListPattern list)
     {
         return list.Indexer ?? list.Reads?.Indexer;

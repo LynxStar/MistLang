@@ -11,7 +11,10 @@ internal sealed partial class RefinementAnalyzer
     {
         private delegate void Check(FactState state, Lazy<ReplacementFacts> replacements);
 
-        private readonly record struct StepProof(Check? Before, Action<FactState>? After);
+        private readonly record struct StepProof(Check? Before, Action<FactState>? After)
+        {
+            public static StepProof ReplayOnly => new(null, null);
+        }
 
         private sealed record BodyProof(
             Proving Prover, FlowGraph Graph, IReadOnlyDictionary<FlowStep, StepProof> Steps,
@@ -40,8 +43,7 @@ internal sealed partial class RefinementAnalyzer
                         break;
                     }
 
-                    var proof = Requests(step, tuples);
-                    if(proof != default)
+                    if(Requests(step, tuples) is { } proof)
                     {
                         steps[step] = proof;
                     }

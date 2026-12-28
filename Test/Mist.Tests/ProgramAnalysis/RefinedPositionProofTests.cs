@@ -128,6 +128,24 @@ public sealed class RefinedPositionProofTests
         AssertReportedAtTheValue(findings, expected);
     }
 
+    [Theory]
+    [InlineData(false, false, "MIST0271")]
+    [InlineData(true, false, null)]
+    [InlineData(true, true, null)]
+    public void ARefinedDeclarationTriggersReachabilityForADeadLambda(bool declare, bool initialize, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var function = h.Built.Interner.GetOrCreateFunctionType([], positive);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], h.Literal(0L, offset: 24), null, false, function);
+        var binding = new LocalDeclarationStatement(new LocalVariable("f", function), lambda);
+        var branch = declare
+            ? HandBuiltRefinements.If(h.Literal(false), new LocalDeclarationStatement(new LocalVariable("x", positive), initialize ? h.Literal(1L) : null), binding)
+            : HandBuiltRefinements.If(h.Literal(false), binding);
+
+        AssertReportedAtTheValue(h.Built.Analyze(new RefinementAnalyzer(), branch), expected);
+    }
+
     [Fact]
     public void ADeadBranchWithAProofRequestDoesNotLaunchItsLambda()
     {

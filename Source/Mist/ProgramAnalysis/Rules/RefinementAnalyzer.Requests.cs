@@ -19,7 +19,7 @@ internal sealed partial class RefinementAnalyzer
                 || (Meeting.Alike && SlotReads.HasSlots(Target));
         }
 
-        private StepProof Requests(FlowStep step, TupleRefinementSites tuples)
+        private StepProof? Requests(FlowStep step, TupleRefinementSites tuples)
         {
             Check? before = null;
             Action<FactState>? after = null;
@@ -77,6 +77,9 @@ internal sealed partial class RefinementAnalyzer
                         }
                     };
                     break;
+
+                case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: null, Local.Type: var type } } when Refined(type):
+                    return StepProof.ReplayOnly;
 
                 case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement } or { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement }
                     when SourceBinding.Of(step.Node) is { Local: var local, Source: var source } binding
@@ -153,7 +156,7 @@ internal sealed partial class RefinementAnalyzer
                     break;
             }
 
-            return new StepProof(before, after);
+            return before is null && after is null ? null : new StepProof(before, after);
         }
 
         private Check? ForValue(ValueProof proof, string? constraint = null)

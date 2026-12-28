@@ -12,6 +12,12 @@ public sealed class ReleasePurityTests
     private readonly PurityFragments fragments = new();
 
     [Fact]
+    public void APureDropOverloadLeavesTheImpureExitDropToBeJudged()
+    {
+        Refused(fragments.PureMethodCallsAPureDropOverload(), CallsImpure, "drop 'h'");
+    }
+
+    [Fact]
     public void DropOfReturnedResourceIsJudged()
     {
         Refused(fragments.PureMethodHoldsALinearWhoseDropHandsBackAnImpureLinear(), CallsImpure, "drop 'b'");

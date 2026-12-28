@@ -401,6 +401,24 @@ public sealed class MemberWaitsTests
     }
 
     [Fact]
+    public void ARelevantParameterWaitsForItsClosedCleanupUnlessTheCallerKeepsTheTask()
+    {
+        var resource = Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        resource.MethodsList.Add(new Method("Drop", task, [], default) { DeclaringType = resource, Body = Block() });
+        var slot = new LifetimeFragments().Open();
+        var method = Method("Use");
+        method.TypeParametersList.Add(slot);
+        method.ParametersList.Add(new Parameter("input", slot));
+        var owned = WaitMember.Of(method, TypeSubstitution.ForMethod(method, [resource]));
+        var incoming = WaitMember.Of(method, TypeSubstitution.ForMethod(method, [task]));
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [owned, incoming]);
+
+        Assert.True(waits.Waits(owned));
+        Assert.False(waits.Waits(incoming));
+    }
+
+    [Fact]
     public void AwaitingADropResultReachesCallersEvenWhenDropItselfReturnsImmediately()
     {
         var resource = Class("Resource");

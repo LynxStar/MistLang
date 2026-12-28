@@ -31,7 +31,25 @@ public sealed class BodyLifetimeTests
     {
         closing ??= TypeSubstitution.Empty;
         return new BodyLifetimes(new FlowGraphs(), method, method.Body!, closing, plan, new([]), null, sources,
-            type => type == f.Token || type == f.Shared, type => type == f.Holder, new FlowContent(CloneDerivation.Empty, closing), storage);
+            type => type == f.Token || type == f.Shared || type == f.Task || type == f.ValueTask, type => type == f.Holder,
+            new FlowContent(CloneDerivation.Empty, closing), storage);
+    }
+
+    [Fact]
+    public void IncomingTasksStayWithTheCallerButValueTasksAndReplacementsEndHere()
+    {
+        var incoming = new Parameter("incoming", f.Task);
+        var replaced = new Parameter("replaced", f.Task);
+        var linear = new Parameter("linear", f.ValueTask);
+        var start = new Method("Start", f.Task, [], new MemberModifiers { IsStatic = true });
+        var body = Block(Run(new AssignmentExpression(Node(), Ref(replaced), f.Call(start), f.Task)));
+        var method = f.Function("Work", body, incoming, replaced, linear);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, method);
+        var lifetimes = Read(method, plan);
+
+        Assert.Equal([new EntryHold(incoming, LifetimeRelease.None, Holding.Unowned),
+            new EntryHold(replaced, LifetimeRelease.Guarded, Holding.Unowned),
+            new EntryHold(linear, LifetimeRelease.AtExit, Holding.Owned)], lifetimes.Entry());
     }
 
     [Fact]

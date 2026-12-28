@@ -118,6 +118,43 @@ public sealed class OwnedReceiverTests
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnOwnedDropOverloadReceivesItsOwnCleanupDuty()
+    {
+        var overload = Member(HandBuiltModel.Block(), ThisTier.Owned, "Drop", new Parameter("n", f.Int32));
+
+        _ = Assert.NotNull(OwnedReceivers.Of(new FlowGraphs(), overload));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AReleaseHandoffForADropOverloadIncludesOnlyTheArgument()
+    {
+        var overload = Member(HandBuiltModel.Block(), ThisTier.Borrowed, "Drop", new Parameter("n", f.Int32));
+        var argument = HandBuiltModel.Literal(f.Int32, 7);
+        var call = Calls(overload, This(), argument);
+
+        Assert.Same(argument, Assert.Single(RelevantHandoffs.Direct(call)).Value);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADropOverloadBorrowsTheReceiverAndTakesTheSelectedArgument()
+    {
+        var overload = Member(HandBuiltModel.Block(), ThisTier.Borrowed, "Drop", Owned("input", f.Token));
+        var receiver = f.Local("receiver");
+        var binding = f.Local("selected", ownership: OwnershipKind.Owned);
+        var argument = new SwitchExpression(HandBuiltModel.Node(), f.New(2),
+            [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, binding), null, Ref(binding))], f.Token);
+        var call = Calls(overload, Ref(receiver), argument);
+        var body = HandBuiltModel.Block(Declare(receiver, f.New(1)), Run(call));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
+
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(receiver));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
+    }
+
     private ThisExpression This()
     {
         return new ThisExpression(HandBuiltModel.Node(), f.Token);

@@ -18,6 +18,8 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
     object? receiver, LoanSources? sources, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes,
     FlowContent content, ConcreteType? storageOwner = null, IReadOnlyList<int>? retained = null)
 {
+    private readonly ClosedReleases releases = new(clones, droppable);
+
     public BodyLoans Loans { get; } = new(body, closing, clones, sources);
 
     public LifetimeRelease Receiver => receiver is null ? LifetimeRelease.None : plan.ReleaseOf(receiver);
@@ -31,9 +33,12 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
             yield return new(receiver, Receiver, Holding.Owned);
         }
 
-        foreach(var parameter in method.ParametersList.Where(Holds))
+        foreach(var parameter in method.ParametersList)
         {
-            yield return new(parameter, Of(parameter), plan.EntryOf(parameter));
+            if(Hold(parameter) is { } hold)
+            {
+                yield return hold;
+            }
         }
     }
 
@@ -42,28 +47,20 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
         return method is Constructor constructor && ChainLifetimes.Of(flowGraphs, constructor) is { } chain && chain.AtBody.Values.Any(held => held != Holding.Owned);
     }
 
-    private bool Holds(Parameter parameter)
+    private EntryHold? Hold(Parameter parameter)
     {
-        return parameter.Modifier is not ({ IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed })
-            && Planned(parameter.Type, Close(parameter.Type));
+        var kept = retained?.Contains(method.ParametersList.IndexOf(parameter)) == true;
+        return releases.Parameter(parameter, Close(parameter.Type), plan, kept);
     }
 
     public LifetimeRelease Of(Parameter parameter)
     {
-        var type = Close(parameter.Type);
-        if(!Holds(parameter) || retained?.Contains(method.ParametersList.IndexOf(parameter)) == true)
-        {
-            return LifetimeRelease.None;
-        }
+        return Hold(parameter)?.Release ?? LifetimeRelease.None;
+    }
 
-        var release = plan.ReleaseOf(parameter);
-        if(ValueEndings.IsRelevant(type) && parameter.Type is not TypeParameter { ProjectedOwnership: not null }
-            && (!plan.Covers(parameter) || plan.Follows(parameter)) && droppable?.Invoke(type) != false)
-        {
-            release = plan.Narrowed(parameter, LifetimeRelease.AtExit);
-        }
-
-        return Closed(type, release, parameter.Type);
+    public Holding EntryOf(Parameter parameter)
+    {
+        return Hold(parameter)?.State ?? plan.EntryOf(parameter);
     }
 
     public static (object Owner, LifetimeRelease Release) Installation(FlowGraphs flowGraphs, WithBlockStatement scope, IMistType type, LifetimePlan plan,
@@ -86,7 +83,7 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
 
     public LifetimeRelease Element(LocalVariable target)
     {
-        return Closed(Close(target.Type), plan.ReleaseOf(target), target.Type);
+        return releases.Closed(Close(target.Type), plan.ReleaseOf(target), target.Type);
     }
 
     public static bool UsedTask(LifetimePlan plan, LocalVariable local)
@@ -100,7 +97,7 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
         var type = Close(written);
         var task = TaskResult.IsTask(OwnedTypes.Unwrapped(type));
         var used = task && UsedTask(plan, declaration.Local);
-        var release = Planned(written, type) ? Closed(type, task
+        var release = releases.Planned(written, type) ? releases.Closed(type, task
             ? plan.Narrowed(declaration.Local, LifetimeRelease.AtExit) : plan.ReleaseOf(declaration), written) : LifetimeRelease.None;
         var late = release != LifetimeRelease.None && declaration.Initializer is { } initial && Loans.At(initial).Evaluation.Count > 0;
         return new(late ? LifetimeRelease.Guarded : release, late, !late && declaration.Initializer is not null, used);
@@ -109,22 +106,6 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
     private IMistType Close(IMistType type)
     {
         return closing.Apply(type, interner: null);
-    }
-
-    private bool Planned(IMistType written, IMistType type)
-    {
-        return ValueEndings.IsOwned(type, clones) || TaskResult.IsTask(OwnedTypes.Unwrapped(type))
-            || TypeParameterOccurrences.In(written).Count > 0;
-    }
-
-    private LifetimeRelease Closed(IMistType type, LifetimeRelease release, IMistType written)
-    {
-        if(release == LifetimeRelease.None || TypeParameterOccurrences.In(written).Count == 0)
-        {
-            return release;
-        }
-
-        return ValueEndings.OwesRelease(type) && droppable?.Invoke(type) != false ? release : LifetimeRelease.None;
     }
 
     public ValueEnding? Ending(IMistType type)
@@ -165,7 +146,7 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
             yield break;
         }
 
-        if(method is not { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType owner })
+        if(method.DeclaringType is not ConcreteType owner || !OwnedTypes.IsDrop(method))
         {
             yield break;
         }
@@ -266,7 +247,7 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
 
         if(plan.Handoffs.Any(move => move.Temporary && ReferenceEquals(move.Holder, operand)))
         {
-            return Closed(Close(operand.Type), release, operand.Type);
+            return releases.Closed(Close(operand.Type), release, operand.Type);
         }
 
         return plan.HoldsOperand(operand) && ValueEndings.OwesRelease(Close(operand.Type)) ? release : LifetimeRelease.None;

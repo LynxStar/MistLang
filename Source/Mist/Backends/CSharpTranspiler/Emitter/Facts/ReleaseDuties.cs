@@ -70,7 +70,7 @@ internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
 
     public Holding EntryOf(Parameter parameter)
     {
-        return plan.EntryOf(parameter);
+        return lifetimes.EntryOf(parameter);
     }
 
     public (object Owner, LifetimeRelease Release) Installation(WithBlockStatement scope)

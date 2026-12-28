@@ -238,7 +238,7 @@ internal sealed partial class LifetimePlan(FlowGraphs? flowGraphs, IReadOnlyDict
         tasks[owner] = held;
         if(owner is Parameter parameter)
         {
-            Enter(owner, TaskHolders.EntryOf(parameter));
+            Enter(owner, TaskHolders.EntryOf(parameter.Type));
         }
     }
 

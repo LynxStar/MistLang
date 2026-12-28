@@ -1,0 +1,7 @@
+using Standard;
+
+public class Program
+{
+    public static void Ignore(Task<int> task) {}
+    public static void Main() {}
+}

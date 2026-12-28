@@ -36,7 +36,8 @@ internal sealed partial class ScopeReleases
 
         var owning = root is LocalFunctionStatement function ? function.Function
             : member is Method method && ReferenceEquals(method.Body, start) ? method : null;
-        var holder = owning is { Name: "Drop", DeclaringType: ConcreteType declaring } && declaring.MethodsList.Contains(owning) ? declaring : null;
+        var holder = owning?.DeclaringType is ConcreteType declaring && OwnedTypes.IsDrop(owning) && declaring.MethodsList.Contains(owning)
+            ? declaring : null;
         handoffs = new BodyHandoffs(graphs, start);
         body = new(() => LocalLifetimes.Plan(graphs, start, owning, holder, tiers: tiers, member: member, handoffs: handoffs));
 
@@ -97,9 +98,9 @@ internal sealed partial class ScopeReleases
     {
         if(member is not Method
             {
-                Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } owner,
+                DeclaringType: ConcreteType { IsIntrinsic: false } owner,
                 DeclarationNode: { } declared, Body: { } block
-            } || !ReferenceEquals(block, root))
+            } drop || !OwnedTypes.IsDrop(drop) || !ReferenceEquals(block, root))
         {
             yield break;
         }

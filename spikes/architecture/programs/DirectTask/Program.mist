@@ -1,0 +1,7 @@
+using Standard;
+
+public class Program
+{
+    public static Task<int> Pass(Task<int> task) { return task; }
+    public static void Main() {}
+}

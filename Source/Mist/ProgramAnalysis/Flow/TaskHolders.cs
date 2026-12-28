@@ -38,13 +38,13 @@ internal static class TaskHolders
     public static HeldTask? Following(FlowGraphs flowGraphs, Parameter parameter, object body)
     {
         return parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
-            && TaskResult.IsTask(OptionalUnion.InnerType(parameter.Type) ?? parameter.Type) && (HoldsValueTask(parameter.Type) || IsAssigned(parameter, body))
+            && TaskResult.IsTask(OptionalUnion.InnerType(parameter.Type) ?? parameter.Type) && (EntryOf(parameter.Type) == Holding.Owned || IsAssigned(parameter, body))
                 ? Reading(flowGraphs, parameter, parameter.Type, body) : null;
     }
 
-    public static Holding EntryOf(Parameter parameter)
+    public static Holding EntryOf(IMistType type)
     {
-        return HoldsValueTask(parameter.Type) ? Holding.Owned : Holding.Unowned;
+        return IsTaskReference(OwnedTypes.Unwrapped(type)) ? Holding.Unowned : Holding.Owned;
     }
 
     public static bool HoldsFromDeclaration(LocalVariable local)

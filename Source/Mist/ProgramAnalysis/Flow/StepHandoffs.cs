@@ -196,9 +196,9 @@ internal readonly record struct StepHandoffs(FlowGraphs Graphs, object Site, Sig
                 var explicitReceiver = (call.Receiver as MemberAccessExpression)?.Receiver;
                 if(call.Method is { } method && OwnedReceivers.TakesThis(method, Signatures))
                 {
-                    if(method.Name == "Drop" && explicitReceiver is not null)
+                    if(OwnedReceivers.Dropped(call) is { } dropped)
                     {
-                        return new(Site, explicitReceiver, method, HandoffRole.Drop);
+                        return new(Site, dropped, method, HandoffRole.Drop);
                     }
 
                     if(OwnedReceivers.Declared(Graphs, method) is null)

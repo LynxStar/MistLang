@@ -121,7 +121,7 @@ internal sealed partial class LocalLifetimes
             HandoffRole.Assignment => owners.TargetOf((Expression)handoff.Recipient) is not null
                 || StepHandoffs.Keeps(flowGraphs, (Expression)handoff.Recipient, handoff.Value),
             HandoffRole.TupleElement => handoff.Recipient is LocalVariable target && owners.ElementOf(target) is not null && !IsRelevant(flowGraphs, target.Type),
-            HandoffRole.Argument => handoff.Site is not InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression },
+            HandoffRole.Argument => OwnedReceivers.Dropped(handoff.Site) is null,
             HandoffRole.TakeSource or HandoffRole.ImplicitReceiver or HandoffRole.Index or HandoffRole.RepeatedIndex => false,
             _ => true,
         };

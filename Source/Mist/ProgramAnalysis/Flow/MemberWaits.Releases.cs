@@ -67,16 +67,18 @@ internal sealed partial class MemberWaits
             End(node, member.Receiver ?? member.Closing.Apply(self.Type, null));
         }
 
+        var releases = new ClosedReleases(flowGraphs.Clones, type => DropSynthesis.Droppable(flowGraphs.Clones, type));
         foreach(var parameter in method.ParametersList)
         {
-            if(plan.ReleaseOf(parameter) != LifetimeRelease.None)
+            var type = member.Closing.Apply(parameter.Type, null);
+            if(releases.Parameter(parameter, type, plan) is { Release.IsOwed: true })
             {
-                End(node, member.Closing.Apply(parameter.Type, null));
+                End(node, type);
             }
         }
 
         if(method is { Modifiers.IsStatic: false, DeclaringType: ConcreteType owner }
-            and (Constructor or { Name: "Drop", ParametersList.Count: 0 }))
+            && (method is Constructor || OwnedTypes.IsDrop(method)))
         {
             foreach(var slot in InstanceStorage.Of(owner))
             {

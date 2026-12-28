@@ -126,7 +126,7 @@ internal sealed class LifetimeOwners
                 }
             }
 
-            if(method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && holder is not null)
+            if(holder is not null && OwnedTypes.IsDrop(method))
             {
                 foreach(var slot in InstanceStorage.Layout(holder).SelectMany(InstanceStorage.Of))
                 {

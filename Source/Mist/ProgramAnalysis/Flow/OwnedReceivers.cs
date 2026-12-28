@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -19,7 +20,7 @@ internal static class OwnedReceivers
 
     public static (object Owner, IMistType Type)? Declared(FlowGraphs flowGraphs, Method method)
     {
-        if(method is Constructor or { Modifiers.IsStatic: true } or { Name: "Drop" })
+        if(method is Constructor or { Modifiers.IsStatic: true } || OwnedTypes.IsDrop(method))
         {
             return null;
         }
@@ -30,8 +31,14 @@ internal static class OwnedReceivers
         return type is not null && LocalLifetimes.IsTracked(flowGraphs, type) ? (owner, type) : null;
     }
 
+    public static Expression? Dropped(object site)
+    {
+        return site is InvocationExpression { Method: { } method, Receiver: MemberAccessExpression access } && OwnedTypes.IsDrop(method)
+            ? access.Receiver : null;
+    }
+
     public static bool TakesThis(Method method, Signatures? signatures)
     {
-        return method.Name == "Drop" || method.DeclaredThisTier is ThisTier.Owned || signatures?.Of(method).Level is ThisTier.Owned;
+        return OwnedTypes.IsDrop(method) || method.DeclaredThisTier is ThisTier.Owned || signatures?.Of(method).Level is ThisTier.Owned;
     }
 }

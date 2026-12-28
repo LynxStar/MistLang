@@ -82,7 +82,7 @@ internal static class RelevantHandoffs
             }
         }
 
-        if(node is InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } && !Repeats(dropped.Type))
+        if(OwnedReceivers.Dropped(node) is { } dropped && !Repeats(dropped.Type))
         {
             yield return new(node, [dropped], 0, HandoffRole.Drop);
         }

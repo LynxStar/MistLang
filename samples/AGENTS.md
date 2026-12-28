@@ -23,7 +23,7 @@ the record of which samples run.
 | `Purity` | Classic lacked Standard's `List<T>` and local-function binding. |
 | `DependentTypes`, sections 16–19 | Added 2026-10-03 and 2026-10-11; classic lacked projected value properties, the upper `ulong` range, widening forwarding and an alias's own dependent projection. |
 | `ClrRefReadonly` | Classic hid CLR members returning `ref readonly`. |
-| `LocalFunctions` | Classic could not compile local functions. |
+| `LocalFunctions` | Classic could not compile local functions. The V2-ONLY addition for MIST-4743 on 2026-12-28 reads a generic capture and a changing local under the original, shadowed and restored context. Written by hand and matched by v2. |
 | `OperatorOverloads` | Classic parsed operator declarations but did not emit them. |
 | `StandardSurface` | Classic refused awaiting a resultless task. |
 | `InheritedGenericMembers` | Classic left an inherited generic method's result unsubstituted. |
@@ -65,6 +65,7 @@ the record of which samples run.
 | `SubstructuralFieldDiscipline`, section 16 | V2-ONLY: restored 2026-11-28 for ownership-v3 Requirement 9.5: `LinearValueTaskHolder<T>` (`where T : owned`) takes its `ValueTask<T>?` field with `:=` before awaiting it; the other sections keep their numbers, so the gaps the removed sections left stay; captured from v2 and read against the program by hand. |
 | `AsyncDropChaining`, section 8 | V2-ONLY: added 2026-12-24 for MIST-4401, after classic was retired; banks an automatic cleanup whose `Drop` returns its own type twelve times in a row; written from the program by hand and matched by v2. |
 | `NestedScoping`, sections 2–4, 6–8, 10, 14 and 15 | V2-ONLY: rewritten 2026-11-15 to call through each nested type (a struct's fields, abstract-type slots filled by a nested class, nested classes in a struct and in abstract types, a generic parent's type parameter, fully qualified and outside-the-parent names) instead of printing fixed text; captured from v2 and read against the program by hand. |
+| `StructuredContext`, `TokenScope` | V2-ONLY addition for MIST-4743 on 2026-12-28. A borrowed linear token shadows an owned one, survives its loan and drops after the restored token on return. Written by hand and matched by v2. |
 | `StructuredContext`, section 20 | V2-ONLY: added 2026-10-21 for MIST-168; gated overlapping task contexts and parent restoration, captured from v2 and checked against the program by hand. |
 | `StructuredContext`, section 19 | Added 2026-10-11, after classic was retired; classic erased a generic clause's key to its CLR type. |
 | `Variadics`, `RefinementTypes`, `DropSemantics`, `DelegateFuncConversion`, `OptionalDefaultability`, `DefaultKeyword` and `VoidType` (`HoistingDemo`), the sections added 2026-10-12 | Bank the claims of the retired compile-and-run tests; captured from v2 and read against the programs by hand. |
@@ -73,6 +74,8 @@ the record of which samples run.
 | `Variadics` (`emptyPackChain`), the section added 2026-10-15 | Classic never ran an omitted chain to a pack-only base closed empty; captured from v2 and read against the program by hand. |
 | `Variadics`, `ParamsCalls` and `PackSuffix` | V2-ONLY: added 2026-12-28 for MIST-4736. Method calls convert one batch or a whole array, target a literal to bytes, invoke two method groups after inference and unwrap an array from a Result. A trailing ref records pack widths zero, one and two with ordinary and context arguments. Written by hand and matched by v2. |
 | `DefaultKeyword` (custom setter), the section added 2026-10-15 | Banks a default writing backing storage past a bodied setter, written after classic was retired; captured from v2 and read against the program by hand. |
+| `FirstClassFunctions`, `BoundFunctions` | V2-ONLY addition for MIST-4743 on 2026-12-28. Two bound methods retain the original object, a lambda sees a struct mutation, and static, recursive, async and generic calls run alongside immediate and waiting functions of the same type. Written by hand and matched by v2. |
+| `StructuredConcurrency`, `WaitingCalls` | V2-ONLY addition for MIST-4743 on 2026-12-28. Argument and receiver updates across waits, waiting getters and construction, abstract and mapped calls, a direct and a CLR callback, captured and unknown results and a switch returning either task. Written by hand and matched by v2. |
 | `FirstClassFunctions`, `CallableInference`, `StructuredConcurrency`, `Primitives` and `StructInheritance`, the sections added 2026-10-20 | Bank MIST-1022's expression lowerings (a discarded lambda value, void lambdas and groups at an inferred-void result, an awaited async void value, wrapping constant arithmetic, a brace in interpolated text, a base-struct operator on derived operands), written after classic was retired; captured from v2 and read against the programs by hand. |
 | `PackedTypes` | MIST-4395's packed-struct and packed-group examples, with MIST-4396's packed-enum section added 2026-12-25; written after classic was retired, captured from the standard pipeline and checked against each field update, flag mask, iteration and protocol value by hand. |
 

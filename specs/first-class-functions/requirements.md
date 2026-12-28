@@ -483,7 +483,60 @@ public class Program
         });
         Console.WriteLine($"voidCall={voidCall} voidBlock={voidBlock}");
 
+        BoundFunctions();
+
         Console.WriteLine("=== FirstClassFunctions Done ===");
+    }
+
+    static void BoundFunctions()
+    {
+        var counter = new Counter() { Offset = 4 };
+        func<int, int> bound = counter.Add;
+        var returned = counter.GetAdder();
+        counter.Offset = 7;
+        counter = new Counter();
+        Console.WriteLine($"bound={bound(1)} returned={returned(2)} rebound={counter.Add(1)}");
+
+        var tally = new Tally() { Count = 4 };
+        Console.WriteLine($"captured self={tally.ReadAfterBump()} caller={tally.Count}");
+
+        int Again(int n)
+        {
+            if(n == 0)
+            {
+                return 0;
+            }
+            return 1 + Again(n - 1);
+        }
+
+        func<int, int> twice = ComputeSync;
+        func<int, Task<int>> work = async x => x + 1;
+        Console.WriteLine($"static={twice(3)} recursive={Again(4)} async={work(10)} generic={Apply(5, Same)}");
+
+        func<int, int> quick = x => x;
+        func<int, int> slow = x => ReadLater(x);
+        Console.WriteLine($"immediate={Immediate(quick)} waiting={Waiting(slow)}");
+    }
+
+    static T Same<T>(T value)
+    {
+        return value;
+    }
+
+    static async int ReadLater(int value)
+    {
+        await Task.Delay(1);
+        return value + 1;
+    }
+
+    static int Immediate(func<int, int> read)
+    {
+        return read(7);
+    }
+
+    static int Waiting(func<int, int> read)
+    {
+        return read(41);
     }
 
     public static async string AsyncLookup(int id)
@@ -538,6 +591,38 @@ public class Program
     public static void Main(string[] args)
     {
         RunDemo();
+    }
+}
+
+public class Counter
+{
+    public int Offset;
+
+    public int Add(int x)
+    {
+        return x + Offset;
+    }
+
+    public func<int, int> GetAdder()
+    {
+        return Add;
+    }
+}
+
+public struct Tally
+{
+    public int Count;
+
+    void Bump()
+    {
+        Count++;
+    }
+
+    public string ReadAfterBump()
+    {
+        func<int> read = () => this.Count;
+        Bump();
+        return $"{read()} direct={Count}";
     }
 }
 
@@ -625,6 +710,10 @@ noted 8
 note: expression body
 note: block body
 voidCall=Void voidBlock=Void
+bound=8 returned=9 rebound=1
+captured self=5 direct=5 caller=5
+static=6 recursive=4 async=11 generic=5
+immediate=7 waiting=42
 === FirstClassFunctions Done ===
 ```
 

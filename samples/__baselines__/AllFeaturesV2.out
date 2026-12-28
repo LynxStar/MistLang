@@ -1742,6 +1742,22 @@ genericStack.Enum=Active
 [async-void-value]
   as-value: logged
   async void value=Void
+  selected before wait: 5 7 30 left=35 right=7
+  waiting argument: 5 3 4 left=5 right=0 local=7
+  waiting member: 5 7 3 left=5 right=7 local=3
+  waiting bump boxed=1 constrained=1
+  waiting self=1 stored=1 getter=2
+  stamp inside=17
+  stamp outside=17 getter=18
+  reads around=133 between=445 nested=20 assigned=132
+  readers immediate=2 delayed=3
+  mapped started=1 result=7 calls=1
+  direct callback: 5 got 5
+  after Parallel.For: 5 got 5 4 got 4
+  awaited capture=7
+  selected tasks=7,9
+  awaited int=9
+  awaited other=eight
 === Structured Concurrency Done ===
 === FirstClassFunctions Sample ===
 --- Expression Lambda ---
@@ -1807,6 +1823,10 @@ noted 8
 note: expression body
 note: block body
 voidCall=Void voidBlock=Void
+bound=8 returned=9 rebound=1
+captured self=5 direct=5 caller=5
+static=6 recursive=4 async=11 generic=5
+immediate=7 waiting=42
 === FirstClassFunctions Done ===
 === AsyncDropChaining Sample ===
 --- 1. Func auto-unwrap in sync context ---
@@ -1939,6 +1959,11 @@ voidCall=Void voidBlock=Void
   second child=parent|second|released=True
   parent after children=parent
   caller after children=generic-required
+  borrowed token=1
+  after loan token=1
+  restored owned token=2
+  drop token=2
+  drop token=1
 === Structured Context Done ===
 --- Ownership ---
 [owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
@@ -2083,6 +2108,9 @@ Outer(9)=10 tripler(3)=9
 f(21)=42
 --- Parameter where ---
 Half(8)=4
+local initial=8
+local shadowed=16
+local restored=9
 --- C# Interop V2 ---
 json=[1,2,3]
 query=?id=42

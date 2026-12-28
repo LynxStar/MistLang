@@ -25,28 +25,10 @@ internal static class CaptureScope
 
     private static IMistType Without(IMistType type, HashSet<SlotCapture> made, TypeInterner interner)
     {
-        IMistType[] each(IReadOnlyList<IMistType> parts)
-        {
-            return [.. parts.Select(part => Without(part, made, interner))];
-        }
-
-        if(!Mentions(type, made))
-        {
-            return type;
-        }
-
-        return type switch
-        {
-            CapturedValue captured => interner.GetOrCreateRefinement(captured.Domain, Written(captured.Capture.Initializer).Type, captured.Capture.Type),
-            ConstructedType constructed => interner.GetOrCreateConstructedType(
-                constructed.Definition, each(constructed.TypeArguments),
-                constructed.Enclosing is { } enclosing ? (ConstructedType)Without(enclosing, made, interner) : null),
-            UnionType union => interner.GetOrCreateUnionType(each(union.Constituents)),
-            TupleType tuple => interner.GetOrCreateTupleType(each(tuple.ElementTypes)),
-            NamedTupleType named => new NamedTupleType((TupleType)Without(named.Underlying, made, interner), named.ElementNames),
-            FunctionType function => interner.GetOrCreateFunctionType(each(function.ParameterTypes), Without(function.ReturnType, made, interner), function.IsPure),
-            _ => type,
-        };
+        return TypeParts.Rewrite(type, TypePart.Structure, interner, part =>
+            part is CapturedValue captured && made.Contains(captured.Capture)
+                ? interner.GetOrCreateRefinement(captured.Domain, Written(captured.Capture.Initializer).Type, captured.Capture.Type)
+                : part);
     }
 
     private static Expression Written(Expression initializer)
@@ -56,21 +38,6 @@ internal static class CaptureScope
 
     public static bool Mentions(IMistType type, SlotCapture capture)
     {
-        return Mentions(type, new HashSet<SlotCapture>(ReferenceEqualityComparer.Instance) { capture });
-    }
-
-    private static bool Mentions(IMistType type, HashSet<SlotCapture> made)
-    {
-        return type switch
-        {
-            CapturedValue captured => made.Contains(captured.Capture),
-            ConstructedType constructed => constructed.TypeArguments.Any(argument => Mentions(argument, made))
-                || (constructed.Enclosing is { } enclosing && Mentions(enclosing, made)),
-            UnionType union => union.Constituents.Any(constituent => Mentions(constituent, made)),
-            TupleType tuple => tuple.ElementTypes.Any(element => Mentions(element, made)),
-            NamedTupleType named => Mentions(named.Underlying, made),
-            FunctionType function => function.ParameterTypes.Any(parameter => Mentions(parameter, made)) || Mentions(function.ReturnType, made),
-            _ => false,
-        };
+        return TypeParts.Any(type, TypePart.Structure, part => part is CapturedValue captured && ReferenceEquals(captured.Capture, capture));
     }
 }

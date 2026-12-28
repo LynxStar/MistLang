@@ -245,21 +245,8 @@ internal static class TypeArgumentInference
 
     internal static bool Mentions(IMistType type, TypeParameter parameter)
     {
-        return type switch
-        {
-            TypeParameter found => ReferenceEquals(found, parameter),
-            IQualifiedType qualified => Mentions(qualified.ReferentType, parameter),
-            ConstructedType constructed => constructed.TypeArguments.Any(argument => Mentions(argument, parameter))
-                || (constructed.Enclosing is { } enclosing && Mentions(enclosing, parameter)),
-            FunctionType function => Mentions(function.ReturnType, parameter)
-                || function.ParameterTypes.Any(input => Mentions(input, parameter)),
-            UnionType union => union.Constituents.Any(constituent => Mentions(constituent, parameter)),
-            TupleType tuple => tuple.ElementTypes.Any(element => Mentions(element, parameter)),
-            NamedTupleType named => named.ElementTypes.Any(element => Mentions(element, parameter)),
-            RefinedType refined => Mentions(refined.BaseType, parameter),
-            SpreadType spread => Mentions(spread.Operand, parameter),
-            _ => false,
-        };
+        const TypePart parts = TypePart.Structure | TypePart.Qualification | TypePart.RefinedBase | TypePart.SpreadOperand;
+        return TypeParts.Any(type, parts, part => ReferenceEquals(part, parameter));
     }
 
     /// <summary>

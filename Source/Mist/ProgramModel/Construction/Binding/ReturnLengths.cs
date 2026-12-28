@@ -18,6 +18,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class ReturnLengths
 {
+    private const TypePart LengthParts = TypePart.Arguments | TypePart.Constituent;
+
     public static (IMistType Type, IReadOnlyList<SlotCapture> Captures) Close(
         IMistType returnType, IReadOnlyList<Expression> arguments, Method selected, IReadOnlyList<ExpressionNode> written, BuilderContext context)
     {
@@ -61,24 +63,11 @@ internal static class ReturnLengths
 
     private static bool Holds(IMistType type)
     {
-        return type switch
-        {
-            ParameterValue => true,
-            ConstructedType constructed => constructed.TypeArguments.Any(Holds),
-            UnionType union => union.Constituents.Any(Holds),
-            _ => false,
-        };
+        return TypeParts.Any(type, LengthParts, static part => part is ParameterValue);
     }
 
     private static IMistType Replace(IMistType type, Func<ParameterValue, IMistType> closing, TypeInterner interner)
     {
-        return type switch
-        {
-            ParameterValue held => closing(held),
-            ConstructedType constructed when Holds(constructed) => interner.GetOrCreateConstructedType(
-                constructed.Definition, [.. constructed.TypeArguments.Select(argument => Replace(argument, closing, interner))], constructed.Enclosing),
-            UnionType union when Holds(union) => interner.GetOrCreateUnionType([.. union.Constituents.Select(constituent => Replace(constituent, closing, interner))]),
-            _ => type,
-        };
+        return TypeParts.Rewrite(type, LengthParts, interner, part => part is ParameterValue held ? closing(held) : part);
     }
 }

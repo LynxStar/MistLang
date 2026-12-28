@@ -171,6 +171,11 @@ internal sealed class TypeInterner(IEmittedConversions? conversions = null)
                 : argument;
     }
 
+    public LiftedType Relift(LiftedType lifted, IMistType domain)
+    {
+        return GetOrCreateLifted(domain, lifted.Value);
+    }
+
     private LiftedType GetOrCreateLifted(IMistType type, object value)
     {
         var key = new LiftedTypeKey(type, value);

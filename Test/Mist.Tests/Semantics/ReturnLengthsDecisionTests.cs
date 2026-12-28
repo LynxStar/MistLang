@@ -132,6 +132,21 @@ public sealed class ReturnLengthsDecisionTests
     }
 
     [Fact]
+    public void AReturnLengthClosesInAnArgumentButLeavesTheEnclosingOwnerAlone()
+    {
+        var n = new Parameter("n", int32, Readonly);
+        var length = Held(n);
+        var owner = new ConstructedType(HandBuiltModel.Class("Outer<>"), [length]);
+        var returned = new ConstructedType(HandBuiltModel.Class("Inner<>"), [ArrayOf("Int32", length)], owner);
+
+        var (closed, captures) = ReturnLengths.Close(returned, [f.Local("count", int32)], Sized(returned, n), [], f.Builder);
+
+        var nested = Assert.IsType<ConstructedType>(closed);
+        Assert.Same(owner, nested.Enclosing);
+        Assert.Same(ArrayOf("Int32", Assert.Single(captures).Value), Assert.Single(nested.TypeArguments));
+    }
+
+    [Fact]
     public void AUnionConstituentThatHoldsTheParameterIsClosedAndTheOtherIsKept()
     {
         var n = new Parameter("n", int32, Readonly);

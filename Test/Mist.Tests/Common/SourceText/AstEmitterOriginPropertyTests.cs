@@ -2,6 +2,7 @@ using Storm.SourceGenerator.Emit;
 
 namespace Mist.Tests.Common.SourceText;
 
+[Trait("Tier", "1")]
 public class AstEmitterOriginPropertyTests
 {
     private readonly string output = AstEmitter.EmitRuntimeTypes("Mist.Common.Source.NodeOrigin");

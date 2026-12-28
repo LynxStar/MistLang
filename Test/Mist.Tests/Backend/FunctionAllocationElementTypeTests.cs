@@ -9,6 +9,7 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class FunctionAllocationElementTypeTests : ProgramModelProbe
 {
     public FunctionAllocationElementTypeTests()

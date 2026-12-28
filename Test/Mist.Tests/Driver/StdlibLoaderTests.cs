@@ -3,6 +3,7 @@ using Mist.Driver;
 
 namespace Mist.Tests.Driver;
 
+[Trait("Tier", "3")]
 public sealed class StdlibLoaderTests
 {
     private sealed class TempDir : IDisposable

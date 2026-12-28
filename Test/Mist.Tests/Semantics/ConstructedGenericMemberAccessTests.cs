@@ -76,6 +76,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
 
     protected override string Preamble { get; } = "";
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AStaticThroughAnInstantiationBindsToTheMember()
     {
@@ -85,6 +86,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal(WellKnownTypes.String.FullyQualifiedName, call.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void TheInstantiationSubstitutesIntoTheMember()
     {
@@ -94,6 +96,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, call.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANestedTypeThroughAnInstantiationIsCarriedUnderIt()
     {
@@ -104,6 +107,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal("Box<int>", TypeDisplay.Mist(ReceiverTypeOf(call).Enclosing!));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void TheInstantiationSubstitutesIntoTheNestedTypesMembers()
     {
@@ -112,6 +116,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, call.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANestedTypeReturnedByAMemberIsCarriedUnderTheReceiver()
     {
@@ -121,6 +126,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Same(ReceiverTypeOf(call), call.Type);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void TwoInstantiationsCarryTwoNestedTypes()
     {
@@ -138,6 +144,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
     /// The nested type is found on a base, so the instantiation reaches it only through the base's
     /// own construction -- the same composition an inherited field's type needs.
     /// </summary>
+    [Trait("Tier", "4")]
     [Fact]
     public void ANestedTypeDeclaredOnAGenericBaseIsCarriedThroughTheBase()
     {
@@ -160,6 +167,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal(WellKnownTypes.String.FullyQualifiedName, bound.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANestedTypeWrittenInTypePositionIsTheCarriedType()
     {
@@ -169,6 +177,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Same(declaration.Initializer!.Type, declaration.Local.Type);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANestedTypeInTypePositionTargetsANew()
     {
@@ -177,6 +186,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal("Box<string>.Wrapper", TypeDisplay.Mist(creation.Type));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANestedTypeOnAGenericBaseIsNamedThroughTheDeriverInTypePosition()
     {
@@ -186,6 +196,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Same(declaration.Initializer!.Type, declaration.Local.Type);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AGenericNestedTypeWrittenInTypePositionIsTheCarriedType()
     {
@@ -197,6 +208,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Same(declaration.Initializer!.Type, type);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AGenericNestedTypeOnAGenericBaseIsNamedThroughTheDeriver()
     {
@@ -205,6 +217,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal("Base<int>.Held<string>", TypeDisplay.Mist(declaration.Local.Type));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AGenericNestedTypeNamedInADerivationIsCarriedUnderTheBase()
     {
@@ -215,6 +228,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Same(types[1], types[0]);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AStaticReadThroughAGenericNestedTypeInADerivationIsSubstituted()
     {
@@ -227,6 +241,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
             tagged.Body!.Statements.OfType<LocalDeclarationStatement>().Single().Local.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Box<int>.Wrapper? maybe = Box<int>.Wrapper.Make();", "Box<int>.Wrapper | void")]
     [InlineData("Box<int>.Wrapper[] many = [Box<int>.Wrapper.Make()];", "Box<int>.Wrapper[]")]
@@ -235,6 +250,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal(display, TypeDisplay.Mist(SingleLocal(statement).Type));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANestedNameNothingDeclaresIsRefusedAsAType()
     {
@@ -289,6 +305,7 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         return Assert.IsType<ConstructedType>(reference.ReferencedType);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AStandardCombinatorResolvesAtTheInstantiationNamed()
     {

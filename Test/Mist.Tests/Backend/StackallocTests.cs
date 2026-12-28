@@ -9,6 +9,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class StackallocTests
 {
     [Fact]

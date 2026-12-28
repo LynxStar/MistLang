@@ -27,6 +27,7 @@ public sealed class AsyncBindingTests
         }
         """;
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AnAsyncMethodReturnsATask()
     {
@@ -36,6 +37,7 @@ public sealed class AsyncBindingTests
     /// <summary>
     /// The void case needs no second rule -- Task of void is what Standard's bare Task aliases.
     /// </summary>
+    [Trait("Tier", "4")]
     [Fact]
     public void AnAsyncVoidMethodReturnsTheResultlessTask()
     {
@@ -43,12 +45,14 @@ public sealed class AsyncBindingTests
         Assert.True(IsVoidResult("LogAsync"));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ASyncMethodIsUntouched()
     {
         Assert.Equal("Standard.Int32", ReturnDefinitionOf("ComputeSync"));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ACallInSyncContextIsDroppedForYou()
     {
@@ -61,6 +65,7 @@ public sealed class AsyncBindingTests
         Assert.Equal("Standard.Int32", drop.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ACallInAsyncContextYieldsTheTask()
     {
@@ -73,6 +78,7 @@ public sealed class AsyncBindingTests
     /// An explicit await asks for the task, so the sync context's inserted drop is undone rather than
     /// stacked on an operand that is already an int.
     /// </summary>
+    [Trait("Tier", "4")]
     [Fact]
     public void AnExplicitAwaitInSyncContextUndoesTheInsertedOne()
     {
@@ -84,6 +90,7 @@ public sealed class AsyncBindingTests
         Assert.Equal("Standard.Int32", drop.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AnAwaitBindsToTheTasksDrop()
     {
@@ -96,6 +103,7 @@ public sealed class AsyncBindingTests
         Assert.Equal("Standard.Int32", drop.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AWrittenDropBindsToTheSameMember()
     {
@@ -108,6 +116,7 @@ public sealed class AsyncBindingTests
         Assert.Equal("Standard.Int32", dropped.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AnAwaitOnAValueTaskBindsToItsDrop()
     {
@@ -119,6 +128,7 @@ public sealed class AsyncBindingTests
         Assert.Equal("Standard.Int32", drop.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void TheAsyncFunctorLiftsASyncCall()
     {
@@ -129,6 +139,7 @@ public sealed class AsyncBindingTests
         Assert.Equal("Standard.Task<>", DefinitionOf(lifted.Type));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void TheAsyncFunctorSuppressesTheInsertedAwait()
     {

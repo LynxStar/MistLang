@@ -8,6 +8,7 @@ namespace Mist.Tests.Semantics;
 /// Tier 3: how a flat type-argument list is divided among slots when one of them absorbs. A family is
 /// registered under its SLOT count, so one declaration serves every arity a use site writes.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class PackBindingTests : ProgramModelProbe
 {
     public PackBindingTests()

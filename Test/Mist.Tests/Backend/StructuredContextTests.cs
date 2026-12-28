@@ -34,6 +34,7 @@ public sealed class StructuredContextTests : ProgramModelProbe
     /// A `with` declaration takes the REST of its block as its body, and that tail is itself a
     /// statement list which may declare another.
     /// </summary>
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("with var a = \"x\";\nstring r = a;")]
     [InlineData("with string a = \"x\";\nstring r = a;")]
@@ -49,6 +50,7 @@ public sealed class StructuredContextTests : ProgramModelProbe
     /// The written type is the KEY, which is how variance is controlled: offering a Circle as a Shape
     /// files it where a Shape consumer looks, and reading the value's own type would not.
     /// </summary>
+    [Trait("Tier", "4")]
     [Fact]
     public void AWrittenTypeIsTheKeyRatherThanTheValuesOwn()
     {
@@ -73,6 +75,7 @@ public sealed class StructuredContextTests : ProgramModelProbe
         Assert.True(scope.Value.Type is IFunctionType { IsPure: true }, TypeDisplay.Mist(scope.Value.Type));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("with Shape _ = new Circle();")]
     [InlineData("with new Circle();")]

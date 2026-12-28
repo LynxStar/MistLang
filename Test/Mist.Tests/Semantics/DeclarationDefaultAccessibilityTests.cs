@@ -9,6 +9,7 @@ namespace Mist.Tests.Semantics;
 /// emitted C# because a defaulted `private` and a written `private` produce the same output, so
 /// reading the emitted text can only show the answer, never that the default is what supplied it.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class DeclarationDefaultAccessibilityTests : ProgramModelProbe
 {
     public DeclarationDefaultAccessibilityTests()

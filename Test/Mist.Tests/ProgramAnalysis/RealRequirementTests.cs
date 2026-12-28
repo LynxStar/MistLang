@@ -11,6 +11,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.ProgramAnalysis;
 
+[Trait("Tier", "1")]
 public sealed class RealRequirementTests
 {
     [Fact]

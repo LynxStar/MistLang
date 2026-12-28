@@ -12,6 +12,7 @@ namespace Mist.Tests.Backend;
 /// adds -- makes every read of it MIST0302, which is a whole feature area refused
 /// rather than a member degraded.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class SpanLengthResolutionTests
 {
     [Theory]

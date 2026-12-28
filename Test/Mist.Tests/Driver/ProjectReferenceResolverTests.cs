@@ -28,6 +28,7 @@ public sealed class ProjectReferenceResolverTests
         return new ProjectReference(name, path);
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void NonExistentPath_ReportsReferenceNotFound()
     {
@@ -55,6 +56,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void DirectoryWithoutMistToml_ReportsNoProjectFile()
     {
@@ -83,6 +85,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void FileNotNamedMistToml_ReportsReferenceNotFound()
     {
@@ -113,6 +116,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void InvalidReferencedMistToml_PropagatesInnerParseError()
     {
@@ -143,6 +147,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void DiamondDependency_EachProjectAppearsExactlyOnce()
     {
@@ -210,6 +215,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void DirectSelfReference_ReportsCircularReference()
     {
@@ -235,6 +241,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void TwoNodeCycle_ReportsCircularReferenceWithBothNodes()
     {
@@ -286,6 +293,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void NameMismatch_ReportsProjectReferenceNameMismatch()
     {
@@ -320,6 +328,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void NameMismatch_TransitiveDepsAreNotTraversed()
     {
@@ -369,6 +378,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void MultipleIndependentInvalidReferences_AllErrorsReported()
     {

@@ -11,6 +11,7 @@ public record StageFormattingInput(
     IReadOnlyList<string> Details,
     TimeSpan Elapsed);
 
+[Trait("Tier", "2")]
 public class ConsoleProgressReporterPropertyTests
 {
     private static readonly char[] PrintableChars =
@@ -156,6 +157,7 @@ public record SummaryFormattingInput(
     int WarningCount,
     TimeSpan TotalElapsed);
 
+[Trait("Tier", "2")]
 public class ConsoleProgressReporterSummaryPropertyTests
 {
     public static Arbitrary<SummaryFormattingInput> ArbitrarySummaryFormattingInput()

@@ -7,6 +7,7 @@ using Mist.Driver;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "3")]
 public sealed class NamespaceRootValidationPropertyTests
 {
     private static readonly char[] ValidChars =

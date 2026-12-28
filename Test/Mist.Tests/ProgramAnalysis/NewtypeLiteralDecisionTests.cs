@@ -42,6 +42,7 @@ public sealed class NewtypeLiteralDecisionTests
         }
         """;
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Age declared = 30;")]
     [InlineData("Age assigned = (Age)1; assigned = 31;")]
@@ -57,6 +58,7 @@ public sealed class NewtypeLiteralDecisionTests
         Assert.Empty(Errors(Analyse(statement)));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Sink.Take(30);", "MIST0158")]
     [InlineData("Age operand = 30 + 1;", "MIST0158")]
@@ -68,6 +70,7 @@ public sealed class NewtypeLiteralDecisionTests
         Assert.Equal(expected, Assert.Single(Errors(Analyse(statement))).Number.Value);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AnAdmittedLiteral_IsTheCastToTheNewtype()
     {
@@ -78,6 +81,7 @@ public sealed class NewtypeLiteralDecisionTests
         Assert.Equal("Probe.Age", cast.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ALiteralAdmittedIntoAGenericNewtype_IsTheCastToThatInstance()
     {

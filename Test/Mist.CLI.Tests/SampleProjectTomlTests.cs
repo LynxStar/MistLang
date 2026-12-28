@@ -3,6 +3,7 @@ using Mist.Driver;
 
 namespace Mist.CLI.Tests;
 
+[Trait("Tier", "3")]
 public class SampleProjectTomlTests
 {
     /// <summary>

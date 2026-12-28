@@ -5,6 +5,7 @@ using Mist.Driver;
 
 namespace Mist.Tests.Driver;
 
+[Trait("Tier", "1")]
 public class SyntaxTreeMetricsPropertyTests
 {
 #pragma warning disable CA1034 // Nested type is a test fixture used by FsCheck Arbitrary.

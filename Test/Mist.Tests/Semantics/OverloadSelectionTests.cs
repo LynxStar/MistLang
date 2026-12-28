@@ -12,6 +12,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "4")]
 public sealed class OverloadSelectionTests : ProgramModelProbe
 {
     private const string NoOverloadId = "MIST0385";

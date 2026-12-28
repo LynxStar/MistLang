@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "1")]
 public sealed class CarrierNameTests
 {
     private static ClassType Named(string name)

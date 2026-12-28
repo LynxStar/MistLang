@@ -71,18 +71,21 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
     protected override string Preamble { get; } = "var shared = new Config();";
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANonOwnedSourceIsClonedIntoAnOwnedBinding()
     {
         _ = Assert.IsType<CloneExpression>(InitializerOf("owned Config c = shared;"));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void APlainBindingIsNotCloned()
     {
         _ = Assert.IsType<LocalReferenceExpression>(InitializerOf("Config c = shared;"));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("owned Config c = new Config();")]
     [InlineData("owned Config c = shared.Clone();")]
@@ -96,6 +99,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
         Assert.IsNotType<CloneExpression>(declaration.Initializer);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Sink.TakesOwned(shared);")]
     [InlineData("var v = new Vault(shared);")]
@@ -104,6 +108,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
         Assert.Contains(ArgumentsIn(statement), argument => argument is CloneExpression);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void APlainParameterDoesNot()
     {

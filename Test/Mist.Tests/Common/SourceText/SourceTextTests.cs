@@ -4,6 +4,7 @@ namespace Mist.Tests.Common.SourceText;
 
 public class SourceTextTests
 {
+    [Trait("Tier", "1")]
     [Fact]
     public void GetSpan_ReturnCorrectSlice()
     {
@@ -15,6 +16,7 @@ public class SourceTextTests
         Assert.Equal("world", result.ToString());
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void GetSpan_EmptySpan_ReturnsEmpty()
     {
@@ -26,6 +28,7 @@ public class SourceTextTests
         Assert.True(result.IsEmpty);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void GetSpan_EntireContents()
     {
@@ -37,6 +40,7 @@ public class SourceTextTests
         Assert.Equal("abc", result.ToString());
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ToLinePositionSpan_SingleLine()
     {
@@ -49,6 +53,7 @@ public class SourceTextTests
         Assert.Equal(new LinePosition(1, 12), lps.End);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ToLinePositionSpan_MultiLine()
     {
@@ -62,6 +67,7 @@ public class SourceTextTests
         Assert.Equal(new LinePosition(2, 6), lps.End);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ToLinePositionSpan_SpanCrossesLines()
     {
@@ -75,6 +81,7 @@ public class SourceTextTests
         Assert.Equal(new LinePosition(2, 2), lps.End);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ToLinePositionSpan_EmptyInput()
     {
@@ -87,6 +94,7 @@ public class SourceTextTests
         Assert.Equal(new LinePosition(1, 1), lps.End);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ToLinePositionSpan_SpanAtEndOfFile()
     {
@@ -111,6 +119,7 @@ public class SourceTextTests
         Assert.Equal(new LinePositionSpan(expected, expected), source.ToLinePositionSpan(eof));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ToLinePositionSpan_WindowsLineEndings()
     {
@@ -124,6 +133,7 @@ public class SourceTextTests
         Assert.Equal(new LinePosition(2, 3), lps.End);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void SourceSpan_End_IsStartPlusLength()
     {

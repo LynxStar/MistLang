@@ -4,6 +4,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class StampableDeclarationTests : ProgramModelProbe
 {
     public StampableDeclarationTests()

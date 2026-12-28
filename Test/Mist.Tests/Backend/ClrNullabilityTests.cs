@@ -8,6 +8,7 @@ using Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "1")]
 public sealed class ClrNullabilityTests
 {
     private static readonly MethodInfo Member = typeof(object).GetMethod(nameof(ToString))!;

@@ -9,6 +9,7 @@ using SourceSpan = Storm.Runtime.SourceSpan;
 
 namespace Mist.Tests.Common.SourceText;
 
+[Trait("Tier", "1")]
 public class TestOriginSafetyPropertyTests
 {
     private static Gen<SourceSpan> GenSourceSpan()

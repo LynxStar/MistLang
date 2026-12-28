@@ -15,6 +15,7 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "4")]
 public sealed class IntrinsicCloneTests
 {
     private const string Newtypes = """

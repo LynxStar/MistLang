@@ -5,6 +5,7 @@ using Mist.CLI.Args;
 
 namespace Mist.CLI.Tests.Args;
 
+[Trait("Tier", "2")]
 public class CliTestCommandArgumentParsingPropertyTests
 {
 #pragma warning disable CA1034

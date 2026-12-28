@@ -14,6 +14,7 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.ProgramAnalysis;
 
+[Trait("Tier", "4")]
 public sealed class IntrinsicIndexDecisionTests
 {
     private const string Receivers = """

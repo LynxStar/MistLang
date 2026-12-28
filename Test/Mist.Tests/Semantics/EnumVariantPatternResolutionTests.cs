@@ -11,6 +11,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "4")]
 public sealed class EnumVariantPatternResolutionTests : ProgramModelProbe
 {
     private const string FixtureTypes = """

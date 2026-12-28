@@ -16,6 +16,7 @@ namespace Mist.Tests.Semantics;
 /// The levels, innermost first, are: an enclosing namespace, the file (its own top-level
 /// declarations, then its usings), the project's global usings, and finally the global namespace.
 /// </summary>
+[Trait("Tier", "2")]
 public sealed class ScopeResolverAmbiguityTests
 {
     private static (BuilderContext Context, DiagnosticBag Diagnostics) CreateContext()

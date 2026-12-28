@@ -21,6 +21,7 @@ public sealed class NamedAllocationElementTypeTests : ProgramModelProbe
 
     protected override string Preamble { get; } = "";
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("new", "Pair<int>")]
     [InlineData("new", "Ns.Point")]
@@ -64,6 +65,7 @@ public sealed class NamedAllocationElementTypeTests : ProgramModelProbe
         }
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("new Pair[2]", "Pair")]
     [InlineData("new Pair<int, int>[2]", "Pair<,>")]
@@ -89,6 +91,7 @@ public sealed class NamedAllocationElementTypeTests : ProgramModelProbe
         _ = Assert.IsType<ErrorType>(ElementOf(Initializer(model)));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("new")]
     [InlineData("stackalloc")]
@@ -105,6 +108,7 @@ public sealed class NamedAllocationElementTypeTests : ProgramModelProbe
         _ = Assert.IsType<ErrorType>(Assert.Single(element.TypeArguments));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("new")]
     [InlineData("stackalloc")]
@@ -157,6 +161,7 @@ public sealed class NamedAllocationElementTypeTests : ProgramModelProbe
         Assert.Same(size, length.Capture.Initializer);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("new Ns.Owner[2]", "MIST0225", "reference type")]
     [InlineData("new OwnerAlias[2]", "MIST0225", "reference type")]
@@ -180,6 +185,7 @@ public sealed class NamedAllocationElementTypeTests : ProgramModelProbe
         Assert.Contains(reason, finding.Message, StringComparison.Ordinal);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("new")]
     [InlineData("stackalloc")]

@@ -194,6 +194,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         unknown boxedPosition = position;
         """;
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Point leavesAStructClone = position;")]
     [InlineData("Money leavesAReadonlyClassClone = cash;")]
@@ -217,6 +218,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Empty(Analyse(statement));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("var aStructCloneTested = position is Point;", "MIST0193")]
     [InlineData("var aReadonlyCloneTested = cash is Money;", "MIST0193")]
@@ -232,6 +234,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Equal(expected, Assert.Single(Analyse(statement)).Number.Value);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("var atRuntimeTheCloneAnswersItself = boxedPosition is Position;")]
     [InlineData("var atRuntimeTheSourceAnswersFalse = boxedPosition is Point;")]
@@ -241,6 +244,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Empty(Analyse(statement));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Position entersWithoutACast = point;", "MIST0158")]
     [InlineData("Coord crossesWithoutACast = position;", "MIST0158")]
@@ -273,6 +277,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Empty(Analyse(statement));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Chain<int> intoTheNewtype = (Chain<int>)new Node<int>(1);", "'Node<int> | void' in the source is a 'Chain<int> | void'")]
     [InlineData("IntChain intoAClosedNewtype = (IntChain)new Node<int>(1);", "'Node<int> | void' in the source is a 'IntChain | void'")]
@@ -286,6 +291,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Contains("implements no 'IClonable<Node<int>>'", refusal.Message);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ACastToTheNewtype_CallsItsConversionFromTheSource()
     {
@@ -296,6 +302,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Equal("Probe.Position", cast.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ACastToAnInstanceOfAGenericNewtype_CallsItsConversionAtThatInstance()
     {
@@ -306,6 +313,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Equal("Probe.Swapped<Int32, String>", cast.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Point | Entity intoACarrier = position;", "Probe.Point")]
     [InlineData("Held<int> | Entity anInstanceIntoACarrier = kept;", "Probe.Held<Int32>")]
@@ -352,6 +360,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Equal("Probe.Money", conversion.Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Point? intoAnOptional = position;")]
     [InlineData("Held<int>? anInstanceIntoAnOptional = kept;")]
@@ -361,6 +370,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.IsNotType<ImplicitConversionExpression>(DeclarationIn(statement, "", "").Initializer);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("var onAClosedNewtype = position.Doubled();")]
     [InlineData("var onAnInstanceOfAGenericNewtype = kept.Doubled();")]
@@ -369,6 +379,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Equal("MIST0301", Assert.Single(Analyse(statement)).Number.Value);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AnExtensionDeclaredForTheSource_StillReachesTheSource()
     {
@@ -377,6 +388,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Equal("Doubled", invocation.Method?.Name);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Plain", 2)]
     [InlineData("Open<>", 0)]
@@ -415,6 +427,7 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         Assert.Equal(conversions, clone.CastOperatorsList.Count);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANewtypeArgument_RanksItsSourceAboveAWiderParameter()
     {

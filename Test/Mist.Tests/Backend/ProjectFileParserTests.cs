@@ -3,6 +3,7 @@ using Mist.Driver;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "3")]
 public sealed class ProjectFileParserTests
 {
     private static string CreateTempProjectDir()

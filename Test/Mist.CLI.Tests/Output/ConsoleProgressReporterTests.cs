@@ -2,6 +2,7 @@ using Mist.CLI.Output;
 
 namespace Mist.CLI.Tests.Output;
 
+[Trait("Tier", "2")]
 public class ConsoleProgressReporterTests
 {
     [Fact]

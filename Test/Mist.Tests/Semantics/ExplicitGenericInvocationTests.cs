@@ -12,6 +12,7 @@ namespace Mist.Tests.Semantics;
 /// not the qualified form's receiver plus suffix, and a primary the binder does not handle resolves
 /// to nothing at all, so the qualified form's tests cannot cover it.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class ExplicitGenericInvocationTests : ProgramModelProbe
 {
     public ExplicitGenericInvocationTests()

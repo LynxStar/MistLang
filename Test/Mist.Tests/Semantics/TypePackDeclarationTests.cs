@@ -9,6 +9,7 @@ namespace Mist.Tests.Semantics;
 /// Tier 3: `params TArgs` is always bracket-free, but `Type[]:TArgs` only while it is the list's only
 /// pack, so adding a second pack changes how the first is written at every use site.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class TypePackDeclarationTests : ProgramModelProbe
 {
     public TypePackDeclarationTests()

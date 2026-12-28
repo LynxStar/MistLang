@@ -12,6 +12,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "4")]
 public sealed class InferenceThroughOptionalsTests : ProgramModelProbe
 {
     private const string NotInferredId = "MIST0391";

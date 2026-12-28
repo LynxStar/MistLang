@@ -10,6 +10,7 @@ namespace Mist.Tests.Backend;
 
 public sealed class ConstructedStampabilityTests
 {
+    [Trait("Tier", "1")]
     [Fact]
     public void ConcretePrimitiveStorageIsInferredStampable()
     {
@@ -19,6 +20,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(concrete));
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -31,6 +33,7 @@ public sealed class ConstructedStampabilityTests
         Assert.Equal(!referenceArgument, Stampability.IsStampable(closed));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ClosedReferenceStorageReportsTheSubstitutedType()
     {
@@ -42,6 +45,7 @@ public sealed class ConstructedStampabilityTests
         Assert.Contains("Owner", reason, StringComparison.Ordinal);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void UnusedReferenceArgumentsDoNotAffectStampability()
     {
@@ -51,12 +55,14 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(new ConstructedType(marker, [Reference()])));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void UnconstrainedOpenStorageIsNotStampable()
     {
         Assert.False(Stampability.IsStampable(Box()));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void StampableConstraintProvesOpenInstanceStorage()
     {
@@ -68,6 +74,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(box));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void StampableArgumentConstraintProvesAConstructedOpenType()
     {
@@ -78,6 +85,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(new ConstructedType(Box(), [parameter])));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void DeclarationConstraintsDoNotReplaceTheActualClosedArgument()
     {
@@ -87,6 +95,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(new ConstructedType(box, [Reference()])));
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -100,6 +109,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(parameter));
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(TypeParameterConstraintKind.Struct)]
     [InlineData(TypeParameterConstraintKind.Default)]
@@ -113,6 +123,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(box.TypeParametersList[0]));
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
@@ -129,6 +140,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(nested));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void FiniteNestedInstancesStillInspectTheirInnermostStorage()
     {
@@ -138,6 +150,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(nested));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void FiniteNestingThroughATupleRemainsStampable()
     {
@@ -148,6 +161,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(nested));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void RepeatedClosedStorageIsNotStampable()
     {
@@ -157,6 +171,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(new ConstructedType(loop, [Primitive()])));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ExpandingGenericStorageTerminatesAsNonStampable()
     {
@@ -167,6 +182,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(new ConstructedType(loop, [Primitive()])));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void MutuallyExpandingGenericStorageTerminatesAsNonStampable()
     {
@@ -178,6 +194,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(new ConstructedType(first, [Primitive()])));
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -193,6 +210,7 @@ public sealed class ConstructedStampabilityTests
         Assert.Equal(!referenceArgument, Stampability.IsStampable(new ConstructedType(derived, [argument])));
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -262,6 +280,7 @@ public sealed class ConstructedStampabilityTests
         Assert.Equal(!unknown, Stampability.IsStampable(element));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ClosedGenericTupleStorageIsStampable()
     {
@@ -271,6 +290,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(new ConstructedType(box, [Primitive()])));
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -282,6 +302,7 @@ public sealed class ConstructedStampabilityTests
         Assert.Equal(!referenceArgument, Stampability.IsStampable(tuple));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void AliasesPreserveClosedGenericStampability()
     {
@@ -293,6 +314,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(alias));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ConstructedAliasesSubstituteTheirOwnParameters()
     {
@@ -305,6 +327,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(new ConstructedType(alias, [Reference()])));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void AliasCyclesTerminateAsNonStampable()
     {
@@ -315,6 +338,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(first));
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -332,6 +356,7 @@ public sealed class ConstructedStampabilityTests
         Assert.Equal(!referenceArgument, Stampability.IsStampable(new ConstructedType(box, [argument])));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ComputedReferencePropertyDoesNotAddInstanceStorage()
     {
@@ -345,6 +370,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(concrete));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ExplicitBackingFieldStorageParticipatesInStampability()
     {
@@ -359,6 +385,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(concrete));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void StaticAutoPropertyDoesNotAddInstanceStorage()
     {
@@ -372,6 +399,7 @@ public sealed class ConstructedStampabilityTests
         Assert.True(Stampability.IsStampable(concrete));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void InheritedAutoPropertyStorageIsInspected()
     {
@@ -387,6 +415,7 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(derived));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ClosedRefStructsRemainNonStampable()
     {

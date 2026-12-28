@@ -70,6 +70,7 @@ public sealed class FrameworkReferenceResolverTests
         return highestName is null ? (false, null) : (true, highestName);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void EmptyFrameworks_ReturnsEmptyResultWithZeroFailures()
     {
@@ -86,6 +87,7 @@ public sealed class FrameworkReferenceResolverTests
         Assert.False(diagnostics.HasErrors);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void DefaultFrameworks_ReturnsEmptyResultWithZeroFailures()
     {
@@ -102,6 +104,7 @@ public sealed class FrameworkReferenceResolverTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AspNetCore_ResolvesWhenInstalled_ElseEmitsMistFwref001()
     {
@@ -143,6 +146,7 @@ public sealed class FrameworkReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AspNetCore_VersionSelection_MajorMatchesTfmAndIsHighest()
     {
@@ -172,6 +176,7 @@ public sealed class FrameworkReferenceResolverTests
         Assert.Equal(tfmMajor!.Value, selected!.Major);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void KnownFramework_NotInstalledForTfm_EmitsSingleMistFwref001()
     {
@@ -210,6 +215,7 @@ public sealed class FrameworkReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void UnknownFrameworkName_EmitsSingleMistFwref002()
     {
@@ -231,6 +237,7 @@ public sealed class FrameworkReferenceResolverTests
         Assert.Contains(unknown, diag.Message);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void MixedFailures_EmitOneIndependentDiagnosticEach()
     {

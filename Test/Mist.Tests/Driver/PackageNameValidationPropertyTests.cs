@@ -6,6 +6,7 @@ using Mist.Driver;
 
 namespace Mist.Tests.Driver;
 
+[Trait("Tier", "1")]
 public sealed class PackageNameValidationPropertyTests
 {
     // The canonical regex from the spec and implementation

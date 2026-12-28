@@ -2,6 +2,7 @@ using Mist.Common.Source;
 
 namespace Mist.Tests.Common.SourceText;
 
+[Trait("Tier", "1")]
 public class NodeOriginTests
 {
     [Fact]

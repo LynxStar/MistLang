@@ -10,6 +10,7 @@ namespace Mist.Tests.Common.SourceText;
 /// <summary>
 /// Spans are offsets within one file, so files routinely overlap numerically; only the node's Origin picks the file.
 /// </summary>
+[Trait("Tier", "1")]
 public class OverlappingSpanResolutionPropertyTests
 {
     private static string MakePath(int index)

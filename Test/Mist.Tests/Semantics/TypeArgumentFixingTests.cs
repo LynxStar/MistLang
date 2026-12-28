@@ -9,6 +9,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "4")]
 public sealed class TypeArgumentFixingTests : ProgramModelProbe
 {
     private const string ConflictId = "MIST0392";

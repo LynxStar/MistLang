@@ -5,6 +5,7 @@ namespace Mist.CLI.Tests.Args;
 
 public class CliArgumentParserTests
 {
+    [Trait("Tier", "2")]
     [Fact]
     public void Parse_NoArgs_ReturnsHelpCommand()
     {
@@ -29,6 +30,7 @@ public class CliArgumentParserTests
         Assert.Same(CommandDiagnostics.CommandOrProjectRequired, Assert.Single(result.Errors).Descriptor);
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_SingleDirectory_SetsProjectFolder()
     {
@@ -48,6 +50,7 @@ public class CliArgumentParserTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_BackendFlag_IsParsed()
     {
@@ -66,6 +69,7 @@ public class CliArgumentParserTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_OutputFlag_IsParsed()
     {
@@ -84,6 +88,7 @@ public class CliArgumentParserTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_BinFlag_IsParsed()
     {
@@ -102,6 +107,7 @@ public class CliArgumentParserTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_AllFlags_WithProjectFolder()
     {
@@ -123,6 +129,7 @@ public class CliArgumentParserTests
         }
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Parse_MissingBackendValue_ReportsError()
     {
@@ -133,6 +140,7 @@ public class CliArgumentParserTests
         Assert.Contains("--backend", result.Errors[0].Message);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Parse_MissingOutputValue_ReportsError()
     {
@@ -143,6 +151,7 @@ public class CliArgumentParserTests
         Assert.Contains("--output", result.Errors[0].Message);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Parse_MissingBinValue_ReportsError()
     {
@@ -153,6 +162,7 @@ public class CliArgumentParserTests
         Assert.Contains("--bin", result.Errors[0].Message);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Parse_UnknownFlag_ReportsError()
     {
@@ -163,6 +173,7 @@ public class CliArgumentParserTests
         Assert.Contains("--foobar", result.Errors[0].Message);
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_FilePath_ReportsError()
     {
@@ -181,6 +192,7 @@ public class CliArgumentParserTests
         }
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Parse_MultiplePositionalArgs_ReportsError()
     {
@@ -190,6 +202,7 @@ public class CliArgumentParserTests
         Assert.Contains(result.Errors, e => e.Message.Contains("single project folder", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_DefaultDirectories_DerivedFromProjectFolder()
     {
@@ -209,6 +222,7 @@ public class CliArgumentParserTests
         }
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void Parse_SteeringCommand_SetsCommandAndDefaultsToCwd()
     {
@@ -220,6 +234,7 @@ public class CliArgumentParserTests
         Assert.Empty(result.Errors);
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_SteeringCommand_WithProjectFolder()
     {
@@ -240,6 +255,7 @@ public class CliArgumentParserTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void Parse_BuildCommand_DefaultWhenPathWithoutVerb()
     {

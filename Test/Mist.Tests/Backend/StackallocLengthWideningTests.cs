@@ -18,6 +18,7 @@ public sealed class StackallocLengthWideningTests
         type ClosedPairAlias = Pair<int>;
         """;
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Span<int>", "int")]
     [InlineData("ReadOnlySpan<int>", "int")]
@@ -51,6 +52,7 @@ public sealed class StackallocLengthWideningTests
             && d.Number.Value is "MIST0157" or "MIST0158"));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Span<int, true>", "Span<int>")]
     [InlineData("Span<int, 2>", "Span<int, 3>")]
@@ -72,6 +74,7 @@ public sealed class StackallocLengthWideningTests
             ConversionClassifier.Classify(declarations[0].Local.Type, declarations[1].Local.Type, model.TypeInterner));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ExistingUnknownValueDomainsKeepTheirRefinementRestrictions()
     {

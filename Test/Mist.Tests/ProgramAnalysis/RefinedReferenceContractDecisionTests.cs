@@ -2,6 +2,7 @@
 
 namespace Mist.Tests.ProgramAnalysis;
 
+[Trait("Tier", "4")]
 public sealed class RefinedReferenceContractDecisionTests
 {
     private const string Types = """

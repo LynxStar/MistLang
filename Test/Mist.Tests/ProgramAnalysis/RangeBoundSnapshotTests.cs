@@ -11,6 +11,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.ProgramAnalysis;
 
+[Trait("Tier", "1")]
 public sealed class RangeBoundSnapshotTests
 {
     private static readonly IMistType Integer = new StructType("Int32", "Standard", null, null, null);

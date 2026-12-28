@@ -12,6 +12,7 @@ namespace Mist.Tests.Semantics;
 /// slot holding a list holding a type parameter rather than the use site's arguments; that resolves and
 /// emits and is wrong, which is why it is asserted against the direct spelling rather than a shape.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class PackSpreadTests : ProgramModelProbe
 {
     public PackSpreadTests()

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "2")]
 public sealed class TypeMemberLookupTests
 {
     private static MemberModifiers Mods(bool isStatic = false, Accessibility access = Accessibility.Public)

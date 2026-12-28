@@ -6,6 +6,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
+[Trait("Tier", "4")]
 public sealed class ReadonlyContextDecisionTests : ProgramModelProbe
 {
     private static readonly string[] Ids =

@@ -8,6 +8,7 @@ namespace Mist.Tests.Semantics;
 
 public sealed class ConstructedTypeNamingTests
 {
+    [Trait("Tier", "1")]
     [Fact]
     public void AConstructedGeneric_IsNamedWithItsArgumentsInPlaceOfTheArityMarker()
     {
@@ -16,6 +17,7 @@ public sealed class ConstructedTypeNamingTests
         Assert.Equal("Box<Int32>", constructed.Name);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void AConstructedGenericOfHigherArity_IsNamedWithEveryArgument()
     {
@@ -26,6 +28,7 @@ public sealed class ConstructedTypeNamingTests
         Assert.Equal("Map<String, Int32>", constructed.Name);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ANestedConstruction_IsNamedThroughItsArgument()
     {
@@ -39,6 +42,7 @@ public sealed class ConstructedTypeNamingTests
     /// The qualified name carries the definition's namespace, which is what distinguishes two
     /// constructions of same-named definitions from different namespaces.
     /// </summary>
+    [Trait("Tier", "1")]
     [Fact]
     public void AConstructedGeneric_IsQualifiedByItsDefinitionsNamespace()
     {
@@ -47,6 +51,7 @@ public sealed class ConstructedTypeNamingTests
         Assert.Equal("Probe.Box<Int32>", constructed.FullyQualifiedName);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ANestedTypeThroughAnInstantiation_IsNamedUnderIt()
     {
@@ -74,6 +79,7 @@ public sealed class ConstructedTypeNamingTests
         Assert.Equal("Mask<-1>", wrapped.Name);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ADefinitionWithNoArityMarker_KeepsItsWholeName()
     {

@@ -182,6 +182,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         var position = new Position(1);
         """;
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANewtypeOverAClass_IsAClassWithItsSourcesBases()
     {
@@ -192,6 +193,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Contains(jaguar.BaseAbstractTypes, abstractBase => abstractBase.FullyQualifiedName == "Probe.IStriped");
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANewtypeOverAStruct_IsAStruct()
     {
@@ -200,6 +202,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal("Probe.Point", position.CloneSource?.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void TheClone_IsWithinItsSourcesBasesAndNeverTheSource()
     {
@@ -213,6 +216,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.False(ConversionRelation.IsWithin(tiger, jaguar));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("var twin = jaguar.Twin();", "Probe.Jaguar")]
     [InlineData("var moved = position.Moved();", "Probe.Position")]
@@ -221,6 +225,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal(expected, SingleLocal(statement).Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void TheClonesBody_ConstructsTheClone()
     {
@@ -231,6 +236,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal("Probe.Jaguar", Assert.IsType<NewExpression>(returned.Value).Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ATypeNestedInTheSource_IsNotCloned()
     {
@@ -240,6 +246,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal("Probe.Tiger.Stripe", jaguar.FieldsList.Single(field => field.Name == "Pattern").Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AConformanceDeclaredOutsideTheSource_DoesNotReachTheClone()
     {
@@ -251,6 +258,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.False(ConversionRelation.IsWithin(jaguar, model.TypesByFQN["Probe.INamed"]));
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ASourceMemberThatFailsOnlyForTheClone_IsReportedAtTheNewtypeAndTheSourcesOwnMistakeOnce()
     {
@@ -277,6 +285,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         _ = Assert.Single(findings, finding => finding.Number.Value == "MIST0157");
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ANewtypeOverAConstruction_IsANonGenericCloneWithItsArgumentsInItsMembers()
     {
@@ -287,6 +296,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal("Standard.Int32", intBox.MethodsList.Single(method => method.Name == "Get").ReturnType.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Again", "Probe.IntBox")]
     [InlineData("Named", "Probe.Box<String>")]
@@ -297,6 +307,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal(expected, intBox.MethodsList.Single(member => member.Name == method).ReturnType.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("var named = new Boxes<string>(\"s\").Named();", "Probe.Boxes<String>")]
     [InlineData("var flipped = new Swap<int, string>(\"s\", 1).Flipped();", "Probe.Swap<String, Int32>")]
@@ -305,6 +316,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal(expected, SingleLocal(statement, Generics).Type.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void ASourcesConstraint_ConstrainsTheCloneParameterItIsBoundTo()
     {
@@ -314,6 +326,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal("Probe.IRank", constraint.ConstraintType.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Probe.Spot", "Probe.Pair<Int32, String>")]
     [InlineData("Probe.BoxAgain", "Probe.IntBox")]
@@ -362,6 +375,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
             castOperator => Assert.Contains(source, new[] { castOperator.TargetType.FullyQualifiedName, castOperator.SourceParameter.Type.FullyQualifiedName }));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("Probe.Two", "Again", "Probe.Two")]
     [InlineData("Probe.Id<>", "Moved", "Probe.Id<T>")]
@@ -372,6 +386,7 @@ public sealed class NewtypeCloneTests : ProgramModelProbe
         Assert.Equal(expected, clone.MethodsList.Single(member => member.Name == method).ReturnType.FullyQualifiedName);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AnEnclosingInstancesArgument_ReachesTheClonesMembers()
     {

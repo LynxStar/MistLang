@@ -2,6 +2,7 @@ using System.Xml.Linq;
 
 namespace Mist.CLI.Tests;
 
+[Trait("Tier", "3")]
 public class CsprojConfigurationTests
 {
     private static readonly XDocument CsprojXml = LoadCsproj();

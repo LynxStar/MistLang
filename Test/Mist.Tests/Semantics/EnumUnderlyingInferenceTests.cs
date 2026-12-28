@@ -35,6 +35,7 @@ public sealed class EnumUnderlyingInferenceTests : ProgramModelProbe
 
     protected override string Preamble { get; } = "";
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("enum E { A = 200, B = 1000 }", "int")]
     [InlineData("enum E { A = -10, B = 40 }", "int")]
@@ -47,6 +48,7 @@ public sealed class EnumUnderlyingInferenceTests : ProgramModelProbe
         Assert.Equal(expected, UnderlyingOf(declaration));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("enum E { A = 1, B = \"x\" }", "int | string")]
     [InlineData("enum E { A = \"x\", B = 1, C = 2 }", "int | string")]
@@ -56,6 +58,7 @@ public sealed class EnumUnderlyingInferenceTests : ProgramModelProbe
         Assert.Equal(expected, UnderlyingOf(declaration));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("enum E { A, B }", "byte")]
     [InlineData("enum E : long { A = 1, B = 2 }", "long")]
@@ -76,6 +79,7 @@ public sealed class EnumUnderlyingInferenceTests : ProgramModelProbe
         Assert.Equal(expected, UnderlyingOf(declaration));
     }
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("enum E { A = 200, B }", "int", 1, 201)]
     [InlineData("enum E { A, B = 20 }", "int", 0, 0)]
@@ -90,6 +94,7 @@ public sealed class EnumUnderlyingInferenceTests : ProgramModelProbe
         Assert.Equal(value, Assert.IsType<LiteralExpression>(enumType.MembersList[omitted].Value).Value);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void AnInferredBase_IsAlreadyKnownWhenABodyChoosesAnOperatorThroughIt()
     {

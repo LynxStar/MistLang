@@ -8,6 +8,7 @@ using Mist.Parsing;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "4")]
 public class AbstractRoundTripPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

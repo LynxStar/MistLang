@@ -13,6 +13,7 @@ public sealed class PackageResolverDiagnosticsTests
 {
     private const string TargetFramework = "net10.0";
 
+    [Trait("Tier", "2")]
     [Fact]
     public void EmptyPackages_ReturnsEmptyResultWithZeroFailures()
     {
@@ -29,6 +30,7 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.False(diagnostics.HasErrors);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void DefaultPackages_ReturnsEmptyResultWithZeroFailures()
     {
@@ -45,6 +47,7 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void InvalidVersionString_EmitsSingleMistPkg002AndCountsFailure()
     {
@@ -65,6 +68,7 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.Empty(result.AssemblyPaths);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void MultipleFailingPackages_EmitOneIndependentDiagnosticEach()
     {
@@ -88,6 +92,7 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.Empty(result.Resolved);
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void FailingPackageDoesNotPreventSiblingResolution()
     {
@@ -118,6 +123,7 @@ public sealed class PackageResolverDiagnosticsTests
         }
     }
 
+    [Trait("Tier", "4")]
     [Fact]
     public void RealPackage_ResolvesSuccessfully()
     {

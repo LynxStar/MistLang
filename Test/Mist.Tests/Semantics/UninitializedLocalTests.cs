@@ -8,6 +8,7 @@ namespace Mist.Tests.Semantics;
 /// Tier 3: <c>T x;</c> declares the local, so later assignments and reads resolve. Whether it holds a
 /// value before a read is left to Roslyn, since the C# it becomes carries the same declaration.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class UninitializedLocalTests : ProgramModelProbe
 {
     public UninitializedLocalTests()

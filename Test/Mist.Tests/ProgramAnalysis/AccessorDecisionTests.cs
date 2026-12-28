@@ -7,6 +7,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
+[Trait("Tier", "4")]
 public sealed class AccessorDecisionTests : ProgramModelProbe
 {
     private static readonly string[] Ids =

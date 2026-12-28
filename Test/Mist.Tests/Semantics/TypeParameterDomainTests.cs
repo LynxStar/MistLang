@@ -7,6 +7,7 @@ namespace Mist.Tests.Semantics;
 /// <summary>
 /// Tier 3: which domain a type parameter ranges over.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class TypeParameterDomainTests : ProgramModelProbe
 {
     public TypeParameterDomainTests()

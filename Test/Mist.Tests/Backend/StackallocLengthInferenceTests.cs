@@ -18,6 +18,7 @@ public sealed class StackallocLengthInferenceTests : ProgramModelProbe
 
     protected override string Preamble { get; } = "";
 
+    [Trait("Tier", "4")]
     [Theory]
     [InlineData("var", "Standard.Span", "0", 0)]
     [InlineData("var", "Standard.Span", "2", 2)]

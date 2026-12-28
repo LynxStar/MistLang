@@ -7,6 +7,7 @@ namespace Mist.Tests.Semantics;
 /// <summary>
 /// Tier 3: asserted on <see cref="Block.IsReadonly"/>, which emission drops.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class ReadonlyBlockTests : ProgramModelProbe
 {
     public ReadonlyBlockTests()

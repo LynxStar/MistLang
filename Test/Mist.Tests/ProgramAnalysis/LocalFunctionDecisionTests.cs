@@ -13,6 +13,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
+[Trait("Tier", "4")]
 public sealed class LocalFunctionDecisionTests : ProgramModelProbe
 {
     private static readonly string[] Ids =

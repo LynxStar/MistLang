@@ -15,7 +15,7 @@ namespace Mist.ProgramAnalysis;
 /// In the body that declares it, its own assignments keep theirs. What a local function returns is judged by what its
 /// locals held at that call.
 /// </summary>
-internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
+internal sealed class ValueFlow
 {
     private readonly FlowGraphs flowGraphs;
 
@@ -33,7 +33,6 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
     private readonly Dictionary<FlowGraph, object> introducers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FlowGraph, ImmutableHashSet<object>> entries = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<FlowGraph> pending = new();
-    private object running;
     private bool grew;
     private bool isSettled;
 
@@ -42,7 +41,6 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
         this.flowGraphs = flowGraphs;
         this.names = names;
         this.body = body;
-        running = body.Root;
 
         foreach(var node in names.Nodes)
         {
@@ -82,7 +80,7 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
             Enter(graph, entry);
             while(pending.TryPop(out var next))
             {
-                Follow(next);
+                Follow(next, new BodyFlow(this, introducers[next]));
             }
 
             if(!grew && isSettled)
@@ -105,51 +103,57 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
             || (calls.TryGetValue(call, out var at) ? IsHeld(at.State.Add(Running), at.Function, reference) : isSettled));
     }
 
-    public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
+    private sealed class BodyFlow(ValueFlow flow, object function) : IFlowLattice<ImmutableHashSet<object>>
     {
-        return left.Union(right);
-    }
-
-    public bool Same(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
-    {
-        return left.SetEquals(right);
-    }
-
-    public ImmutableHashSet<object> Transfer(ImmutableHashSet<object> state, FlowStep step)
-    {
-        foreach(var (local, isValue) in Given(state, step))
+        public ValueNames.Lookup At(ImmutableHashSet<object> state)
         {
-            state = isValue ? state.Add(local) : state.Remove(local);
+            return new ValueNames.Lookup(function, reference => flow.IsHeld(state, function, reference), flow);
         }
 
-        return FunctionIn(step) is null ? state : state.Add(Running);
+        public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
+        {
+            return left.Union(right);
+        }
+
+        public bool Same(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
+        {
+            return left.SetEquals(right);
+        }
+
+        public ImmutableHashSet<object> Transfer(ImmutableHashSet<object> state, FlowStep step)
+        {
+            foreach(var (local, isValue) in flow.Given(At(state), step))
+            {
+                state = isValue ? state.Add(local) : state.Remove(local);
+            }
+
+            return flow.FunctionIn(step) is null ? state : state.Add(Running);
+        }
     }
 
     private void Enter(FlowGraph graph, ImmutableHashSet<object> state)
     {
         var known = entries.GetValueOrDefault(graph);
         var joined = known is null ? state : known.Union(state);
-        if(known is null || !Same(known, joined))
+        if(known is null || !known.SetEquals(joined))
         {
             entries[graph] = joined;
             pending.Push(graph);
         }
     }
 
-    private void Follow(FlowGraph graph)
+    private void Follow(FlowGraph graph, BodyFlow current)
     {
-        running = introducers[graph];
-
         foreach(var (introducer, nested) in graph.Nested)
         {
             introducers[nested] = introducer;
             functions[introducer is LocalFunctionStatement { Function: var function } ? function : introducer] = nested;
         }
 
-        FlowSolution<ImmutableHashSet<object>>.Solve(graph, this, entries[graph]).Replay(Judge);
+        FlowSolution<ImmutableHashSet<object>>.Solve(graph, current, entries[graph]).Replay((state, step) => Judge(current.At(state), state, step));
     }
 
-    private void Judge(ImmutableHashSet<object> state, FlowStep step)
+    private void Judge(ValueNames.Lookup lookup, ImmutableHashSet<object> state, FlowStep step)
     {
         if(step.Kind is not (FlowStepKind.Evaluate or FlowStepKind.Declare or FlowStepKind.Bind))
         {
@@ -161,34 +165,34 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
         foreach(var reference in named)
         {
             _ = reached.Add(reference);
-            grew |= IsHeld(state, running, reference) && held.Add(reference);
+            grew |= lookup.Holds(reference) && held.Add(reference);
         }
 
         if(FunctionIn(step) is { } function)
         {
             Enter(function, state.Add(Running));
             var known = calls.TryGetValue(step.Node, out var earlier) ? earlier.State : state;
-            calls[step.Node] = (running, known.Union(state));
-            grew |= earlier.State is null || !Same(known, calls[step.Node].State);
+            calls[step.Node] = (lookup.Function, known.Union(state));
+            grew |= earlier.State is null || !known.SetEquals(calls[step.Node].State);
         }
 
         if(state.Contains(Running))
         {
-            foreach(var (local, _) in Given(state, step).Where(given => given.IsValue))
+            foreach(var (local, _) in Given(lookup, step).Where(given => given.IsValue))
             {
-                grew |= (givers.TryGetValue(local, out var known) ? known : givers[local] = new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(running);
+                grew |= (givers.TryGetValue(local, out var known) ? known : givers[local] = new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(lookup.Function);
             }
         }
     }
 
-    private List<(object Local, bool IsValue)> Given(ImmutableHashSet<object> state, FlowStep step)
+    private List<(object Local, bool IsValue)> Given(ValueNames.Lookup lookup, FlowStep step)
     {
-        return names.Under(reference => IsHeld(state, running, reference), () => (step switch
+        return (step switch
         {
-            { Kind: FlowStepKind.Bind, Variable: { } bound } => [(bound, step.BindingElements is null && step.BindingSource is { } source ? names.SharedOf(source) : null)],
-            { Kind: FlowStepKind.Evaluate or FlowStepKind.Declare, Node: not IsPatternExpression } => names.Given(step.Node),
+            { Kind: FlowStepKind.Bind, Variable: { } bound } => [(bound, step.BindingElements is null && step.BindingSource is { } source ? names.SharedOf(source, lookup) : null)],
+            { Kind: FlowStepKind.Evaluate or FlowStepKind.Declare, Node: not IsPatternExpression } => names.Given(step.Node, lookup),
             _ => [],
-        }).Where(given => names.IsTracked(given.Local)).Select(given => (ValueNames.KeyOf(given.Local), given.Owner is not null)).ToList());
+        }).Where(given => names.IsTracked(given.Local)).Select(given => (ValueNames.KeyOf(given.Local), given.Owner is not null)).ToList();
     }
 
     private bool IsHeld(ImmutableHashSet<object> state, object function, LocalReferenceExpression reference)

@@ -158,6 +158,34 @@ public sealed class ValueWritesTests
         Assert.False(ValueWrites.By(new FlowGraphs(), Member("Probe", counter, Body(form))));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARecursiveRefReturnKeepsTheOuterCallsRestrictionOnACapturedReceiver(bool stillHeld)
+    {
+        var alias = new LocalVariable("alias", counter);
+        var self = new ThisExpression(HandBuiltModel.Node(), counter);
+        var body = HandBuiltModel.Block();
+        var byRef = new MemberModifiers { IsRef = true };
+        var outer = new Method("outer", integer, [], byRef) { Body = body };
+        var inner = new Method("inner", integer, [], byRef)
+        {
+            Body = HandBuiltModel.Block(
+                new IfStatement(Name(new LocalVariable("again", model.Type("Boolean"))), HandBuiltModel.Block(Return(CallNested(outer))), null),
+                Return(Read(Name(alias), count))),
+        };
+        body.Statements = [Return(CallNested(inner))];
+        var probe = Member("Probe", counter,
+            new LocalDeclarationStatement(alias, self),
+            new LocalFunctionStatement(outer, []),
+            new LocalFunctionStatement(inner, []),
+            new ExpressionStatement(CallNested(outer)),
+            Give(alias, stillHeld ? self : Name(new LocalVariable("other", counter))),
+            Set(CallNested(outer)));
+
+        Assert.Equal(stillHeld, ValueWrites.By(new FlowGraphs(), probe));
+    }
+
     [Fact]
     public void AMemberWhoseBodyMayNotBeTheOneThatRunsIsNotKnownToWrite()
     {

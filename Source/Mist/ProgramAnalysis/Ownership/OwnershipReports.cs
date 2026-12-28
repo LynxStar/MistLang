@@ -119,7 +119,7 @@ internal static class OwnershipReports
         {
             { Moved: { } moved } => Moved(step, refusal, moved, view),
             { Lent: { } grant } => Report(D.LeaseViolation, use, view, ReportedPlace(nameof(D.LeaseViolation), use.Place, use.For as ReadThrough? ?? grant.Through), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
-            { Holder: { } holder } => Held(step, use, holder, view, within),
+            { Holder: { } holder } => Held(use, holder, view, within),
             { Beside: { } earlier } => Paired(use, earlier, view),
             _ => throw new ArgumentException("ICE: a refusal of the ownership walk names no reason.", nameof(refusal)),
         };
@@ -137,7 +137,8 @@ internal static class OwnershipReports
             return finding;
         }
 
-        var arm = step.Node as SwitchArm ?? (step.Node is Pattern pattern ? view.Taker(pattern) as SwitchArm : null);
+        var pattern = (use.For as PatternMove?)?.Origin ?? step.Node as Pattern;
+        var arm = step.Node as SwitchArm ?? (pattern is not null ? view.Taker(pattern) as SwitchArm : null);
         var at = arm is not null && view.Taker(arm) is SwitchExpression choice
             && (ReferenceEquals(use.At, choice.Scrutinee) || ReferenceEquals(use.At, arm)) ? arm.Pattern.Node : finding.At;
 
@@ -148,11 +149,11 @@ internal static class OwnershipReports
         };
     }
 
-    private static Finding Held(FlowStep step, Use use, Holder holder, BodyView view, object? within)
+    private static Finding Held(Use use, Holder holder, BodyView view, object? within)
     {
         var place = use.Place;
 
-        if(use is { Action: UseAction.Move, For: not MoveDestination } && !place.IsField && holder != Holder.BorrowedRef && step.Kind == FlowStepKind.Run && step.Node is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
+        if(use is { Action: UseAction.Move, For: PatternMove { LeaseDestination: null } } && !place.IsField && holder != Holder.BorrowedRef)
         {
             return Report(D.MovingPatternSourceNotOwner, use, view, new OptionalValue(SlotKind.Name, new NameValue(Spell(place))), new EnumValue(Kind(use, holder)));
         }
@@ -220,6 +221,7 @@ internal static class OwnershipReports
             Parameter { Name.Length: > 0 } parameter => new MoveDestination("pass", $"to parameter '{parameter.Name}'"),
             Parameter => new MoveDestination("pass", "to this parameter"),
             MoveDestination stored => stored,
+            PatternMove { LeaseDestination: { } stored } => stored,
             _ => throw Missing(nameof(D.LentReferenceEscapes), "the destination the Lease is moved to"),
         };
 

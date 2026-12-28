@@ -69,9 +69,15 @@ internal static partial class UsesTable
             ? Reached(holder, view).Stands with { First = [] }
             : matched.Stands;
 
-        return BindsMember(pattern, matched, view) ? []
-            : Made(stands.Leases.IsEmpty ? Takes.By(stands, UseAction.Move, at, view)
-                : MoveTo(stands, at, view, "store", pattern.Binding is { } name ? $"in '{name.Name}'" : "in this pattern"));
+        if(BindsMember(pattern, matched, view))
+        {
+            return [];
+        }
+
+        var move = stands.Leases.IsEmpty ? new PatternMove(pattern)
+            : new PatternMove(pattern, new MoveDestination("store", pattern.Binding is { } name ? $"in '{name.Name}'" : "in this pattern"));
+
+        return Made(For(Takes.By(stands, UseAction.Move, at, view), move));
     }
 
     private static SwitchArm? ArmOf(Pattern pattern, BodyView view)

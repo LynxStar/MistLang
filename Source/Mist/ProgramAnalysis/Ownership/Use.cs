@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Patterns;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -35,6 +36,8 @@ internal readonly record struct Use(Place Place, Holder Holder, UseAction Action
 }
 
 internal readonly record struct MoveDestination(string Action, string Where);
+
+internal readonly record struct PatternMove(Pattern Origin, MoveDestination? LeaseDestination = null);
 
 internal readonly record struct ReadThrough(IMistType Context, object? Member);
 

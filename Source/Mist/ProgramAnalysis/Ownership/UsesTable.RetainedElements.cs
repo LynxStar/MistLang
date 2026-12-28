@@ -1,8 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -11,65 +9,24 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
-internal readonly record struct SlotFact(Place Array, object Index, bool RequiresVoid = true);
-
 internal static partial class UsesTable
 {
-    private static readonly Call ForgetSlotFacts = new() { InvalidatesStorage = true };
+    private static readonly Call ForgetSlotFacts = new() { Storage = new InvalidateGuards() };
 
     private static Call RetainedRefusal(object at, string reason)
     {
         return RefusedAt(RowReason.RetainedArrayLease, at, reason);
     }
 
-    private static SlotFact? ElementLocation(IndexExpression index, BodyView view)
+    private static SlotProof? Guard(IndexExpression index, BodyView view, SlotProofKind kind)
     {
-        if(index.FromEnd is not null || index.Slice is not null)
-        {
-            return null;
-        }
-
-        var storage = StoragePlace(index.Receiver, view);
-        var key = IndexKey(index.Index);
-        return storage is { } array && key is not null ? new SlotFact(array, key) : null;
-    }
-
-    private static Int128? SlotNumber(IndexExpression index, BodyView view)
-    {
-        if(index.FromEnd is not null || index.Slice is not null)
-        {
-            return null;
-        }
-
-        var operand = IndexOperand(index.Index);
-        return operand is LocalReferenceExpression { Local.IsRef: false } local ? view.SlotIndex(local) : Requirement.Constant(operand);
-    }
-
-    private static object? IndexKey(Expression expression)
-    {
-        return IndexOperand(expression) switch
-        {
-            LiteralExpression literal => IntegralConstant.Of(literal.Value),
-            LocalReferenceExpression { Local.IsRef: false } variable => variable.Local,
-            _ => null,
-        };
-    }
-
-    internal static Expression IndexOperand(Expression expression)
-    {
-        while(expression is ImplicitConversionExpression { Operator: null } conversion
-            && ReferenceEquals(Requirement.Unrefined(conversion.Operand.Type), Requirement.Unrefined(conversion.Type)))
-        {
-            expression = conversion.Operand;
-        }
-
-        return expression;
+        return StoragePlace(index.Receiver, view) is { } array && view.Slots.Element(array, index, kind) is { Identified: true } proof
+            ? proof : null;
     }
 
     private static Place? StoragePlace(Expression expression, BodyView view)
@@ -95,18 +52,19 @@ internal static partial class UsesTable
         var receiver = Operands.ReceiverOf(invocation) is { } written ? StoragePlace(written, view) : BodyView.ThisPlace;
         foreach(var condition in declaration.EmptyStorageConditions)
         {
-            yield return receiver is { } holder && ArgumentInput.For(invocation, condition.IndexParameter) is { } argument && IndexKey(argument) is { } key
-                ? new Call { RequiredSlot = (new SlotFact(holder.Field(condition.Field), key), invocation) }
+            yield return receiver is { } holder && ArgumentInput.For(invocation, condition.IndexParameter) is { } argument
+                && view.Slots.Resolve(holder.Field(condition.Field), argument, SlotProofKind.Absent) is { Identified: true } proof
+                ? new Call { Storage = new RequireSlot(proof, invocation) }
                 : RetainedRefusal(invocation, "the call must identify the storage and index in its precondition");
         }
     }
 
-    private static ImmutableArray<Call> SlotFactsOnBranch(FlowStep step, BodyView view)
+    private static ImmutableArray<Call> ProvingSlot(FlowStep step, BodyView view)
     {
         return step is { Holds: true, Node: IsPatternExpression { Scrutinee: IndexExpression index, Pattern: TypeTestPattern pattern } }
             && PermitsOverwrite(pattern, view)
-            && ElementLocation(index, view) is { } empty
-            ? [new Call { ProvenSlot = empty with { RequiresVoid = pattern.TestsAbsence } }] : [];
+            && Guard(index, view, pattern.TestsAbsence ? SlotProofKind.Absent : SlotProofKind.Overwritable) is { } proof
+            ? [new Call { Storage = new ProveSlot(proof) }] : [];
     }
 
     private static bool PermitsOverwrite(TypeTestPattern pattern, BodyView view)
@@ -122,47 +80,16 @@ internal static partial class UsesTable
             && !LocalLifetimes.RunsKnownRelevantDrop(view.Graphs, active) && !LocalLifetimes.IsScoped(view.Graphs, active) && !ReleaseCalls.Drops(view.Graphs.Clones, active, awaitable: false).Any();
     }
 
-    private static bool InvalidatesSlotFacts(FlowStep step, BodyView view)
-    {
-        if((step.Node is MemberAccessExpression length && SlotReads.IsLength(length))
-            || step.Node is BinaryExpression
-            {
-                Operator: null or { Modifiers.IsIntrinsic: true },
-                OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
-            })
-        {
-            return false;
-        }
-
-        if(step.Node is MemberAccessExpression access && view.Taker(access) is InvocationExpression { Method: not null } invocation
-            && ReferenceEquals(invocation.Receiver, access))
-        {
-            return false;
-        }
-
-        return step.Kind switch
-        {
-            FlowStepKind.Evaluate => step.Node is not (LocalReferenceExpression or LiteralExpression or VoidLiteralExpression
-                or IndexExpression { Indexer: null, FromEnd: null, Slice: null } or IsPatternExpression or Block or IfStatement
-                or ImplicitConversionExpression { Operator: null } or ExpressionStatement or ThisExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
-                or FunctionReferenceExpression or MethodGroupExpression or MemberAccessExpression { Member: MethodGroupResult }
-                or BinaryExpression { Operator: null, OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr }),
-            FlowStepKind.Run => step.Node is not (IsPatternExpression or TypeTestPattern { Binding: null, Refinement: null }),
-            FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.Bind or FlowStepKind.Leave => true,
-            _ => false,
-        };
-    }
-
     private static ImmutableArray<Call> CaptureElement(IndexExpression index, Expression source, BodyView view)
     {
-        if(ElementLocation(index, view) is not { } slot)
+        if(Guard(index, view, SlotProofKind.Overwritable) is not { } slot)
         {
             return [RetainedRefusal(index, "the destination must identify the same array and index as its guard")];
         }
 
         if(BorrowedElements.IsOtherAlternative(index.Type, source) || UntrackedEntry(index.Type, source, view))
         {
-            return FillTrackedElement(index, source, Operand(source, view), view);
+            return FillTrackedElement(index, source, Operand(source, view), view, slot);
         }
 
         if(BorrowedElements.SelectLease(index.Type, source) is not { } lease)
@@ -178,7 +105,7 @@ internal static partial class UsesTable
         return [new Call
         {
             Uses = [.. Takes.Location(Operand(index, view), UseAction.Write, index, view), borrow],
-            RequiredSlot = (slot with { RequiresVoid = false }, index),
+            Storage = new RequireSlot(slot, index),
         }];
     }
 
@@ -192,15 +119,14 @@ internal static partial class UsesTable
         return source is VoidLiteralExpression { Reading: VoidReading.Absence } || (BorrowedElements.IsOtherAlternative(element, source) && OwnedTypes.IsCopyable(source.Type, view.Clones));
     }
 
-    private static ImmutableArray<Call> FillTrackedElement(IndexExpression index, Expression source, Stands value, BodyView view)
+    private static ImmutableArray<Call> FillTrackedElement(IndexExpression index, Expression source, Stands value, BodyView view, SlotProof? guard = null)
     {
-        return ElementLocation(index, view) is { } slot
+        return (guard ?? Guard(index, view, SlotProofKind.Overwritable)) is { } slot
             ? Takes.After([value], new Call
             {
                 Uses = [.. Takes.Location(Operand(index, view), UseAction.Write, index, view), .. MoveTo(value, source, view, "store", "in the array")],
-                RequiredSlot = (slot with { RequiresVoid = false }, index),
-                Destination = Destination(slot.Array, view),
-            })
+                Storage = new RequireSlot(slot, index),
+            }.Retaining(Destination(slot.Array, view)))
             : [RetainedRefusal(index, "the destination must identify the same array and index as its guard")];
     }
 
@@ -242,7 +168,8 @@ internal static partial class UsesTable
                 return [RetainedRefusal(entry, "the input must identify one qualified alternative")];
             }
 
-            Int128? slot = literal.ElementType is IQualifiedType { Ownership: OwnershipKind.Borrowed } ? i : null;
+            SlotProof? slot = literal.ElementType is IQualifiedType { Ownership: OwnershipKind.Borrowed }
+                ? new SlotProof(new Place(holder.Local), null, i, SlotProofKind.Lender) : null;
             if(RetainIn(new Place(holder.Local), entry, lease.Ownership, view, out var refusal, slot) is not { } borrow)
             {
                 return [RetainedRefusal(entry, refusal)];
@@ -251,7 +178,7 @@ internal static partial class UsesTable
             uses.Add(borrow);
         }
 
-        return [new Call { Uses = uses.ToImmutable(), Starts = YieldedBy(literal, view), Destination = Destination(holder, view) }];
+        return [new Call { Uses = uses.ToImmutable(), Starts = YieldedBy(literal, view) }.Retaining(Destination(holder, view))];
     }
 
     private static (ImmutableArray<Use> Uses, RowRefusal? Refused) RetainedArgument(
@@ -269,7 +196,7 @@ internal static partial class UsesTable
             : Refuse(RowReason.RetainedArrayLease, argument.Value, refusal);
     }
 
-    private static Use? RetainIn(Place destination, Expression source, OwnershipKind mode, BodyView view, out string refusal, Int128? slot = null)
+    private static Use? RetainIn(Place destination, Expression source, OwnershipKind mode, BodyView view, out string refusal, SlotProof? slot = null)
     {
         refusal = "the lender must be a named value that outlives the receiver";
         if(source is not LocalReferenceExpression { Local: var lender } || !view.IsOwnedValue(source.Type)
@@ -312,11 +239,7 @@ internal static partial class UsesTable
         }
 
         var grant = Levels.OfArgument(ParameterModifier.ForQualification(mode))!.Value;
-        var storage = new Place(holder);
-        if(slot is { } number && holder is LocalVariable)
-        {
-            storage = storage.Field(new ArraySlot(number));
-        }
+        var storage = slot is { Number: not null } proof && holder is LocalVariable ? proof.Holder : new Place(holder);
 
         return new Use(place, view.HolderOf(place), grant, source, new RetainedBy(storage, OwnershipTable.Granted(grant)!.Value));
     }
@@ -375,12 +298,6 @@ internal static partial class UsesTable
         return BodyView.IsReceiver(place.Root) && place.Path is [Field field]
             && OwnedSlots.IsOwned(field, field.DeclaringType, view.Clones)
             && (field.Modifiers.IsReadonly || field.Modifiers.Accessibility == Accessibility.Private);
-    }
-
-    private static bool SameStorageHolder(Expression left, Expression right, BodyView view)
-    {
-        return ArrayPlace(left, view) is { } first && ArrayPlace(right, view) is { } second
-            && (first == second || (IsOwnedBacking(first, view) && IsOwnedBacking(second, view)));
     }
 
     private static Place? ArrayPlace(Expression side, BodyView view)

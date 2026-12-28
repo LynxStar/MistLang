@@ -18,31 +18,21 @@ internal sealed record Call
 
     public ImmutableArray<object> Releases { get; init; } = [];
 
-    public SlotChange? SlotChange { get; init; }
-
-    public SlotFact? ProvenSlot { get; init; }
-
-    public (SlotFact Slot, object At)? RequiredSlot { get; init; }
-
-    public (Place Holder, Place Lender, object At, bool Whole)? RequiredLoan { get; init; }
-
-    public bool RequiresRestore { get; init; }
-
-    public (Place Source, Place Destination, object At)? ForwardLoan { get; init; }
-
-    public (Place Origin, Place Alias, object At)? ReturnToField { get; init; }
-
-    public ImmutableArray<Place> MayCarryFrom { get; init; } = [];
-
-    public RetainedDestination? Destination { get; init; }
-
-    public bool InvalidatesStorage { get; init; }
+    public StorageOperation? Storage { get; init; }
 
     public ImmutableArray<Use> Uses { get; init; } = [];
 
     public ImmutableArray<Place> Starts { get; init; } = [];
 
     public ImmutableArray<RowRefusal> Refused { get; init; } = [];
+
+    public Call Retaining(RetainedDestination? destination)
+    {
+        return destination is null ? this : this with
+        {
+            Uses = [.. Uses.Select(use => use.Destination is null ? use with { Destination = destination } : use)],
+        };
+    }
 
     public static Call Of(params Use[] uses)
     {

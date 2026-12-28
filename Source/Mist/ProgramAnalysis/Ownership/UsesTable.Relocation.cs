@@ -42,8 +42,7 @@ internal static partial class UsesTable
                 return [new Call
                 {
                     Uses = [new Use(place, view.HolderOf(place), UseAction.Borrow, node)],
-                    ForwardLoan = (place, new Place(binding), node),
-                    RequiresRestore = true,
+                    Storage = new GrowArray(place, new Place(binding), node),
                 }];
             }
         }

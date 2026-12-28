@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -9,6 +10,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -27,15 +29,15 @@ internal static partial class UsesTable
     {
         return
         [
-            Row.For<LocalReferenceExpression>((node, view) => Held(node, node.Local, view), (node, _, view) => Reading(node, view)),
-            Row.For<ThisExpression>((node, view) => ReceiverStorage(node, node.Type, view), (_, _, _) => []),
+            Row.For<LocalReferenceExpression>((node, view) => Held(node, node.Local, view), (node, _, view) => Reading(node, view)).PreservingGuardsOnEvaluation(),
+            Row.For<ThisExpression>((node, view) => ReceiverStorage(node, node.Type, view), (_, _, _) => []).PreservingGuardsOnEvaluation(),
             Row.For<FieldReferenceExpression>(
                 (node, view) => OfThis(node, node.Field, node.Field.Modifiers.IsStatic, (node.Field.StorageSource ?? node.Field).DeclaringType, view),
-                (node, _, view) => Reading(node, view)),
+                (node, _, view) => Reading(node, view)).PreservingGuardsOnEvaluation(),
             Row.For<BackingFieldReferenceExpression>(
                 (node, view) => OfThis(node, node.Property, node.Property.Modifiers.IsStatic, node.Property.DeclaringType, view),
                 (node, _, view) => Reading(node, view)),
-            Row.For<MemberAccessExpression>(Accessed, (node, _, view) => Accessing(node, view)),
+            Row.For<MemberAccessExpression>(Accessed, (node, _, view) => Accessing(node, view), PreservesMemberGuard),
             Row.For<PropertyReferenceExpression>(
                 (node, view) => node.Property.IsProjectedStorage ? OfThis(node, node.Property, false, node.Property.DeclaringType, view) : Yielded(node, view),
                 (node, _, view) => node.Property.IsProjectedStorage ? Reading(node, view) : CallOf(
@@ -43,7 +45,8 @@ internal static partial class UsesTable
             Row.For<ExtensionPropertyAccessExpression>(
                 Yielded,
                 (node, _, view) => CallOf(node.Property, view.Signatures.OfGetter(node.Property), ReceiverOf(node.Receiver, view), [], node, view, Result(node))),
-            Row.For<IndexExpression>(Indexed, (node, _, view) => Indexing(node, view)),
+            Row.For<IndexExpression>(Indexed, (node, _, view) => Indexing(node, view),
+                preservesGuards: (index, kind, _) => kind == FlowStepKind.Evaluate && index is { Indexer: null, FromEnd: null, Slice: null }),
             Row.For<ElementReadExpression>(ElementRead, (_, _, _) => []),
             Row.For<InvocationExpression>((call, view) => call.Method is { ReturnsWholeLoan: true } ? Stands.Nothing : Yielded(call, view), (node, _, view) => Invoking(node, view)),
             Row.For<NewExpression>(
@@ -53,7 +56,8 @@ internal static partial class UsesTable
             Row.For<CloneExpression>(Cloned, (node, _, view) => CheckingCopy(node, view)),
             Row.For<ImplicitConversionExpression>(
                 (node, view) => Converted(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, isConditional: false, view),
-                (node, _, view) => Converting(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, isConditional: false, view)),
+                (node, _, view) => Converting(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, isConditional: false, view),
+                preservesGuards: (conversion, kind, _) => kind == FlowStepKind.Evaluate && conversion.Operator is null),
             Row.For<CastExpression>(
                 (node, view) => Converted(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, node.IsConditional, view),
                 (node, _, view) => Converting(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, node.IsConditional, view)),
@@ -67,13 +71,29 @@ internal static partial class UsesTable
                     _ when AppliedOperator.Of(node) is { Method: var called } applied => CallOf(called, view.Signatures.Of(called), null, Arguments(applied.Operands, called.ParametersList, [], applied.Targets), node, view, Result(node)),
                     { OperatorKind: BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual } => Testing(view, node.Left, node.Right),
                     _ => [],
-                }),
+                }, PreservesBinaryGuard),
             Row.For<UnaryExpression>(
                 Yielded,
                 (node, _, view) => AppliedOperator.Of(node) is { Method: var called } applied
                     ? CallOf(called, view.Signatures.Of(called), null, Arguments(applied.Operands, called.ParametersList, [], applied.Targets), node, view, Result(node))
                     : []),
         ];
+    }
+
+    private static bool PreservesMemberGuard(MemberAccessExpression access, FlowStepKind kind, BodyView view)
+    {
+        return SlotReads.IsLength(access)
+            || (view.Taker(access) is InvocationExpression { Method: not null } invocation && ReferenceEquals(invocation.Receiver, access))
+            || (kind == FlowStepKind.Evaluate && access.Member is FieldResult or MethodGroupResult);
+    }
+
+    private static bool PreservesBinaryGuard(BinaryExpression operation, FlowStepKind kind, BodyView view)
+    {
+        return operation is
+        {
+            Operator: null or { Modifiers.IsIntrinsic: true },
+            OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
+        } || (kind == FlowStepKind.Evaluate && operation is { Operator: null, OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr });
     }
 
     private static CallResult Result(Expression node)

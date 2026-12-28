@@ -80,7 +80,7 @@ internal static class BodyCheck
         {
             Body = body.Body,
             ReadCondition = (body.Member as Indexer)?.ReadCondition,
-            SlotIndex = SlotIndices.Resolve(flowGraphs, flows, steps),
+            Slots = SlotIndices.For(flowGraphs, flows),
             Parameters = body.Parameters,
             Receiver = body is { This: Holder.Owner, Nesting: Nesting.None, Member: Method taking } ? OwnedReceivers.Declared(flowGraphs, taking) : null,
             InConstructor = body.Member is Constructor,
@@ -92,10 +92,12 @@ internal static class BodyCheck
         };
 
         var entry = OwnershipState.Empty;
-        if(body.Member is Method method && method.EmptyStorageConditions.Count > 0)
+        if(body.Member is Method method)
         {
-            entry = entry.WithSlotFacts([.. method.EmptyStorageConditions.Select(condition =>
-                new SlotFact(BodyView.ThisPlace.Field(condition.Field), body.Parameters[condition.IndexParameter])).SelectMany(slot => new[] { slot, slot with { RequiresVoid = false } })]);
+            foreach(var condition in method.EmptyStorageConditions)
+            {
+                entry = entry.Prove(new SlotProof(BodyView.ThisPlace.Field(condition.Field), body.Parameters[condition.IndexParameter], null, SlotProofKind.Absent));
+            }
         }
 
         if(body.This == Holder.Dropping && body.Member is Method { DeclaringType: { } owner } drop)

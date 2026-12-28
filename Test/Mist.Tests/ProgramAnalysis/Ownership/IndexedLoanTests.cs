@@ -127,10 +127,11 @@ public sealed class IndexedLoanTests
         var block = Block(Declare(i, Literal(i.Type, 0)), Run(new ReplaceExpression(Node(), Slot(left), Ref(next), first.Type)),
             Run(StoreFragments.Assign(Ref(i), Literal(i.Type, 1))), Run(new ReplaceExpression(Node(), Slot(right), Ref(first), first.Type)));
         var graph = FlowGraphBuilder.Build(block);
-        var resolve = SlotIndices.Resolve(new FlowGraphs(), [(block, graph)], [.. graph.Blocks.SelectMany(part => part.Steps)]);
+        var slots = SlotIndices.For(new FlowGraphs(), [(block, graph)]);
+        var place = new Place(array);
 
-        Assert.Equal((Int128)0, resolve(left));
-        Assert.Equal((Int128)1, resolve(right));
+        Assert.Equal(new SlotProof(place, i, 0, SlotProofKind.Lender), slots.Resolve(place, left, SlotProofKind.Lender));
+        Assert.Equal(new SlotProof(place, i, 1, SlotProofKind.Lender), slots.Resolve(place, right, SlotProofKind.Lender));
     }
 
     private Walked Walk(Block block, LocalVariable? promised = null)

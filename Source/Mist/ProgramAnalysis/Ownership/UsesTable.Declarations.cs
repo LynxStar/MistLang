@@ -26,11 +26,11 @@ internal static partial class UsesTable
             Row.For<LocalDeclarationStatement>((_, _) => Stands.Nothing, (node, _, view) => Declaring(node, view)),
             Row.For<TupleDeconstructionStatement>((_, _) => Stands.Nothing, Deconstructing),
             Row.For<RefRebindStatement>((_, _) => Stands.Nothing, (node, _, view) => Rebinding(node, view)),
-            Row.Inert<ExpressionStatement>(Stands.Nothing),
+            Row.Inert<ExpressionStatement>(Stands.Nothing).PreservingGuardsOnEvaluation(),
             Row.For<ReturnStatement>((_, _) => Stands.Nothing, (node, _, view) => Returning(node, view)),
-            Row.Inert<Block>(Stands.Nothing),
+            Row.Inert<Block>(Stands.Nothing).PreservingGuardsOnEvaluation(),
             Row.Inert<ForStatement>(Stands.Nothing),
-            Row.Inert<IfStatement>(Stands.Nothing),
+            Row.Inert<IfStatement>(Stands.Nothing).PreservingGuardsOnEvaluation(),
             Row.Inert<WhileStatement>(Stands.Nothing),
             Row.For<ForEachStatement>((_, _) => Stands.Nothing, Iterating),
             Row.Inert<BreakStatement>(Stands.Nothing),
@@ -129,7 +129,7 @@ internal static partial class UsesTable
 
         if(Destination(node, view) is { } destination)
         {
-            bound = [.. bound.Select(call => call.Starts.Contains(place) ? call with { Destination = destination } : call)];
+            bound = [.. bound.Select(call => call.Starts.Contains(place) ? call.Retaining(destination) : call)];
         }
 
         return [.. bound, .. held, .. Finished(initializer, view)];
@@ -313,7 +313,7 @@ internal static partial class UsesTable
                 return [RetainedRefusal(returned, "the return must identify a loan of the declared input")];
             }
 
-            call = call with { RequiredLoan = (holder, new Place(promised), returned, whole) };
+            call = call with { Storage = new RequireLoan(holder, new Place(promised), returned, whole ? LoanKind.Whole : LoanKind.Retained) };
         }
 
         return Takes.After([value], call);

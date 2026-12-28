@@ -29,8 +29,8 @@ internal static partial class UsesTable
                 (node, step, view) => step.Kind == FlowStepKind.Introduce
                     ? Introducing(step)
                     : Refusing([.. Needed(view.Signatures.Of(node), node, view), .. Kept(view.Signatures.Of(node), node, view)])),
-            Row.For<FunctionReferenceExpression>((_, _) => Stands.Copy, (node, _, view) => Naming(node, node.Receiver, [node.Method], view)),
-            Row.For<MethodGroupExpression>((_, _) => Stands.Copy, (node, _, view) => Naming(node, node.Receiver, node.Candidates, view)),
+            Row.For<FunctionReferenceExpression>((_, _) => Stands.Copy, (node, _, view) => Naming(node, node.Receiver, [node.Method], view)).PreservingGuardsOnEvaluation(),
+            Row.For<MethodGroupExpression>((_, _) => Stands.Copy, (node, _, view) => Naming(node, node.Receiver, node.Candidates, view)).PreservingGuardsOnEvaluation(),
             Row.For<LocalFunctionStatement>(
                 (_, _) => Stands.Nothing,
                 (node, step, view) => step.Kind == FlowStepKind.Introduce

@@ -65,7 +65,7 @@ internal static partial class UsesTable
             take(Receive(called, member, signature, pending, view));
         }
 
-        (Place Source, Place Destination, object At)? forward = null;
+        ForwardLoan? forward = null;
         var returnedLoan = member is Method method ? (method.SourceDeclaration ?? method).ReturnedLoanParameter : null;
         foreach(var argument in arguments)
         {
@@ -98,7 +98,7 @@ internal static partial class UsesTable
                     && view.Taker(expression) is LocalDeclarationStatement { Local: var binding }
                     && view.TierOf(binding) == Holder.Borrowed)
                 {
-                    forward = (lending.Place, new Place(binding), at);
+                    forward = new ForwardLoan(lending.Place, new Place(binding), at);
                 }
                 else
                 {
@@ -134,10 +134,9 @@ internal static partial class UsesTable
             Releases = releases.IsDefault ? [] : releases,
             Uses = [.. uses.Select(use => use.Until is null && OwnershipTable.Granted(use.Action) is not null ? use with { Until = pending ? hold : null } : use)],
             Starts = yielded is { Root: var root } ? [new Place(root)] : [],
-            MayCarryFrom = yielded is not null && returnedLoan is null
-                ? [.. uses.Where(use => use.Action == UseAction.Borrow && use.Until is null).Select(use => use.Place)]
-                : [],
-            ForwardLoan = forward,
+            Storage = yielded is not null && returnedLoan is null
+                ? CarryLoans.From([.. uses.Where(use => use.Action == UseAction.Borrow && use.Until is null).Select(use => use.Place)])
+                : forward,
             Refused = [.. refused],
         });
     }

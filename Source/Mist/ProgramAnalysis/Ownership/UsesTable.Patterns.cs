@@ -29,8 +29,10 @@ internal static partial class UsesTable
     {
         return
         [
-            Row.For<IsPatternExpression>((_, _) => Stands.Copy, (node, step, view) => step.Kind == FlowStepKind.Run ? Testing(view, node.Scrutinee) : []),
-            Row.For<TypeTestPattern>((_, _) => Stands.Nothing, Matching),
+            Row.For<IsPatternExpression>((_, _) => Stands.Copy, (node, step, view) => step.Kind == FlowStepKind.Run ? Testing(view, node.Scrutinee) : [],
+                preservesGuards: (_, _, _) => true),
+            Row.For<TypeTestPattern>((_, _) => Stands.Nothing, Matching,
+                preservesGuards: (pattern, kind, _) => kind == FlowStepKind.Run && pattern is { Binding: null, Refinement: null }),
             Row.For<CatchAllPattern>((_, _) => Stands.Nothing, Matching),
             Row.For<PropertyPattern>((_, _) => Stands.Nothing, Matching),
             Row.For<PropertySubpattern>(MemberRead, (node, step, view) => step.Kind == FlowStepKind.Run ? ReadingMember(node, view) : []),

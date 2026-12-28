@@ -123,7 +123,7 @@ internal static partial class UsesTable
             uses.AddRange(destination is null ? Takes.By(value, action, from, view) : MoveTo(value, from, view, "store", destination));
         }
 
-        return Running(taken, new Call { Uses = [.. uses], Starts = starts, Destination = holder, Refused = [.. refused] });
+        return Running(taken, new Call { Uses = [.. uses], Starts = starts, Refused = [.. refused] }.Retaining(holder));
     }
 
     private static Stands Computed(CompoundAssignmentExpression node, BodyView view)
@@ -273,7 +273,7 @@ internal static partial class UsesTable
             && slot.Places is [{ IsField: true } origin] && Operands.Unwrapped(from) is LocalReferenceExpression { Local: var alias }
             && alias.Parameter is null && view.TierOf(alias) == Holder.Borrowed && OwnedTypes.IsReferenceStorage(target.Type) && view.IsOwnedValue(target.Type))
         {
-            return [new Call { ReturnToField = (origin, new Place(alias), at), Uses = Takes.Location(slot, UseAction.Write, target, view) }];
+            return [new Call { Storage = new RestoreField(origin, new Place(alias), at), Uses = Takes.Location(slot, UseAction.Write, target, view) }];
         }
 
         if(!view.InConstructor && RetainedField(target))
@@ -369,9 +369,21 @@ internal static partial class UsesTable
             return [RetainedRefusal(node, "retained storage must remain with its original holder")];
         }
 
-        if((RetainedSlot(first) || RetainedSlot(second)) && !SameStorageHolder(first, second, view))
+        SwapSlots? change = null;
+        if(RetainedSlot(first) || RetainedSlot(second))
         {
-            return [RetainedRefusal(node, "the slots must have the same responsible holder to keep their retained leases")];
+            if(ArrayPlace(first, view) is not { } source || ArrayPlace(second, view) is not { } target
+                || (source != target && !(IsOwnedBacking(source, view) && IsOwnedBacking(target, view))))
+            {
+                return [RetainedRefusal(node, "the slots must have the same responsible holder to keep their retained leases")];
+            }
+
+            if(first is IndexExpression left && second is IndexExpression right && BorrowedElements.DisplacedLoan(left) is not null
+                && StoragePlace(left.Receiver, view) is { } array)
+            {
+                change = new SwapSlots(view.Slots.Element(array, left, SlotProofKind.Lender),
+                    view.Slots.Element(source == target ? array : target, right, SlotProofKind.Lender), node);
+            }
         }
 
         var uses = new List<Use>();
@@ -390,10 +402,7 @@ internal static partial class UsesTable
             }
         }
 
-        var change = first is IndexExpression left && second is IndexExpression right
-            && BorrowedElements.DisplacedLoan(left) is not null && StoragePlace(left.Receiver, view) is { } array
-            ? new SlotChange(array, SlotNumber(left, view), node, Swap: true, Other: SlotNumber(right, view)) : null;
-        return Running([Operand(first, view), Operand(second, view)], new Call { Uses = [.. uses], Refused = [.. refused], SlotChange = change });
+        return Running([Operand(first, view), Operand(second, view)], new Call { Uses = [.. uses], Refused = [.. refused], Storage = change });
     }
 
     private static ImmutableArray<Call> Replacing(ReplaceExpression node, BodyView view)
@@ -429,7 +438,7 @@ internal static partial class UsesTable
                 return [RetainedRefusal(replacement.Value, "the input must identify one qualified alternative")];
             }
 
-            var position = node.DisplacesLoan ? SlotNumber(index, view) : null;
+            SlotProof? position = node.DisplacesLoan ? view.Slots.Element(holder, index, SlotProofKind.Lender) : null;
             Place? binding = null;
             if(ResultIsUsed(node, view))
             {
@@ -446,7 +455,7 @@ internal static partial class UsesTable
                 ? [new Call
                 {
                     Uses = [.. write, capture],
-                    SlotChange = node.DisplacesLoan ? new SlotChange(holder, position, node, binding) : null,
+                    Storage = position is { } proof ? new ReplaceSlot(proof, node, binding) : null,
                 }]
                 : [RetainedRefusal(replacement.Value, reason)];
         }
@@ -469,9 +478,8 @@ internal static partial class UsesTable
         {
             Uses = [.. MoveTo(value, replacement.Value, view, "store", StorageName(replacement.Target, "in the slot of this exchange", view)), .. Exchanged(replacement.Target, view)],
             Starts = old,
-            Destination = array is { } destination ? Destination(destination, view) : null,
-            MayCarryFrom = array is { } source && ResultIsUsed(node, view) ? [source] : [],
-        });
+            Storage = array is { } source && ResultIsUsed(node, view) ? new CarryLoans([source]) : null,
+        }.Retaining(array is { } destination ? Destination(destination, view) : null));
     }
 
     private static ImmutableArray<Use> Exchanged(Expression location, BodyView view)

@@ -10,7 +10,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal sealed partial class OwnershipState(
     ImmutableDictionary<Place, object> moved, ImmutableHashSet<Grant> grants, ImmutableHashSet<Place>? definitelyMoved = null,
-    ImmutableHashSet<SlotFact>? slotFacts = null, ImmutableHashSet<(Place Holder, Place Lender)>? carried = null,
+    ImmutableHashSet<SlotProof>? slotFacts = null, ImmutableHashSet<(Place Holder, Place Lender)>? carried = null,
     ImmutableDictionary<Place, ArmHandoff>? handoffs = null)
 {
     public static OwnershipState Empty { get; } = new(ImmutableDictionary<Place, object>.Empty, []);
@@ -24,13 +24,29 @@ internal sealed partial class OwnershipState(
     // A plain guarded arm has temporary custody; a later test resumes only handoffs that have not consumed the original value.
     private ImmutableDictionary<Place, ArmHandoff> Handoffs { get; } = handoffs ?? ImmutableDictionary<Place, ArmHandoff>.Empty;
 
-    public ImmutableHashSet<SlotFact> SlotFacts { get; } = slotFacts ?? [];
+    public ImmutableHashSet<SlotProof> SlotFacts { get; } = slotFacts ?? [];
 
     public ImmutableHashSet<(Place Holder, Place Lender)> Carried { get; } = carried ?? [];
 
-    public OwnershipState WithSlotFacts(ImmutableHashSet<SlotFact> empty)
+    public OwnershipState Prove(SlotProof proof)
     {
-        return ReferenceEquals(empty, SlotFacts) ? this : new OwnershipState(Moved, Grants, DefinitelyMoved, empty, Carried, Handoffs);
+        var proven = SlotFacts.Add(proof);
+        if(proof.Kind == SlotProofKind.Absent)
+        {
+            proven = proven.Add(proof with { Kind = SlotProofKind.Overwritable });
+        }
+
+        return WithSlotFacts(proven);
+    }
+
+    public OwnershipState ForgetGuards()
+    {
+        return WithSlotFacts(SlotFacts.Clear());
+    }
+
+    private OwnershipState WithSlotFacts(ImmutableHashSet<SlotProof> facts)
+    {
+        return ReferenceEquals(facts, SlotFacts) ? this : new OwnershipState(Moved, Grants, DefinitelyMoved, facts, Carried, Handoffs);
     }
 
     public bool HoldsNoValue(Place place)
@@ -228,6 +244,12 @@ internal sealed partial class OwnershipState(
             Grants.Where(grant => !places.Any(place => Holds(place, grant.Lender))).ToImmutableHashSet(),
             DefinitelyMoved.Except(DefinitelyMoved.Where(moved => places.Any(place => Holds(place, moved)))), SlotFacts, Carried.Except(Carried.Where(pair => places.Any(place => Holds(place, pair.Lender)))),
             Handoffs.RemoveRange(Handoffs.Keys.Where(moved => places.Any(place => Holds(place, moved)))));
+    }
+
+    public OwnershipState Apply(Use use, ArmHandoff? handoff)
+    {
+        var state = use.Action is UseAction.Borrow or UseAction.SlotBorrow ? ForgetSlots(use.Place) : this;
+        return state.After(use, handoff: handoff);
     }
 
     public OwnershipState After(Use use, object? callMarker = null, ArmHandoff? handoff = null, bool requiresRestore = false)

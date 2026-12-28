@@ -50,7 +50,7 @@ internal sealed record BodyView(FlowGraphs Graphs, Func<LocalVariable, Holder> T
 
     public LocalVariable? ReturnedLoan { get; init; }
 
-    public Func<LocalReferenceExpression, Int128?> SlotIndex { get; init; } = _ => null;
+    public SlotIndices Slots { get; init; } = SlotIndices.Unknown;
 
     public bool HasTrackedElementStores { get; init; }
 

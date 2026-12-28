@@ -1,7 +1,8 @@
 # Parse state and keyword ownership
 
-Mist at `0d9ecb8ae` used Storm `b71f605`. The candidate uses
-`a613471a24d7eea4ce831236df8b90d648fc1c2a`. Only the gitlink changes
+Mist advances Storm from `b71f605` to
+`32b5cc6518f68cabcf9f795c3f233f0b17b71fcb`. This includes the STORM-9
+formatting fix on top of `a613471`. Only the submodule pointer changed
 on the Storm side.
 
 ## Who owns the answer
@@ -50,11 +51,16 @@ agrees with Mist's source location. The rest of the message is unchanged.
 
 ## CLI comparison
 
-The .NET 10.0.113 CLI built on `0d9ecb8ae` and the same base with
-the new pin and parser changes ran every project with `run --quiet`
-or `build --quiet` for declared libraries. Nested builds used the
-corresponding CLI on `PATH`. The counts below compare raw streams,
-including diagnostics from intentionally invalid programs.
+The comparison used the CLI built with .NET SDK 10.0.113 at
+`0d9ecb8ae` and on the same base with Storm `a613471` and the parser
+changes. Rebuilding with `32b5cc6` produced a byte-for-byte match for
+all four generated files (parser, lexer, AST and runtime), so the same
+comparison applies to the final pin.
+
+Each project ran with `run --quiet` or `build --quiet` for declared
+libraries. Nested builds used the corresponding CLI on `PATH`. The
+counts compare raw streams, including diagnostics from intentionally
+invalid programs.
 
 | Projects | Same exit | Same stdout | Same stderr |
 | --- | ---: | ---: | ---: |
@@ -87,34 +93,23 @@ added at other tiers.
 No Mist field or settable property was added. In Storm's generated
 `State`, six fields are readonly. Only the current call's state advances
 or restores `_pos` and updates `_hasError`. Its token consumption step
-alone raises `_farthest`. Neither the generated
-parser nor checked-in Mist code declares a thread-static, thread-local
-or async-local field. The emitter's existing `AsyncLocal` string names
-a type in a target program. No model or analysis C# file references
-`Mist.Backends`.
+alone raises `_farthest`. Neither the generated parser nor checked-in
+Mist code declares a thread-static, thread-local or async-local field.
+The emitter's existing `AsyncLocal` string names a type in a target
+program. No model or analysis C# file references `Mist.Backends`.
 
-The .NET 10 build of `f1d41bdd4` on `0d9ecb8ae` finished with zero
-warnings and errors. All 1,024 parsing tests and the full solution's
-29,285 tests passed. The full run used
-`TestResults/ledger/20261228-142648-3-5VU1kr`.
+## Verification
 
-## Delivery constraint
+The build at `f33432319` on `0d9ecb8ae` finished with zero warnings
+and errors using .NET SDK 10.0.113. The 90 format errors in Storm
+at `a613471` are resolved by STORM-9. The full
+`dotnet format Mist.slnx --verify-no-changes` check passed without
+diagnostics.
 
-`dotnet format Mist.slnx --verify-no-changes` exits 2 with 90 errors, all in the
-43 affected files of the Storm submodule. There are 43 FINALNEWLINE,
-20 IDE1006, 18 IDE0022, two each of IDE0005 and IDE0007 and one each
-of IDE0047, IDE0053, IDE0058, IDE0060 and IDE0061. Storm's own
-`.editorconfig` requires no final newline.
-
-`dotnet format Source/Storm.SourceGenerator/Storm.slnx --verify-no-changes`
-passes at `8f43ad5`, which still emits thread-static state and lacks both
-APIs. At `dd21944`, the first revision with both APIs, it reports eight
-FINALNEWLINE errors and one IDE0053. Every revision from there through
-`a613471` has C# files ending in LF under the same rule. No pin in the
-range satisfies both requirements. The submodule is read-only and the
-solution format check remains in force.
+All 29,285 tests passed across four assemblies, including 1,024 Mist
+parsing cases and the Tier 6 baseline. The full run is recorded in
+`TestResults/ledger/20261228-143656-4-ijPGw5`.
 
 ## For the owner
 
-A Storm revision that passes formatting and retains per-call state is
-needed for publication. There is no open language decision.
+No open decisions.

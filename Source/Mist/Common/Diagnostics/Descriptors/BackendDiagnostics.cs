@@ -6,8 +6,8 @@ public static class BackendDiagnostics
 {
     public static readonly MistDiagnostic UnsupportedStagedConstruct = new(
         DiagnosticNumber.Mint("MIST0736"),
-        Title: "Unsupported staged construct",
-        Template: "The staged pipeline cannot emit {construct}.",
+        Title: "Unsupported construct",
+        Template: "The C# emitter does not support {construct}.",
         Description: "The C# emitter stops at the first unsupported construct. Rewrite the named construct and compile again.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
@@ -292,9 +292,9 @@ public static class BackendDiagnostics
 
     public static readonly MistDiagnostic UnboundedSpecialization = new(
         DiagnosticNumber.Mint("MIST0027"),
-        Title: "Specialized name too long",
-        Template: "The use '{use}' needs a copy of '{declaration}' whose name is longer than the 1,023 bytes .NET allows. The C# backend writes one copy for each set of type arguments and spells them in its name, so types that keep growing always reach this limit.",
-        Description: "A declaration that holds a union over its type parameters is written once for each set of type arguments, and the name of each copy spells those arguments. The use needs a copy whose name is longer than the 1,023 bytes .NET allows for a type with its namespace or for a member. A family of types in which each instantiation needs a larger one always comes to this. End the family, for example with a constraint that stops holding, or shorten the type arguments; the limit is the backend's, not the language's.",
+        Title: "Unbounded type argument growth",
+        Template: "Each time through the cycle, '{use}' needs a larger type argument for '{declaration}'. The C# emitter writes one copy per set of type arguments, so it would need infinitely many copies.",
+        Description: "A recursive use nests a type inside a larger type on each visit. This can happen through several declarations, even if the program would stop at run time. Reuse the same type arguments or break the cycle.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -312,9 +312,9 @@ public static class BackendDiagnostics
 
     public static readonly MistDiagnostic UnboundedPackSpecialization = new(
         DiagnosticNumber.Mint("MIST0678"),
-        Title: "Unbounded pack specialization",
-        Template: "The use '{use}' reaches an endlessly growing width for the pack '{pack}' of '{declaration}'. The C# backend needs a separate declaration for each width.",
-        Description: "A specialization cycle increases the number of elements in a type pack each time around the cycle. The C# backend emits a separate declaration for each pack width and cannot emit this endless family. Break the cycle of growing pack widths.",
+        Title: "Unbounded pack growth",
+        Template: "Each time through the cycle, '{use}' adds elements to the pack '{pack}' of '{declaration}'. The C# emitter writes one copy per set of type arguments, so it would need infinitely many copies.",
+        Description: "A recursive use increases the number of types in a pack on each visit. Keep the pack width fixed or break the cycle.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

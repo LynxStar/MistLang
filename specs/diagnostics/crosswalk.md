@@ -35,7 +35,7 @@ Rows: 430 fields; 421 numbered, 7 retired, 1 held back, 1 merged. Frozen history
 | `BackendDiagnostics.UnhoistedUnitCall` | `MIST_BE_UNHOISTED_UNIT_CALL` | numbered | `MIST0024` | Unhoisted unit call | BCK |
 | `BackendDiagnostics.UnspecializedPack` | `MIST_BE_UNSPECIALIZED_PACK` | numbered | `MIST0025` | Unspecialized pack in signature | BCK |
 | `BackendDiagnostics.UnionOverPackElement` | `MIST_BE_UNION_OVER_PACK_ELEMENT` | numbered | `MIST0026` | Union over pack element | BCK |
-| `BackendDiagnostics.UnboundedSpecialization` | `MIST_BE_UNBOUNDED_SPECIALIZATION` | numbered | `MIST0027` | Specialized name too long | BCK |
+| `BackendDiagnostics.UnboundedSpecialization` | `MIST_BE_UNBOUNDED_SPECIALIZATION` | numbered | `MIST0027` | Unbounded type argument growth | BCK |
 | `BackendDiagnostics.DelegateCeilingExceeded` | `MIST_VAR_0010` | numbered | `MIST0028` | Delegate parameter ceiling exceeded | BCK |
 | `CallableSignatureDiagnostics.DuplicateOperatorSignature` | `MIST_PA_DUPLICATE_OPERATOR_SIGNATURE` | numbered | `MIST0029` | Duplicate operator signature | DEC |
 | `CallableSignatureDiagnostics.DuplicateCastSignature` | `MIST_PA_DUPLICATE_CAST_OPERATOR` | numbered | `MIST0030` | Duplicate cast operator | DEC |
@@ -474,3 +474,5 @@ Rows: 430 fields; 421 numbered, 7 retired, 1 held back, 1 merged. Frozen history
 | `CommandDiagnostics.ProcessStartFailed` | none | new producer | MIST0456 | Child process start failed | IOX |
 | `CommandDiagnostics.ProcessLaunchFailed` | none | new producer | MIST0457 | Child process launch failed | IOX |
 | `ProgramAnalysisDiagnostics.ArrayElementDiscipline` | `MIST_PA_ARRAY_ELEMENT_DISCIPLINE` | numbered (added on `main` after the reissue by `0d94a209`) | MIST0458 | Disciplined array element | OWN |
+| `BackendDiagnostics.UnboundedPackSpecialization` | none | issued after the reissue | MIST0678 | Unbounded pack growth | BCK |
+| `BackendDiagnostics.UnsupportedStagedConstruct` | none | issued after the reissue | MIST0736 | Unsupported construct | BCK |

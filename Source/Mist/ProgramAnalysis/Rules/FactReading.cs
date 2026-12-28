@@ -156,21 +156,13 @@ internal sealed partial class FactReading(LiftedReturns lifted, FactValues value
         var pinned = SlotReads.Argument(read, slot) is not { } closed || !SlotReads.StandsForOneValue(closed);
 
         return pinned && state.Results.TryGetValue(read.Receiver, out var evaluated) && evaluated is { Constant.IsZero: true, Variables: [var owner] } && evaluated.Multipliers[0].IsOne
-            ? HoldSlot(ref state, owner, read, slot)
+            ? Follow(ref state, read, SlotRoute.Read(owner, read, slot))
             : Read(ref state, read);
     }
 
-    public Term HoldSlot(ref FactState state, Value owner, MemberAccessExpression read, TypeParameter slot)
+    public Term Follow(ref FactState state, MemberAccessExpression access, SlotRoute route)
     {
-        return Held(ref state, read, new MemberHolder(owner, SlotReads.Member(read) ?? slot));
-    }
-
-    public Term FieldOf(ref FactState state, MemberAccessExpression access, Term receiver)
-    {
-        return receiver is { Constant.IsZero: true, Variables: [var owner] } && receiver.Multipliers[0].IsOne
-            && SourcePlace.Of(access).CanonicalField is { } field
-            ? Held(ref state, access, new MemberHolder(owner, field))
-            : Evaluated(ref state, access);
+        return Held(ref state, access, route.Holder);
     }
 
     private static object? ControlledMember(FactState state, MemberAccessExpression access, Value owner)

@@ -30,7 +30,7 @@ internal sealed partial class FactFlow
         var source = joined.WideningEntry ?? previous;
         (joined, source) = WidenObjects(joined, source);
         var changes = joined.WideningHeader is { } header ? changeIndex.Loops.GetValueOrDefault(header) : null;
-        var stable = joined.Bindings.Order.Where(holder => IsSlotHolder(holder) || IsObjectState(holder) || (changes is not null
+        var stable = joined.Bindings.Order.Where(holder => SlotRoute.IsSlotHolder(holder) || IsObjectState(holder) || (changes is not null
             ? !changes.Writes(holder, source, this)
             : ReferenceEquals(previous.Bindings.Get(holder), joined.Bindings.Get(holder)))).ToHashSet();
         var protectedValues = stable.Select(source.Bindings.Get).OfType<Value>().ToHashSet();
@@ -95,62 +95,41 @@ internal sealed partial class FactFlow
 
     private static FactState CarryLoopSlots(FactState summary, FactState entry, FactState joined)
     {
-        var owners = summary.Bindings.Order.Where(holder => !IsSlotHolder(holder)).Select(holder => summary.Bindings.Values[holder]).ToHashSet();
-        var entering = entry.Bindings.Order.Where(holder => !IsSlotHolder(holder)).Select(holder => entry.Bindings.Values[holder]).ToHashSet();
-        var bindings = summary.Bindings;
-        var details = summary.Details;
+        var owners = summary.Bindings.Order.Where(holder => !SlotRoute.IsSlotHolder(holder)).Select(holder => summary.Bindings.Values[holder]).ToHashSet();
+        var entering = entry.Bindings.Order.Where(holder => !SlotRoute.IsSlotHolder(holder)).Select(holder => entry.Bindings.Values[holder]).ToHashSet();
         var retained = new HashSet<Value>();
         var changed = new HashSet<Value>();
-        foreach(var member in joined.Bindings.Order.OfType<MemberHolder>())
+        foreach(var (route, value) in SlotRoute.Observed(joined.Bindings))
         {
-            if(!owners.Contains(member.Receiver))
+            if(!owners.Contains(route.Owner) || (!route.IsSlot && !route.IsStable))
             {
                 continue;
             }
 
-            var value = joined.Bindings.Values[member];
-            var prior = bindings.Get(member);
-            if(entering.Contains(member.Receiver) && !ReferenceEquals(prior, value))
+            var replaced = !ReferenceEquals(route.Follow(summary.Bindings), value);
+            if(replaced)
             {
-                continue;
-            }
-
-            if(!IsSlotHolder(member))
-            {
-                if(IsStableMember(member.Member))
+                if(entering.Contains(route.Owner))
                 {
-                    _ = owners.Add(value);
-                    bindings = bindings.Set(member, value);
+                    continue;
                 }
 
+                summary = route.Restore(summary, value);
+            }
+
+            if(!route.IsSlot)
+            {
+                _ = owners.Add(value);
                 continue;
             }
 
             _ = retained.Add(value);
-            if(!ReferenceEquals(prior, value))
+            if(replaced)
             {
                 _ = changed.Add(value);
-                bindings = bindings.Set(member, value);
-                // The widened bag starts from loop-entry facts, so a carried slot may need its contract read again.
-                var known = details.GetValueOrDefault(value) ?? Knowledge.Unknown;
-                details = details.SetItem(value, known with { NeedsSlotFactsOnRead = true });
             }
         }
 
-        var bag = summary.Bag;
-        foreach(var value in changed)
-        {
-            var copies = CommonCopies(joined.Bag, value);
-            foreach(var copy in retained)
-            {
-                if(!ReferenceEquals(copy, value) && (!changed.Contains(copy) || value.Id < copy.Id)
-                    && ProvesSlotEquality(joined.Bag, value, copy, copies))
-                {
-                    bag = bag.Add(new Fact(new Term(value).Subtract(new Term(copy)), Relation.Equal));
-                }
-            }
-        }
-
-        return summary with { Bindings = bindings, Bag = bag, Details = details };
+        return summary with { Bag = SlotEqualities.AtLoop(summary.Bag, joined.Bag, retained, changed) };
     }
 }

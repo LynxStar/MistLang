@@ -58,6 +58,26 @@ public sealed class SlotReadsDecisionTests
     }
 
     [Fact]
+    public void AStableCycleReachesItsSlotWithoutAdmittingAWritableLink()
+    {
+        var closing = slots.Closed(ring, new UnknownValueType(slots.Int));
+        var root = graphs.FactValues.Create(closing, "root", HandBuiltModel.Node());
+        var child = graphs.FactValues.Create(closing, "child", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(slots.Int, "held", HandBuiltModel.Node());
+        var next = new Field("Next", closing, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = ring };
+        var other = new Field("Other", closing, default, new MemberModifiers()) { DeclaringType = ring };
+        var bindings = Bindings.Empty.Set(new MemberHolder(child, capacity), held)
+            .Set(new MemberHolder(root, other), child)
+            .Set(new MemberHolder(child, next), root)
+            .Set(new MemberHolder(root, next), child);
+
+        var paths = SlotRoute.Paths(bindings);
+
+        Assert.Same(next, Assert.Single(paths[root]).Holder.Member);
+        Assert.Equal([capacity, next], paths[child].Select(route => route.Holder.Member));
+    }
+
+    [Fact]
     public void ATupleElementReadFollowsTheRecordedPositions()
     {
         var closing = slots.Closed(ring, new UnknownValueType(slots.Int));

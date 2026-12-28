@@ -142,9 +142,9 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
 
                 state = ApplyWrites(state, changes);
                 var term = Answer(ref state, step) ?? reading.Read(ref state, expression);
-                if(expression is TupleLiteralExpression && term is { Constant.IsZero: true, Variables: [var tuple] } && term.Multipliers[0].IsOne)
+                if(expression is TupleLiteralExpression && Named(term) is { } tuple)
                 {
-                    state = CarrySlots(state, term, expression, tuple, expression.Type);
+                    state = SlotReads.Copy(state, reading, tuple, tuple, expression, expression.Type);
                 }
 
                 var created = SlotReads.Created(state, expression, term, reading);
@@ -167,7 +167,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         state = state with { Bindings = state.Bindings.Set(result, value) };
         reading.AddSymbols(ref state, value, result.Type);
         state = state.SetItem(result, KnowledgeOf(state, selected, result.Type, term));
-        return term is { Constant.IsZero: true, Variables: [var source] } && term.Multipliers[0].IsOne
+        return Named(term) is { } source
             ? SlotReads.Carry(state, source, value, selected, result.Type) : state;
     }
 
@@ -198,7 +198,10 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
             state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
         }
 
-        state = CarrySlots(state, term, expression, value, local.Type);
+        if(expression is not null && Named(term) is { } source)
+        {
+            state = SlotReads.Copy(state, reading, source, value, expression, local.Type);
+        }
 
         if(trusted)
         {
@@ -233,7 +236,10 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         if(!assignment.Coalescing)
         {
             state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
-            state = CarrySlots(state, term, assignment.Value, value, assignment.Target.Type);
+            if(Named(term) is { } source)
+            {
+                state = SlotReads.Copy(state, reading, source, value, assignment.Value, assignment.Target.Type);
+            }
         }
 
         if(trusted)
@@ -242,38 +248,6 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         }
 
         return RememberBoolean(state.SetItem(holder, known), value, assignment.Value);
-    }
-
-    private FactState CarrySlots(FactState state, Term? term, Expression? expression, Value target, IMistType type)
-    {
-        if(expression is null || term is not { Constant.IsZero: true, Variables: [var source] } || !term.Multipliers[0].IsOne)
-        {
-            return state;
-        }
-
-        if(expression is TupleLiteralExpression tuple)
-        {
-            var fields = TupleStorage.PositionalFields(type);
-            for(var i = 0; i < fields.Count && i < tuple.Elements.Count; i++)
-            {
-                var field = fields[i];
-                var element = tuple.Elements[i];
-                if((SlotReads.HasSlots(field.Type) || (element is TupleLiteralExpression && SlotReads.HasTupleSlots(field.Type)))
-                    && state.Results.GetValueOrDefault(element) is { Constant.IsZero: true, Variables: [var held] } read
-                    && read.Multipliers[0].IsOne)
-                {
-                    var snapshot = reading.Fresh(ref state, field.Type, held.DisplayName, held.Node);
-                    state = CarrySlots(state, read, element, snapshot, field.Type);
-                    state = state with { Bindings = state.Bindings.Set(new MemberHolder(target, field), snapshot) };
-                }
-            }
-        }
-        else if(SlotReads.HasSlots(type))
-        {
-            state = SlotReads.Copy(state, reading, source, target, expression, type);
-        }
-
-        return state;
     }
 
     private FactState RememberBoolean(FactState state, Value value, Expression? expression)

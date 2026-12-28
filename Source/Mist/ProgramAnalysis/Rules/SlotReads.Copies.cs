@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -24,9 +23,8 @@ internal static partial class SlotReads
 
         foreach(var position in path)
         {
-            var fields = TupleStorage.PositionalFields(owner.Type);
-            if(position >= fields.Count || state.Unseen.Contains(fields[position])
-                || state.Bindings.Get(new MemberHolder(owner, fields[position])) is not { } element)
+            if(SlotRoute.Position(owner, owner.Type, position) is not (var route, _) || state.Unseen.Contains(route.Holder.Member)
+                || route.Follow(state.Bindings) is not { } element)
             {
                 return null;
             }
@@ -46,11 +44,34 @@ internal static partial class SlotReads
             _ => null,
         };
 
-        return member is not null && state.Bindings.Get(new MemberHolder(owner, member)) is { } held ? new Term(held) : null;
+        return member is not null && new SlotRoute(owner, member).Follow(state.Bindings) is { } held ? new Term(held) : null;
     }
 
     public static FactState Copy(FactState state, FactReading reading, Value from, Value to, Expression value, IMistType type)
     {
+        if(value is TupleLiteralExpression tuple)
+        {
+            for(var i = 0; i < tuple.Elements.Count && SlotRoute.Position(to, type, i) is (var route, var elementType); i++)
+            {
+                var element = tuple.Elements[i];
+                if((HasSlots(elementType) || (element is TupleLiteralExpression && HasTupleSlots(elementType)))
+                    && state.Results.GetValueOrDefault(element) is { Constant.IsZero: true, Variables: [var held] } read
+                    && read.Multipliers[0].IsOne)
+                {
+                    var snapshot = reading.Fresh(ref state, elementType, held.DisplayName, held.Node);
+                    state = Copy(state, reading, held, snapshot, element, elementType);
+                    state = state with { Bindings = route.Bind(state.Bindings, snapshot) };
+                }
+            }
+
+            return state;
+        }
+
+        if(!HasSlots(type))
+        {
+            return state;
+        }
+
         if(!ReferenceEquals(from, to))
         {
             // Materialize the source's immutable slots against its current value before either storage location changes.
@@ -59,7 +80,7 @@ internal static partial class SlotReads
                 var read = Read(value, parameter, closing);
                 if(Argument(read, parameter) is { } argument && !StandsForOneValue(argument))
                 {
-                    _ = reading.HoldSlot(ref state, from, read, parameter);
+                    _ = reading.Follow(ref state, read, SlotRoute.Read(from, read, parameter));
                 }
             }
         }

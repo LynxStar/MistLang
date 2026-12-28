@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -92,10 +91,7 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
         if(current is { Constant.IsZero: true, Variables: [var owner] } && current.Multipliers[0].IsOne)
         {
-            foreach(var holder in state.Bindings.Order.OfType<MemberHolder>().Where(holder => ReferenceEquals(holder.Receiver, owner) && holder.Member is TypeParameter or AbstractSlot))
-            {
-                bindings = bindings.Set(holder, state.Bindings.Get(holder)!);
-            }
+            bindings = SlotRoute.CopySlots(state.Bindings, owner, bindings, owner);
         }
 
         return earlier with

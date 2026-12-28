@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.Backends.CSharpTranspiler;
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
 using Mist.Common.Diagnostics;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -29,48 +30,73 @@ public sealed class AmbientTypeProviderV2AliasTests : IDisposable
         provider.Dispose();
     }
 
-    /// <summary>
-    /// Every alias whose CLR type and Standard declaration share a simple name.
-    /// </summary>
-    public static TheoryData<string, string> AliasEntries => new()
+    [Fact]
+    public void NonDelegateImportsRoundTripExceptForImportOnlyDeclarations()
     {
-        { "System", "Int32" },
-        { "System", "Int64" },
-        { "System", "Int16" },
-        { "System", "Byte" },
-        { "System", "SByte" },
-        { "System", "UInt32" },
-        { "System", "UInt64" },
-        { "System", "UInt16" },
-        { "System", "Single" },
-        { "System", "Double" },
-        { "System", "Decimal" },
-        { "System", "String" },
-        { "System", "Boolean" },
-        { "System", "Char" },
-        { "System", "Void" },
-        { "System", "Index" },
-        { "System", "Range" },
-        { "System.Threading.Tasks", "Task" },
-        { "System.Threading.Tasks", "ValueTask" },
-    };
+        var importOnly = new List<string>();
+        foreach(var (clr, entry) in WellKnownTypeMap.Entries)
+        {
+            if(entry.IsDelegateFamily)
+            {
+                continue;
+            }
 
-    [Theory]
-    [MemberData(nameof(AliasEntries))]
-    public void AliasEntry_ProjectsAsTheReferenceEqualStandardInstance(string clrNamespace, string typeName)
-    {
-        var projected = provider.ProjectionOf(RuntimeType($"{clrNamespace}.{typeName}"));
+            var metadataName = $"{clr.Namespace}.{clr.TypeName}";
+            var projected = provider.ProjectionOf(RuntimeType(metadataName));
+            Assert.Same(programModel.TypesByFQN[entry.Mist.FullyQualifiedName], projected);
+            if(ClrSpelling.MetadataName(projected!) is { } spelling)
+            {
+                Assert.Equal(metadataName, spelling);
+            }
+            else
+            {
+                importOnly.Add(metadataName);
+            }
 
-        Assert.Same(programModel.TypesByFQN[$"Standard.{typeName}"], projected);
+            if(clr.TypeName == entry.Mist.Name)
+            {
+                Assert.Same(projected, programModel.FindQualifiedType(metadataName));
+            }
+        }
+
+        Assert.Equal(["System.Threading.Tasks.Task", "System.Threading.Tasks.ValueTask", "System.Void"], importOnly.Order());
     }
 
     [Theory]
-    [MemberData(nameof(AliasEntries))]
-    public void AliasEntry_IsNamedByItsClrName(string clrNamespace, string typeName)
+    [InlineData(typeof(int), "Standard.Int32")]
+    [InlineData(typeof(Span<>), "Standard.Span<,>")]
+    [InlineData(typeof(ReadOnlySpan<>), "Standard.ReadOnlySpan<,>")]
+    [InlineData(typeof(Array), "Standard.Array<,>")]
+    public void SharedIdentityUsesTheStandardDeclarationAndTheRuntimeArity(Type runtime, string mistName)
     {
-        var named = programModel.FindQualifiedType($"{clrNamespace}.{typeName}");
+        var standard = programModel.TypesByFQN[mistName];
 
-        Assert.Same(programModel.TypesByFQN[$"Standard.{typeName}"], named);
+        Assert.Same(standard, provider.ProjectionOf(runtime));
+        Assert.Equal(runtime.FullName, ClrSpelling.MetadataName(standard));
+    }
+
+    [Theory]
+    [InlineData(typeof(List<>), "Standard.List<>")]
+    [InlineData(typeof(System.Text.RegularExpressions.Regex), "Standard.Regex")]
+    public void AnEmissionOnlyNameDoesNotSubstituteForTheClrType(Type runtime, string mistName)
+    {
+        Assert.Equal(runtime.FullName, ClrSpelling.MetadataName(programModel.TypesByFQN[mistName]));
+        Assert.Null(provider.ProjectionOf(runtime));
+    }
+
+    [Theory]
+    [InlineData("System.Func`1", "Standard.Func<,>", "System.Func")]
+    [InlineData("System.Func`8", "Standard.Func<,>", "System.Func")]
+    [InlineData("System.Func`17", "Standard.Func<,>", "System.Func")]
+    [InlineData("System.Action", "Standard.Action<>", null)]
+    [InlineData("System.Action`8", "Standard.Action<>", null)]
+    [InlineData("System.Action`16", "Standard.Action<>", null)]
+    public void DelegateAritiesShareOneVariadicDeclaration(string clrName, string mistName, string? spelling)
+    {
+        var standard = programModel.TypesByFQN[mistName];
+
+        Assert.Same(standard, provider.ProjectionOf(RuntimeType(clrName)));
+        Assert.Equal(spelling, ClrSpelling.MetadataName(standard));
     }
 
     [Theory]
@@ -83,26 +109,6 @@ public sealed class AmbientTypeProviderV2AliasTests : IDisposable
         Assert.Same(programModel.TypesByFQN[$"Standard.{typeName}<>"], projected);
         Assert.NotSame(programModel.TypesByFQN[$"Standard.{typeName}"], projected);
         Assert.Null(programModel.FindQualifiedType($"System.Threading.Tasks.{typeName}`1"));
-    }
-
-    [Fact]
-    public void AliasMap_SameNameEntriesAreExactlyTheAliasEntries()
-    {
-        var sameName = WellKnownTypeMap.Entries
-            .Where(entry => entry.Key.TypeName == entry.Value.MistTypeName)
-            .Select(entry =>
-            {
-                Assert.Equal("Standard", entry.Value.MistNamespace);
-                return (entry.Key.Namespace, entry.Key.TypeName);
-            })
-            .Order()
-            .ToList();
-        var aliasEntries = AliasEntries
-            .Select(row => ((string)row[0], (string)row[1]))
-            .Order()
-            .ToList();
-
-        Assert.Equal(aliasEntries, sameName);
     }
 
     private static Type RuntimeType(string fullName)

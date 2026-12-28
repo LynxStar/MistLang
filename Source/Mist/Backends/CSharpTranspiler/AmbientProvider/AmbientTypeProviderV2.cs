@@ -147,7 +147,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
         foreach(var (clrKey, mistMapping) in WellKnownTypeMap.Entries)
         {
-            var mistFqn = $"{mistMapping.MistNamespace}.{mistMapping.MistTypeName}";
+            var mistFqn = mistMapping.Mist.FullyQualifiedName;
 
             if(!programModel.TypesByFQN.TryGetValue(mistFqn, out var type))
             {

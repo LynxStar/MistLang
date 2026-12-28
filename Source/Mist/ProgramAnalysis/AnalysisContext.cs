@@ -59,6 +59,8 @@ internal sealed class AnalysisContext(
 
     public IReadOnlyList<ExtensionBlock> Extensions { get; } = scope.Extensions;
 
+    public IReadOnlyList<ConformanceDeclaration> Conformances { get; } = scope.RestrictToScope ? [] : model.ConformancesList;
+
     public IReadOnlyList<TypeNaming> Namings { get; } = scope.Namings;
 
     public IReadOnlyList<object> Nodes { get; } = nodes;

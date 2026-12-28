@@ -1,0 +1,6 @@
+using System.Text;
+
+public abstract Contract { string Text(); }
+with StringBuilder : Contract { ToString as Text; }
+
+public class Program { public static void Main() {} }

@@ -1,0 +1,7 @@
+using Standard;
+
+public class Program
+{
+    static bool Check(unknown x) { return x is Array<Array<int, 3>, 2>; }
+    public static void Main() {}
+}

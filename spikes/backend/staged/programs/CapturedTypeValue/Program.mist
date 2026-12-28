@@ -1,0 +1,9 @@
+using Standard;
+
+public class Ring<N:int> {}
+
+public class Program
+{
+    static void Show<N:int>() { var t = Ring<N>; }
+    public static void Main() { var n = 3; Show<n>(); }
+}

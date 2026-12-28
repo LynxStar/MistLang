@@ -8,6 +8,11 @@ internal static class SourceAttributes
 {
     public static IEnumerable<DeclaredAttribute> Of(IEnumerable<MistType> types, IEnumerable<ExtensionBlock> extensions)
     {
+        return WithTargets(types, extensions).Select(pair => pair.Attribute);
+    }
+
+    public static IEnumerable<(DeclaredAttribute Attribute, bool OnEnum)> WithTargets(IEnumerable<MistType> types, IEnumerable<ExtensionBlock> extensions)
+    {
         foreach(var type in types)
         {
             foreach(var attribute in type switch
@@ -17,7 +22,7 @@ internal static class SourceAttributes
                 _ => Enumerable.Empty<DeclaredAttribute>(),
             })
             {
-                yield return attribute;
+                yield return (attribute, type is EnumType);
             }
 
             if(type is MemberType owner)
@@ -27,7 +32,7 @@ internal static class SourceAttributes
                     .Concat(owner.IndexersList.SelectMany(indexer => indexer.DeclaredAttributesList.Concat(indexer.ParametersList.SelectMany(parameter => parameter.DeclaredAttributesList))))
                     .Concat(Methods(owner.EnumerateDelegates())))
                 {
-                    yield return attribute;
+                    yield return (attribute, false);
                 }
             }
         }
@@ -36,7 +41,7 @@ internal static class SourceAttributes
         {
             foreach(var attribute in Methods(block.MethodsList).Concat(block.PropertiesList.SelectMany(property => property.DeclaredAttributesList)))
             {
-                yield return attribute;
+                yield return (attribute, false);
             }
         }
     }

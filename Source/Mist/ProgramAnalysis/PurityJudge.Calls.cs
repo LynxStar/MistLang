@@ -320,22 +320,13 @@ internal static partial class PurityJudge
         {
             var source = origins.Of(clone.Source);
 
-            if(clone.CopiesOwnedFields)
+            foreach(var (type, method) in CopyCalls.Targets(origins.Graphs, clone, origins.Graphs.Clones))
             {
-                foreach(var (type, fieldClone) in CopyCalls.ForOwnedFields(origins.Graphs, clone, origins.Graphs.Clones))
-                {
-                    _ = JudgeCall(fieldClone, source, $"call 'Clone' on a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}", clone.Node, [clone]);
-                }
-
-                return;
+                var target = clone.CopiesOwnedFields ? $"a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}" : Spell(clone.Source);
+                _ = JudgeCall(method, source, $"call 'Clone' on {target}", clone.Node, [clone]);
             }
 
-            if(CloneOf(clone.Type) is { } method)
-            {
-                _ = JudgeCall(method, source, $"call 'Clone' on {Spell(clone.Source)}", clone.Node, [clone]);
-            }
-
-            if(!silenced.Contains(clone))
+            if(!clone.CopiesOwnedFields && !silenced.Contains(clone))
             {
                 JudgeStorageRead(source, $"a clone of {Spell(clone.Source)}", clone.Node, [clone], clone.Source);
             }

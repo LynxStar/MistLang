@@ -33,6 +33,11 @@ internal readonly record struct AccessorSlot(Expression? Receiver, Property? Pro
         };
     }
 
+    public PropertyAccessor? OnStorage(bool written)
+    {
+        return written ? Setter ?? Getter : Getter;
+    }
+
     public static Property? Initialized(ObjectInitializerAssignment entry)
     {
         return entry is { Add: null, Member: PropertyResult { Property: { Setter: not null } property } } ? property : null;
@@ -77,6 +82,9 @@ internal readonly record struct IndexCalls(IndexExpression Site)
     public Property? RequiredCount => Site.FromEnd is null && Site.Index is RangeExpression { Start: var start, End: { } end }
         && (start is null || start.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName)
         && end.Type.FullyQualifiedName != WellKnownTypes.Index.FullyQualifiedName ? null : Count;
+
+    public object? Storage => Site.Slice is null ? ForeignMembers.IndexerOf(Site) : Slicing;
+    public Property? ReadCount => Site.Indexer is null ? Count : FromEnd;
 
     public object? Read(bool readsTarget)
     {

@@ -266,7 +266,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
     {
         var calls = new IndexCalls(index);
         var holder = origins.Of(index.Receiver);
-        var count = index.Indexer is null ? calls.Count : calls.FromEnd;
+        var count = calls.ReadCount;
         if(count is not null && !OwnLocalCallee(count.Getter, count.Modifiers, holder, count.DeclaringType)
             && UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees))
         {
@@ -303,9 +303,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
                 && Unproven(method, callees);
         }
 
-        return clone.CopiesOwnedFields
-            ? CopyCalls.ForOwnedFields(flowGraphs, clone, cloneDerivation).Any(call => call.Method is not { } fieldClone || writes(fieldClone))
-            : CopyCalls.Declared(clone.Type) is { } method && writes(method);
+        return CopyCalls.Targets(flowGraphs, clone, cloneDerivation).Any(call => call.Method is not { } method || writes(method));
     }
 
     private bool LoopWrites(ForEachStatement loop, Origins origins, List<object> callees)

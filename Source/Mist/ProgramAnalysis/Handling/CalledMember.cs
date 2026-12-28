@@ -187,7 +187,7 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
     public static CalledMember? Chaining(Constructor constructor)
     {
         var arguments = constructor.ChainArgumentsList;
-        var next = constructor.ChainedConstructor ?? (arguments.Count == 0 ? ConstructionCalls.NextDeclared(constructor) : null);
+        var next = ConstructionCalls.WithArguments(constructor);
 
         return next is Constructor chained
             ? Declared(chained, TypeSubstitution.ForReceiver((constructor.DeclaringType as ConcreteType)?.BaseType as ConstructedType),

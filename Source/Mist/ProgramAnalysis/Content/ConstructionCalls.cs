@@ -61,6 +61,16 @@ internal static class ConstructionCalls
                 declaring);
     }
 
+    public static object? StorageOwner(NewExpression allocation)
+    {
+        return (object?)allocation.Constructor ?? CopyCalls.Definition(allocation.Type);
+    }
+
+    public static Constructor? WithArguments(Constructor constructor)
+    {
+        return constructor.ChainedConstructor ?? (constructor.ChainArgumentsList.Count == 0 ? NextDeclared(constructor) : null);
+    }
+
     public static Constructor? NextDeclared(object constructor)
     {
         var next = ChainedOf(constructor);

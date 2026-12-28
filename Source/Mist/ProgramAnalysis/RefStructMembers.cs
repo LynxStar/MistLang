@@ -215,7 +215,7 @@ internal static class RefStructMembers
     {
         var slot = AccessorSlot.Of(target);
         return target is not ExtensionPropertyAccessExpression && slot.Owner is { } member
-            && (isWritten ? slot.Setter ?? slot.Getter : slot.Getter) is { } accessor ? [new Use(member, accessor, target, slot.Receiver, null)] : [];
+            && slot.OnStorage(isWritten) is { } accessor ? [new Use(member, accessor, target, slot.Receiver, null)] : [];
     }
 
     private static IEnumerable<Use> Reads(object node, IEnumerable<object> members, Expression? receiver, IMistType? on)

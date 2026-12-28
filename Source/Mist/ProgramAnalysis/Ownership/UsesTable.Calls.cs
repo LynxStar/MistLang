@@ -197,7 +197,7 @@ internal static partial class UsesTable
         }
 
         var members = new IndexCalls(node);
-        var member = node.Slice is null ? ForeignMembers.IndexerOf(node) : members.Slicing;
+        var member = members.Storage;
         var index = IndexArguments(node, member);
 
         var calls = Counted(ReceiverOf(node.Receiver, view), members.Count, member, index, node, view, Result(node));
@@ -218,7 +218,7 @@ internal static partial class UsesTable
             return [RetainedRefusal(node, "an array initializer cannot supply a retained loan")];
         }
 
-        var made = (object?)node.Constructor ?? CopyCalls.Definition(node.Type);
+        var made = ConstructionCalls.StorageOwner(node);
         var signature = made is null ? MemberSignature.Nothing : view.Signatures.Of(made);
 
         return CallOf(made, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef, node.ParameterTypes), node, view, Result(node));

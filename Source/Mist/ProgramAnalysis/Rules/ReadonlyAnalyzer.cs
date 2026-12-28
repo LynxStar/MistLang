@@ -309,9 +309,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return !inference.IsReadonly(method) && !frame.LocalOn(clone.Source, method, inference);
         }
 
-        return clone.CopiesOwnedFields
-            ? CopyCalls.ForOwnedFields(context.Graphs, clone, context.Model.Clones).Any(call => call.Method is not { } fieldClone || writes(fieldClone))
-            : CopyCalls.Declared(clone.Type) is { } method && writes(method);
+        return CopyCalls.Targets(context.Graphs, clone, context.Model.Clones).Any(call => call.Method is not { } method || writes(method));
     }
 
     private static void JudgeTriggers(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)

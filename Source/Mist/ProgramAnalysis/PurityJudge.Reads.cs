@@ -106,7 +106,11 @@ internal static partial class PurityJudge
 
             if(index.Slice is { } slice)
             {
-                JudgeSlice(slice, origins.Of(index.Receiver), index.Node, index);
+                if(!silenced.Contains(index))
+                {
+                    JudgeCounted(CountedReads.Declared(null, slice), origins.Of(index.Receiver), index.Node, index);
+                }
+
                 return;
             }
 
@@ -172,23 +176,26 @@ internal static partial class PurityJudge
             JudgeStorageRead(origins.Of(receiver), $"an element of {Spell(receiver)}", index.Node, [index], receiver);
         }
 
-        private void JudgeSlice(CountedSlice slice, Origin holder, SyntaxNode at, Expression about)
+        private void JudgeCounted(IEnumerable<object> members, Origin holder, SyntaxNode at, Expression about)
         {
-            if(silenced.Contains(about))
+            foreach(var member in members)
             {
-                return;
-            }
-
-            JudgeGetter(slice.Count, holder, at, [about]);
-
-            if(slice.Indexer?.Getter is { } getter && !silenced.Contains(about))
-            {
-                _ = JudgeCall(getter, holder, "read 'this[]'", at, [about]);
-            }
-
-            if(slice.Method is { } method && !silenced.Contains(about))
-            {
-                JudgeSliceMethod(method, holder, at, about);
+                if(member is Property count)
+                {
+                    JudgeGetter(count, holder, at, [about]);
+                }
+                else if(silenced.Contains(about))
+                {
+                    return;
+                }
+                else if(member is Indexer { Getter: { } getter })
+                {
+                    _ = JudgeCall(getter, holder, "read 'this[]'", at, [about]);
+                }
+                else if(member is Method method)
+                {
+                    JudgeSliceMethod(method, holder, at, about);
+                }
             }
         }
 
@@ -384,22 +391,7 @@ internal static partial class PurityJudge
                         JudgeStorageRead(scrutinee.Origin, $"the elements of {Spell(about)}", list.Node, [about], chain: null);
                     }
 
-                    foreach(var member in PatternCalls.Counted(list))
-                    {
-                        if(member is Property count)
-                        {
-                            JudgeGetter(count, scrutinee.Origin, list.Node, [about]);
-                        }
-                        else if(member is Indexer { Getter: { } getter } && !silenced.Contains(about))
-                        {
-                            _ = JudgeCall(getter, scrutinee.Origin, "read 'this[]'", list.Node, [about]);
-                        }
-                        else if(member is Method method && !silenced.Contains(about))
-                        {
-                            JudgeSliceMethod(method, scrutinee.Origin, list.Node, about);
-                        }
-                    }
-
+                    JudgeCounted(PatternCalls.Counted(list), scrutinee.Origin, list.Node, about);
                     JudgeElements(list, about);
                     break;
 

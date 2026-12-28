@@ -15,6 +15,12 @@ internal static class CopyCalls
         return PurityJudge.DefinitionOf(type) is MemberType member ? member.MethodsList.Find(CloneCalls.IsClone) ?? (member as ConcreteType)?.DerivedClone : null;
     }
 
+    public static IEnumerable<(IMistType Type, Method? Method)> Targets(FlowGraphs flowGraphs, CloneExpression clone, CloneDerivation clones)
+    {
+        return clone.CopiesOwnedFields ? ForOwnedFields(flowGraphs, clone, clones)
+            : Declared(clone.Type) is { } method ? [(clone.Type, method)] : [];
+    }
+
     public static IEnumerable<(IMistType Type, Method? Method)> ForOwnedFields(FlowGraphs flowGraphs, CloneExpression clone, CloneDerivation clones)
     {
         if(flowGraphs.Check()?.RunsClone(clone) == false)

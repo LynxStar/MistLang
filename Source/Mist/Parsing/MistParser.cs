@@ -141,6 +141,7 @@ public sealed partial class MistParser : IParser
     private static void DetectStackallocSizeErrors(Storm.Runtime.TokenStream stream, SourceText source, DiagnosticBag diagnostics)
     {
         var tokens = stream.DefaultChannelTokens;
+        var trialLimit = 0;
         for(var i = 0; i < tokens.Length; i++)
         {
             if(tokens[i].Kind != (int)TokenKind.STACKALLOC)
@@ -148,7 +149,12 @@ public sealed partial class MistParser : IParser
                 continue;
             }
 
-            var (type, end, _) = Grammar.ReadAt(stream, i + 1, Generated.MistParser.ParseElementTypeRef);
+            if(i >= trialLimit)
+            {
+                trialLimit = FindStackallocTrialLimit(tokens, i + 1);
+            }
+
+            var (type, end, _) = Grammar.ReadAt(stream, i + 1, Generated.MistParser.ParseElementTypeRef, trialLimit);
             if(type is null or Generated.ResultlessFuncElementTypeRefElementTypeRefNode
                 { ResultlessFunctionType: Generated.BareKeywordFunctionTypeResultlessFunctionTypeNode })
             {
@@ -158,7 +164,7 @@ public sealed partial class MistParser : IParser
             if(type is Generated.NamedElementTypeRefElementTypeRefNode
                 && end < tokens.Length && tokens[end].Kind == (int)TokenKind.LESS_THAN)
             {
-                var recoveredEnd = TypeArgumentRecovery.FindListEnd(stream, end);
+                var recoveredEnd = TypeArgumentRecovery.FindListEnd(stream, end, trialLimit);
                 if(recoveredEnd is not { } afterList || afterList >= tokens.Length
                     || tokens[afterList].Kind != (int)TokenKind.LEFT_BRACKET)
                 {
@@ -174,6 +180,20 @@ public sealed partial class MistParser : IParser
                 diagnostics.ReportTyped(ParserDiagnostics.StackallocSize, TokenLocation(source, tokens[i], point: false));
             }
         }
+    }
+
+    // ElementTypeRef cannot consume statement or block delimiters, so the trial retains the first such delimiter as lookahead.
+    private static int FindStackallocTrialLimit(ImmutableArray<Storm.Runtime.Token> tokens, int start)
+    {
+        for(var i = start; i < tokens.Length; i++)
+        {
+            if((TokenKind)tokens[i].Kind is TokenKind.SEMICOLON or TokenKind.LEFT_BRACE or TokenKind.RIGHT_BRACE or TokenKind.EndOfFile)
+            {
+                return i + 1;
+            }
+        }
+
+        return tokens.Length;
     }
 
     private static Location TokenLocation(SourceText source, Storm.Runtime.Token token, bool point)

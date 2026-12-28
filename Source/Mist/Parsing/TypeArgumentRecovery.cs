@@ -16,10 +16,10 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 {
     private readonly ImmutableArray<Token> tokens = stream.DefaultChannelTokens;
 
-    public static int? FindListEnd(TokenStream stream, int start)
+    public static int? FindListEnd(TokenStream stream, int start, int limit)
     {
         var input = stream.DefaultChannelTokens;
-        foreach(var (close, kind) in AtListDepth(input, start + 1))
+        foreach(var (close, kind) in AtListDepth(input, start + 1, limit))
         {
             if(kind == TokenKind.GREATER_THAN
                 && ReadArgumentList(stream.Source, input, start, close) is not null)
@@ -489,10 +489,11 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         return -1;
     }
 
-    private static IEnumerable<(int Index, TokenKind Kind)> AtListDepth(ImmutableArray<Token> input, int start)
+    private static IEnumerable<(int Index, TokenKind Kind)> AtListDepth(ImmutableArray<Token> input, int start, int? limit = null)
     {
         var depth = 0;
-        for(var index = start; index < input.Length; index++)
+        var end = limit ?? input.Length;
+        for(var index = start; index < end; index++)
         {
             var kind = (TokenKind)input[index].Kind;
             if(depth == 0)

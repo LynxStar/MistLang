@@ -39,12 +39,15 @@ internal sealed class LifetimeOwners
 
     private readonly LocalTiers locals;
 
-    private LifetimeOwners(FlowGraphs flowGraphs, LocalTiers locals, Func<SwitchArm, bool> guardCanFail)
+    private LifetimeOwners(FlowGraphs flowGraphs, object root, LocalTiers locals, Func<SwitchArm, bool> guardCanFail)
     {
         this.flowGraphs = flowGraphs;
         this.locals = locals;
+        Handoffs = new BodyHandoffs(flowGraphs, root);
         Bindings = new PatternBindings(flowGraphs, guardCanFail, type => OwnedTypes.IsOwnedValue(type, flowGraphs.Clones), BindingHome);
     }
+
+    public BodyHandoffs Handoffs { get; }
 
     public PatternBindings Bindings { get; }
 
@@ -80,7 +83,7 @@ internal sealed class LifetimeOwners
     public static LifetimeOwners Of(FlowGraphs flowGraphs, object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null, Func<SwitchArm, bool>? guardCanFail = null,
         Indexer? indexer = null)
     {
-        var owners = new LifetimeOwners(flowGraphs, tiers ?? flowGraphs.Tiers, guardCanFail ?? (arm => flowGraphs.GraphOf(root).GuardCanFail(arm)));
+        var owners = new LifetimeOwners(flowGraphs, root, tiers ?? flowGraphs.Tiers, guardCanFail ?? (arm => flowGraphs.GraphOf(root).GuardCanFail(arm)));
 
         if(method is Constructor chaining && ChainCalls.Holds(chaining, root))
         {
@@ -154,7 +157,7 @@ internal sealed class LifetimeOwners
                 owners.homes[carrier] = root;
             }
 
-            foreach(var held in Flow.HeldOperands.Of(flowGraphs, node))
+            foreach(var held in owners.Handoffs.At(node).SelectMany(item => item.Held(flowGraphs)))
             {
                 owners.homes[held] = root;
                 _ = owners.heldOperands.Add(held);
@@ -184,7 +187,7 @@ internal sealed class LifetimeOwners
                 owners.Bind(site);
             }
 
-            foreach(var lent in LentValues.Of(flowGraphs, node).Select(found => found.Value).Concat(LentValues.HeldReceiversAt(flowGraphs, node, root)))
+            foreach(var lent in owners.Handoffs.LoansAt(node))
             {
                 var leaf = Operands.Unwrapped(lent);
                 if(leaf is ResultPropagationExpression || (leaf is LocalReferenceExpression { Local: var yielded } && owners.homes.GetValueOrDefault(yielded) is SwitchArm))
@@ -220,7 +223,7 @@ internal sealed class LifetimeOwners
 
                     if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice) || PatternBindings.HoldsPropagated(flowGraphs, choice.Scrutinee))
                     {
-                        owners.TransferSelection(choice.Scrutinee);
+                        owners.TransferSelection(new HandoffSource(choice.Scrutinee));
                     }
 
                     if(owners.OwnerOf(choice.Scrutinee) is { } chosen)
@@ -465,7 +468,7 @@ internal sealed class LifetimeOwners
                     var target = deconstruction.Targets[i];
                     var element = tuple.Elements[i];
                     _ = Follow(target, TaskHolders.Following(flowGraphs, target, element, block), block);
-                    if(!locals.IsLoan(target) && Flow.HeldOperands.TakesElement(flowGraphs, target, element))
+                    if(!locals.IsLoan(target) && Handoffs.At(statement).Any(item => ReferenceEquals(item.Recipient, target)))
                     {
                         homes[target] = block;
                         elements[target] = element;
@@ -575,15 +578,12 @@ internal sealed class LifetimeOwners
             return;
         }
 
-        var holder = OwnerOf(site.Scrutinee);
-        if((site.SwitchCustody && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
-            || (site.Test is SwitchArm && PatternBindings.HoldsPropagated(flowGraphs, site.Scrutinee)))
-        {
-            holder = homes.ContainsKey(site.Scrutinee) ? site.Scrutinee : null;
-        }
+        var holder = site.HoldsWhole(flowGraphs)
+            ? homes.ContainsKey(site.Scrutinee) ? site.Scrutinee : null
+            : OwnerOf(site.Scrutinee);
 
         var temporary = holder is null && (site.SwitchCustody || (!IsView(flowGraphs, site.Scrutinee)
-            && Operands.Selected(site.Scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || OwnerOf(leaf) is not null)));
+            && site.Source.Leaves.All(leaf => EndedValues.IsTemporary(leaf) || OwnerOf(leaf) is not null)));
         if(holder is null && !temporary)
         {
             return;
@@ -593,7 +593,7 @@ internal sealed class LifetimeOwners
         if(temporary)
         {
             _ = homes.TryAdd(holder, site.HolderScope);
-            TransferSelection(site.Scrutinee);
+            TransferSelection(site.Source);
         }
 
         homes[binding] = site.Scope;
@@ -605,12 +605,12 @@ internal sealed class LifetimeOwners
     /// </summary>
     public void HandOn(Expression root, bool lends)
     {
-        TransferSelection(root, lends);
+        TransferSelection(new HandoffSource(root), lends);
     }
 
-    private void TransferSelection(Expression scrutinee, bool lends = false)
+    private void TransferSelection(HandoffSource source, bool lends = false)
     {
-        foreach(var leaf in Operands.Selected(scrutinee).Where(leaf => OwnerOf(leaf) is { } owner && !(lends && owner is Parameter)))
+        foreach(var leaf in source.Leaves.Where(leaf => OwnerOf(leaf) is { } owner && !(lends && owner is Parameter)))
         {
             _ = selections.Add(leaf);
         }

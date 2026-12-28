@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -38,3 +39,21 @@ internal sealed record PatternSuccess(SubjectTest Test, IMistType Target, IMistT
 }
 
 internal sealed record TupleRead(bool ByElement, bool ClosedWidth, ImmutableArray<IMistType> Alternatives);
+
+internal readonly record struct ArmTransfer(SwitchArm Arm, SwitchExpression? Choice)
+{
+    public HandoffSource Result => new(Arm.Result);
+
+    public ImmutableArray<object> Tests => Arm.Guard is { } guard ? [Arm.Pattern, guard] : [Arm.Pattern];
+
+    public bool Initial => Choice is not null && ReferenceEquals(Choice.Arms[0], Arm);
+
+    public bool ReadsScrutinee => Arm.Pattern is not CatchAllPattern { Binding: null };
+
+    public SwitchExpression? Continues => !Initial && ReadsScrutinee ? Choice : null;
+
+    public bool MayResume(bool moves)
+    {
+        return !moves && Arm.Guard is not null;
+    }
+}

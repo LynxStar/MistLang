@@ -89,7 +89,7 @@ internal sealed partial class FlowContent
         return node switch
         {
             SwitchExpression choice => new() { Arms = [.. choice.Arms] },
-            SwitchArm arm => new() { Tests = arm.Guard is { } guard ? [arm.Pattern, guard] : [arm.Pattern] },
+            SwitchArm arm => new() { Tests = new ArmTransfer(arm, null).Tests },
             IsPatternExpression test => new() { Tests = [test.Pattern] },
             PropertyPattern property => new()
             {

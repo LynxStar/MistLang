@@ -56,19 +56,22 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             Enclose(scope);
         }
 
-        foreach(var (taken, call, settlesAt) in BodyWalker.DescendantsAndSelf(root).SelectMany(Taken))
+        foreach(var handoff in owners.Handoffs.Transfers.Where(TakesSelection))
         {
-            if(Peeled(flowGraphs, taken) is var selection && selection is SwitchExpression or CoalesceExpression && !NamesOneOwner(selection))
+            var selection = handoff.Source.Taken(flowGraphs);
+            if(!selection.IsSelection || NamesOneOwner(selection))
             {
-                var leaves = Operands.Selected(selection).ToList();
-                var deferred = settlesAt is null ? null : new ArgumentSelection(settlesAt, leaves);
-                var inside = deferred is null ? null : BodyWalker.DescendantsAndSelf(taken).ToHashSet(ReferenceEqualityComparer.Instance);
-                foreach(var leaf in leaves.Where(leaf => settlesAt is null || !IsHeldThrough(leaf)))
-                {
-                    var delayed = inside is not null && owners.OwnerOf(leaf) is (LocalVariable or Parameter or Field) and var owner
-                        && !owners.HasHomeIn(owner, inside);
-                    _ = selected.TryAdd(leaf, (call, delayed ? deferred : null));
-                }
+                continue;
+            }
+
+            var leaves = selection.Leaves.ToList();
+            var deferred = handoff.DeferredUntil is { } at ? new ArgumentSelection(at, leaves) : null;
+            var inside = deferred is null ? null : BodyWalker.DescendantsAndSelf(handoff.Value).ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach(var leaf in leaves.Where(leaf => deferred is null || !IsHeldThrough(leaf)))
+            {
+                var delayed = inside is not null && owners.OwnerOf(leaf) is (LocalVariable or Parameter or Field) and var owner
+                    && !owners.HasHomeIn(owner, inside);
+                _ = selected.TryAdd(leaf, (handoff.Call, delayed ? deferred : null));
             }
         }
 
@@ -214,12 +217,14 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         var ownership = flowGraphs.Check();
         var exit = Nothing;
 
+        var choices = new List<SwitchExpression>();
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             plan.DiscardAt(flowGraphs, node);
             plan.RepeatAt(flowGraphs, node);
             if(node is SwitchExpression choice)
             {
+                choices.Add(choice);
                 if(owners.Bindings.HoldsScrutinee(choice))
                 {
                     plan.HoldSwitch(choice);
@@ -234,7 +239,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             }
         }
 
-        LendYieldedLeaves(flowGraphs, root, plan);
+        owners.Handoffs.LendYieldedLeaves(flowGraphs, choices, plan);
         foreach(var (argument, owed, mayHandOn) in PassedTasks.PassedIn(flowGraphs, BodyWalker.DescendantsAndSelf(root)))
         {
             if(PassedTasks.IsStarted(argument))

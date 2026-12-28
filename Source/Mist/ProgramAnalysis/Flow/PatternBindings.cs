@@ -13,6 +13,13 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal sealed record MovingPatternSite(Pattern Pattern, LocalVariable Binding, Expression Scrutinee, object Test, object Scope)
 {
+    public HandoffSource Source => new(Scrutinee);
+
+    public bool HoldsWhole(FlowGraphs graphs)
+    {
+        return (SwitchCustody && Source.IsSelection) || (Test is SwitchArm && PatternBindings.HoldsPropagated(graphs, Scrutinee));
+    }
+
     public object HolderScope { get; init; } = Scope;
 
     public bool SwitchCustody { get; init; }
@@ -81,8 +88,10 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
     }
 
     private IEnumerable<MovingPatternSite> OfArm(
-        SwitchArm arm, Expression scrutinee, object holderScope, bool directTemporary, bool switchCustody, bool hasLaterTest)
+        ArmTransfer transfer, object holderScope, bool directTemporary, bool switchCustody, bool hasLaterTest)
     {
+        var arm = transfer.Arm;
+        var scrutinee = transfer.Choice!.Scrutinee;
         var moving = Moving(arm.Pattern);
         var relevant = ReleasingCallBinding(flowGraphs, arm.Pattern, scrutinee);
         var pattern = moving ?? relevant ?? (directTemporary || switchCustody ? Binding(arm.Pattern, namesWhole: true) : null)
@@ -93,7 +102,7 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
             {
                 HolderScope = holderScope,
                 SwitchCustody = switchCustody,
-                ResumesOnFailure = hasLaterTest && moving is null && arm.Guard is not null,
+                ResumesOnFailure = hasLaterTest && transfer.MayResume(moving is not null),
                 ReleasesCallResult = ReferenceEquals(pattern, relevant),
             };
         }
@@ -106,7 +115,7 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
             }
         }
 
-        foreach(var site in Within(arm.Result, arm))
+        foreach(var site in Within(transfer.Result.Value, arm))
         {
             yield return site;
         }
@@ -141,7 +150,7 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
             var switchCustody = resumes || HoldsSelectedScrutinee(choice);
             var directTemporary = Temporary(flowGraphs, choice.Scrutinee);
             foreach(var site in choice.Arms.SelectMany((arm, index) => OfArm(
-                arm, choice.Scrutinee, scope, directTemporary, switchCustody || index == lastTest, resumes && index < lastTest)))
+                new ArmTransfer(arm, choice), scope, directTemporary, switchCustody || index == lastTest, resumes && index < lastTest)))
             {
                 yield return site;
             }
@@ -182,7 +191,7 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
 
     internal static bool TestsSwitchResult(SwitchArm arm)
     {
-        return arm.Pattern is not CatchAllPattern { Binding: null };
+        return new ArmTransfer(arm, null).ReadsScrutinee;
     }
 
     internal static bool TestsSwitchResultAfter(SwitchExpression choice, SwitchArm arm)
@@ -300,12 +309,12 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
         for(var index = choice.Arms.Count - 1; index >= 0; index--)
         {
             var arm = choice.Arms[index];
-            if(lastTest < 0 && arm.Pattern is not CatchAllPattern { Binding: null })
+            if(lastTest < 0 && TestsSwitchResult(arm))
             {
                 lastTest = index;
             }
 
-            if(arm.Guard is not null && Moving(arm.Pattern) is null
+            if(new ArmTransfer(arm, choice).MayResume(Moving(arm.Pattern) is not null)
                 && Binding(arm.Pattern, namesWhole: true)?.Binding is { } binding
                 && (ownedValue(binding.Type) || LocalLifetimes.IsTracked(flowGraphs, binding.Type))
                 && guardCanFail(arm))

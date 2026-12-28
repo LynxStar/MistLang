@@ -1,9 +1,7 @@
-using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -35,121 +33,96 @@ internal sealed partial class LocalLifetimes
             yield return change;
         }
 
-        switch(step)
+        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression installed }
+            && owners.InstalledFrom(installed) is { } holder && state.ContainsKey(holder))
         {
-            case { Kind: FlowStepKind.Evaluate, Node: Expression installed }
-                when owners.InstalledFrom(installed) is { } holder && state.ContainsKey(holder):
-                yield return new(holder, false, installed);
-                break;
-
-            case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }
-                when owners.Owns(declaration.Local) && Source(initializer, state) is { } source:
-                yield return new(source, false, initializer);
-                break;
-
-            case { Kind: FlowStepKind.Introduce, Variable: { } introduced }
-                when owners.ElementOf(introduced) is { } element:
-                var siblings = step.Node is TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } ? tuple.Elements : [element];
-                foreach(var handed in HandedOn(siblings, siblings.TakeWhile(sibling => !ReferenceEquals(sibling, element)).Count(), state, tuple: true))
-                {
-                    yield return handed;
-                }
-
-                break;
-
-            case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
-                var write = SourceWrite.Of(assignment);
-                if(owners.TargetOf(write.Target) is { } target && state.ContainsKey(target))
-                {
-                    if(Source(write.Value, state) is { } moved && !ReferenceEquals(moved, target))
-                    {
-                        yield return new(moved, false, write.Value);
-                    }
-
-                    yield return new(target, true, assignment);
-                }
-                else if(Keeps(flowGraphs, write.Target, write.Value) && Source(write.Value, state) is { } stored)
-                {
-                    yield return new(stored, false, write.Value);
-                }
-
-                foreach(var held in IndexHandoffs.OperandsOf(assignment) is { Count: > 0 } indexed ? HeldOperands.At(flowGraphs, indexed, 0).Where(state.ContainsKey) : [])
-                {
-                    yield return new(held, false, write.Value);
-                }
-
-                break;
-
-            case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
-                when owners.TargetOf(SourceWrite.Of(compound).Target) is { } updated && state.ContainsKey(updated):
-                yield return new(updated, true, compound);
-                break;
-
-            case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } returned } } when Source(returned, state) is { } source:
-                yield return new(source, false, returned);
-                break;
-
-            case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
-                foreach(var passed in Passed(invocation.Arguments, invocation.Parameters, state))
-                {
-                    yield return passed;
-                }
-
-                foreach(var held in OwnedReceivers.OperandsOf(flowGraphs, invocation) is var called && called.Count > invocation.Arguments.Count
-                    ? HeldOperands.At(flowGraphs, called, 0).Where(state.ContainsKey) : [])
-                {
-                    yield return new(held, false, called[Settled(flowGraphs, called, 0)], AtArgument: true);
-                }
-
-                if(invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var receiver } }
-                    && Source(receiver, state) is { } dropped)
-                {
-                    yield return new(dropped, false, receiver);
-                }
-                else if(OwnedReceivers.Takes(flowGraphs, invocation) && ReceiverOf(invocation, state) is { } taken)
-                {
-                    var operands = OwnedReceivers.OperandsOf(flowGraphs, invocation);
-                    var handed = operands.Count - invocation.Arguments.Count - 1;
-                    var settled = Settled(flowGraphs, operands, handed);
-                    yield return settled > handed
-                        ? new(taken, false, operands[settled], AtArgument: true)
-                        : new(taken, false, Operands.ReceiverOf(invocation) ?? invocation.Receiver);
-                }
-
-                break;
-
-            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replacement } when SourceWrite.Of(replacement) is { } replace
-                && BorrowedElements.SelectLease(replace.Target.Type, replace.Value) is null && Source(replace.Value, state) is { } replaced:
-                yield return new(replaced, false, replace.Value);
-                break;
-
-            case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
-                for(var i = 0; i < literal.Elements.Count; i++)
-                {
-                    foreach(var stored in BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null ? HandedOn(literal.Elements, i, state) : [])
-                    {
-                        yield return stored;
-                    }
-                }
-
-                break;
-
-            case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
-                foreach(var passed in Passed(creation.Arguments, creation.Constructor?.ParametersList, state, InitializerExits.FollowArguments(creation)))
-                {
-                    yield return passed;
-                }
-
-                foreach(var entry in creation.Initializer.Where(entry => Stores(flowGraphs, entry)))
-                {
-                    foreach(var stored in HandedOn([entry.Value], 0, state, InitializerExits.Follow(creation, entry)))
-                    {
-                        yield return stored;
-                    }
-                }
-
-                break;
+            yield return new(holder, false, installed);
+            yield break;
         }
+
+        if(step is { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
+            && owners.TargetOf(SourceWrite.Of(compound).Target) is { } updated && state.ContainsKey(updated))
+        {
+            yield return new(updated, true, compound);
+        }
+
+        foreach(var handoff in step.Transfers(owners.Handoffs))
+        {
+            foreach(var change in HandedOn(handoff, state))
+            {
+                yield return change;
+            }
+        }
+    }
+
+    private IEnumerable<Change> HandedOn(ValueHandoff handoff, Holdings state)
+    {
+        var value = handoff.Value;
+        var held = handoff.Held(flowGraphs).Where(state.ContainsKey);
+        switch(handoff.Role)
+        {
+            case HandoffRole.Assignment:
+                var destination = (Expression)handoff.Recipient;
+                if(owners.TargetOf(destination) is { } target && state.ContainsKey(target))
+                {
+                    if(Source(value, state) is { } moved && !ReferenceEquals(moved, target))
+                    {
+                        yield return new(moved, false, value);
+                    }
+
+                    yield return new(target, true, (Expression)handoff.Site);
+                }
+                else if(StepHandoffs.Keeps(flowGraphs, destination, value) && Source(value, state) is { } stored)
+                {
+                    yield return new(stored, false, value);
+                }
+
+                yield break;
+
+            case HandoffRole.Index:
+                if(handoff.Site is AssignmentExpression assignment)
+                {
+                    foreach(var index in held)
+                    {
+                        yield return new(index, false, SourceWrite.Of(assignment).Value);
+                    }
+                }
+
+                yield break;
+
+            case HandoffRole.ImplicitReceiver:
+                if(owners.Receiver is { } own && state.ContainsKey(own))
+                {
+                    yield return new(own, false, handoff.Mark, handoff.Time.Pending);
+                }
+
+                yield break;
+
+            case HandoffRole.RepeatedIndex:
+            case HandoffRole.Declaration when !owners.Owns(handoff.Recipient):
+            case HandoffRole.TupleElement when owners.ElementOf((LocalVariable)handoff.Recipient) is null:
+                yield break;
+        }
+
+        var sources = Source(value, state) is { } source ? held.Append(source) : held;
+        foreach(var owner in sources.Distinct(ReferenceEqualityComparer.Instance))
+        {
+            yield return new(owner!, false, handoff.Mark, handoff.Time.Pending);
+        }
+    }
+
+    private bool TakesSelection(ValueHandoff handoff)
+    {
+        return handoff.Role switch
+        {
+            HandoffRole.Declaration => owners.Owns(handoff.Recipient),
+            HandoffRole.Assignment => owners.TargetOf((Expression)handoff.Recipient) is not null
+                || StepHandoffs.Keeps(flowGraphs, (Expression)handoff.Recipient, handoff.Value),
+            HandoffRole.TupleElement => handoff.Recipient is LocalVariable target && owners.ElementOf(target) is not null && !IsRelevant(flowGraphs, target.Type),
+            HandoffRole.Argument => handoff.Site is not InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression },
+            HandoffRole.TakeSource or HandoffRole.ImplicitReceiver or HandoffRole.Index or HandoffRole.RepeatedIndex => false,
+            _ => true,
+        };
     }
 
     private IEnumerable<Change> AliasableChanges(object node, Holdings state)
@@ -159,9 +132,8 @@ internal sealed partial class LocalLifetimes
             if((owners.AliasableAt(operands[index]) ?? owners.LambdaParameterAt(operands[index])) is { } handed && state.ContainsKey(handed)
                 && !(handed is Field or Property && RelevantHandoffs.PassesArgument(node, operands)))
             {
-                var settled = Settled(flowGraphs, operands, index);
-                yield return new(handed, false, operands[settled],
-                    AtArgument: (settled != index && node is not AssignmentExpression) || (node is NewExpression creation && InitializerExits.FollowArguments(creation)));
+                var time = HandoffTime.In(flowGraphs, operands, index, HandoffTime.LastPropagation(node));
+                yield return new(handed, false, time.After ?? operands[index], AtArgument: time.Pending && node is not AssignmentExpression);
             }
         }
 
@@ -179,145 +151,10 @@ internal sealed partial class LocalLifetimes
         }
     }
 
-    private static bool Keeps(FlowGraphs flowGraphs, Expression target, Expression value)
+    private bool NamesOneOwner(HandoffSource selection)
     {
-        if(target is IndexExpression retained && BorrowedElements.In(retained.Receiver.Type))
-        {
-            return BorrowedElements.OtherAlternative(retained.Type, value) is { } stored && OwnedTypes.IsOwnedValue(stored, flowGraphs.Clones);
-        }
-
-        return OwnedSlots.OwnedSlot(target) is not null || SourcePlace.Of(target) switch
-        {
-            { Index: { Indexer: null } index } => OwnedTypes.OwnedArrayElement(index.Receiver.Type, flowGraphs.Clones) is not null,
-            { Property.IsProjectedStorage: true } => IsTracked(flowGraphs, target.Type),
-            { Field: { } field } => Keeps(flowGraphs, field),
-            _ => false,
-        };
-    }
-
-    internal static bool Stores(FlowGraphs flowGraphs, ObjectInitializerAssignment entry)
-    {
-        return new SourceInitializer(entry).Member switch
-        {
-            Field field => Keeps(flowGraphs, field) || (!field.Modifiers.IsStatic && IsRelevant(flowGraphs, field.Type)),
-            Property { Modifiers.IsStatic: false } => entry.TargetType is { } target && IsRelevant(flowGraphs, target),
-            _ => false,
-        };
-    }
-
-    private static bool Keeps(FlowGraphs flowGraphs, Field field)
-    {
-        return !field.Modifiers.IsStatic && (OwnedProvenance.IsOwned(field) || IsTracked(flowGraphs, field.Type));
-    }
-
-    private IEnumerable<Change> Passed(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Holdings state, bool exitFollows = false)
-    {
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            foreach(var passed in Hands(flowGraphs, arguments, parameters, i) ? HandedOn(arguments, i, state, exitFollows) : [])
-            {
-                yield return passed;
-            }
-        }
-    }
-
-    private IEnumerable<Change> HandedOn(IReadOnlyList<Expression> operands, int index, Holdings state, bool exitFollows = false, bool tuple = false)
-    {
-        var settled = Settled(flowGraphs, operands, index);
-        var held = HeldOperands.At(flowGraphs, operands, index, exitFollows, tuple).Where(state.ContainsKey);
-        return (Source(operands[index], state) is { } source ? held.Append(source) : held).Distinct(ReferenceEqualityComparer.Instance)
-            .Select(owner => new Change(owner!, false, operands[settled], AtArgument: exitFollows || settled != index));
-    }
-
-    internal static bool Hands(FlowGraphs flowGraphs, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int i)
-    {
-        var input = ArgumentInput.At(arguments, parameters, i);
-        return !input.Lends && (!IsScoped(flowGraphs, input.Source.Type) || input.Modifier.Ownership == OwnershipKind.Owned);
-    }
-
-    private readonly record struct TakenValue(Expression Value, InvocationExpression? Call = null, Expression? SettlesAt = null);
-
-    private IEnumerable<TakenValue> Taken(object node)
-    {
-        return node switch
-        {
-            LocalDeclarationStatement { Initializer: { } initializer } declaration when owners.Owns(declaration.Local) => [new(initializer)],
-            ReturnStatement { Value: { } returned } => [new(returned)],
-            ReplaceExpression replacement when SourceWrite.Of(replacement) is { Kind: WriteKind.Replace } replace
-                && BorrowedElements.SelectLease(replace.Target.Type, replace.Value) is null => [new(replace.Value)],
-            _ when SourceWrite.Assignment(node) is { } assignment && (owners.TargetOf(assignment.Target) is not null || Keeps(flowGraphs, assignment.Target, assignment.Value)) => [new(assignment.Value)],
-            ArrayLiteralExpression literal => literal.Elements.Where(value => BorrowedElements.SelectLease(literal.ElementType, value) is null).Select(value => new TakenValue(value)),
-            TupleDeconstructionStatement deconstruction => deconstruction.Targets.Where(target => !IsRelevant(flowGraphs, target.Type))
-                .Select(owners.ElementOf).OfType<Expression>().Select(element => new TakenValue(element)),
-            InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [new(dropped)],
-            InvocationExpression invocation => TakenReceiver(flowGraphs, invocation).Concat(TakenArguments(flowGraphs, invocation.Arguments, invocation.Parameters, invocation)),
-            NewExpression creation => TakenArguments(flowGraphs, creation.Arguments, creation.Constructor?.ParametersList, null, InitializerExits.FollowArguments(creation))
-                .Concat(creation.Initializer.Where(entry => Stores(flowGraphs, entry))
-                    .Select(entry => new TakenValue(entry.Value, SettlesAt: InitializerExits.Follow(creation, entry) ? entry.Value : null))),
-            _ => [],
-        };
-    }
-
-    private static IEnumerable<TakenValue> TakenReceiver(FlowGraphs flowGraphs, InvocationExpression call)
-    {
-        if(OwnedReceivers.OperandsOf(flowGraphs, call) is var operands && operands.Count > call.Arguments.Count)
-        {
-            var settled = Settled(flowGraphs, operands, 0);
-            yield return new TakenValue(operands[0], SettlesAt: settled == 0 ? null : operands[settled]);
-        }
-    }
-
-    private static IEnumerable<TakenValue> TakenArguments(FlowGraphs flowGraphs,
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, InvocationExpression? call, bool exitFollows = false)
-    {
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            if(Peeled(flowGraphs, arguments[i]) is SwitchExpression or CoalesceExpression && Hands(flowGraphs, arguments, parameters, i))
-            {
-                var settled = Settled(flowGraphs, arguments, i);
-                yield return new TakenValue(arguments[i], call, settled == i && !exitFollows ? null : arguments[settled]);
-            }
-        }
-    }
-
-    internal static Expression Peeled(FlowGraphs flowGraphs, Expression taken)
-    {
-        return Operands.Unwrapped(CloneCalls.Taken(flowGraphs, taken)) switch
-        {
-            ResultConstructionExpression construction => Peeled(flowGraphs, construction.Payload),
-            ResultIdentityExpression identity => Peeled(flowGraphs, identity.Operand),
-            var bare => bare,
-        };
-    }
-
-    internal static int Settled(FlowGraphs flowGraphs, IReadOnlyList<Expression> arguments, int handed)
-    {
-        for(var last = arguments.Count - 1; last > handed; last--)
-        {
-            if(ArgumentMayThrow(flowGraphs, arguments[last]))
-            {
-                return last;
-            }
-        }
-
-        return handed;
-    }
-
-    internal static bool ArgumentMayThrow(FlowGraphs flowGraphs, Expression argument)
-    {
-        return argument switch
-        {
-            TupleLiteralExpression tuple => tuple.Elements.Any(argument => ArgumentMayThrow(flowGraphs, argument)),
-            SpreadExpression spread => ArgumentMayThrow(flowGraphs, spread.Operand),
-            _ => MayThrow(flowGraphs, argument),
-        };
-    }
-
-    private bool NamesOneOwner(Expression selection)
-    {
-        return owners.OwnerOf(selection) is { } owner && !Operands.Selected(selection).Any(owners.HeldOperands.Contains)
-            && !owners.HasHomeIn(owner, BodyWalker.DescendantsAndSelf(selection).ToHashSet(ReferenceEqualityComparer.Instance));
+        return owners.OwnerOf(selection.Value) is { } owner && !selection.Leaves.Any(owners.HeldOperands.Contains)
+            && !owners.HasHomeIn(owner, BodyWalker.DescendantsAndSelf(selection.Value).ToHashSet(ReferenceEqualityComparer.Instance));
     }
 
     private bool IsHeldThrough(Expression leaf)
@@ -329,12 +166,6 @@ internal sealed partial class LocalLifetimes
     {
         return leaf is LocalReferenceExpression { Local: var local } && state.ContainsKey(local) ? local
             : owners.LambdaParameterAt(leaf) is { } viewed && state.ContainsKey(viewed) ? viewed : Source(leaf, state);
-    }
-
-    private object? ReceiverOf(InvocationExpression call, Holdings state)
-    {
-        return Operands.ReceiverOf(call) is { } receiver ? Source(receiver, state)
-            : owners.Receiver is { } own && state.ContainsKey(own) ? own : null;
     }
 
     private object? Source(Expression expression, Holdings state)

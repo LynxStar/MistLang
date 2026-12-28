@@ -15,7 +15,8 @@ internal sealed partial class FlowGraphBuilder
 
         foreach(var arm in choice.Arms)
         {
-            current.Steps.Add(Run(arm));
+            var transfer = new ArmTransfer(arm, choice);
+            current.Steps.Add(Run(arm) with { SelectionTarget = choice });
             scopes.Push(End(arm));
             var (matched, unmatched) = Pattern(arm.Pattern, current, new BindingInput(choice.Scrutinee));
             matched.Steps.Add(new FlowStep(FlowStepKind.Match, arm, SelectionTarget: choice));
@@ -35,7 +36,7 @@ internal sealed partial class FlowGraphBuilder
             }
 
             matched.Steps.Add(new FlowStep(FlowStepKind.Select, arm, SelectionTarget: choice));
-            matched = Expression(arm.Result, matched);
+            matched = Expression(transfer.Result.Value, matched);
             matched.Steps.Add(scopes.Pop() with { SelectionTarget = choice });
             exits.Add(matched);
             current = unmatched;

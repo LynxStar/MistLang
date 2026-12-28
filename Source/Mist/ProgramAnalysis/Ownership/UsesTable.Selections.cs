@@ -30,26 +30,24 @@ internal static partial class UsesTable
         return new Stands(stands, places, [.. all.SelectMany(operand => operand.First)]) { Leases = [.. all.SelectMany(operand => operand.Leases)] };
     }
 
-    private static ImmutableArray<Call> Arming(SwitchArm node, BodyView view)
+    private static ImmutableArray<Call> Arming(ArmTransfer transfer, BodyView view)
     {
-        if(view.Taker(node) is not SwitchExpression switched)
+        if(transfer.Choice is not { } switched)
         {
             return [];
         }
 
-        var initial = ReferenceEquals(switched.Arms[0], node);
-        var first = initial ? Operand(switched.Scrutinee, view).First : [];
+        var first = transfer.Initial ? Operand(switched.Scrutinee, view).First : [];
 
-        if(node.Pattern is CatchAllPattern { Binding: null })
+        if(!transfer.ReadsScrutinee)
         {
             return first;
         }
 
-        var tested = Scrutinee(node.Pattern, view);
-
+        var tested = Scrutinee(transfer.Arm.Pattern, view);
         var reads = Takes.By(tested.Stands, UseAction.Read, tested.At, view);
 
-        return reads.IsEmpty ? first : [.. first, new Call { Uses = reads, Continues = !initial && tested.Stands.As == StandsAs.Temporary ? switched : null }];
+        return reads.IsEmpty ? first : [.. first, new Call { Uses = reads, Continues = tested.Stands.As == StandsAs.Temporary ? transfer.Continues : null }];
     }
 
     internal static Expression? SwitchFieldOwner(SwitchExpression choice, BodyView view)
@@ -69,9 +67,10 @@ internal static partial class UsesTable
             && LenderStorage.Of(choice.Scrutinee, (field, _, _) => !field.Modifiers.IsReadonly && field.DeclaringType?.Modifiers.IsReadonly != true, held: owner) is null;
     }
 
-    private static Stands Chosen(SwitchArm arm, BodyView view)
+    private static Stands Chosen(ArmTransfer transfer, BodyView view)
     {
-        var result = Operand(arm.Result, view);
+        var arm = transfer.Arm;
+        var result = Operand(transfer.Result.Value, view);
 
         if(result.As != StandsAs.Places)
         {
@@ -111,9 +110,8 @@ internal static partial class UsesTable
         };
     }
 
-    private static Stands Surviving(SwitchArm arm, BodyView view)
+    private static Stands Surviving(SwitchArm arm, Stands chosen, BodyView view)
     {
-        var chosen = Chosen(arm, view);
         ImmutableArray<Place> names =
         [
             .. chosen.Places.Where(place => BinderOf(arm, place) is not null && OwnsItsValue(place, view)).Select(place => new Place(place.Root)).Distinct(),

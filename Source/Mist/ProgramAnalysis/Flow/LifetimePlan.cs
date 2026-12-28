@@ -352,7 +352,7 @@ internal sealed partial class LifetimePlan(FlowGraphs? flowGraphs, IReadOnlyDict
     {
         RequireWritable();
         // A mixed selection leaves named owners untouched, even when the new local outlives the selection.
-        var leaves = HeldOperands.ElementLeaves(flowGraphs, element).ToList();
+        var leaves = HandoffValues.Elements(flowGraphs, element).ToList();
         if(leaves.Exists(leaf => !HeldOperands.IsFreshElement(flowGraphs, leaf)))
         {
             foreach(var leaf in leaves)

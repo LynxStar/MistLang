@@ -1,6 +1,6 @@
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -14,7 +14,7 @@ internal static class OwnedReceivers
 {
     public static (object Owner, IMistType Type)? Of(FlowGraphs flowGraphs, Method method)
     {
-        return LentValues.TakesThis(flowGraphs, method) ? Declared(flowGraphs, method) : null;
+        return TakesThis(method, flowGraphs.Check()?.Signatures) ? Declared(flowGraphs, method) : null;
     }
 
     public static (object Owner, IMistType Type)? Declared(FlowGraphs flowGraphs, Method method)
@@ -30,13 +30,8 @@ internal static class OwnedReceivers
         return type is not null && LocalLifetimes.IsTracked(flowGraphs, type) ? (owner, type) : null;
     }
 
-    public static bool Takes(FlowGraphs flowGraphs, InvocationExpression call)
+    public static bool TakesThis(Method method, Signatures? signatures)
     {
-        return call.Method is { } method && Of(flowGraphs, method) is not null;
-    }
-
-    public static IReadOnlyList<Expression> OperandsOf(FlowGraphs flowGraphs, InvocationExpression call)
-    {
-        return Takes(flowGraphs, call) && Operands.ReceiverOf(call) is { } receiver ? [receiver, .. call.Arguments] : call.Arguments;
+        return method.Name == "Drop" || method.DeclaredThisTier is ThisTier.Owned || signatures?.Of(method).Level is ThisTier.Owned;
     }
 }

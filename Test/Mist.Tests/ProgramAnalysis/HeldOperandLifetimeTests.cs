@@ -77,6 +77,51 @@ public sealed class HeldOperandLifetimeTests
         Assert.Equal(propagates ? [new LifetimeMark(array, Owned: false, AtArgument: true)] : [], plan.MarksAfter(later, atArgument: true));
     }
 
+    [Fact]
+    public void AnIndirectResultWithoutAProjectedSignatureIsHeldForALoanOnly()
+    {
+        var factory = f.Local("factory", new FunctionType([], f.Token));
+        var lent = new InvocationExpression(HandBuiltModel.Node(), Ref(factory), [], f.Token, null, []);
+        var taken = new InvocationExpression(HandBuiltModel.Node(), Ref(factory), [], f.Token, null, []);
+        var later = f.Call(f.Risky);
+        var method = new Method("Use", f.Void,
+            [Owned("loan", f.Token, OwnershipKind.Frozen), Owned("item", f.Token), new Parameter("n", f.Int32), new Parameter("k", f.Int32)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var call = f.Call(method, lent, taken, later, HandBuiltModel.Literal(f.Int32, 0));
+        var graphs = new FlowGraphs();
+        var body = new BodyHandoffs(graphs, HandBuiltModel.Block(Run(call)));
+
+        Assert.Same(lent, Assert.Single(body.LoansAt(call)));
+        var transfer = Assert.Single(body.At(call), item => ReferenceEquals(item.Value, taken));
+        Assert.Same(later, transfer.Time.LastExit);
+        Assert.Empty(transfer.Held(graphs));
+    }
+
+    [Fact]
+    public void OnlyTheSelectedArrayCanBeOwedBeforeTheCallEnters()
+    {
+        var first = Literal(f.New(1));
+        var otherElement = f.Call(f.Make);
+        var second = Literal(otherElement);
+        var choice = f.Selected("switch", first, second);
+        var later = f.Call(f.Risky);
+        var take = new Method("Take", f.Void, [Owned("items", first.Type), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var call = f.Call(take, choice, later);
+        var exits = new LifetimeExits();
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(call)), exits: exits);
+
+        Assert.False(exits.Failure(otherElement)!.ContainsKey(first));
+        Assert.False(plan.HoldsOperand(choice));
+        foreach(var array in new[] { first, second })
+        {
+            Assert.Equal(Holding.Owned, exits.Failure(later)![array]);
+            Assert.Equal(Holding.Unowned, exits.Failure(call)![array]);
+        }
+    }
+
     [Theory]
     [InlineData("made", true)]
     [InlineData("made", false)]

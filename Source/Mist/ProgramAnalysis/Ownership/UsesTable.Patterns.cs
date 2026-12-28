@@ -129,7 +129,7 @@ internal static partial class UsesTable
 
         var arm = ArmOf(pattern, view);
         var choice = arm is null ? null : view.Taker(arm) as SwitchExpression;
-        var handoff = !Moves(pattern) && stands.As == StandsAs.Temporary && arm?.Guard is not null && choice is not null
+        var handoff = stands.As == StandsAs.Temporary && arm is not null && choice is not null && new ArmTransfer(arm, choice).MayResume(Moves(pattern))
             ? new ArmHandoff(choice, named)
             : null;
 

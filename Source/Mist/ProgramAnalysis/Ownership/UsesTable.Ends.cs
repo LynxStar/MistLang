@@ -35,7 +35,7 @@ internal static partial class UsesTable
                 .. new IterationCalls(loop).Open?.ReturnType is { } walker && view.IsOwnedValue(walker) ? Dropped(Stands.Temporary(loop), walker, loop, view) : [],
                 .. Finished(loop.Collection, view),
             ],
-            (FlowStepKind.End, SwitchArm arm) => EndingArm(arm, step.Holds ? step.SelectionTarget : null, view),
+            (FlowStepKind.End, SwitchArm arm) => EndingArm(new ArmTransfer(arm, step.Holds ? step.SelectionTarget : null), view),
             (FlowStepKind.EndSelection, SwitchExpression choice) => SwitchFieldOwner(choice, view) is { } owner
                 ? [Ending(new Place(owner), owner.Type, owner, view)] : [],
             (FlowStepKind.End, Expression full) => view.Taker(full) switch
@@ -120,18 +120,19 @@ internal static partial class UsesTable
         return new Call { Releases = [name], Uses = TaskResult.Awaits(name.Type) ? DropReads(name.Type, made, view) : [] };
     }
 
-    private static ImmutableArray<Call> EndingArm(SwitchArm arm, SwitchExpression? choice, BodyView view)
+    private static ImmutableArray<Call> EndingArm(ArmTransfer transfer, BodyView view)
     {
-        var names = Names([.. arm.Guard is null ? [] : Within(arm.Guard), .. Within(arm.Pattern)], view, Operand(arm, view).Places);
-        if(choice is null || SwitchFieldOwner(choice, view) is not { } owner)
+        var chosen = Chosen(transfer, view);
+        var surviving = Surviving(transfer.Arm, chosen, view);
+        var names = Names(transfer.Tests.Reverse().SelectMany(Within), view, surviving.Places);
+        if(transfer.Choice is not { } choice || SwitchFieldOwner(choice, view) is not { } owner)
         {
             return [.. names];
         }
 
         // A location yielded by the arm remains leased by the result when the switch ends its owner.
-        var chosen = Chosen(arm, view);
         var places = chosen.As == StandsAs.Places ? chosen.Places.Where(place => ReferenceEquals(place.Root, owner)) : [];
-        return [.. names, .. Made([.. places.Select(place => new Use(place, Holder.Owner, UseAction.Borrow, arm.Result, Until: choice))])];
+        return [.. names, .. Made([.. places.Select(place => new Use(place, Holder.Owner, UseAction.Borrow, transfer.Result.Value, Until: choice))])];
     }
 
     private static ImmutableArray<Call> Finished(object full, BodyView view, bool names = true, ImmutableArray<Place> taken = default)

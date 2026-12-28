@@ -54,6 +54,11 @@ internal sealed class FlowGraphs
     public InstanceArrays InstanceArrays => cache.InstanceArrays;
     public LocalTiers Tiers => cache.Tiers(ownership);
 
+    public StepHandoffs HandoffsOf(object site, Signatures? signatures = null)
+    {
+        return new StepHandoffs(this, site, signatures ?? Check()?.Signatures);
+    }
+
     public OwnershipResults? Check()
     {
         return cache.Check(ownership);

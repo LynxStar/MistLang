@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Holdings = System.Collections.Immutable.ImmutableDictionary<object, Mist.ProgramAnalysis.Flow.Holding>;
@@ -55,7 +56,7 @@ internal sealed class ChainLifetimes
 
     public bool Hands(FlowGraphs flowGraphs, int index)
     {
-        return LocalLifetimes.Hands(flowGraphs, call.Arguments, call.Constructor?.ParametersList, index);
+        return StepHandoffs.Takes(flowGraphs, ArgumentInput.At(call.Arguments, call.Constructor?.ParametersList, index));
     }
 
     public LifetimePlan At(FlowGraphs flowGraphs, int index, Expression root)

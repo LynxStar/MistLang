@@ -30,6 +30,11 @@ internal readonly record struct FlowStep(
     FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false,
     SwitchExpression? SelectionTarget = null, bool RejectedGuard = false, Expression? BindingSource = null, IReadOnlyList<int>? BindingElements = null)
 {
+    public IEnumerable<ValueHandoff> Transfers(BodyHandoffs body)
+    {
+        return body.Entering(this);
+    }
+
     public StepContent Content(FlowContent body)
     {
         return body.At(this);

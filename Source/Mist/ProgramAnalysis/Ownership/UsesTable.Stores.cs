@@ -41,8 +41,9 @@ internal static partial class UsesTable
             Row.For<CoalesceExpression>(
                 (node, view) => Either([Operand(node.Left, view) with { First = [] }, Operand(node.Right, view)]),
                 (node, _, view) => Testing(view, node.Left)),
-            Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
-            Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
+            Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(new ArmTransfer(arm, node), view))), (_, _, _) => []),
+            Row.For<SwitchArm>((arm, view) => Surviving(arm, Chosen(new ArmTransfer(arm, null), view), view),
+                (arm, step, view) => step.Kind == FlowStepKind.Run ? Arming(new ArmTransfer(arm, step.SelectionTarget ?? view.Taker(arm) as SwitchExpression), view) : []),
             Row.For<TupleLiteralExpression>(Yielded, GatheringTuple),
             Row.For<ArrayLiteralExpression>(Yielded, (node, _, view) => ArrayEntries(node, view)),
             Row.For<FlagChangeExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering([node.Flags, node.On], _ => null, UseAction.Read, [], view)),

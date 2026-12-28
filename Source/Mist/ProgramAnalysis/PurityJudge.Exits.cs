@@ -206,7 +206,7 @@ internal static partial class PurityJudge
 
         bool isExposed(Expression read)
         {
-            exposed ??= nodes.SelectMany(node => HeldOperands.Exposed(flowGraphs, node, offsets)).Select(taken => LocalLifetimes.Peeled(flowGraphs, taken)).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+            exposed ??= nodes.SelectMany(node => HeldOperands.Exposed(flowGraphs, node, offsets)).Select(taken => HandoffValues.Payload(flowGraphs, taken)).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
             return exposed.Contains(read);
         }
 

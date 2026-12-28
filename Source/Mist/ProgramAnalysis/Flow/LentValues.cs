@@ -4,10 +4,8 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -29,80 +27,13 @@ internal static class LentValues
 
     public static IEnumerable<(Expression Value, Parameter Parameter)> Of(FlowGraphs flowGraphs, object node)
     {
-        var (arguments, parameters) = node switch
-        {
-            InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
-            NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
-            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unary } argument => ([argument.Operand], unary.ParametersList),
-            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binary } argument => ([argument.Left, argument.Right], binary.ParametersList),
-            CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false, ParametersList.Count: 2 } op } compound
-                => (SourceWrite.Of(compound).Operands, op.ParametersList),
-            CastExpression { IsConditional: false, Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
-                => ([argument.Operand], [cast.SourceParameter]),
-            ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
-                => ([argument.Operand], [cast.SourceParameter]),
-            _ => ([], null),
-        };
-
-        foreach(var input in ArgumentInput.Bind(arguments, parameters))
-        {
-            if(input.Formal is not { } parameter || (node is CompoundAssignmentExpression && input.Index == 0))
-            {
-                continue;
-            }
-
-            var byLocation = input.LendsStorage;
-            var readonlyTemporary = ReadonlyTemporary(input.Source, parameter, CallArguments.Callee(node), flowGraphs.Clones);
-            if(!byLocation && !readonlyTemporary && (node is not (InvocationExpression or NewExpression)
-                || parameter.Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
-            {
-                continue;
-            }
-
-            var fresh = Fresh(flowGraphs, input.Source, byLocation || readonlyTemporary, yieldedOwners: true);
-            foreach(var leaf in PatternBindings.YieldedBy(flowGraphs, input.Source).Concat(fresh).Concat(PatternBindings.LentTemporaries(flowGraphs, input.Source)).Distinct())
-            {
-                yield return (leaf, parameter);
-            }
-        }
+        return flowGraphs.HandoffsOf(node).ArgumentLoans().SelectMany(loan =>
+            loan.Lent(flowGraphs).Select(value => (value, (Parameter)loan.Recipient)));
     }
 
     public static IEnumerable<Expression> HeldReceiver(FlowGraphs flowGraphs, object node, Signatures? signatures = null)
     {
-        var (receiver, method) = node switch
-        {
-            InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
-            MemberAccessExpression { MovesReceiver: false, Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
-            IndexExpression element => (element.Receiver, null),
-            CloneExpression copy when flowGraphs.Check()?.RunsClone(copy) == true => (copy.Source, null),
-            _ => (null, null),
-        };
-
-        if(receiver is null || (method is not null && TakesThis(flowGraphs, method, signatures)))
-        {
-            return [];
-        }
-
-        return Operands.Unwrapped(receiver) switch
-        {
-            SwitchExpression or CoalesceExpression => Operands.Selected(receiver).SelectMany<Expression, Expression>(leaf =>
-                IsHeldTemporary(flowGraphs, leaf) ? [leaf] : PatternBindings.YieldedOwners(flowGraphs, receiver, leaf))
-                .Concat(PatternBindings.LentTemporaries(flowGraphs, receiver)),
-            _ => IsHeldTemporary(flowGraphs, receiver) ? [receiver] : [],
-        };
-    }
-
-    private static bool IsHeldTemporary(FlowGraphs flowGraphs, Expression value)
-    {
-        return (Operands.Unwrapped(value) is ArrayLiteralExpression && LocalLifetimes.IsTracked(flowGraphs, value.Type))
-            || (PatternBindings.Temporary(flowGraphs, value)
-                && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(flowGraphs, propagated) is not null));
-    }
-
-    internal static bool TakesThis(FlowGraphs flowGraphs, Method method, Signatures? signatures = null)
-    {
-        return method.Name == "Drop" || method.DeclaredThisTier is ThisTier.Owned
-            || (signatures ?? flowGraphs.Check()?.Signatures)?.Of(method).Level is ThisTier.Owned;
+        return flowGraphs.HandoffsOf(node, signatures).Receiver()?.Lent(flowGraphs) ?? [];
     }
 
     /// <summary>
@@ -205,14 +136,8 @@ internal static class LentValues
 
     private static IEnumerable<Expression> InitializerReceiver(FlowGraphs flowGraphs, object node, HashSet<Expression> kept)
     {
-        return OwnersOfLentFields(flowGraphs, node).Concat(node switch
-        {
-            InvocationExpression { Method.Modifiers.IsRef: false } call when !kept.Contains(call) => HeldReceiver(flowGraphs, call),
-            MemberAccessExpression read when !SourcePlace.Of(read).ReturnsRef && !kept.Contains(read) => HeldReceiver(flowGraphs, read),
-            IndexExpression { Indexer.Modifiers.IsRef: not true } element when !kept.Contains(element) => HeldReceiver(flowGraphs, element),
-            CloneExpression copy => HeldReceiver(flowGraphs, copy),
-            _ => [],
-        });
+        var receiver = flowGraphs.HandoffsOf(node).Receiver();
+        return OwnersOfLentFields(flowGraphs, node).Concat(receiver?.EndsWithInitializer(kept) == true ? receiver.Lent(flowGraphs) : []);
     }
 
     private static IEnumerable<Expression> OwnersOfLentFields(FlowGraphs flowGraphs, object node)
@@ -273,32 +198,7 @@ internal static class LentValues
 
     public static IEnumerable<Expression> LoanedBy(FlowGraphs flowGraphs, LocalDeclarationStatement declaration, LocalTiers tiers)
     {
-        if(declaration.Initializer is not { } value
-            || !(tiers.IsLoan(declaration.Local) || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
-        {
-            return [];
-        }
-
-        return Fresh(flowGraphs, value);
-    }
-
-    private static IEnumerable<Expression> Fresh(FlowGraphs flowGraphs, Expression value, bool byLocation = false, bool yieldedOwners = false)
-    {
-        return Operands.SelectedPayloads(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(flowGraphs, leaf.Type) && fresh(leaf) ? [leaf]
-            : yieldedOwners ? PatternBindings.YieldedOwners(flowGraphs, value, leaf) : []);
-
-        bool fresh(Expression leaf)
-        {
-            return leaf switch
-            {
-                InvocationExpression { Method.ReturnsWholeLoan: true } => false,
-                InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
-                NewExpression or CloneExpression or InvocationExpression or ArrayLiteralExpression => true,
-                ReplaceExpression replace => !replace.DisplacesLoan,
-                CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(SourceWrite.Of(compound).Target) is not null,
-                _ => IsConversionCall(leaf),
-            };
-        }
+        return flowGraphs.HandoffsOf(declaration).DeclarationLoan(tiers)?.Lent(flowGraphs) ?? [];
     }
 
     public static bool IsConversionCall(Expression leaf)

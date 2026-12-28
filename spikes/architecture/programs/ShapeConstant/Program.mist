@@ -1,0 +1,11 @@
+using Standard;
+
+type Maybe = byte | void;
+
+public class Program
+{
+    public static void Main()
+    {
+        var item = new Maybe(2 + 3);
+    }
+}

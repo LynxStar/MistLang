@@ -19,8 +19,6 @@ internal sealed class OverloadChoice<T>(CallForm? form = null)
 
     public bool NoArityMatch { get; init; }
 
-    public bool IsLeftToCSharp { get; init; }
-
     /// <summary>
     /// The receiver's type arguments and the method's own, together. <see cref="Selected"/> is the
     /// declaration, so its signature has to be read through this.

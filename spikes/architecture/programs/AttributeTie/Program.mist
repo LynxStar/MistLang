@@ -1,0 +1,16 @@
+using Standard;
+
+public class PickAttribute : System.Attribute
+{
+    public PickAttribute(byte x) {}
+    public PickAttribute(sbyte x) {}
+}
+
+[Pick(1)]
+public class Program
+{
+    public static void Main()
+    {
+
+    }
+}

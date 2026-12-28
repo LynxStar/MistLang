@@ -56,22 +56,16 @@ internal sealed record UnionConversion(IMistType Source, UnionType Target, IRead
             }
         }
 
-        var reached = candidates.Where(member => !alike.Contains(member)).Select(member => (Member: member, Evidence: passes(member.Shape)))
-            .Where(candidate => candidate.Evidence.CanPass).ToList();
-        if(reached.FindAll(candidate => representation.Spelt(held, candidate.Member.Shape)) is [var exact])
+        var reached = candidates.FindAll(member => !alike.Contains(member) && passes(member.Shape).IsProven);
+        if(reached.FindAll(member => representation.Spelt(held, member.Shape)) is [var exact])
         {
-            return selected(exact.Member);
+            return selected(exact);
         }
 
-        // Even one remaining candidate is only possible if the conversion to it is uncertain.
-        var narrowest = reached.FindAll(candidate => reached.TrueForAll(other => representation.Check(candidate.Member.Shape, other.Member.Shape).CanPass));
-        if(narrowest is [{ Evidence.IsProven: true } first] && reached.TrueForAll(other => representation.Check(first.Member.Shape, other.Member.Shape).IsProven))
-        {
-            return selected(first.Member);
-        }
-
-        return new UnionConversion(source, target, [.. members.Select(member => reached.Exists(candidate => ReferenceEquals(candidate.Member, member))
-            ? member with { Outcome = EntryOutcome.Possible } : member)]);
+        var narrowest = reached.FindAll(member => reached.TrueForAll(other => representation.Check(member.Shape, other.Shape).IsProven));
+        return narrowest is [var first] ? selected(first)
+            : new UnionConversion(source, target, [.. members.Select(member => reached.Contains(member)
+                ? member with { Outcome = EntryOutcome.Possible } : member)]);
 
         UnionConversion selected(UnionEntry chosen)
         {

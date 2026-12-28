@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramModel.Contracts;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -15,7 +14,7 @@ public sealed class EmittedArgumentTests
     private readonly HandBuiltModel built = new();
 
     [Fact]
-    public void OnlyTheFoldedExpressionNeedsTheEmittedConstantRule()
+    public void MistProvesFoldedConstantsWithinRange()
     {
         var integer = built.Type("Int32");
         var small = built.Type("Byte");
@@ -23,8 +22,8 @@ public sealed class EmittedArgumentTests
         var sum = new BinaryExpression(HandBuiltModel.Node(), two, BinaryOperatorKind.Add, two, integer);
 
         Assert.Equal(ConversionEvidence.Proven(ConversionReason.Assignable), new EmittedArgument(two, built.Interner).To(small));
-        Assert.Equal(ConversionEvidence.Possible(ConversionReason.Constant), new EmittedArgument(sum, built.Interner).To(small));
-        Assert.False(new EmittedArgument(HandBuiltRefinements.Local(integer), built.Interner).To(small).CanPass);
+        Assert.Equal(ConversionEvidence.Proven(ConversionReason.MethodOverloadingRequirement3_7), new EmittedArgument(sum, built.Interner).To(small));
+        Assert.False(new EmittedArgument(HandBuiltRefinements.Local(integer), built.Interner).To(small).IsProven);
     }
 
     [Fact]
@@ -48,49 +47,39 @@ public sealed class EmittedArgumentTests
         var to = new TupleType([contract, integer]);
 
         Assert.Equal(ConversionEvidence.Possible(ConversionReason.ForeignType), StandardConversion.Check(from, to, built.Interner));
+        Assert.False(StandardConversion.Exists(from, to, built.Interner));
     }
 
     [Fact]
-    public void ForeignTargetsCanBothRemainInContentionWithoutAProvenWinner()
+    public void AProjectedNumericOrderDoesNotProveAnArgumentConversion()
     {
-        var left = Foreign("Left");
-        var right = Foreign("Right");
+        var pointer = new StructType("IntPtr", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var value = new EmittedArgument(HandBuiltRefinements.Local(pointer), built.Interner);
+        var wide = built.Type("Int64");
+
+        Assert.False(value.To(wide).IsProven);
+        Assert.False(value.StandardTo(wide, _ => false).IsProven);
+    }
+
+    [Fact]
+    public void AForeignConversionIsNotProof()
+    {
         var argument = new EmittedArgument(HandBuiltRefinements.Local(Foreign("Source")), built.Interner);
-        List<IReadOnlyList<IMistType>> signatures = [[left], [right]];
 
-        Assert.Equal(ConversionEvidence.Possible(ConversionReason.ForeignType), argument.To(left));
-        Assert.Null(ConstraintSignatureOrder.Best(signatures, [argument], built.Interner));
-        Assert.All(signatures, signature => Assert.True(ConstraintSignatureOrder.MayBeBest(signature, signatures, [argument], built.Interner)));
+        Assert.Equal(ConversionEvidence.Possible(ConversionReason.ForeignType), argument.To(Foreign("Target")));
     }
 
     [Fact]
-    public void EmittedOrderingPrefersTheSignedTargetForAnEquallyFittingLiteral()
+    public void UnknownTypeWideningHasItsOwnProofAndCannotBeReversed()
     {
-        var argument = new EmittedArgument(HandBuiltModel.Literal(built.Type("Int32"), 2), built.Interner);
-        List<IReadOnlyList<IMistType>> signatures = [[built.Type("Byte")], [built.Type("SByte")]];
+        var box = HandBuiltModel.Class("Box<>");
+        _ = DeclarationFragments.Parameter(box, box.Scope, "T");
+        var closed = new ConstructedType(box, [built.Type("Int32")]);
+        var widened = new ConstructedType(box, [UnknownType.Instance]);
 
-        Assert.Same(signatures[1], ConstraintSignatureOrder.Best(signatures, [argument], built.Interner));
-        Assert.False(ConstraintSignatureOrder.MayBeBest(signatures[0], signatures, [argument], built.Interner));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AProvenPreferenceAtOnePositionLeavesUncertaintyAtAnother(bool foreignFirst)
-    {
-        var source = new EmittedArgument(HandBuiltRefinements.Local(Foreign("Source")), built.Interner);
-        var literal = new EmittedArgument(HandBuiltModel.Literal(built.Type("Int32"), 2), built.Interner);
-        EmittedArgument[] arguments = foreignFirst ? [source, literal] : [literal, source];
-        List<IReadOnlyList<IMistType>> signatures = [pair(Foreign("Left"), built.Type("SByte")), pair(Foreign("Right"), built.Type("Byte"))];
-
-        Assert.Null(ConstraintSignatureOrder.Best(signatures, arguments, built.Interner));
-        Assert.True(ConstraintSignatureOrder.MayBeBest(signatures[0], signatures, arguments, built.Interner));
-        Assert.False(ConstraintSignatureOrder.MayBeBest(signatures[1], signatures, arguments, built.Interner));
-
-        IMistType[] pair(IMistType foreign, IMistType number)
-        {
-            return foreignFirst ? [foreign, number] : [number, foreign];
-        }
+        Assert.Equal(ConversionEvidence.Proven(ConversionReason.UnknownTypeRequirement8),
+            new EmittedArgument(HandBuiltRefinements.Local(closed), built.Interner).To(widened));
+        Assert.False(new EmittedArgument(HandBuiltRefinements.Local(widened), built.Interner).To(closed).IsProven);
     }
 
     private static ClassType Foreign(string name)

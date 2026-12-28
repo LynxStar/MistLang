@@ -64,13 +64,13 @@ internal sealed class UnionRepresentation : IUnionRepresentation
         }
 
         var conversion = Check(written.Type, slot);
-        if(conversion.CanPass)
+        if(conversion.IsProven)
         {
             return conversion;
         }
 
         var constant = EmittedConversion.Constant(written, Spelling(slot));
-        return constant.CanPass ? constant : conversion;
+        return constant.IsProven || conversion.IsImpossible ? constant : conversion;
     }
 
     public ConversionEvidence Check(IMistType from, IMistType to)
@@ -110,7 +110,7 @@ internal sealed class UnionRepresentation : IUnionRepresentation
         }
 
         var ancestry = Derives(held, slot);
-        if(ancestry.CanPass)
+        if(!ancestry.IsImpossible)
         {
             return ancestry;
         }
@@ -162,7 +162,7 @@ internal sealed class UnionRepresentation : IUnionRepresentation
     {
         return ConversionRelation.DeclaredOn(held).Concat(ConversionRelation.DeclaredOn(slot))
             .Any(declared => declared.Operator.IsImplicit && Spelling(declared.Result) is var result
-                && (!Nominal(result) || Spelt(result, slot) || Derives(result, slot).CanPass || ConversionRelation.WidensNumerically(result.FullyQualifiedName, slot.FullyQualifiedName)));
+                && (!Nominal(result) || Spelt(result, slot) || !Derives(result, slot).IsImpossible || ConversionRelation.WidensNumerically(result.FullyQualifiedName, slot.FullyQualifiedName)));
     }
 
     private bool Closed(IMistType held, IMistType slot)
@@ -208,7 +208,7 @@ internal sealed class UnionRepresentation : IUnionRepresentation
     {
         var emitted = Above(held, emitted: true).Select(reached).FirstOrDefault(answer => answer.IsProven);
         return emitted.IsProven ? emitted
-            : ConversionEvidence.PossibleIf(ConversionReason.ForeignType, Above(held, emitted: false).Any(wider => reached(wider).CanPass));
+            : ConversionEvidence.PossibleIf(ConversionReason.ForeignType, Above(held, emitted: false).Any(wider => !reached(wider).IsImpossible));
 
         ConversionEvidence reached(IMistType wider)
         {

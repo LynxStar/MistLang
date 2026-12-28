@@ -1,0 +1,10 @@
+using Standard;
+
+public class Program
+{
+    static T Make<T>(System.IntPtr n) where T : new(long) { return new T(n); }
+    public static void Main()
+    {
+
+    }
+}

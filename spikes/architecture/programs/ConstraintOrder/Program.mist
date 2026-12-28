@@ -1,0 +1,10 @@
+using Standard;
+
+public class Program
+{
+    static T Make<T>(ushort n) where T : new(int[], long), new(int[], ulong) { return new T([1], n); }
+    public static void Main()
+    {
+
+    }
+}

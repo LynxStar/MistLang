@@ -123,23 +123,23 @@ public sealed class FlagsLiteralOverloadTests
     [Theory]
     [InlineData("Int32")]
     [InlineData("String")]
-    public void AConstructionFromALiteralIsAmbiguousBesideAPrimitive(string primitive)
+    public void AConstructionFromALiteralNeedsAConstructorThatTakesIt(string primitive)
     {
         var key = HandBuiltModel.Class("Key");
         _ = GenericDefaultShapes.Constructor(key, f.Access);
         f.Built.Type(primitive).Assembly = MistAssembly.Ambient;
-        _ = Declare(key);
+        var taking = Declare(key);
         _ = Declare(f.Built.Type(primitive));
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(Local("api", Call("Pick", New(Literal(Local("read")))))));
-
-        Assert.Equal(["MIST0386"], f.Errors);
+        Assert.Same(taking, Pick(New(Literal(Local("read")))).Method);
+        Assert.Empty(f.Errors);
     }
 
     [Fact]
     public void APrimitiveConstructedFromSomethingElseLeavesTheFirstChoiceStanding()
     {
         ((MistType)f.Text).Assembly = MistAssembly.Ambient;
+        _ = GenericDefaultShapes.Constructor(f.Built.Type("String"), f.Integer);
         var many = Declare(f.Text, f.Array(f.Access));
         _ = Declare(f.Text, f.Access);
 

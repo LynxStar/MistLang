@@ -1,0 +1,15 @@
+using Standard;
+
+public class PickAttribute : System.Attribute
+{
+    public PickAttribute(byte x) {}
+}
+
+[Pick((int)System.DayOfWeek.Monday)]
+public class Program
+{
+    public static void Main()
+    {
+
+    }
+}

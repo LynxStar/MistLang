@@ -1,0 +1,19 @@
+using Standard;
+
+public class Pick
+{
+    public int Code;
+    public Pick(byte number, string text) { Code = 1; }
+    public Pick(System.Object number, regex pattern) { Code = 2; }
+}
+public class Program
+{
+    static T Make<T>(System.IntPtr n) where T : new(byte, string), new(System.Object, regex)
+    {
+        return new T(n, "x");
+    }
+    public static void Main()
+    {
+        Console.WriteLine(Make<Pick>(new System.IntPtr(3)).Code);
+    }
+}

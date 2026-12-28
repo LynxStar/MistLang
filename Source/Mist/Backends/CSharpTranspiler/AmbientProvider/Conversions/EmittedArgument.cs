@@ -32,15 +32,15 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
         }
 
         var parts = ConversionEvidence.Weakest(Parts(target).Select(part => part.Argument.To(part.Target)));
-        if(Assignability.Judge(value, target, interner) is null)
+        if(!parts.IsProven)
         {
-            return parts.IsProven ? ConversionEvidence.Proven(ConversionReason.Assignable) : parts;
+            return parts;
         }
 
-        if(ConversionClassifier.Normalized(target, interner) is ConstructedType written && EmittedType.NullableValue(written) is { } held)
+        if(Assignability.Judge(value, target, interner) is null)
         {
-            var inner = To(held);
-            return inner.CanPass ? ConversionEvidence.Possible(ConversionReason.Nullable) : inner;
+            return ConversionEvidence.Proven(!ConversionRelation.IsIdentity(value.Type, target) && ConversionRelation.WidensToUnknownArguments(value.Type, target)
+                ? ConversionReason.UnknownTypeRequirement8 : ConversionReason.Assignable);
         }
 
         if(value is LambdaExpression && ContextualLambdaTarget.IsGeneralUnion(target, interner))
@@ -48,14 +48,18 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
             return ConversionEvidence.Impossible(ConversionReason.LambdaUnion);
         }
 
-        if(!parts.CanPass)
+        if(value is SwitchExpression { Arms.Count: > 0 } selection)
+        {
+            return ConversionEvidence.Weakest(selection.Arms.Select(arm => new EmittedArgument(arm.Result, interner).To(target)));
+        }
+
+        if(value is TupleLiteralExpression literal && ConversionClassifier.Normalized(target, interner) is ITupleType tuple
+            && EmittedType.Slots(literal, tuple, interner) is not null)
         {
             return parts;
         }
 
-        return ConvertsByParts(target)
-            ? ConversionEvidence.Possible(ConversionReason.Parts)
-            : EmittedConversion.BeyondMist(value, target, interner);
+        return EmittedConversion.BeyondMist(value, target, interner);
     }
 
     public ConversionEvidence ToPresentValue(IMistType held)
@@ -78,9 +82,10 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
             var shape = interner.GetOrCreateFunctionType(
                 [.. function.ParameterTypes.Select(taken => EmittedType.IsRoot(taken) ? UnknownType.Instance : taken)], function.ReturnType);
 
-            return ConversionEvidence.PossibleIf(ConversionReason.Callable,
-                accepts(shape) && (value is not LambdaExpression lambda || !OptionalUnion.IsVoid(function.ReturnType)
-                    || OptionalUnion.IsVoid(TaskResult.Yielded(((IFunctionType)lambda.Type).ReturnType, lambda.IsAsync)) || IsStatement(lambda.Result)));
+            return accepts(shape) && (value is not LambdaExpression lambda || !OptionalUnion.IsVoid(function.ReturnType)
+                    || OptionalUnion.IsVoid(TaskResult.Yielded(((IFunctionType)lambda.Type).ReturnType, lambda.IsAsync)) || IsStatement(lambda.Result))
+                ? ConversionEvidence.Proven(ConversionReason.MethodOverloadingRequirement3_13)
+                : ConversionEvidence.Impossible(ConversionReason.Callable);
         }
 
         if(SpannedElement(value.Type) is { } element && SpanElement(target) is { } spanned)
@@ -88,62 +93,8 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
             return ConversionEvidence.PossibleIf(ConversionReason.Span, element == spanned.FullyQualifiedName);
         }
 
-        return StandardConversion.Check(value.Type, target, interner);
-    }
-
-    public bool IsExact(IMistType target)
-    {
-        if(EmittedConversion.SameTarget(value.Type, target, interner))
-        {
-            return true;
-        }
-
-        if(value is TupleLiteralExpression tuple)
-        {
-            return EmittedType.Slots(tuple, target, interner) is { } slots
-                && tuple.Elements.Zip(slots).All(pair => new EmittedArgument(pair.First, interner).IsExact(pair.Second));
-        }
-
-        if(value is not LambdaExpression { Type: IFunctionType natural } lambda
-            || ContextualLambdaTarget.Of(target, interner) is not { } shape
-            || OptionalUnion.IsVoid(shape.ReturnType))
-        {
-            return false;
-        }
-
-        var result = TaskResult.Yielded(shape.ReturnType, lambda.IsAsync);
-        return EmittedConversion.SameTarget(natural.ReturnType, shape.ReturnType, interner)
-            || (lambda.IsAsync && TaskResult.Of(natural.ReturnType) is { } awaited && EmittedConversion.SameTarget(awaited, result, interner))
-            || (lambda.Result is { } body && new EmittedArgument(body, interner).IsExact(result));
-    }
-
-    private bool ConvertsByParts(IMistType target)
-    {
-        return value switch
-        {
-            SwitchExpression selection => selection.Arms.All(arm => new EmittedArgument(arm.Result, interner).To(target).CanPass),
-            TupleLiteralExpression tuple => ConversionClassifier.Normalized(target, interner) is UnionType union
-                ? union.Constituents.Any(part => To(part).CanPass)
-                : EmittedType.Slots(tuple, target, interner) is not null,
-            LambdaExpression { Type: IFunctionType natural } lambda => ContextualLambdaTarget.Of(target, interner) is { } shape
-                && EmittedConversion.SameTargets(natural.ParameterTypes, shape.ParameterTypes, interner)
-                && ResultsReach(lambda, shape.ReturnType),
-            _ => false,
-        };
-    }
-
-    private bool ResultsReach(LambdaExpression lambda, IMistType target)
-    {
-        if(OptionalUnion.IsVoid(target))
-        {
-            return IsStatement(lambda.Result);
-        }
-
-        var result = TaskResult.Yielded(target, lambda.IsAsync);
-        var values = lambda.Body is { } body ? LambdaBinder.Returns(body).Select(returned => returned.Value) : [lambda.Result];
-
-        return values.OfType<Expression>().All(part => new EmittedArgument(part, interner).To(result).CanPass
-            && (ResultTypes.Of(result) is null || ResultTypes.Of(part.Type) is not null));
+        var standard = StandardConversion.Check(value.Type, target, interner);
+        return standard is { IsProven: true, Reason: ConversionReason.Numeric } ? To(target) : standard;
     }
 
     private IEnumerable<(EmittedArgument Argument, IMistType Target)> Parts(IMistType target)

@@ -14,13 +14,12 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 /// Whether C# itself converts one emitted type to another, which is how it ranks the targets of several declared
 /// conversions. <see cref="ConversionRelation"/> cannot answer for it: that relation declines the variance of arrays
 /// and delegates, and it takes a derived struct for its base, where the two are emitted as unrelated structs.
-/// A rule may refuse only on impossibility, so <see cref="Exists"/> includes possible CLR interface conversions.
 /// </summary>
 internal static class StandardConversion
 {
     public static bool Exists(IMistType from, IMistType to, TypeInterner? interner)
     {
-        return Check(from, to, interner).CanPass;
+        return Check(from, to, interner).IsProven;
     }
 
     public static ConversionEvidence Check(IMistType from, IMistType to, TypeInterner? interner, bool elementsMayCallOperators = true)
@@ -59,6 +58,11 @@ internal static class StandardConversion
             return ConversionEvidence.Proven(IsValue(from) ? ConversionReason.Boxing : ConversionReason.Reference);
         }
 
+        if(LiteralBinder.ArrayElementType(from) is null && ConversionRelation.WidensToUnknownArguments(from, to))
+        {
+            return ConversionEvidence.Proven(ConversionReason.UnknownTypeRequirement8);
+        }
+
         return EmittedType.IsDynamic(to)
             ? ConversionEvidence.Possible(ConversionReason.Dynamic)
             : Reference(from, to, interner);
@@ -66,7 +70,7 @@ internal static class StandardConversion
         ConversionEvidence element(IMistType source, IMistType target)
         {
             var standard = Check(source, target, interner, elementsMayCallOperators);
-            return !standard.CanPass && elementsMayCallOperators && CallsAnOperator(source, target, interner)
+            return standard.IsImpossible && elementsMayCallOperators && CallsAnOperator(source, target, interner)
                 ? ConversionEvidence.Possible(ConversionReason.Operator)
                 : standard;
         }
@@ -90,7 +94,7 @@ internal static class StandardConversion
 
         bool converts(IMistType source, IMistType target)
         {
-            return Check(source, target, interner, elementsMayCallOperators: false).CanPass;
+            return Check(source, target, interner, elementsMayCallOperators: false).IsProven;
         }
     }
 

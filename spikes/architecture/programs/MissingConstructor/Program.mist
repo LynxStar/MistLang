@@ -1,0 +1,9 @@
+using Standard;
+
+public class Program
+{
+    public static void Main()
+    {
+        var item = new System.Math(1);
+    }
+}

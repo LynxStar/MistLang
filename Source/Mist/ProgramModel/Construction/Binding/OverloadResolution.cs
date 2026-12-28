@@ -40,7 +40,7 @@ internal static partial class OverloadResolution
     /// Null means infer. Empty is not the same: it admits only non-generic candidates.
     /// </param>
     /// <param name="erasesLengths">
-    /// False for a caller that leaves an unresolved choice to C#, which reads every sized array without its length.
+    /// Whether a sized array may also reach a parameter that erases its length.
     /// </param>
     /// <param name="retypesArrays">
     /// Whether an array literal may take its element type from the parameter, for a caller no candidate answered without that.
@@ -66,7 +66,8 @@ internal static partial class OverloadResolution
         bool retypesArrays = false,
         bool judgesLone = false,
         IReadOnlyList<TypeParameter>? callerConditions = null,
-        bool readsEnums = false)
+        bool readsEnums = false,
+        Func<Expression, IMistType, bool>? fallbackConversion = null)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
@@ -181,6 +182,12 @@ internal static partial class OverloadResolution
                 .FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
         }
 
+        if(applicable.Count == 0 && fallbackConversion is not null)
+        {
+            applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask,
+                fallbackConversion: fallbackConversion));
+        }
+
         if(applicable.Count == 0)
         {
             // A lambda that binds under none of the candidates the other arguments admit is broken in
@@ -201,27 +208,7 @@ internal static partial class OverloadResolution
 
         applicable = ExtensionRanking.MostSpecific(applicable, candidate => candidate.Method as Method, interner);
 
-        if(applicable.Count == 1)
-        {
-            return Winner(applicable[0]);
-        }
-
-        var maximal = Maximal(applicable, arguments, interner, lambdas);
-
-        if(ExtensionRanking.HasRival(Methods(maximal), interner)
-            && maximal.FindAll(candidate => candidate.Method is not Method method || AdmitsConstraints(method, candidate.Substitution.Extend(method.BlockClosing), interner)) is { Count: > 0 } admitted)
-        {
-            maximal = admitted;
-        }
-
-        var tied = Methods(maximal);
-        if(maximal.Count == 1
-            || (!AreDistinguishable(tied) && !ExtensionRanking.HasRival(tied, interner) && DefaultOverloads.TiedClosings(tied).Count < 2))
-        {
-            return Winner(maximal[0]);
-        }
-
-        return new OverloadChoice<T> { Selected = null, Ambiguous = tied };
+        return Rank(applicable, arguments, interner, lambdas);
 
         EnumBoundRefusal? refusedGroup()
         {
@@ -274,7 +261,7 @@ internal static partial class OverloadResolution
             : ConstraintAnalyzer.Decide(closing, constraint, interner, derivation)) is null);
     }
 
-    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false, bool RetypesArrays = false, bool ReadsEnums = false)
+    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false, bool RetypesArrays = false, bool ReadsEnums = false, bool Targeted = false)
         where T : class, IOverload;
 
     /// <summary>
@@ -585,7 +572,8 @@ internal static partial class OverloadResolution
         ILambdaTrials? lambdas,
         IContextualExpressionTrials? contextual,
         Func<IMistType, IMistType>? constructTask,
-        Action<EnumBoundRefusal>? admitRefusal = null)
+        Action<EnumBoundRefusal>? admitRefusal = null,
+        Func<Expression, IMistType, bool>? fallbackConversion = null)
         where T : class, IOverload
     {
         for(var i = 0; i < arguments.Count; i++)
@@ -600,6 +588,10 @@ internal static partial class OverloadResolution
             }
 
             var parameter = match.Target;
+            if(!declared.Modifier.IsRef && fallbackConversion?.Invoke(arguments[i], parameter) == true)
+            {
+                continue;
+            }
 
             // A method group has no type to convert FROM, so applicability is the conversion itself.
             if(arguments[i] is MethodGroupExpression group)
@@ -680,43 +672,6 @@ internal static partial class OverloadResolution
         var to = ConversionClassifier.Normalized(ConversionRelation.Unrefined(parameter), interner);
 
         return ConversionClassifier.AgreesUpToProof(from, to) && !ConversionClassifier.AgreesUpToUnknownValues(from, to);
-    }
-
-    private static bool IsBetter<T>(
-        Applicant<T> left, Applicant<T> right, IReadOnlyList<Expression> arguments, TypeInterner interner, ILambdaTrials? lambdas)
-        where T : class, IOverload
-    {
-        var strictlyBetterSomewhere = false;
-
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            var leftParameter = left.Form.Arguments[i].Target;
-            var rightParameter = right.Form.Arguments[i].Target;
-            var comparison = arguments[i] switch
-            {
-                TupleLiteralExpression tuple => TupleLiteralConversion.Compare(tuple, leftParameter, rightParameter, interner, lambdas),
-                UnboundLambdaExpression lambda when lambdas is not null => lambdas.Compare(lambda, leftParameter, rightParameter),
-                var argument when left.ReadsEnums => CompareEnumNumbers(argument.Type, leftParameter, rightParameter, interner),
-                var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
-            };
-
-            if(comparison == 0 && (left.ErasesLengths || right.ErasesLengths || left.RetypesArrays))
-            {
-                comparison = CompareErasures(arguments[i].Type, leftParameter, rightParameter, interner);
-            }
-
-            if(comparison > 0)
-            {
-                return false;
-            }
-
-            if(comparison < 0)
-            {
-                strictlyBetterSomewhere = true;
-            }
-        }
-
-        return strictlyBetterSomewhere || BeatsOnSignature(left, right, arguments);
     }
 
     /// <summary>

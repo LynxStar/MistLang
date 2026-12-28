@@ -1,0 +1,13 @@
+using Standard;
+
+public class Program
+{
+    static System.IComparable Pick(bool test, System.IComparable value)
+    {
+        return test switch { true => "a", false => value };
+    }
+    public static void Main()
+    {
+
+    }
+}

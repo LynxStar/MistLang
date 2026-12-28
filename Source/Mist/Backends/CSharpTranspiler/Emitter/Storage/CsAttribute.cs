@@ -38,8 +38,17 @@ internal sealed record CsAttribute(CsType Type, ImmutableArray<(string? Name, Cs
             };
         }
 
+        CsExpression positional(Expression expression, int index)
+        {
+            var value = argument(expression);
+            return attribute.Form is { } form && form.Arguments[index].Target is { } target
+                && represent(target) is var type && type != represent(expression.Type)
+                    ? new CsCast(type, value)
+                    : value;
+        }
+
         return new CsAttribute(represent(attribute.AttributeType),
-            [.. attribute.PositionalArguments.Select(value => ((string?)null, argument(value))),
+            [.. attribute.PositionalArguments.Select((value, i) => ((string?)null, positional(value, i))),
                 .. attribute.NamedArguments.Select(pair => ((string?)pair.Name, argument(pair.Value)))]);
     }
 }

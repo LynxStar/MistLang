@@ -1,0 +1,9 @@
+using Standard;
+
+public class Program
+{
+    public static void Main()
+    {
+        (long, int) | (double, int) item = (1, 2);
+    }
+}

@@ -1,0 +1,10 @@
+using Standard;
+
+public class Program
+{
+    static bool Match(System.IComparable | void value) { return value is 5; }
+    public static void Main()
+    {
+
+    }
+}

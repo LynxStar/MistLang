@@ -95,7 +95,7 @@ public sealed class AttributeClassResolutionTests
     [Fact]
     public void AGenericTypeLiteralArgument_IsATypeValueOfTheConstructedType()
     {
-        _ = Declare(Class("ProxyAttribute", attributeBase));
+        _ = GenericDefaultShapes.Constructor(Declare(Class("ProxyAttribute", attributeBase)), f.Built.Type("Type"));
         var list = Declare(Generic("List<>", null, "T"));
         var attribute = Attribute("Proxy", Positional(GenericLiteral("List", "Int32")), Named("Target", GenericLiteral("List", "String")));
 
@@ -122,7 +122,7 @@ public sealed class AttributeClassResolutionTests
     [Fact]
     public void AnOrdinaryArgumentKeepsItsValueShape_ATypeNameBecomingATypeValue()
     {
-        _ = Declare(Class("ProxyAttribute", attributeBase));
+        _ = GenericDefaultShapes.Constructor(Declare(Class("ProxyAttribute", attributeBase)), f.Built.Type("Int32"), f.Built.Type("Type"));
         var widget = Declare(Class("Widget"));
         var attribute = Attribute("Proxy",
             Positional(MistPropertyGenerator.MakeIntLiteral("7")),

@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -22,8 +23,11 @@ internal sealed class DeclaredAttribute(
     SyntaxNode node,
     IMistType attributeType,
     IReadOnlyList<Expression> positionalArguments,
-    IReadOnlyList<(string Name, Expression Value)> namedArguments)
+    IReadOnlyList<(string Name, Expression Value)> namedArguments,
+    CallForm? form = null)
 {
+    public CallForm? Form { get; } = form;
+
     public SyntaxNode Node { get; } = node;
 
     public IMistType AttributeType { get; } = attributeType;

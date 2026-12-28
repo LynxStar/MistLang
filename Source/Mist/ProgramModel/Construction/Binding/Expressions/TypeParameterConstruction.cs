@@ -7,16 +7,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
-/// <summary>
-/// A constraint promises a signature, and which constructor answers it is each type argument's. Arguments that fit
-/// some constraint as first bound select among the constraints as an ordinary call selects among constructors, though
-/// a sized array drops its length to do so only where C# could not choose from them as emitted. Any others leave
-/// the choice to C#, which makes it from the arguments as they are emitted, and binding one again can emit it
-/// differently: an array literal takes another element type, and <c>void</c> turns from a type into absence. So those C# may take for some signature are passed as first bound, even where only C# can tell. Only when
-/// it can take them for none are they bound again, each against the best signature's type or, where none is proven
-/// best, against a type every candidate gives it. A call that holds an array literal is refused where no candidate
-/// can be best. Where that takes reading an array literal as a flags value, <see cref="FlagsConstruction"/> chooses first.
-/// </summary>
 internal static class TypeParameterConstruction
 {
     public static (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) Bind(
@@ -43,128 +33,71 @@ internal static class TypeParameterConstruction
     {
         var bound = ArgumentBinder.Bind(argumentList, new List<Constructor>(), ctx, context);
         var arguments = bound.Arguments;
+        var interner = context.ProgramModel.TypeInterner;
+        var candidates = ConstructorConstraintSelection.Overloads(parameter)
+            .FindAll(candidate => candidate.ParametersList.Count == arguments.Count);
         var choice = new OverloadChoice<Constructor> { Selected = null };
 
-        if(!ConstructorConstraintSelection.Admits(parameter, arguments, context))
+        if(parameter.HasInvalidConstraints)
         {
-            if(FlagsBinder.Retry(ctx, () => Retargeted(parameter, bound, ctx, context)) is not { } retargeted)
+            return (bound, choice);
+        }
+
+        var fitting = candidates.FindAll(candidate => candidate.ParametersList.Index().All(pair =>
+            ConstructorConstraintSelection.Fits(arguments[pair.Index], pair.Item.Type, context)));
+        if(fitting.Count > 0)
+        {
+            if(bound.WrittenRef.Contains(true) || arguments.Any(argument => argument is SpreadExpression || PriorFailure.Of(argument)))
             {
-                choice.FailureExpression = ConstructorConstraintSelection.Refuse(parameter, arguments, node, context.Diagnostics);
                 return (bound, choice);
             }
 
-            arguments = retargeted;
-            choice = new OverloadChoice<Constructor> { Selected = null, IsLeftToCSharp = true };
+            choice = ctx.Enums.Choose(arguments, context, () => OverloadResolution.Select(
+                fitting, arguments, receiver: null, typeArguments: null, interner,
+                constructTask: context.Resolver.ConstructTask, readsEnums: !ctx.Enums.IsWithheld), selected => selected);
+            if(ArrayArguments.IsUnanswered(choice))
+            {
+                choice = OverloadResolution.RankConstructors(fitting, arguments, receiver: null, interner);
+            }
         }
-        else if(ctx.Enums.Choose(arguments, context,
-            () => Selection(parameter, arguments, bound.WrittenRef, context, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen ?? choice) is { } selection)
+        else if(!arguments.Any(PriorFailure.Of)
+            && FlagsBinder.Retry(ctx, () => Retargeted(candidates, bound, ctx, context)) is { } targeted)
         {
-            if(selection is { Selected: null, Ambiguous.Count: 0 } && IsBeyondEmittedSignatures(parameter, arguments, context))
-            {
-                selection = Selection(parameter, arguments, bound.WrittenRef, context, erasesLengths: true)!;
-            }
+            choice = targeted.Choice;
+            arguments = targeted.Arguments;
+        }
 
-            if(selection.Ambiguous.Count > 0)
-            {
-                selection.FailureExpression = OverloadFailure.Retain(
-                    selection, selection.Ambiguous, arguments, $"constructor '{parameter.Name}'", node, context.Diagnostics);
-                return (bound with { Arguments = arguments }, selection);
-            }
-
-            choice = selection.Selected is null ? choice : selection;
+        if(choice.Selected is null)
+        {
+            choice.FailureExpression = choice.Ambiguous.Count > 0
+                ? OverloadFailure.Retain(choice, choice.Ambiguous, arguments, $"constructor '{parameter.Name}'", node, context.Diagnostics)
+                : ConstructorConstraintSelection.Refuse(parameter, arguments, node, context.Diagnostics);
+            return (bound, choice);
         }
 
         return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context) }, choice);
     }
 
-    private static OverloadChoice<Constructor>? Selection(
-        TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BuilderContext context, bool erasesLengths = false, bool readsEnums = false)
-    {
-        return arguments.Count == 0 || parameter.HasInvalidConstraints || writtenRef.Contains(true)
-            || arguments.Any(argument => argument is SpreadExpression || PriorFailure.Of(argument))
-                ? null
-                : OverloadResolution.Select(
-                    ConstructorConstraintSelection.Overloads(parameter), arguments, receiver: null, typeArguments: null,
-                    context.ProgramModel.TypeInterner, constructTask: context.Resolver.ConstructTask,
-                    erasesLengths: erasesLengths, readsEnums: readsEnums);
-    }
+    private sealed record TargetedCall(IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice);
 
-    private static bool IsBeyondEmittedSignatures(TypeParameter parameter, IReadOnlyList<Expression> arguments, BuilderContext context)
-    {
-        var interner = context.ProgramModel.TypeInterner;
-        var fitting = ConstructorConstraintSelection.Signatures(parameter).FindAll(signature =>
-            signature.Count == arguments.Count && arguments.Zip(signature).All(pair => ConstructorConstraintSelection.Fits(pair.First, pair.Second, context)));
-
-        var emitted = arguments.Select(interner.Describe).ToArray();
-        return arguments.Any(argument => argument is MethodGroupExpression)
-            || fitting.TrueForAll(signature => arguments.Zip(signature).Any(pair => EntersResult(pair.First, pair.Second)))
-            || !fitting.Exists(signature => interner.Emitted.MayBeBest(signature, fitting, emitted, interner));
-    }
-
-    private static bool EntersResult(Expression argument, IMistType target)
-    {
-        return ResultTypes.Of(target) is not null && ResultTypes.Of(argument.Type) is null;
-    }
-
-    private static IReadOnlyList<Expression>? Retargeted(
-        TypeParameter parameter,
-        ArgumentBinder.BoundArguments bound,
-        BindingContext ctx,
-        BuilderContext context)
+    private static TargetedCall? Retargeted(
+        List<Constructor> candidates, ArgumentBinder.BoundArguments bound, BindingContext ctx, BuilderContext context)
     {
         var (arguments, writtenRef, _) = bound;
-
-        if(arguments.Any(PriorFailure.Of))
-        {
-            return null;
-        }
-
         var interner = context.ProgramModel.TypeInterner;
-        var emitted = arguments.Select(interner.Describe).ToArray();
         var checks = arguments.Select(_ => new Dictionary<IMistType, ArgumentCheck>(ReferenceEqualityComparer.Instance)).ToArray();
-        var sameLength = ConstructorConstraintSelection.Signatures(parameter).FindAll(signature => signature.Count == arguments.Count);
-        var candidates = sameLength.ConvertAll(signature => (Signature: signature,
-            Reach: ConversionEvidence.Weakest(signature.Select((target, i) => check(i, target).Targeted))))
-            .FindAll(candidate => candidate.Reach.CanPass);
-        var fitting = candidates.FindAll(candidate => candidate.Reach.IsProven).ConvertAll(candidate => candidate.Signature);
-
+        var fitting = candidates.FindAll(candidate => candidate.ParametersList.Index().All(pair =>
+            check(pair.Index, pair.Item.Type).Evidence.IsProven));
         if(fitting.Count == 0)
         {
             return null;
         }
 
-        var standing = sameLength.FindAll(signature => signature.Select((target, i) => stands(i, target)).All(canPass => canPass));
-
-        if(standing.Count > 0)
-        {
-            return isRefusedForItsArray(standing, fitting.FindAll(standing.Contains)) ? null : [.. arguments.Select((argument, i) =>
-                standing.TrueForAll(signature => interner.Emitted.SameTarget(signature[i], standing[0][i], interner))
-                    ? entering(i, standing[0][i])
-                    : argument)];
-        }
-
-        var signatures = candidates.ConvertAll(candidate => candidate.Signature);
-
-        if(interner.Emitted.Best(signatures, emitted, interner) is { } best && fitting.Contains(best))
-        {
-            return [.. arguments.Select((_, i) => boundAgainst(i, best[i]))];
-        }
-
-        if(isRefusedForItsArray(signatures, fitting))
-        {
-            return null;
-        }
-
-        return [.. arguments.Select((argument, i) =>
-            signatures.TrueForAll(signature => interner.Emitted.SameTarget(signature[i], fitting[0][i], interner))
-                ? boundAgainst(i, fitting[0][i])
-                : argument)];
-
-        bool isRefusedForItsArray(List<IReadOnlyList<IMistType>> competing, List<IReadOnlyList<IMistType>> proven)
-        {
-            return emitted.Any(argument => argument.Contains<ArrayLiteralExpression>())
-                && !competing.Exists(signature => interner.Emitted.MayBeBest(signature, proven, emitted, interner));
-        }
+        var choice = OverloadResolution.RankConstructors(fitting, arguments, receiver: null, interner);
+        return choice.Selected is { } winner
+            ? new TargetedCall([.. winner.ParametersList.Select((parameter, i) =>
+                check(i, parameter.Type).Attempt?.Apply(report: false) ?? arguments[i])], choice)
+            : new TargetedCall(arguments, choice);
 
         ArgumentCheck check(int i, IMistType target)
         {
@@ -173,39 +106,15 @@ internal static class TypeParameterConstruction
                 var fits = ConstructorConstraintSelection.Fits(arguments[i], target, context);
                 var fixedArgument = writtenRef[i] || arguments[i] is MethodGroupExpression;
                 var attempt = fits || fixedArgument ? null : Trial(bound.Written[i], target, ctx, context);
-                var targeted = fits ? ConversionEvidence.Proven(ConversionReason.Assignable)
+                var evidence = fits ? ConversionEvidence.Proven(ConversionReason.Assignable)
                     : attempt is null ? ConversionEvidence.Impossible(ConversionReason.FixedArgument)
                     : attempt.Failed || PriorFailure.Of(attempt.Bound) ? ConversionEvidence.Impossible(ConversionReason.BindingFailure)
                     : interner.Describe(attempt.Bound).To(target);
-                result = new ArgumentCheck(fits, targeted, attempt);
+                result = new ArgumentCheck(evidence, attempt);
                 checks[i].Add(target, result);
             }
 
             return result;
-        }
-
-        bool stands(int i, IMistType target)
-        {
-            return writtenRef[i] || arguments[i] is MethodGroupExpression
-                ? check(i, target).Fits
-                : emitted[i].To(target).CanPass;
-        }
-
-        Expression boundAgainst(int i, IMistType target)
-        {
-            var result = check(i, target);
-            return result.Fits ? entering(i, target) : result.Attempt!.Apply(report: false);
-        }
-
-        Expression entering(int i, IMistType target)
-        {
-            return arguments[i] switch
-            {
-                MethodGroupExpression group => MethodGroupConversion.SettleArgument(group, target, context, ctx.Scope),
-                var argument when !writtenRef[i] && EntersResult(argument, target) =>
-                    ImplicitConversions.At(argument, target, interner, (ctx.Scope, context)),
-                var argument => argument,
-            };
         }
     }
 
@@ -217,5 +126,5 @@ internal static class TypeParameterConstruction
             target, builder.ProgramModel.TypeInterner, (child.Scope, builder)), nestedScope: true);
     }
 
-    private readonly record struct ArgumentCheck(bool Fits, ConversionEvidence Targeted, BindingAttempt<Expression>? Attempt);
+    private readonly record struct ArgumentCheck(ConversionEvidence Evidence, BindingAttempt<Expression>? Attempt);
 }

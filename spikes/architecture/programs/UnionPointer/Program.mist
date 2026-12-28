@@ -1,0 +1,9 @@
+using Standard;
+
+public class Program
+{
+    public static void Main()
+    {
+        long | System.Object item = new System.IntPtr(1);
+    }
+}

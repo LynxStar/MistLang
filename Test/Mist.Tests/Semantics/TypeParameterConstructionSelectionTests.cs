@@ -33,7 +33,6 @@ public sealed class TypeParameterConstructionSelectionTests
 
         Assert.Same(f.Built.Type("Byte"), Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<IMistType>>(creation.ParameterTypes)));
         Assert.Null(creation.Constructor);
-        Assert.False(creation.IsLeftToCSharp);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -97,7 +96,7 @@ public sealed class TypeParameterConstructionSelectionTests
     }
 
     [Fact]
-    public void ArgumentsBesideOneOnlyCSharpCanPlace_AreStillConverted()
+    public void AContextualLambdaKeepsTheOtherArgumentsConversions()
     {
         var (function, result) = (Function("Int32", "Int64"), Result());
         Constrain([function, result, function]);
@@ -105,7 +104,7 @@ public sealed class TypeParameterConstructionSelectionTests
 
         var creation = Assert.IsType<NewExpression>(Construct(Group("Int32", "Int64"), Number("5"), lambda));
 
-        Assert.True(creation.IsLeftToCSharp);
+        Assert.Same(function, creation.ParameterTypes![2]);
         AssertTaken(function, creation.Arguments[0]);
         Assert.Same(result, creation.Arguments[1].Type);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -153,16 +152,15 @@ public sealed class TypeParameterConstructionSelectionTests
     }
 
     [Fact]
-    public void AChoiceCSharpMakesBesideASizedArrayIsStillLeftToIt()
+    public void SignedAndUnsignedTargetsTieBesideASizedArray()
     {
         var array = Array();
         Constrain([array, f.Built.Type("Int64")], [array, f.Built.Type("UInt64")]);
         _ = f.Local("small", f.Built.Type("UInt16"));
 
-        var creation = Assert.IsType<NewExpression>(Construct(Numbers(), Value("small")));
+        _ = Assert.IsType<ErrorExpression>(Construct(Numbers(), Value("small")));
 
-        Assert.Null(creation.ParameterTypes);
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0386", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     private IMistType Array()

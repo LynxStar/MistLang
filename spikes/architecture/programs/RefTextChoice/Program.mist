@@ -1,0 +1,16 @@
+using Standard;
+
+public ref struct Item
+{
+    public static implicit operator int(Item item) { return 1; }
+    public static implicit operator long(Item item) { return 2; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var item = new Item();
+        Console.WriteLine($"{item}");
+    }
+}

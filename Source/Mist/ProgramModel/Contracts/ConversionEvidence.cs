@@ -23,6 +23,9 @@ internal enum ConversionReason
     LambdaUnion,
     Constant,
     Dynamic,
+    UnknownTypeRequirement8,
+    MethodOverloadingRequirement3_7,
+    MethodOverloadingRequirement3_13,
     Operator,
     ForeignType,
     TypeConstraint,
@@ -36,7 +39,7 @@ internal enum ConversionReason
 
 internal readonly record struct ConversionEvidence(ConversionCertainty Certainty, ConversionReason Reason)
 {
-    public bool CanPass => Certainty != ConversionCertainty.Impossible;
+    public bool IsImpossible => Certainty == ConversionCertainty.Impossible;
 
     public bool IsProven => Certainty == ConversionCertainty.Proven;
 

@@ -11,19 +11,12 @@ internal interface IEmittedArgument
     ConversionEvidence To(IMistType target);
     ConversionEvidence ToPresentValue(IMistType held);
     ConversionEvidence StandardTo(IMistType target, Func<IFunctionType, bool> accepts);
-    bool IsExact(IMistType target);
 }
 
 internal interface IEmittedConversions
 {
     IUnionRepresentation Unions { get; }
     IEmittedArgument Describe(Expression value, TypeInterner interner);
-    bool SameTarget(IMistType left, IMistType right, TypeInterner interner);
-    IReadOnlyList<IMistType>? Best(
-        List<IReadOnlyList<IMistType>> signatures, IReadOnlyList<IEmittedArgument> arguments, TypeInterner interner);
-    bool MayBeBest(
-        IReadOnlyList<IMistType> signature, List<IReadOnlyList<IMistType>> others, IReadOnlyList<IEmittedArgument> arguments, TypeInterner interner);
-
     bool IsSame(IMistType left, IMistType right, TypeInterner? interner);
     bool HasStandardConversion(IMistType from, IMistType to, TypeInterner? interner);
     IMistType Stored(IMistType type, TypeInterner interner);
@@ -32,7 +25,6 @@ internal interface IEmittedConversions
     IReadOnlyList<IMistType>? Elements(IMistType type);
     bool IsValue(IMistType type);
     bool IsReference(IMistType type);
-    bool IsPrimitive(IMistType type);
     bool IsRoot(IMistType type);
     bool IsDynamic(IMistType type);
     bool IsForeign(IMistType type);

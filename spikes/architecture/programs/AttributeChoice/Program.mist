@@ -1,0 +1,16 @@
+using Standard;
+
+public class MarkAttribute : System.Attribute
+{
+    public MarkAttribute(System.IO.FileAccess flags, long n) {}
+    public MarkAttribute(System.IO.FileAccess[] items, byte n) {}
+}
+
+[Mark([System.IO.FileAccess.Read], (int)System.DayOfWeek.Monday)]
+public class Program
+{
+    public static void Main()
+    {
+
+    }
+}

@@ -10,13 +10,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-/// <summary>
-/// Which array literals among an attribute's arguments build a value of a flags enum. The model chooses no
-/// constructor for an attribute, C# does, so a literal is one only where every constructor left agrees on it.
-/// A constructor is left unless C# is sure to refuse it: an argument is emitted without a cast, and a constant
-/// whose value is not read here counts as a zero, which fits every integral type and every enum.
-/// </summary>
-internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderContext context)
+internal sealed class AttributeArguments(IMistType attribute, Scope scope, BuilderContext context)
 {
     private readonly TypeInterner interner = context.ProgramModel.TypeInterner;
 
@@ -57,16 +51,45 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
         return [.. arguments.Select((argument, i) => argument is UnboundContextualExpression ? Shared(agreeing.Select(slots => slots[i])) : null)];
     }
 
+    public CallForm? Select(IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node)
+    {
+        if(attribute is ErrorType || arguments.Any(PriorFailure.Of))
+        {
+            return null;
+        }
+
+        var constructors = Accessible();
+        if(constructors.Count == 0 && arguments.Count == 0)
+        {
+            return null;
+        }
+
+        var receiver = attribute as ConstructedType;
+        var closing = TypeSubstitution.ForReceiver(receiver);
+        var matching = constructors.FindAll(candidate =>
+            ValuePack.AcceptsCount(ValuePack.Expand(candidate.ParametersList, closing, interner), arguments.Count));
+        var choice = OverloadResolution.RankConstructors(matching, arguments, receiver, interner, Reaches);
+        if(choice.Selected is null)
+        {
+            OverloadFailure.Report(choice, constructors, arguments, $"constructor '{MistType.StripArity(attribute.Name)}'", node, context.Diagnostics);
+            return null;
+        }
+
+        return choice.Form;
+    }
+
+    private List<Constructor> Accessible()
+    {
+        var (owner, assembly) = AccessSite.Of(scope);
+        return ExpressionBinder.ConstructorsOf(attribute).FindAll(constructor => constructor.DeclaringType is not { } declaring
+            || (MemberAccess.Admits(owner, assembly, constructor.Modifiers.Accessibility, declaring)
+                && !MemberAccess.CreationRefuses(owner, assembly, constructor.Modifiers.Accessibility, declaring)));
+    }
+
     private List<IReadOnlyList<IMistType>> Signatures(int count)
     {
         var closing = TypeSubstitution.ForReceiver(attribute as ConstructedType);
-        var (owner, assembly) = AccessSite.Of(scope);
-
-        return [.. ExpressionBinder.ConstructorsOf(attribute)
-            .Where(constructor => constructor.DeclaringType is not { } declaring
-                || (MemberAccess.Admits(owner, assembly, constructor.Modifiers.Accessibility, declaring)
-                    && !MemberAccess.CreationRefuses(owner, assembly, constructor.Modifiers.Accessibility, declaring)))
-            .Select(constructor => ValuePack.Expand(constructor.ParametersList, closing, interner))
+        return [.. Accessible().Select(constructor => ValuePack.Expand(constructor.ParametersList, closing, interner))
             .Where(parameters => ValuePack.AcceptsCount(parameters, count))
             .SelectMany(parameters => Forms(parameters, count, closing))];
     }
@@ -102,9 +125,9 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
         var type = OperatorAdmissibility.Underlying(ResultTypes.Of(constant.Type)?.Success ?? constant.Type);
         slot = OperatorAdmissibility.Underlying(slot);
 
-        return (ConversionClassifier.IsImplicit(type, slot, interner) && !NeedsCast(type, slot))
-            || ConstantConversion.Fits(IntegralConstant.Fold(constant) ?? 0, type, slot)
-            || (slot is EnumType && OperatorAdmissibility.IsNumeric(type) && MayBeZero(constant));
+        return (ConversionClassifier.Classify(type, slot, interner) is ConversionKind.Identity or ConversionKind.Implicit && !NeedsCast(type, slot))
+            || (IntegralConstant.Fold(constant) is { } number && ConstantConversion.Fits(number, type, slot))
+            || (slot is EnumType && OperatorAdmissibility.IsNumeric(type) && IsZero(constant));
     }
 
     private static bool NeedsCast(IMistType type, IMistType slot)
@@ -112,13 +135,13 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
         return type is EnumType && OperatorAdmissibility.IsNumeric(slot);
     }
 
-    private static bool MayBeZero(Expression argument)
+    private static bool IsZero(Expression argument)
     {
         return argument switch
         {
             LiteralExpression literal => IntegralConstant.Of(literal.Value) == 0 || literal.Value is 0D or 0F or 0M,
-            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => MayBeZero(negated.Operand),
-            _ => (IntegralConstant.Fold(argument) ?? 0) == 0,
+            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => IsZero(negated.Operand),
+            _ => IntegralConstant.Fold(argument) == 0,
         };
     }
 

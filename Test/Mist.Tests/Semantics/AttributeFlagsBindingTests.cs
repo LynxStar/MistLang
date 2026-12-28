@@ -181,6 +181,7 @@ public sealed class AttributeFlagsBindingTests
     [InlineData("nested", true)]
     public void AnInvalidFlagsLiteralIsRetainedForTheMigrationRule(string form, bool isNamed)
     {
+        Declare();
         Declare(f.Access);
         Store(marker, "Rights", f.Access, isField: false);
         Store(marker, "Held", f.Access, isField: true, isStatic: true);
@@ -239,15 +240,12 @@ public sealed class AttributeFlagsBindingTests
     [Theory]
     [InlineData("sum", "Byte")]
     [InlineData("zero sum", "Share")]
-    [InlineData("quotient", "Byte")]
     [InlineData("field", "Int16")]
-    [InlineData("cast", "Byte")]
-    [InlineData("cast", "Share")]
     [InlineData("real zero", "Share")]
     [InlineData("enum member", "Share")]
     [InlineData("enum member", "Object")]
     [InlineData("sum", "refined")]
-    public void AConstantThatMayReachTheArraysConstructorKeepsTheArray(string constant, string beside)
+    public void AConstantThatReachesTheArraysConstructorKeepsTheArray(string constant, string beside)
     {
         Declare(f.Access, f.Built.Type("Object"));
         Declare(f.Array(f.Access), Slot(beside));
@@ -259,6 +257,9 @@ public sealed class AttributeFlagsBindingTests
     }
 
     [Theory]
+    [InlineData("cast", "Object", "Byte")]
+    [InlineData("cast", "Object", "Share")]
+    [InlineData("quotient", "Object", "Byte")]
     [InlineData("sum", "Byte", "String")]
     [InlineData("zero sum", "Share", "String")]
     [InlineData("quotient", "Int32", "String")]
@@ -294,7 +295,32 @@ public sealed class AttributeFlagsBindingTests
         var literal = Assert.IsType<ArrayLiteralExpression>(Assert.Single(Apply(Literal(Expression(IntegerLiteral("1")))).PositionalArguments));
 
         Assert.Same(f.Integer, literal.ElementType);
+        Assert.Equal(["MIST0390"], f.Errors);
+    }
+
+    [Fact]
+    public void TheAttributeRecordsTheNarrowestProvenTarget()
+    {
+        var small = f.Built.Type("Byte");
+        Declare(f.Built.Type("Int64"));
+        Declare(small);
+
+        var attribute = Apply(Expression(IntegerLiteral("1")));
+
+        Assert.Same(small, Assert.Single(attribute.Form!.Value.Arguments).Target);
         Assert.Empty(f.Errors);
+    }
+
+    [Fact]
+    public void SignedAndUnsignedAttributeConstructorsTie()
+    {
+        Declare(f.Built.Type("Byte"));
+        Declare(f.Built.Type("SByte"));
+
+        var attribute = Apply(Expression(IntegerLiteral("1")));
+
+        Assert.Null(attribute.Form);
+        Assert.Equal(["MIST0386"], f.Errors);
     }
 
     [Fact]

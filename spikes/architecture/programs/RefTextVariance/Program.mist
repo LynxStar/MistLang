@@ -1,0 +1,19 @@
+using Standard;
+
+public class Animal {}
+public class Dog : Animal {}
+
+public ref struct Item
+{
+    public static implicit operator Dog[](Item item) { return [new Dog()]; }
+    public static implicit operator Animal[](Item item) { return [new Animal()]; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var item = new Item();
+        Console.WriteLine("value " + item);
+    }
+}

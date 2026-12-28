@@ -138,19 +138,19 @@ public sealed class UnionConversionTests
     }
 
     [Fact]
-    public void APossibleNarrowerMemberPreventsSelectingAProvenWiderMember()
+    public void APossibleNarrowerMemberDoesNotCompeteWithAProvenWiderMember()
     {
         var (union, narrow, wide) = Members();
         var source = OwnedSlotFragments.Tuple(motor, integer);
         var evidence = new Evidence([(source, wide), (narrow, wide)], possible: (source, narrow));
         var conversion = UnionConversion.Bind(evidence, Local(source), union);
 
-        Assert.Equal(EntryOutcome.Possible, Entry(conversion, narrow));
-        Assert.Equal(EntryOutcome.Possible, Entry(conversion, wide));
+        Assert.Equal(EntryOutcome.RuledOut, Entry(conversion, narrow));
+        Assert.Equal(EntryOutcome.Selected, Entry(conversion, wide));
     }
 
     [Fact]
-    public void AnUncertainConversionIsPossibleEvenWithoutARival()
+    public void AnUncertainConversionIsRuledOutEvenWithoutARival()
     {
         var index = new StructType("Index", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
         {
@@ -160,7 +160,7 @@ public sealed class UnionConversionTests
         var source = OwnedSlotFragments.Tuple(motor, integer);
         var conversion = UnionConversion.Bind(new Evidence([], possible: (source, candidate)), Local(source), new UnionType([candidate, text]));
 
-        Assert.Equal(EntryOutcome.Possible, Entry(conversion, candidate));
+        Assert.Equal(EntryOutcome.RuledOut, Entry(conversion, candidate));
     }
 
     private static EntryOutcome Entry(UnionConversion conversion, IMistType member)

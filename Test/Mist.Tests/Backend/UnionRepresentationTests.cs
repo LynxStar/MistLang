@@ -63,22 +63,22 @@ public sealed class UnionRepresentationTests
     [InlineData("fits", true, true)]
     [InlineData("too large", false, false)]
     [InlineData("negated local", false, false)]
-    [InlineData("unsettled sum", true, false)]
-    public void WrittenTupleEvidenceDistinguishesNonconstantsFromUnsettledFolds(string form, bool possible, bool proven)
+    [InlineData("folded sum", true, true)]
+    public void WrittenTupleEvidenceDistinguishesNonconstantsFromFoldedValues(string form, bool possible, bool proven)
     {
         var one = HandBuiltModel.Literal(integer, 1);
         Expression element = form switch
         {
             "too large" => HandBuiltModel.Literal(integer, 300),
             "negated local" => new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, HandBuiltRefinements.Local(integer), integer),
-            "unsettled sum" => new BinaryExpression(HandBuiltModel.Node(), one, BinaryOperatorKind.Add, one, integer),
+            "folded sum" => new BinaryExpression(HandBuiltModel.Node(), one, BinaryOperatorKind.Add, one, integer),
             _ => one,
         };
         var written = OwnedSlotFragments.Literal(OwnedSlotFragments.Tuple(motor, integer), HandBuiltRefinements.Local(motor), element);
         var slot = OwnedSlotFragments.Tuple(poke, new StructType("Byte", "Standard", new Scope(null), null, null));
         var evidence = Representation.Check(written, slot);
 
-        Assert.Equal(possible, evidence.CanPass);
+        Assert.Equal(possible, !evidence.IsImpossible);
         Assert.Equal(proven, evidence.IsProven);
     }
 

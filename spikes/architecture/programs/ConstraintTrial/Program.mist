@@ -1,0 +1,10 @@
+using Standard;
+
+public class Program
+{
+    static T Make<T>(System.IntPtr n) where T : new(long, regex), new(System.Object, regex) { return new T(n, "x"); }
+    public static void Main()
+    {
+
+    }
+}

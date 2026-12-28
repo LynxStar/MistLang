@@ -1,0 +1,12 @@
+using Standard;
+
+public class Box<T> {}
+
+public class Program
+{
+    static T Make<T>(Box<int> box) where T : new(Box<unknown>) { return new T(box); }
+    public static void Main()
+    {
+
+    }
+}

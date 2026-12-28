@@ -1,0 +1,11 @@
+using Standard;
+
+type Maybe = long | void;
+
+public class Program
+{
+    public static void Main()
+    {
+        var item = new Maybe(new System.IntPtr(1));
+    }
+}

@@ -1,0 +1,11 @@
+using Standard;
+
+public class Box<T> {}
+
+public class Program
+{
+    public static void Main()
+    {
+        Box<unknown> item = new Box<int>();
+    }
+}

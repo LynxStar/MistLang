@@ -15,23 +15,6 @@ internal readonly struct CSharpConversions : IEmittedConversions
         return new EmittedArgument(value, interner);
     }
 
-    public bool SameTarget(IMistType left, IMistType right, TypeInterner interner)
-    {
-        return EmittedConversion.SameTarget(left, right, interner);
-    }
-
-    public IReadOnlyList<IMistType>? Best(
-        List<IReadOnlyList<IMistType>> signatures, IReadOnlyList<IEmittedArgument> arguments, TypeInterner interner)
-    {
-        return ConstraintSignatureOrder.Best(signatures, arguments, interner);
-    }
-
-    public bool MayBeBest(
-        IReadOnlyList<IMistType> signature, List<IReadOnlyList<IMistType>> others, IReadOnlyList<IEmittedArgument> arguments, TypeInterner interner)
-    {
-        return ConstraintSignatureOrder.MayBeBest(signature, others, arguments, interner);
-    }
-
     public bool IsSame(IMistType left, IMistType right, TypeInterner? interner)
     {
         return EmittedType.IsSame(left, right, interner);
@@ -65,11 +48,6 @@ internal readonly struct CSharpConversions : IEmittedConversions
     public bool IsValue(IMistType type)
     {
         return EmittedType.IsValue(type);
-    }
-
-    public bool IsPrimitive(IMistType type)
-    {
-        return EmittedType.IsPrimitive(type);
     }
 
     public bool IsRoot(IMistType type)

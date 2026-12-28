@@ -450,7 +450,11 @@ public sealed class AttributeBindingTests
 
     private static DeclaredAttribute BindMarker(BindingFragments f, Scope scope, AttributeArgumentNode first, params AttributeArgumentNode[] rest)
     {
-        f.Register(HandBuiltModel.Class("MarkerAttribute", new ClassType("Attribute", "System", null, null, null)));
+        var marker = HandBuiltModel.Class("MarkerAttribute", new ClassType("Attribute", "System", null, null, null));
+        _ = GenericDefaultShapes.Constructor(marker);
+        _ = GenericDefaultShapes.Constructor(marker, UnknownType.Instance);
+        _ = GenericDefaultShapes.Constructor(marker, UnknownType.Instance, UnknownType.Instance);
+        f.Register(marker);
         var attribute = new AttributeNode
         {
             Name = BindingFragments.Name("Marker"),

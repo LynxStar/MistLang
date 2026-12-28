@@ -1,0 +1,13 @@
+using Standard;
+
+type Key = new int;
+public enum Kind { One = 1 }
+
+public class Program
+{
+    public static void Main()
+    {
+        var value = (Key)1;
+        Console.WriteLine(value is Kind.One);
+    }
+}

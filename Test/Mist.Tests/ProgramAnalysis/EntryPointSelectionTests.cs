@@ -15,6 +15,13 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class EntryPointSelectionTests
 {
+    [Fact]
+    public void LibraryWithoutMainRefusesExplicitTopLevelStatements()
+    {
+        Assert.Equal("MIST0116: Library projects cannot have top-level statements. Files: Program.mist",
+            Decide("Program.mist", "", "top-level", isLibrary: true));
+    }
+
     [Theory]
     [InlineData("Program.mist", "", "statements Program.mist")]
     [InlineData("", "Probe.A", "main Probe.A")]
@@ -110,6 +117,7 @@ public sealed class EntryPointSelectionTests
 
     [Theory]
     [InlineData("", false)]
+    [InlineData("", true)]
     [InlineData("Probe.A", false)]
     [InlineData("Probe.A", true)]
     public void TheTopLevelSetting_WithNoTopLevelFile_IsRefused(string mains, bool isLibrary)

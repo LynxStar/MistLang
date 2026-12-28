@@ -198,6 +198,36 @@ public sealed class MemberBodyConstructionTests
         Assert.Equal("clock", Assert.Single(constructor.ContextBindingsList).Identifier);
     }
 
+    [Theory]
+    [InlineData("ComputeAsync", "Int32", true)]
+    [InlineData("LogAsync", "Void", true)]
+    [InlineData("ComputeSync", "Int32", false)]
+    public void OnlyAsyncReturnsWrapTheResultInTask(string name, string result, bool asyncMethod)
+    {
+        var task = f.Built.Type("Task<>");
+        task.TypeParametersList.Add(new TypeParameter("T", 0, task.Scope, task));
+        f.Register(task);
+        var declaration = Method(false, true, name);
+        declaration.ReturnType = BindingFragments.TypeName(result);
+        declaration.Modifiers = asyncMethod
+            ? [new PublicModifierModifierNode(), new StaticModifierModifierNode(), new AsyncModifierModifierNode()]
+            : [new PublicModifierModifierNode(), new StaticModifierModifierNode()];
+
+        var method = Build(Class(false), declaration);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        if(asyncMethod)
+        {
+            var returned = Assert.IsType<ConstructedType>(method.ReturnType);
+            Assert.Same(task, returned.Definition);
+            Assert.Same(f.Built.Type(result), Assert.Single(returned.TypeArguments));
+        }
+        else
+        {
+            Assert.Same(f.Built.Type(result), method.ReturnType);
+        }
+    }
+
     private Diagnostic AssertRefusedOnce(string number, int offset = MemberOffset)
     {
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());

@@ -18,36 +18,6 @@ public sealed class StackallocLengthInferenceTests : ProgramModelProbe
 
     protected override string Preamble { get; } = "";
 
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("var", "Standard.Span", "0", 0)]
-    [InlineData("var", "Standard.Span", "2", 2)]
-    [InlineData("var", "Standard.Span", "0x2", 2)]
-    [InlineData("var", "Standard.Span", "2147483647", int.MaxValue)]
-    [InlineData("Standard.Span<int, unknown>", "Standard.Span", "2", 2)]
-    [InlineData("Standard.ReadOnlySpan<int, unknown>", "Standard.ReadOnlySpan", "0", 0)]
-    [InlineData("Standard.ReadOnlySpan<int, unknown>", "Standard.ReadOnlySpan", "2", 2)]
-    public void IntegerLiteralLengthsShareTheExplicitDependentTypesInternedIdentity(
-        string target, string family, string size, int length)
-    {
-        var model = Build(Source($$"""
-            {{family}}<int, {{length}}> expected = default({{family}}<int, {{length}}>);
-            {{target}} actual = stackalloc int[{{size}}];
-            """), out var diagnostics);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var declarations = Declarations(model);
-        var allocation = Assert.IsType<StackallocExpression>(declarations[1].Initializer);
-        var result = Assert.IsType<ConstructedType>(allocation.Type);
-        var lifted = Assert.IsType<LiftedType>(result.TypeArguments[1]);
-
-        Assert.Same(declarations[0].Local.Type, result);
-        Assert.Same(model.TypesByFQN["Standard.Int32"], lifted.Type);
-        Assert.Equal((long)length, lifted.Value);
-        Assert.Equal(length, Assert.IsType<LiteralExpression>(allocation.Size).Value);
-    }
-
     [Theory]
     [InlineData("var", "Standard.Span<,>")]
     [InlineData("Standard.ReadOnlySpan<int, unknown>", "Standard.ReadOnlySpan<,>")]

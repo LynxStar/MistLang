@@ -8,7 +8,6 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "4")]
 public sealed class CSharpCompilationDriverOutputTests : IDisposable
 {
     private const string DataManifest = "/repo/App.Data/mist.toml";
@@ -29,9 +28,10 @@ public sealed class CSharpCompilationDriverOutputTests : IDisposable
     }
 
     [Fact]
-    public void AnExternalAssemblyReferencingTheRootStopsBeforeRoslynWithTheCycleAndTheEmittedCount()
+    [Trait("Tier", "3")]
+    public void AReferenceCycleReturnsTheEmittedCountBeforeOpeningTheProject()
     {
-        var project = Source("out", "Widget.cs", "public class Widget { }");
+        var project = Path.Combine(root, "absent");
         var bin = Path.Combine(root, "bin");
         var consumer = Consumer("App");
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
@@ -47,6 +47,7 @@ public sealed class CSharpCompilationDriverOutputTests : IDisposable
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void AProjectDirectoryWithNoCSharpSourceIsOneBuildError()
     {
         var project = Source("out", "Program.mist", "func Main() { }");
@@ -63,6 +64,7 @@ public sealed class CSharpCompilationDriverOutputTests : IDisposable
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void AFailedEmitLeavesNothingInTheOutputDirectory()
     {
         var project = Source("out", "Widget.cs", "public class Widget { public void Run() { Missing(); } }");
@@ -79,23 +81,7 @@ public sealed class CSharpCompilationDriverOutputTests : IDisposable
     }
 
     [Fact]
-    public void ALibraryIsWrittenAsADllWithNoEntryPointIntoAnOutputDirectoryItCreates()
-    {
-        var project = Source("out", "Widget.cs", "public class Widget { }");
-        var bin = Path.Combine(root, "build", "bin");
-        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
-
-        var result = CSharpCompilationDriver.Compile(project, bin, "App", diagnostics, outputType: ProjectOutputType.Library);
-
-        Assert.True(result.Succeeded);
-        Assert.Equal(Path.Combine(bin, "App.dll"), result.PrimaryArtifactPath);
-        Assert.True(File.Exists(Path.Combine(bin, "App.runtimeconfig.json")));
-        using var image = new PEReader(File.OpenRead(result.PrimaryArtifactPath!));
-        Assert.True(image.PEHeaders.IsDll);
-        Assert.Equal(0, image.PEHeaders.CorHeader!.EntryPointTokenOrRelativeVirtualAddress);
-    }
-
-    [Fact]
+    [Trait("Tier", "4")]
     public void TheFacadeForwardsTheEmittedNamesOfPublicTypesInFilesWithAnOrigin()
     {
         var stage = Path.Combine(root, "stage");
@@ -121,6 +107,7 @@ public sealed class CSharpCompilationDriverOutputTests : IDisposable
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void WithNoDeclarationOriginsTheFacadeForwardsNothing()
     {
         var forwarded = CompileWithFacade(FacadeProject(), declarationOrigins: null);
@@ -146,7 +133,7 @@ public sealed class CSharpCompilationDriverOutputTests : IDisposable
     private List<(string Namespace, string Name)> CompileWithFacade(
         string project, IReadOnlyDictionary<string, DeclarationOrigin>? declarationOrigins)
     {
-        var bin = Path.Combine(root, "bin");
+        var bin = Path.Combine(root, "build", "bin");
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
 
         var result = CSharpCompilationDriver.Compile(project, bin, "App", diagnostics,
@@ -156,6 +143,15 @@ public sealed class CSharpCompilationDriverOutputTests : IDisposable
             declarationOrigins: declarationOrigins);
 
         Assert.True(result.Succeeded, string.Join(Environment.NewLine, result.Diagnostics));
+        if(declarationOrigins is not null)
+        {
+            Assert.Equal(Path.Combine(bin, "App.dll"), result.PrimaryArtifactPath);
+            Assert.True(File.Exists(Path.Combine(bin, "App.runtimeconfig.json")));
+            using var library = new PEReader(File.OpenRead(result.PrimaryArtifactPath!));
+            Assert.True(library.PEHeaders.IsDll);
+            Assert.Equal(0, library.PEHeaders.CorHeader!.EntryPointTokenOrRelativeVirtualAddress);
+        }
+
         using var image = new PEReader(File.OpenRead(Path.Combine(bin, "App.Data.dll")));
         var reader = image.GetMetadataReader();
         return [.. reader.ExportedTypes.Select(handle => QualifiedName(reader, reader.GetExportedType(handle)))];

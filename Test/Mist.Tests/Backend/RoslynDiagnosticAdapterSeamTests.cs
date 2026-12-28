@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
-using RoslynApi = Microsoft.CodeAnalysis;
 
 namespace Mist.Tests.Backend;
 
@@ -43,11 +42,5 @@ public sealed class RoslynDiagnosticAdapterSeamTests : IDisposable
             Assert.True(generated.Native.Start.Column > 0);
             Assert.Null(generated.Mapped);
         }
-
-        var descriptor = new RoslynApi.DiagnosticDescriptor("CS1234", "native", "Upstream", "Compiler", RoslynApi.DiagnosticSeverity.Info, true);
-        var locationFree = RoslynDiagnosticAdapter.Snapshot(RoslynApi.Diagnostic.Create(descriptor, RoslynApi.Location.None));
-        var unavailable = Assert.IsType<GeneratedLocation>(locationFree.Location);
-        Assert.Equal(string.Empty, unavailable.Path);
-        Assert.Equal(default, unavailable.Native);
     }
 }

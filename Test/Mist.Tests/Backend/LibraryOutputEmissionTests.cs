@@ -136,28 +136,4 @@ public sealed class LibraryOutputEmissionTests : IDisposable
         Assert.True(result.Succeeded, Errors(result));
         Assert.Equal("false", ProjectFile(lib).Descendants("GenerateProgramFile").Single().Value);
     }
-
-    [Fact]
-    public void ALibraryWithTopLevelStatements_IsRefused()
-    {
-        var top = CreateProject(
-            "Top",
-            """
-            name = "Top"
-            output_type = "library"
-            entry_point = "top-level"
-            """,
-            """
-            using Standard;
-
-            namespace Top;
-
-            Console.WriteLine("top");
-            """);
-
-        var result = Compile(top, ProjectOutputType.Library, entryPoint: "top-level");
-
-        Assert.False(result.Succeeded);
-        Assert.Contains(result.Diagnostics, d => d.Number.Value == "MIST0116");
-    }
 }

@@ -12,6 +12,35 @@ namespace Mist.Tests.Semantics;
 public sealed class ConstraintKeywordValidationTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StampableIsRecordedAndConflictsWithClass(bool withClass)
+    {
+        var f = new BindingFragments();
+        var gate = HandBuiltModel.Class("Gate<>");
+        var parameter = new TypeParameter("T", 0, gate.Scope, gate);
+        gate.TypeParametersList.Add(parameter);
+        var clause = withClass ? Clause("T", 12, Keyword("class"), Keyword("stampable")) : Clause("T", 12, Keyword("stampable"));
+
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], gate.TypeParametersList, gate.Scope);
+
+        if(withClass)
+        {
+            var error = Assert.Single(f.Diagnostics.ToImmutableArray());
+            Assert.Equal("MIST0339", error.Number.Value);
+            Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+            Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, error.Location);
+            Assert.Contains("class", error.Message, StringComparison.Ordinal);
+            Assert.Contains("stampable", error.Message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(f.Diagnostics.Admitted);
+            Assert.Equal(TypeParameterConstraintKind.Stampable, Assert.Single(parameter.ConstraintsList).Kind);
+        }
+    }
+
+    [Theory]
     [InlineData("class", "struct")]
     [InlineData("struct", "class")]
     public void ClassWithStructIsRefusedOnceNamingClassThenStruct(string written, string then)

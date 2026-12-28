@@ -71,51 +71,6 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
     protected override string Preamble { get; } = "var shared = new Config();";
 
-    [Trait("Tier", "4")]
-    [Fact]
-    public void ANonOwnedSourceIsClonedIntoAnOwnedBinding()
-    {
-        _ = Assert.IsType<CloneExpression>(InitializerOf("owned Config c = shared;"));
-    }
-
-    [Trait("Tier", "4")]
-    [Fact]
-    public void APlainBindingIsNotCloned()
-    {
-        _ = Assert.IsType<LocalReferenceExpression>(InitializerOf("Config c = shared;"));
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("owned Config c = new Config();")]
-    [InlineData("owned Config c = shared.Clone();")]
-    [InlineData("Bare b = new Bare();\nowned Bare c = b.Clone();")]
-    [InlineData("owned Config c = Sink.Produce();")]
-    [InlineData("owned Config a = shared;\nowned Config c = a;")]
-    public void AnOwnedSourceIsNotClonedAgain(string statements)
-    {
-        var declaration = DeclarationIn(statements, extraTypes: "");
-
-        Assert.IsNotType<CloneExpression>(declaration.Initializer);
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("Sink.TakesOwned(shared);")]
-    [InlineData("var v = new Vault(shared);")]
-    public void AnOwnedParameterClonesItsArgument(string statement)
-    {
-        Assert.Contains(ArgumentsIn(statement), argument => argument is CloneExpression);
-    }
-
-    [Trait("Tier", "4")]
-    [Fact]
-    public void APlainParameterDoesNot()
-    {
-        Assert.DoesNotContain(
-            ArgumentsIn("Sink.TakesPlain(shared);"), argument => argument is CloneExpression);
-    }
-
     // Intrinsic immutable values are deliberately excluded from implicit cloning. samples/Ownership
     // exercises the Standard string clone contract; this class checks clone insertion for mutable types.
 
@@ -175,34 +130,5 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     private Expression? InitializerOf(string statements)
     {
         return DeclarationIn(statements, extraTypes: "").Initializer;
-    }
-
-    /// <summary>
-    /// The LAST statement's call. The preamble constructs the shared value, which is itself a call
-    /// with no arguments, so taking the first one finds that instead of the statement under test.
-    /// </summary>
-    private IReadOnlyList<Expression> ArgumentsIn(string statement)
-    {
-        var last = BodyIn(statement).Statements[^1];
-
-        var expression = last switch
-        {
-            ExpressionStatement e => e.Expression,
-            LocalDeclarationStatement { Initializer: { } initializer } => initializer,
-            _ => null,
-        };
-
-        switch(expression)
-        {
-            case InvocationExpression invocation:
-                return invocation.Arguments;
-
-            case NewExpression creation:
-                return creation.Arguments;
-
-            default:
-                Assert.Fail($"no call in the last statement of:\n{statement}");
-                return [];
-        }
     }
 }

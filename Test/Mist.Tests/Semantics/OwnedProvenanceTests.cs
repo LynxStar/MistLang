@@ -23,6 +23,69 @@ public sealed class OwnedProvenanceTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("shared", true)]
+    [InlineData("shared", false)]
+    [InlineData("new", true)]
+    [InlineData("Clone", true)]
+    [InlineData("Bare.Clone", true)]
+    [InlineData("Produce", true)]
+    [InlineData("local", true)]
+    public void OnlySharedValuesAreClonedIntoOwnedBindings(string origin, bool owned)
+    {
+        var type = Config(origin == "Bare.Clone");
+        var shared = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("shared", type));
+        Expression source = origin switch
+        {
+            "new" => new NewExpression(HandBuiltModel.Node(), type, [], null, [], []),
+            "Clone" or "Bare.Clone" => UsesFragments.Call(Assert.Single(type.MethodsList), shared),
+            "Produce" => UsesFragments.Call(new Method("Produce", type, [], DeclarationFragments.Public with { IsStatic = true, IsOwned = true })
+            {
+                DeclaringType = HandBuiltModel.Class("Sink"),
+            }, null),
+            "local" => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a", type) { Ownership = OwnershipKind.Owned }),
+            _ => shared,
+        };
+
+        var result = OwnedProvenance.At(NoClones, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, source);
+
+        if(owned && origin == "shared")
+        {
+            Assert.Same(source, Assert.IsType<CloneExpression>(result).Source);
+        }
+        else
+        {
+            Assert.Same(source, result);
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("TakesOwned", true)]
+    [InlineData("Vault", true)]
+    [InlineData("TakesPlain", false)]
+    public void OnlyOwnedParametersCloneSharedArguments(string name, bool owned)
+    {
+        var type = Config(false);
+        var shared = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("shared", type));
+        var parameter = new Parameter("c", type, new ParameterModifier(false, false, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted));
+        var target = name == "Vault"
+            ? new Constructor(name, HandBuiltModel.Class(name), [parameter], DeclarationFragments.Public)
+            : new Method(name, HandBuiltModel.Struct("Void"), [parameter], DeclarationFragments.Public with { IsStatic = true });
+
+        var argument = Assert.Single(OwnedProvenance.AtParameters(NoClones, [shared], target.ParametersList));
+
+        Assert.Same(shared, owned ? Assert.IsType<CloneExpression>(argument).Source : argument);
+    }
+
+    private static ClassType Config(bool bare)
+    {
+        var type = HandBuiltModel.Class(bare ? "Bare" : "Config");
+        type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = !bare }) { DeclaringType = type });
+        return type;
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("clone-through")]
     [InlineData("declared-owned")]
     public void AConversionThatHandsOverAnOwnedValue_IsNotClonedAgainAtAnOwnedDestination(string conversion)

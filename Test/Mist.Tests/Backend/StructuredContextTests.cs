@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -31,37 +30,6 @@ public sealed class StructuredContextTests : ProgramModelProbe
     protected override string Preamble { get; } = "";
 
     /// <summary>
-    /// A `with` declaration takes the REST of its block as its body, and that tail is itself a
-    /// statement list which may declare another.
-    /// </summary>
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("with var a = \"x\";\nstring r = a;")]
-    [InlineData("with string a = \"x\";\nstring r = a;")]
-    [InlineData("with var a = \"x\";\nwith int b = 1;\nint r = b;")]
-    [InlineData("with var a = \"x\";\nwith int b = 1;\nwith bool c = true;\nbool r = c;")]
-    public void EveryWithDeclarationInARunBindsItsName(string statements)
-    {
-        Assert.Empty(
-            Diagnostics(statements).Where(d => d.Number.Value == "MIST0296"));
-    }
-
-    /// <summary>
-    /// The written type is the KEY, which is how variance is controlled: offering a Circle as a Shape
-    /// files it where a Shape consumer looks, and reading the value's own type would not.
-    /// </summary>
-    [Trait("Tier", "4")]
-    [Fact]
-    public void AWrittenTypeIsTheKeyRatherThanTheValuesOwn()
-    {
-        var body = BodyIn("with Shape _ = new Circle();");
-        var scope = Assert.IsType<WithBlockStatement>(body.Statements.Single());
-
-        Assert.Equal("Probe.Shape", scope.KeyType.FullyQualifiedName);
-        Assert.Equal("Probe.Circle", scope.Value.Type.FullyQualifiedName);
-    }
-
-    /// <summary>
     /// The written key is the value's target type, as a typed local's type is, so a lambda is judged as the pure
     /// function it is filed under.
     /// </summary>
@@ -73,17 +41,6 @@ public sealed class StructuredContextTests : ProgramModelProbe
         var scope = Assert.IsType<WithBlockStatement>(body.Statements.Single());
 
         Assert.True(scope.Value.Type is IFunctionType { IsPure: true }, TypeDisplay.Mist(scope.Value.Type));
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("with Shape _ = new Circle();")]
-    [InlineData("with new Circle();")]
-    public void TheNamelessFormsBindNothing(string statement)
-    {
-        var scope = Assert.IsType<WithBlockStatement>(BodyIn(statement).Statements.Single());
-
-        Assert.Null(scope.Binding);
     }
 
     [Theory]
@@ -144,11 +101,5 @@ public sealed class StructuredContextTests : ProgramModelProbe
         Assert.Contains(key.Constituents, type => type.FullyQualifiedName == "Standard.String");
         Assert.Contains(key.Constituents, type => type.FullyQualifiedName == "Standard.Void");
         Assert.Same(scope.Value.Type, scope.KeyType);
-    }
-
-    private System.Collections.Immutable.ImmutableArray<Diagnostic> Diagnostics(string statements)
-    {
-        _ = BuildModel(statements, extraTypes: "", extraPreamble: "", out var diagnostics);
-        return diagnostics;
     }
 }

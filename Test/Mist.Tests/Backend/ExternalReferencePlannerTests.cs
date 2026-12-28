@@ -22,6 +22,21 @@ public sealed class ExternalReferencePlannerTests
     private readonly DiagnosticBag diagnostics = new();
 
     [Fact]
+    public void AConsumerOfTheRootFailsEvenWithoutComposedProjects()
+    {
+        var consumer = new ExternalAssembly("Consumer", "/repo/external/Consumer.dll", [], null, ReferenceKind.Assembly);
+        metadata.References[consumer.Path] = ["App"];
+
+        var plan = ExternalReferencePlanner.Plan("App", [], [consumer], [], [], metadata, diagnostics);
+
+        Assert.True(plan.Failed);
+        Assert.Empty(plan.Facades);
+        var error = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(DriverDiagnostics.ReferenceCycle.Number, error.Number);
+        Assert.Equal(consumer.Path, error.Location.Path);
+    }
+
+    [Fact]
     public void WithoutExternalAssembliesTheSuppliedPathsAreUnchanged()
     {
         var plan = Plan([PackageJson], externals: []);

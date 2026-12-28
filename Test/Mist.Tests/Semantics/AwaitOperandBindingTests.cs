@@ -198,6 +198,90 @@ public sealed class AwaitOperandBindingTests
         Assert.Equal("MIST0297", Assert.IsType<Diagnostic>(error.DeferredDiagnostic).Number.Value);
     }
 
+    [Theory]
+    [InlineData("sync")]
+    [InlineData("async")]
+    [InlineData("await")]
+    [InlineData("lift")]
+    [InlineData("suppress")]
+    public void CallContextDeterminesDropOrLift(string use)
+    {
+        var f = new BindingFragments();
+        var (task, drop) = TaskDefinition(f, "Standard", "Task<>");
+        f.Register(task);
+        var integer = f.Built.Type("Int32");
+        var pending = f.Built.Interner.GetOrCreateConstructedType(task, [integer]);
+        var helpers = HandBuiltModel.Class("Helpers");
+        var method = new Method(use == "lift" ? "ComputeSync" : "ComputeAsync", use == "lift" ? integer : pending, [],
+            DeclarationFragments.Public with { IsStatic = true, IsAsync = use != "lift" })
+        {
+            DeclaringType = helpers,
+            Scope = new MethodScope(helpers.Scope) { IsStatic = true },
+        };
+        helpers.MethodsList.Add(method);
+        f.Register(helpers);
+        f.Binding.IsAsyncContext = use == "async";
+        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
+        call.Name = BindingFragments.Token(method.Name);
+        var operand = BindingFragments.At<PostfixExpressionUnaryNode>();
+        operand.Primary = new PostfixNode { Target = BindingFragments.Identifier("Helpers"), Suffix = [call] };
+        UnaryNode syntax = use switch
+        {
+            "await" => new AwaitExpressionUnaryNode { Operand = operand },
+            "lift" or "suppress" => new AsyncExpressionUnaryNode { Operand = operand },
+            _ => operand,
+        };
+
+        var bound = ExpressionBinder.BindExpression(BindingFragments.Expression(syntax), f.Binding, f.Builder);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        if(use is "lift" or "suppress")
+        {
+            var functor = Assert.IsType<AsyncExpression>(bound);
+            Assert.Equal(use == "lift", functor.IsLift);
+            Assert.Same(pending, functor.Type);
+            bound = functor.Operand;
+        }
+        else if(use != "async")
+        {
+            var dropped = Assert.IsType<InvocationExpression>(bound);
+            Assert.Equal(use == "sync", dropped.IsImplicit);
+            Assert.Same(drop, dropped.Method);
+            Assert.Same(integer, dropped.Type);
+            bound = Assert.IsType<InvocationExpression>(TaskResult.Dropped(dropped));
+        }
+
+        var started = Assert.IsType<InvocationExpression>(bound);
+        Assert.Same(method, started.Method);
+        Assert.Same(method.ReturnType, started.Type);
+    }
+
+    [Theory]
+    [InlineData("Task<>", false)]
+    [InlineData("Task<>", true)]
+    [InlineData("ValueTask<>", false)]
+    public void AwaitAndWrittenDropUseTheTasksOwnMember(string family, bool written)
+    {
+        var f = new BindingFragments();
+        var (task, drop) = TaskDefinition(f, "Standard", family);
+        var integer = f.Built.Type("Int32");
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("t", f.Built.Interner.GetOrCreateConstructedType(task, [integer])));
+        f.Binding.IsAsyncContext = family == "ValueTask<>";
+        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
+        call.Name = BindingFragments.Token("Drop");
+
+        var bound = written ? f.Bind(BindingFragments.Identifier("t"), call) : Bind(f, Await("t"));
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        var invocation = Assert.IsType<InvocationExpression>(bound);
+        Assert.Same(drop, invocation.Method);
+        Assert.True(TaskResult.IsDrop(drop));
+        Assert.Same(task, drop.DeclaringType);
+        Assert.False(invocation.IsImplicit);
+        Assert.Same(integer, invocation.Type);
+        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(TaskResult.Dropped(invocation)).Local);
+    }
+
     private static (ClassType Definition, Method Drop) TaskDefinition(BindingFragments f, string namespaceName, string name)
     {
         var task = namespaceName == "Standard" ? f.Built.Type(name) : new ClassType(name, namespaceName, new Scope(null), null, null);

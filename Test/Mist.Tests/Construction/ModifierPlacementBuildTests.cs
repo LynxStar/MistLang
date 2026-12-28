@@ -27,6 +27,26 @@ public sealed class ModifierPlacementBuildTests
         Assert.Equal(31, diagnostic.Position().Start.Column);
     }
 
+    [Theory]
+    [InlineData("class")]
+    [InlineData("abstract")]
+    [InlineData("ref struct")]
+    [InlineData("alias")]
+    [InlineData("field")]
+    [InlineData("method")]
+    public void StampableRequiresANonRefStruct(string declaration)
+    {
+        var diagnostics = new DiagnosticBag();
+        var modifier = new StampableModifierModifierNode();
+        _ = declaration == "ref struct" ? Build("struct", diagnostics, modifier, new RefModifierModifierNode())
+            : Build(declaration, diagnostics, modifier);
+
+        var error = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Equal("MIST0317", error.Number.Value);
+        Assert.Equal(31, error.Position().Start.Column);
+    }
+
     [Fact]
     public void RefOnAnOperatorIsReportedOnceAtIt()
     {
@@ -160,6 +180,11 @@ public sealed class ModifierPlacementBuildTests
                 };
                 body.Modifiers = [.. modifiers];
                 return ModifierBuilder.Build(body, diagnostics, declaringType: null);
+
+            case "field":
+                var field = BindingFragments.At<FieldDeclarationNode>();
+                field.Modifiers = [.. modifiers];
+                return ModifierBuilder.ForMember(field, diagnostics, HandBuiltModel.Struct("Vec"));
 
             case "method":
                 var method = BindingFragments.At<MethodDeclarationNode>();

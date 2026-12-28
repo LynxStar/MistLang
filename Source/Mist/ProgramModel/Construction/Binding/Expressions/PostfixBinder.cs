@@ -277,7 +277,7 @@ internal static partial class PostfixBinder
         var inferredCaptures = slots.CapturesOf(selected);
         var defaultClosing = selected.DefaultClosing;
         selected = selected.DefaultDeclaration ?? selected.ConstraintDeclaration ?? selected;
-        bound = ArgumentBinder.Settle(bound, selected.ParametersList, choice.Substitution, ctx, context);
+        bound = ArgumentBinder.Settle(bound, choice.Form, choice.Substitution, ctx, context);
 
         var declaredReturn = ClrInboundLifting.Close(
             selected.Modifiers,
@@ -317,7 +317,7 @@ internal static partial class PostfixBinder
         parameterTypes = ClrInboundLifting.Parameters(
             selected.ParametersList, parameterTypes, bound, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
         var placed = OwnedProvenance.AtParameters(
-            context.ProgramModel.Clones, ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner, (ctx.Scope, context)), selected.ParametersList);
+            context.ProgramModel.Clones, ImplicitConversions.AtParameters(bound, choice.Form, interner, (ctx.Scope, context)), selected.ParametersList);
         (returnType, var lengths) = ReturnLengths.Close(returnType, placed, selected, arguments?.GetAllExpressions() ?? [], context);
 
         var callee = group.Receiver is null
@@ -329,7 +329,7 @@ internal static partial class PostfixBinder
 
         context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, selected);
 
-        var invocation = new InvocationExpression(node, callee, placed, returnType, selected, parameterTypes)
+        var invocation = new InvocationExpression(node, callee, placed, returnType, selected, parameterTypes, choice.Form)
         {
             ReceiverPath = receiverPath,
             CatchAdapter = catchAdapter,

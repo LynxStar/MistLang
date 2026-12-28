@@ -160,7 +160,8 @@ internal static partial class OverloadResolution
 
         if(closed.Count == 1 && !judgesLone)
         {
-            return Winner(closed[0]);
+            var lone = closed[0];
+            return Winner(lone with { Form = lone.Form.ForLoneCandidate(arguments, interner) });
         }
 
         var applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
@@ -466,7 +467,7 @@ internal static partial class OverloadResolution
     private static OverloadChoice<T> Winner<T>(Applicant<T> applicant)
         where T : class, IOverload
     {
-        return new OverloadChoice<T> { Selected = applicant.Method, Substitution = applicant.Substitution };
+        return new OverloadChoice<T>(applicant.Form) { Selected = applicant.Method, Substitution = applicant.Substitution };
     }
 
     private static List<T> Methods<T>(List<Applicant<T>> applicants)
@@ -589,8 +590,8 @@ internal static partial class OverloadResolution
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            var parameters = candidate.Method.ParametersList;
-            var declared = parameters[ValuePack.SlotOf(parameters, arguments.Count, i)];
+            var match = candidate.Form.Arguments[i];
+            var declared = match.Declared;
             if(argumentIsRef is not null
                 && i < argumentIsRef.Count
                 && argumentIsRef[i] != declared.Modifier.IsRef)
@@ -598,7 +599,7 @@ internal static partial class OverloadResolution
                 return false;
             }
 
-            var parameter = ParameterType(candidate, i, arguments, interner);
+            var parameter = match.Target;
 
             // A method group has no type to convert FROM, so applicability is the conversion itself.
             if(arguments[i] is MethodGroupExpression group)
@@ -689,8 +690,8 @@ internal static partial class OverloadResolution
 
         for(var i = 0; i < arguments.Count; i++)
         {
-            var leftParameter = ParameterType(left, i, arguments, interner);
-            var rightParameter = ParameterType(right, i, arguments, interner);
+            var leftParameter = left.Form.Arguments[i].Target;
+            var rightParameter = right.Form.Arguments[i].Target;
             var comparison = arguments[i] switch
             {
                 TupleLiteralExpression tuple => TupleLiteralConversion.Compare(tuple, leftParameter, rightParameter, interner, lambdas),
@@ -715,7 +716,7 @@ internal static partial class OverloadResolution
             }
         }
 
-        return strictlyBetterSomewhere || BeatsOnSignature(left, right, arguments, interner);
+        return strictlyBetterSomewhere || BeatsOnSignature(left, right, arguments);
     }
 
     /// <summary>
@@ -747,16 +748,5 @@ internal static partial class OverloadResolution
         var rightToLeft = ConversionRelation.IsNarrower(right, left);
 
         return leftToRight == rightToLeft ? 0 : leftToRight ? -1 : 1;
-    }
-
-    private static IMistType ParameterType<T>(Applicant<T> candidate, int index, IReadOnlyList<Expression>? arguments, TypeInterner interner)
-        where T : class, IOverload
-    {
-        var parameters = ValuePack.Expand(candidate.Method.ParametersList, candidate.Substitution, interner);
-        var count = arguments?.Count ?? parameters.Count;
-        var parameter = parameters[ValuePack.SlotOf(parameters, count, index)];
-        var target = ValuePack.ElementOf(parameter) is { } element && candidate.Form.Expanded ? element : parameter.Type;
-
-        return ClrInboundLifting.Parameter(parameter, target, arguments is null || index >= arguments.Count ? null : arguments[index].Type, interner);
     }
 }

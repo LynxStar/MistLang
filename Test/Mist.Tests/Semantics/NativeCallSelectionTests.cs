@@ -127,6 +127,68 @@ public sealed class NativeCallSelectionTests
         Assert.Equal(expected, Assert.IsType<Method>(Select(candidates, argument).Selected).Name);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void TheWinnerMapsAnExpandedMiddlePackBackToItsDeclaredSlot(int width)
+    {
+        var method = VariadicMethodGroupClosingTests.Describe(built);
+        var tail = new Parameter("tail", built.Type("String"));
+        method.ParametersList.Add(tail);
+        var inputs = new IMistType[] { built.Type("Int32"), built.Type("Boolean") }.Take(width).ToArray();
+        var pack = built.Interner.LiftPack(method.TypeParametersList[0], new TypePackValue(inputs));
+        var arguments = inputs.Append(tail.Type).Select(type => (Expression)HandBuiltModel.Literal(type)).ToArray();
+
+        var choice = OverloadResolution.Select([method], arguments, null, [pack], built.Interner);
+
+        Assert.Same(method, choice.Selected);
+        Assert.Equal(Enumerable.Repeat(0, width).Append(1), choice.Form.Arguments.Select(match => match.OriginalSlot));
+        Assert.Equal(inputs.Append(tail.Type), choice.Form.Arguments.Select(match => match.Parameter.Type));
+        Assert.Same(tail, choice.Form.Arguments[^1].Declared);
+    }
+
+    [Fact]
+    public void OptionalOutputKeepsItsStorageAndOmittedDefaultsHaveNoArgument()
+    {
+        var value = HandBuiltModel.Class("Value");
+        var optional = built.Interner.GetOrCreateUnionType([value, built.Type("Void")]);
+        var output = new Parameter("output", value, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Out))
+        {
+            IsClrProjected = true,
+            ClrLeavesNull = true,
+        };
+        var method = Method("Read", [output, Default("label", "String")]);
+
+        var choice = OverloadResolution.Select([method], [HandBuiltModel.Literal(optional)], null, null, built.Interner, argumentIsRef: [true]);
+
+        Assert.Equal(1, choice.Form.Omitted);
+        var match = Assert.Single(choice.Form.Arguments);
+        Assert.True(match.RequiresStorageIdentity);
+        Assert.Same(optional, match.Target);
+        Assert.Same(value, match.Parameter.Type);
+    }
+
+    [Fact]
+    public void AConversionFromAnArrayToOneElementIsNotInsertedForAnEnumerableArgument()
+    {
+        var element = HandBuiltModel.Class("Box");
+        var input = Array(built.Type("Int32"));
+        var collection = Array(element);
+        element.CastOperatorsList.Add(new CastOperator(element, new Parameter("value", input), true, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = element,
+        });
+        var method = Method("Show", [new Parameter("items", collection) { IsFlattened = true }]);
+        var value = HandBuiltModel.Literal(input);
+
+        var choice = OverloadResolution.Select([method], [value], null, null, built.Interner);
+
+        var match = Assert.Single(choice.Form.Arguments);
+        Assert.Same(element, match.Target);
+        Assert.Same(collection, match.ConversionTarget);
+        Assert.Same(value, Assert.Single(ImplicitConversions.AtParameters([value], choice.Form, built.Interner)));
+    }
+
     private OverloadChoice<Method> Select(List<Method> candidates, string arguments)
     {
         return OverloadResolution.Select(candidates, Arguments(arguments), null, null, built.Interner);

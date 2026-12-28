@@ -76,7 +76,7 @@ internal static class TypeParameterConstruction
             choice = selection.Selected is null ? choice : selection;
         }
 
-        return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context) }, choice);
+        return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context) }, choice);
     }
 
     private static OverloadChoice<Constructor>? Selection(

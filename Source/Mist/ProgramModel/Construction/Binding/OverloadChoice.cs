@@ -8,10 +8,12 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// A null <see cref="Selected"/> from <see cref="OverloadResolution.Select"/> leaves exactly one of the
 /// five failure members set, since each carries a different diagnostic.
 /// </summary>
-internal sealed class OverloadChoice<T>
+internal sealed class OverloadChoice<T>(CallForm? form = null)
     where T : class, IOverload
 {
     public required T? Selected { get; init; }
+
+    public CallForm Form { get; } = form ?? CallForm.Empty;
 
     public ErrorExpression? FailureExpression { get; internal set; }
 

@@ -13,8 +13,11 @@ internal sealed class InvocationExpression(
     IReadOnlyList<Expression> arguments,
     IMistType type,
     Method? method,
-    IReadOnlyList<IMistType>? parameterTypes) : Expression(node)
+    IReadOnlyList<IMistType>? parameterTypes,
+    CallForm? form = null) : Expression(node)
 {
+    public CallForm? Form { get; } = form;
+
     /// <summary>
     /// The expression being invoked (a method reference, member access, or delegate value).
     /// </summary>

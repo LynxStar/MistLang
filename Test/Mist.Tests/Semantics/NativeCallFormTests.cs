@@ -72,6 +72,20 @@ public sealed class NativeCallFormTests
     }
 
     [Theory]
+    [InlineData("Int32[]", true)]
+    [InlineData("Int32[][]", false)]
+    public void ACollectableArrayCanBeOneElementOrTheWholeArgument(string supplied, bool expanded)
+    {
+        var signature = Signature("params Int32[][]");
+        var form = CallForm.Of(signature, Arguments(supplied));
+        var match = Assert.Single(form.Arguments);
+
+        Assert.Equal(expanded, form.Expanded);
+        Assert.Same(Type(supplied), match.Target);
+        Assert.Same(Type(expanded ? "Int32[][]" : "Int32[]"), match.Alternative);
+    }
+
+    [Theory]
     [InlineData("Int32, Int32", "params Int32[]", "Int32, Int32", -1)]
     [InlineData("params Int32[]", "Int32", "Int32", 1)]
     [InlineData("Int32, params Int32[]", "params Int32[]", "Int32, Int32, Int32", -1)]

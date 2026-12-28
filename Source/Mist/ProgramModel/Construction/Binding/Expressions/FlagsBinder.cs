@@ -276,7 +276,7 @@ internal static class FlagsBinder
 
         var open = new UnboundContextualExpression(written);
 
-        return select(open) is { Selected: { } } second && Slot(second, 0, 1, context) is var slot && Target(slot, context) is not null
+        return select(open) is { Selected: { } } second && second.Form.Arguments[0].Target is var slot && Target(slot, context) is not null
             ? ContextualExpressionTrials.BindAgainst(open, slot, ctx, context)
             : null;
     }
@@ -303,7 +303,7 @@ internal static class FlagsBinder
     {
         return choice.Selected is not null && ctx.Flags.Withhold(() => arguments.Where((argument, i) => argument is UnboundLambdaExpression lambda
             && HoldsForeignElement(
-                LambdaTrials.TryAgainst(lambda, Slot(choice, i, arguments.Count, context), ctx, context).Bound,
+                LambdaTrials.TryAgainst(lambda, choice.Form.Arguments[i].Target, ctx, context).Bound,
                 inSecondChoice: true, context.ProgramModel.TypeInterner)).Any()).Result;
     }
 
@@ -313,7 +313,7 @@ internal static class FlagsBinder
         return MisfitsLambda(choice, arguments, ctx, context) || (choice.Selected is not null && arguments.Where((argument, i) =>
             argument is UnboundContextualExpression { Syntax: var written }
             && ArgumentBinder.TargetTypedArguments(written) is { } given
-            && EmittedType.IsPrimitive(Slot(choice, i, arguments.Count, context))
+            && EmittedType.IsPrimitive(choice.Form.Arguments[i].Target)
             && given.GetAllExpressions().Any(expression => IsLiteral(expression)
                 && MayCombine(Trial(() => ContextualExpressionTrials.BindAgainst(new(expression), null, ctx, context), ctx, context).Bound, context))).Any());
     }
@@ -323,18 +323,7 @@ internal static class FlagsBinder
     {
         return choice.Ambiguous.Count > 0
             || (choice.Selected is not null && !arguments.Where((argument, i) =>
-                MayCombine(argument, context) && Target(Slot(choice, i, arguments.Count, context), context) is not null).Any());
-    }
-
-    private static IMistType Slot<T>(OverloadChoice<T> choice, int index, int count, BuilderContext context)
-        where T : class, IOverload
-    {
-        var interner = context.ProgramModel.TypeInterner;
-        var parameters = ValuePack.Expand(choice.Selected!.ParametersList, choice.Substitution, interner);
-        var parameter = parameters[ValuePack.SlotOf(parameters, count, index)];
-
-        return choice.Substitution.Apply(
-            count != parameters.Count && ValuePack.ElementOf(parameter) is { } element ? element : parameter.Type, interner);
+                MayCombine(argument, context) && Target(choice.Form.Arguments[i].Target, context) is not null).Any());
     }
 
     private static bool MayCombine(Expression value, BuilderContext context)

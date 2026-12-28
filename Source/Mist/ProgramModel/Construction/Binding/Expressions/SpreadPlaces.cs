@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -13,13 +12,13 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// </summary>
 internal static class SpreadPlaces
 {
-    public static IReadOnlyList<Expression> Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
+    public static IReadOnlyList<Expression> Lent(IReadOnlyList<Expression> arguments, CallForm form)
     {
         var places = new Dictionary<SpreadSourceExpression, (Expression First, Expression Later)>(ReferenceEqualityComparer.Instance);
         for(var i = 0; i < arguments.Count; i++)
         {
             if(SourceOf(arguments[i]) is { } source && !places.ContainsKey(source)
-                && LendingConvention.LendsStorage(parameters[ValuePack.SlotOf(parameters, arguments.Count, i)], arguments[i].Type)
+                && i < form.Arguments.Count && LendingConvention.LendsStorage(form.Arguments[i].Parameter, arguments[i].Type)
                 && PlacesOf(source) is { } found)
             {
                 places.Add(source, found);
@@ -60,7 +59,7 @@ internal static class SpreadPlaces
         {
             case IndexExpression { Indexer: null, FromEnd: null, Slice: null, Captures.Count: 0 } element
                 when Indexability.ArrayElement(element.Receiver.Type) is not null && !Indexability.IsRange(element.Index.Type):
-                return new IndexExpression(element.Node, Once(element.Receiver, keep), Once(element.Index, keep), element.Type)
+                return new IndexExpression(element.Node, Once(element.Receiver, keep), Once(element.Index, keep), element.Type, element.Form)
                 {
                     ParameterType = element.ParameterType,
                     ReceiverPath = element.ReceiverPath,

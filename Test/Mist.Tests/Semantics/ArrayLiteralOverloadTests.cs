@@ -63,6 +63,23 @@ public sealed class ArrayLiteralOverloadTests
     }
 
     [Fact]
+    public void AParamsCandidateLeftAloneAfterInferenceCanRetypeTheWholeLiteral()
+    {
+        var collection = f.Array(Wide);
+        var chosen = Declare(collection);
+        chosen.ParametersList[0].IsFlattened = true;
+        _ = BindingFragments.Parameter(Declare(f.Text), "T");
+
+        var call = Pick(Literal(Local("number")));
+
+        Assert.Same(chosen, call.Method);
+        Assert.False(call.Form!.Value.Expanded);
+        Assert.Same(collection, Assert.Single(call.Form.Value.Arguments).Target);
+        Assert.Same(Wide, Assert.IsType<ArrayLiteralExpression>(Assert.Single(call.Arguments)).ElementType);
+        Assert.Empty(f.Errors);
+    }
+
+    [Fact]
     public void AnIndexerTakesALiteralAsAMethodDoes()
     {
         api.IndexersList.Add(new Indexer(f.Text, [new Parameter("one", f.Text)], DeclarationFragments.Public) { DeclaringType = api });

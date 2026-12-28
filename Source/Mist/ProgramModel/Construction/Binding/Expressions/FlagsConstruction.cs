@@ -82,7 +82,7 @@ internal static class FlagsConstruction
             return (bound with { Arguments = arguments }, choice);
         }
 
-        return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Selected.ParametersList, choice.Substitution, ctx, context) }, choice);
+        return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context) }, choice);
     }
 
     private static bool CouldCombine(IReadOnlyList<Expression> arguments, List<Constructor> overloads, BuilderContext context)

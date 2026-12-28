@@ -104,9 +104,9 @@ public sealed class LambdaResultAndPromiseBindingTests
         syntax.Body = new BlockNode { Statements = [returned("number"), returned("text")] };
         var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", ErrorType.Instance) { TypeIsFailed = otherFailed });
 
-        _ = ArgumentBinder.Settle([other, new UnboundLambdaExpression(syntax)],
-            [new Parameter("value", ErrorType.Instance), new Parameter("callback", new FunctionType([], ErrorType.Instance))],
-            TypeSubstitution.Empty, f.Binding, f.Builder);
+        Expression[] arguments = [other, new UnboundLambdaExpression(syntax)];
+        var form = CallForm.Of([new Parameter("value", ErrorType.Instance), new Parameter("callback", new FunctionType([], ErrorType.Instance))], arguments);
+        _ = ArgumentBinder.Settle(arguments, form, TypeSubstitution.Empty, f.Binding, f.Builder);
 
         Assert.Equal(otherFailed ? [] : [ProgramModelDiagnostics.LambdaReturnsNoCommonType], f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Descriptor));
 

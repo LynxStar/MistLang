@@ -88,6 +88,9 @@ public sealed class SpreadEvaluationBindingTests
         var call = Bind("one", [.. written]);
 
         _ = Assert.IsType<LocalReferenceExpression>(Assert.Single(call.Arguments));
+        var match = Assert.Single(call.Form!.Value.Arguments);
+        Assert.Equal(0, match.OriginalSlot);
+        Assert.Same(f.Built.Type("Int32"), match.Target);
         var empty = Assert.Single(call.EmptySpreads);
         Assert.Equal(position, empty.Before);
         Assert.Equal("none", Assert.IsType<InvocationExpression>(empty.Spread.Operand).Method?.Name);
@@ -113,6 +116,7 @@ public sealed class SpreadEvaluationBindingTests
 
         var made = Assert.IsType<NewExpression>(bound);
         Assert.Empty(made.Arguments);
+        Assert.Empty(made.Form!.Value.Arguments);
         Assert.Contains(Assert.Single(made.EmptySpreads).Spread, BodyWalker.ChildrenOf(made));
     }
 

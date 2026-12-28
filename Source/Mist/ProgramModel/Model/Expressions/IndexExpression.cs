@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -10,8 +11,11 @@ internal sealed class IndexExpression(
     SyntaxNode node,
     Expression receiver,
     Expression index,
-    IMistType type) : Expression(node)
+    IMistType type,
+    CallForm? form = null) : Expression(node)
 {
+    public CallForm? Form { get; } = form;
+
     public Expression Receiver { get; } = receiver;
 
     public Expression Index { get; } = index;

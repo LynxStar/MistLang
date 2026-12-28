@@ -152,9 +152,9 @@ public sealed class ProjectedWithholdingBindingTests
             "Hidden", owner.MethodsList, null);
         var target = new FunctionType([f.Built.Type("String")], f.Built.Type("Void"));
 
+        var form = CallForm.Of([new Parameter("callback", target)], [group]);
         var finding = AssertOwnedFailure(
-            () => Assert.Single(ArgumentBinder.Settle([group], [new Parameter("callback", target)],
-                TypeSubstitution.Empty, f.Binding, f.Builder)), f.Diagnostics, deferred: false);
+            () => Assert.Single(ArgumentBinder.Settle([group], form, TypeSubstitution.Empty, f.Binding, f.Builder)), f.Diagnostics, deferred: false);
 
         Assert.Same(ProgramModelDiagnostics.MethodGroupNotConverted, finding.Descriptor);
         Assert.Same(frame, Assert.Single(finding.Frames));

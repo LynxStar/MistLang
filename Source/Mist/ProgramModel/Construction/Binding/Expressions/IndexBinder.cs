@@ -163,7 +163,7 @@ internal static class IndexBinder
         if(slice is { Method: { } method })
         {
             context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, method);
-            return new IndexExpression(node, receiver, index, type) { Slice = slice };
+            return new IndexExpression(node, receiver, index, type, choice.Form) { Slice = slice };
         }
 
         var parameterTypes = selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
@@ -198,11 +198,11 @@ internal static class IndexBinder
         }
 
         var settled = index is TupleLiteralExpression or ArrayLiteralExpression
-            ? ArgumentBinder.Settle([index], selected.ParametersList, choice.Substitution, ctx, context)[0]
+            ? ArgumentBinder.Settle([index], choice.Form, choice.Substitution, ctx, context)[0]
             : index;
         var converted = ImplicitConversions.At(settled, parameterTypes.FirstOrDefault(), interner, (ctx.Scope, context));
 
-        return new IndexExpression(node, receiver, converted, type)
+        return new IndexExpression(node, receiver, converted, type, choice.Form)
         {
             Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
             ReceiverPath = path,

@@ -114,37 +114,30 @@ internal static class ImplicitConversions
             return arguments;
         }
 
-        if(method is null || ValuePack.FlattenedSlot(method.ParametersList) is not { } flattened)
+        if(method is not null && ValuePack.FlattenedSlot(method.ParametersList) is not null)
         {
-            return [.. arguments.Select((argument, i) =>
-                i < parameterTypes.Count
-                    ? AtParameter(argument, method?.ParametersList.ElementAtOrDefault(i), parameterTypes[i], interner, site)
-                    : argument)];
+            var parameters = method.ParametersList.Select((parameter, i) =>
+                new Parameter(parameter.Name, parameterTypes[i], parameter.Modifier) { IsFlattened = parameter.IsFlattened }).ToList();
+            return AtParameters(arguments, CallForm.Of(parameters, arguments), interner, site);
         }
 
-        if(flattened >= parameterTypes.Count || ParamsCollection.ElementOf(parameterTypes[flattened]) is not { } element)
+        return [.. arguments.Select((argument, i) =>
+            i < parameterTypes.Count && method?.ParametersList.ElementAtOrDefault(i)?.Modifier.RequiresStorageIdentity != true
+                ? At(argument, parameterTypes[i], interner, site)
+                : argument)];
+    }
+
+    public static IReadOnlyList<Expression> AtParameters(
+        IReadOnlyList<Expression> arguments, CallForm form, TypeInterner interner, (Scope Scope, BuilderContext Context)? site = null)
+    {
+        if(form.Arguments.Count == 0 || form.HasValuePack)
         {
             return arguments;
         }
 
-        var parameters = method.ParametersList;
-        var expanded = arguments.Count != parameters.Count || !ParamsCollection.IsHandedWhole(arguments[flattened].Type);
-
         return [.. arguments.Select((argument, i) =>
-        {
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-
-            return slot >= parameterTypes.Count ? argument
-                : AtParameter(argument, parameters[slot], slot == flattened && expanded ? element : parameterTypes[slot],
-                    interner, site);
-        })];
-    }
-
-    private static Expression AtParameter(
-        Expression argument, Parameter? parameter, IMistType target, TypeInterner interner,
-        (Scope Scope, BuilderContext Context)? site)
-    {
-        return parameter?.Modifier.RequiresStorageIdentity == true
-            ? argument : At(argument, target, interner, site);
+            i < form.Arguments.Count && !form.Arguments[i].RequiresStorageIdentity
+                ? At(argument, form.Arguments[i].ConversionTarget, interner, site)
+                : argument)];
     }
 }

@@ -124,7 +124,7 @@ internal static class ObjectInitializerBinder
         var parameterTypes = choice.Selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
 
         bound.Add(new ObjectInitializerAssignment(
-            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Selected, parameterTypes, interner, (ctx.Scope, context))[0], targetType: null, choice.Selected)
+            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Form, interner, (ctx.Scope, context))[0], targetType: null, choice.Selected, form: choice.Form)
         {
             AddParameterTypes = parameterTypes,
         });

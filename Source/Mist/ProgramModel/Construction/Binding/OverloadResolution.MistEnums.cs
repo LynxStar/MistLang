@@ -21,7 +21,7 @@ internal static partial class OverloadResolution
 
         bool takes(Applicant<T> lone)
         {
-            return arguments.Index().All(argument => Assignability.Judge(argument.Item, ParameterType(lone, argument.Index, arguments, interner), interner) is null);
+            return arguments.Index().All(argument => Assignability.Judge(argument.Item, lone.Form.Arguments[argument.Index].Target, interner) is null);
         }
     }
 

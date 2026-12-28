@@ -49,11 +49,11 @@ internal static class ArrayArguments
     }
 
     internal static Expression Settle(
-        ArrayLiteralExpression literal, IReadOnlyList<IMistType> targets, BindingContext ctx, BuilderContext context)
+        ArrayLiteralExpression literal, IMistType? target, BindingContext ctx, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
 
-        foreach(var target in targets)
+        if(target is not null)
         {
             if(!ArrayLiteralConversion.IsNeeded(literal, target, interner))
             {

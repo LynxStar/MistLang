@@ -133,8 +133,8 @@ public sealed class ContextualFunctionFailureBindingTests
         var tuple = new TupleLiteralExpression(BindingFragments.At<TupleLiteralExpressionPrimaryNode>(), [first, second], [null, null],
             interner.GetOrCreateTupleType([first.Type, second.Type]));
 
-        var settled = ArgumentBinder.Settle([tuple], [new Parameter("pair", target) { IsFailed = reported }], TypeSubstitution.Empty,
-            fragments.Binding, fragments.Builder);
+        var form = CallForm.Of([new Parameter("pair", target) { IsFailed = reported }], [tuple]);
+        var settled = ArgumentBinder.Settle([tuple], form, TypeSubstitution.Empty, fragments.Binding, fragments.Builder);
 
         Assert.All(Assert.IsType<TupleLiteralExpression>(Assert.Single(settled)).Elements, element => Assert.IsType<ErrorExpression>(element));
         NameValue[] expected = reported ? [new("independent")] : [new("x"), new("independent")];

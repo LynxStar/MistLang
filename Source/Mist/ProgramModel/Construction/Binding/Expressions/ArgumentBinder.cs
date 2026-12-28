@@ -510,9 +510,9 @@ internal static class ArgumentBinder
         IMistType? sourceReceiver = null)
         where T : Method
     {
-        var count = argumentList?.GetAllExpressions().Length ?? 0;
+        var written = argumentList?.GetAllExpressions() ?? [];
         var interner = context.ProgramModel.TypeInterner;
-        var sole = SoleByArity(candidates, count, typeArguments, statedFor);
+        var sole = SoleByArity(candidates, written.Length, typeArguments, statedFor);
         var substitution = TypeSubstitution.ForPath(
             receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner);
         substitution = sole is null
@@ -524,10 +524,9 @@ internal static class ArgumentBinder
             substitution = substitution.Extend(TypeSubstitution.ForMethod(sole, stated));
         }
 
-        var targets = sole is null ? null : Targets(sole.ParametersList, argumentList, substitution, interner);
-        var targetFailures = sole is null
-            ? null
-            : Enumerable.Range(0, count).Select(index => sole.ParametersList[ValuePack.SlotOf(sole.ParametersList, count, index)].IsFailed).ToArray();
+        var form = sole is null ? CallForm.Empty : CallForm.ForBinding(sole.ParametersList, substitution, written, interner);
+        var targets = form.Arguments.Select(match => match.Target).ToArray();
+        var targetFailures = form.Arguments.Select(match => match.Declared.IsFailed).ToArray();
 
         var settled = sole is null
             || (typeArguments is null && sole.TypeParametersList.Count > 0);
@@ -558,18 +557,18 @@ internal static class ArgumentBinder
     /// </summary>
     internal static IReadOnlyList<Expression> Settle(
         IReadOnlyList<Expression> arguments,
-        IReadOnlyList<Parameter>? parameters,
+        CallForm form,
         TypeSubstitution substitution,
         BindingContext ctx,
         BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
-        var effective = parameters is null ? null : ValuePack.Expand(parameters, substitution, interner);
         var contextuallyBound = arguments.Select((argument, i) =>
         {
             if(argument is ArrayLiteralExpression literal)
             {
-                return ArrayArguments.Settle(literal, ArrayTargets(effective, arguments.Count, i), ctx, context);
+                var arrayTarget = i < form.Arguments.Count && !form.Arguments[i].Parameter.Modifier.IsRef ? form.Arguments[i].Target : null;
+                return ArrayArguments.Settle(literal, arrayTarget, ctx, context);
             }
 
             if(argument is MethodGroupExpression || (argument is not (TupleLiteralExpression or SwitchExpression) && !TupleArgumentConversion.IsDeferred(argument)))
@@ -577,17 +576,14 @@ internal static class ArgumentBinder
                 return argument;
             }
 
-            if(effective is null || effective.Count == 0)
+            if(i >= form.Arguments.Count)
             {
                 return argument is UnboundLambdaExpression or UnboundContextualExpression ? new ErrorExpression(argument.Node) : argument;
             }
 
-            var slot = ValuePack.SlotOf(effective, arguments.Count, i);
-            var parameter = effective[slot];
-            var target = ValuePack.ElementOf(parameter) is { } element
-                && (arguments.Count != effective.Count || argument is UnboundLambdaExpression or TupleLiteralExpression)
-                    ? element
-                    : parameter.Type;
+            var match = form.Arguments[i];
+            var parameter = match.Parameter;
+            var target = match.Target;
 
             if(argument is TupleLiteralExpression tuple)
             {
@@ -610,8 +606,8 @@ internal static class ArgumentBinder
                 ? LambdaBinder.BindWithParameters(lambda.Lambda, shape.ParameterTypes, ctx, context)
                 : LambdaTrials.BindAgainst(lambda, target, ctx, context, parameter.IsFailed);
 
-            if(bound is LambdaExpression { IsAsync: true } built && parameters!.Count == effective.Count
-                && ContextualLambdaTarget.Of(parameters[slot].Type, interner)?.ReturnType is TypeParameter)
+            if(bound is LambdaExpression { IsAsync: true } built
+                && ContextualLambdaTarget.Of(match.Declared.Type, interner)?.ReturnType is TypeParameter)
             {
                 built.ResultInferred = true;
             }
@@ -619,20 +615,8 @@ internal static class ArgumentBinder
             return bound;
         }).ToList();
 
-        var placed = effective is { Count: > 0 } ? SpreadPlaces.Lent(contextuallyBound, effective) : contextuallyBound;
-        return MethodGroupConversion.Settle(placed, effective, TypeSubstitution.Empty, context, ctx.Scope);
-    }
-
-    private static List<IMistType> ArrayTargets(
-        IReadOnlyList<Parameter>? parameters, int count, int index)
-    {
-        if(parameters is not { Count: > 0 } || parameters[ValuePack.SlotOf(parameters, count, index)] is not { Modifier.IsRef: false } parameter)
-        {
-            return [];
-        }
-
-        var element = ValuePack.ElementOf(parameter);
-        return element is null ? [parameter.Type] : count == parameters.Count ? [parameter.Type, element] : [element];
+        var placed = SpreadPlaces.Lent(contextuallyBound, form);
+        return MethodGroupConversion.Settle(placed, form.Parameters, TypeSubstitution.Empty, context, ctx.Scope);
     }
 
     /// <summary>
@@ -675,36 +659,5 @@ internal static class ArgumentBinder
         return parameters.Count == argumentCount
             || ((ValuePack.FlattenedSlot(parameters) is not { } flattened || ValuePack.ElementOf(parameters[flattened]) is not null)
                 && ValuePack.AcceptsCount(parameters, argumentCount));
-    }
-
-    private static List<IMistType> Targets(
-        IReadOnlyList<Parameter> parameters, ArgumentListNode? argumentList, TypeSubstitution substitution, TypeInterner interner)
-    {
-        if(argumentList is null)
-        {
-            return [];
-        }
-
-        var expressions = argumentList.GetAllExpressions();
-        var targets = new List<IMistType>(expressions.Length);
-        var effective = ValuePack.Expand(parameters, substitution, interner);
-        if(!ValuePack.AcceptsCount(effective, expressions.Length))
-        {
-            return [];
-        }
-
-        for(var i = 0; i < expressions.Length; i++)
-        {
-            var parameter = effective[ValuePack.SlotOf(effective, expressions.Length, i)];
-            var target = ValuePack.ElementOf(parameter) is { } element
-                && (expressions.Length != effective.Count || expressions[i] is LambdaFormExpressionNode
-                    || PrimaryOf(Unparenthesized(expressions[i])) is TupleLiteralExpressionPrimaryNode)
-                    ? element
-                    : parameter.Type;
-
-            targets.Add(target);
-        }
-
-        return targets;
     }
 }

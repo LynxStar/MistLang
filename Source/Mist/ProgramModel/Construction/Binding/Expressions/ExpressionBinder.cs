@@ -432,10 +432,10 @@ internal static class ExpressionBinder
             type,
             OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), constructor?.ParametersList),
+                ImplicitConversions.AtParameters(settled, choice.Form, interner, (ctx.Scope, context)), constructor?.ParametersList),
             constructor,
             ObjectInitializerBinder.Bind(initializer, type, ctx, context),
-            parameterTypes)
+            parameterTypes, choice.Form)
         {
             ContextTypes = ContextBinding.TypesOf(constructor, contextType => choice.Substitution.Apply(contextType, interner)),
             Captures = captures ?? [],
@@ -493,7 +493,7 @@ internal static class ExpressionBinder
 
         var settled = choice.FailureExpression is not null
             ? arguments
-            : ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
+            : ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context);
 
         return (bound with { Arguments = settled }, choice);
     }

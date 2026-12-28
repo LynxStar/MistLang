@@ -297,7 +297,7 @@ internal static class Indexability
 
         var single = indexers.Where(indexer => !closings.Exists(each => ReferenceEquals(each.Declared, indexer)));
         var choice = SelectAmong([.. single, .. closings.Select(each => each.Closed)], receiverType, index, context, binding, reached, retypesArrays, readsEnums);
-        return choice.Selected is not { } selected ? choice : new OverloadChoice<Indexer>
+        return choice.Selected is not { } selected ? choice : new OverloadChoice<Indexer>(choice.Form)
         {
             Selected = closings.Find(each => ReferenceEquals(each.Closed, selected)).Declared ?? selected,
             Substitution = choice.Substitution,

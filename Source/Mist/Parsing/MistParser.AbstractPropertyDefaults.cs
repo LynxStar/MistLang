@@ -81,17 +81,26 @@ public sealed partial class MistParser
                 member = Grammar.ReadAt(stream, start, Generated.MistParser.ParseMemberDeclaration).Root;
             }
 
-            switch(member?.Children().FirstOrDefault())
+            var declaration = member?.Children().FirstOrDefault();
+            var (accessors, open, close) = declaration switch
             {
-                case BlockPropertyPropertyDeclarationNode property:
-                    if(property.Accessors.Any(HasBody))
-                    {
-                        yield return property.LEFT_BRACE;
-                    }
+                BlockPropertyPropertyDeclarationNode property => (property.Accessors, property.LEFT_BRACE, property.RIGHT_BRACE),
+                IndexerDeclarationNode { Body: BlockIndexerBodyIndexerBodyNode body } => (body.Accessors, body.LEFT_BRACE, body.RIGHT_BRACE),
+                _ => default,
+            };
+            if(!accessors.IsDefault)
+            {
+                if(accessors.Any(HasBody))
+                {
+                    yield return open;
+                }
 
-                    start = tokens.IndexOf(property.RIGHT_BRACE, start) + 1;
-                    continue;
+                start = tokens.IndexOf(close, start) + 1;
+                continue;
+            }
 
+            switch(declaration)
+            {
                 case ExpressionBodiedPropertyPropertyDeclarationNode property:
                     yield return property.SUCH_THAT;
                     start = tokens.IndexOf(property.SUCH_THAT, start) + 1;
@@ -127,7 +136,6 @@ public sealed partial class MistParser
     {
         var tokens = stream.DefaultChannelTokens;
         var markers = new List<Token>();
-        var hasAttributeArguments = false;
         var skipBody = false;
         var bodyOpen = start;
         var depth = 0;
@@ -180,12 +188,7 @@ public sealed partial class MistParser
                 var attribute = Grammar.ReadAt(stream, i, Generated.MistParser.ParseAttributeList);
                 if(attribute.Root is not null)
                 {
-                    for(; i < attribute.End; i++)
-                    {
-                        hasAttributeArguments |= tokens[i].Kind == (int)TokenKind.LEFT_PARENTHESIS;
-                    }
-
-                    i--;
+                    i = attribute.End - 1;
                     continue;
                 }
             }
@@ -201,7 +204,6 @@ public sealed partial class MistParser
             }
 
             if(kind is TokenKind.LEFT_PARENTHESIS or TokenKind.OPERATOR or TokenKind.ENUM
-                || (kind == TokenKind.THIS && hasAttributeArguments)
                 || Grammar.ReadAt(stream, i, Generated.MistParser.ParseTypeKeyword, i + 1).Root is not null)
             {
                 skipBody = true;

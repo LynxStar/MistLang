@@ -1,0 +1,6 @@
+abstract A {
+    int this[int i] { get => 1; }
+    [Foo(1)] int this[string i] { get => 1; }
+    int P => 1;
+    [Foo(1)] int Q => 1;
+}

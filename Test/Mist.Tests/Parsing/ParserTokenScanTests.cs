@@ -241,6 +241,83 @@ public sealed class ParserTokenScanTests
         Assert.Equal(offsets[12], Assert.IsType<SourcePoint>(incomplete.Location).Offset);
     }
 
+    [Fact]
+    public void AbstractIndexerAndPropertyBodiesAreRefusedWithOrWithoutAttributes()
+    {
+        var (source, offsets, findings) = Scan(
+            (TokenKind.ABSTRACT, "abstract"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LEFT_BRACE, "{"),
+            (TokenKind.INT, "int"), (TokenKind.THIS, "this"), (TokenKind.LEFT_BRACKET, "["),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "i"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.GET, "get"), (TokenKind.SUCH_THAT, "=>"),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"),
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.IDENTIFIER, "Foo"), (TokenKind.LEFT_PARENTHESIS, "("),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.INT, "int"), (TokenKind.THIS, "this"), (TokenKind.LEFT_BRACKET, "["),
+            (TokenKind.STRING, "string"), (TokenKind.IDENTIFIER, "i"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.GET, "get"), (TokenKind.SUCH_THAT, "=>"),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "P"), (TokenKind.SUCH_THAT, "=>"),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.SEMICOLON, ";"),
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.IDENTIFIER, "Foo"), (TokenKind.LEFT_PARENTHESIS, "("),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "Q"), (TokenKind.SUCH_THAT, "=>"),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"));
+
+        Assert.All(findings, finding => Assert.Equal(ParserDiagnostics.AbstractPropertyDefault, finding.Descriptor));
+        var markers = findings.Select(finding => Assert.IsType<SourceRange>(finding.Location)).ToArray();
+        Assert.All(markers, marker => Assert.Same(source, marker.File.Text));
+        Assert.Equal([(offsets[9], 1), (offsets[27], 1), (offsets[35], 2), (offsets[46], 2)],
+            markers.Select(marker => (marker.Offset, marker.Length)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AttributedAbstractIndexerBlockReportsAtTheAccessorList(bool hasCompleteBody)
+    {
+        (TokenKind Kind, string Text)[] returnValue = hasCompleteBody ? [(TokenKind.INTEGER_LITERAL, "1")] : [];
+        var (source, offsets, findings) = Scan(
+        [
+            (TokenKind.ABSTRACT, "abstract"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LEFT_BRACE, "{"),
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.IDENTIFIER, "Foo"), (TokenKind.LEFT_PARENTHESIS, "("),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.INT, "int"), (TokenKind.THIS, "this"), (TokenKind.LEFT_BRACKET, "["),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "i"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.GET, "get"), (TokenKind.LEFT_BRACE, "{"),
+            (TokenKind.RETURN, "return"), (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.STAR, "*"), .. returnValue,
+            (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"), (TokenKind.RIGHT_BRACE, "}"), (TokenKind.RIGHT_BRACE, "}"),
+        ]);
+
+        AssertRangesAt(source, findings, ParserDiagnostics.AbstractPropertyDefault, [offsets[15]], 1);
+        Assert.Equal(!hasCompleteBody, findings.Any(finding => finding.Descriptor == ParserDiagnostics.ParseIncomplete));
+    }
+
+    [Fact]
+    public void AttributedAbstractSlotsAndDefaultMethodAreAccepted()
+    {
+        (TokenKind Kind, string Text)[] attribute =
+        [
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.IDENTIFIER, "Foo"), (TokenKind.LEFT_PARENTHESIS, "("),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.RIGHT_BRACKET, "]"),
+        ];
+        var (_, _, findings) = Scan(
+        [
+            (TokenKind.ABSTRACT, "abstract"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LEFT_BRACE, "{"),
+            .. attribute, (TokenKind.INT, "int"), (TokenKind.THIS, "this"), (TokenKind.LEFT_BRACKET, "["),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "i"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.GET, "get"), (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"),
+            .. attribute, (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "P"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.GET, "get"), (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"),
+            .. attribute, (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "M"),
+            (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.RETURN, "return"), (TokenKind.INTEGER_LITERAL, "1"),
+            (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"),
+            (TokenKind.RIGHT_BRACE, "}"),
+        ]);
+
+        Assert.Empty(findings);
+    }
+
     private static (SourceText Source, int[] Offsets, IReadOnlyList<Diagnostic> Findings) Scan(
         params (TokenKind Kind, string Text)[] tokens)
     {

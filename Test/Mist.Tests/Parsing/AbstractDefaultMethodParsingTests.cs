@@ -305,7 +305,6 @@ public class AbstractDefaultMethodParsingTests
     [InlineData("abstract Shape { [Foo(1)] int M() { var f = (x) => x + 1; return f(2); } }")]
     [InlineData("abstract Shape { [Foo(1)] (int, int) M() { return (1, 2); } }")]
     [InlineData("abstract Shape { [Foo(1)] class Helper { int X { get { return 1; } } } }")]
-    [InlineData("abstract Shape { [Foo(1)] int this[int i] { get { return i; } } }")]
     public void OtherMemberAfterAttributeArguments_DoesNotEmitDiagnostic(string source)
     {
         var (_, diagnostics) = Parse(source);

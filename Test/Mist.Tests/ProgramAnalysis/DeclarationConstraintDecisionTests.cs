@@ -105,6 +105,7 @@ public sealed class DeclarationConstraintDecisionTests
         Parameter(needs, needs.Scope, "T").ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Readonly));
         Registry.RecordType(needs, [fragment.Class("Mutable")], Node(50));
 
+        Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
         Check("'readonly' constraint on type parameter 'T'");
     }
 
@@ -128,7 +129,10 @@ public sealed class DeclarationConstraintDecisionTests
         var at = Node(50);
         if(site == "base")
         {
-            Registry.MarkSite(at, ClosingSite.ImplementsList, fragment.Class("Board"));
+            var board = fragment.Class("Board");
+            board.BaseType = new ConstructedType(owner, [argument]);
+            Registry.MarkSite(at, ClosingSite.ImplementsList, board);
+            Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
         }
         else if(site == "declared-and-constructed")
         {
@@ -172,6 +176,8 @@ public sealed class DeclarationConstraintDecisionTests
             : Method(owner, "Take", Int, new ConstructedType(cell, [score], enclosing));
         Registry.RecordType(cell, [score], Node(50), enclosing, method.Scope);
 
+        Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
+        Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
         Check(expected);
     }
 
@@ -343,6 +349,7 @@ public sealed class DeclarationConstraintDecisionTests
             {
                 var rack = fragment.Class("Rack");
                 rack.BaseType = receiver;
+                Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
                 closing = TypeSubstitution.ForPath(null, [receiver], fragment.Built.Interner);
             }
         }

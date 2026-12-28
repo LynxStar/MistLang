@@ -141,8 +141,11 @@ public sealed class DeclarationPredicateDecisionTests
         parameter.Domain = sized ? Int : Bool;
         parameter.IsDependent = true;
         parameter.Refinement = sized ? Minimum(Int, Literal(Int, 0L)) : Equal(Bool, Literal(Bool, true));
+        var argument = sized ? new LiftedType(Int, 3L) : new LiftedType(Bool, true);
+        fragment.Root = new NewExpression(Node(30), new ConstructedType(owner, [argument]), [], null, [], []);
 
         Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
+        Assert.Empty(fragment.Run(new DefaultabilityAnalyzer()));
     }
 
     [Fact]
@@ -195,6 +198,7 @@ public sealed class DeclarationPredicateDecisionTests
     {
         var owner = fragment.Class(shape == "intrinsic" ? "Word" : "Crock");
         var size = ReadonlyField(owner, "size", Int);
+        size.Initializer = Literal(Int, 1L);
         var read = new FieldReferenceExpression(Node(), size);
         var property = shape switch
         {
@@ -218,6 +222,7 @@ public sealed class DeclarationPredicateDecisionTests
         };
         _ = fragment.Alias("Petite", RefinePattern(owner, Read(property, test)));
 
+        Assert.Empty(fragment.Run(new DefaultabilityAnalyzer()));
         Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
     }
 
@@ -233,6 +238,7 @@ public sealed class DeclarationPredicateDecisionTests
     {
         var cork = fragment.Class("Cork");
         var top = ReadonlyField(owner, "top", cork);
+        top.Initializer = new NewExpression(Node(), cork, [], null, [], []);
         var width = Getter(cork, "Width", Int, new PropertyAccessor { IsAuto = true });
         var read = new MemberAccessExpression(Node(), new FieldReferenceExpression(Node(), top), "Width", Int, member: new PropertyResult(width, cork, []));
         return Getter(owner, "Size", Int, new PropertyAccessor { Body = Returning(read) });
@@ -240,8 +246,11 @@ public sealed class DeclarationPredicateDecisionTests
 
     private Property ArrayLength(ClassType owner)
     {
-        var array = new ConstructedType(fragment.Built.Type("Array<,>"), [Int, new LiftedType(Int, 3)]);
+        var definition = fragment.Built.Type("Array<,>");
+        definition.Modifiers = Public with { IsIntrinsic = true };
+        var array = new ConstructedType(definition, [Int, new LiftedType(Int, 3L)]);
         var cells = ReadonlyField(owner, "cells", array);
+        cells.Initializer = new ArrayCreationExpression(Node(), Int, Literal(Int, 3L), array);
         var length = new MemberAccessExpression(Node(), new FieldReferenceExpression(Node(), cells), "Length", Int);
         return Getter(owner, "Size", Int, new PropertyAccessor { Body = Returning(length) });
     }
@@ -261,7 +270,7 @@ public sealed class DeclarationPredicateDecisionTests
 
     private static Field ReadonlyField(ConcreteType owner, string name, IMistType type)
     {
-        var field = new Field(name, type, OwnershipKind.Unrestricted, Public with { IsReadonly = true }) { DeclaringType = owner };
+        var field = new Field(name, type, OwnershipKind.Unrestricted, Public with { IsReadonly = true }) { DeclaringType = owner, DeclarationNode = Node(15) };
         owner.FieldsList.Add(field);
         return field;
     }

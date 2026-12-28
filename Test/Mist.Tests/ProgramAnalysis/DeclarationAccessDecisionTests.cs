@@ -37,6 +37,7 @@ public sealed class DeclarationAccessDecisionTests
             var derived = fragment.Class("Derived");
             derived.BaseType = owner;
             Assert.Null(AccessDomains.Refusal(derived, derived.Assembly, access, owner, derived));
+            Assert.Null(AccessDomains.Refusal(derived, derived.Assembly, access, owner, null));
             Assert.Null(AccessDomains.Refusal(fragment.Class("Inner", derived), derived.Assembly, access, owner, derived));
             Assert.Null(AccessDomains.Refusal(caller, caller.Assembly, Accessibility.Public, derived, derived));
         }
@@ -135,20 +136,32 @@ public sealed class DeclarationAccessDecisionTests
     [InlineData("Heir")]
     public void InitializerPatternAndIndexerRespectTheCallerDomain(string caller)
     {
+        Int.Modifiers = Public with { IsIntrinsic = true, IsReadonly = true };
         var keeper = fragment.Class("Keeper");
         var heir = fragment.Class("Heir");
         heir.BaseType = keeper;
         fragment.Owner = caller switch { "Inner" => fragment.Class("Inner", keeper), "Heir" => heir, _ => keeper };
         var receiver = caller == "Heir" ? heir : keeper;
         var hidden = Public with { Accessibility = Accessibility.Private };
-        var field = new Field("hidden", Int, OwnershipKind.Unrestricted, hidden) { DeclaringType = keeper };
-        var tucked = new Property("Tucked", Int, hidden) { DeclaringType = keeper, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        var field = new Field("hidden", Int, OwnershipKind.Unrestricted, hidden) { DeclaringType = keeper, DeclarationNode = Node(10) };
+        var tucked = new Property("Tucked", Int, hidden)
+        {
+            DeclaringType = keeper,
+            DeclarationNode = Node(15),
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
         var guarded = new Property("Guarded", Int, Public with { Accessibility = Accessibility.Protected })
         {
             DeclaringType = keeper,
-            Getter = new PropertyAccessor(),
-            Setter = new PropertyAccessor(),
+            DeclarationNode = Node(20),
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
         };
+        keeper.FieldsList.Add(field);
+        keeper.PropertiesList.AddRange([tucked, guarded]);
+        Assert.Empty(fragment.Run(new DefaultabilityAnalyzer()));
+
         var members = new List<(string Name, LookupResult Member)>();
         if(caller != "Heir")
         {
@@ -168,8 +181,10 @@ public sealed class DeclarationAccessDecisionTests
         }
 
         var constant = new ComparisonPattern(Node(), Int, ComparisonKind.Equal, Literal(Int, 1));
-        fragment.Root = new PropertyPattern(Node(), receiver,
+        var pattern = new PropertyPattern(Node(), receiver,
             [.. members.Select(m => new PropertySubpattern(Node(35), m.Name, constant, Int, m.Member))]);
+        fragment.Root = pattern;
+        Assert.False(PatternAnalyzer.MatchesNothing(fragment.Built.Interner.Emitted, pattern, receiver));
         Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
     }
 

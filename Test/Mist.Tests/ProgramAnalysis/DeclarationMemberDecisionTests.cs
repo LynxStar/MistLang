@@ -78,6 +78,15 @@ public sealed class DeclarationMemberDecisionTests
         Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
     }
 
+    [Theory]
+    [MemberData(nameof(OverloadDeclarations.Shapes), MemberType = typeof(OverloadDeclarations))]
+    public void DistinctOrUnresolvedOverloadsAreAdmitted(string shape)
+    {
+        _ = new OverloadDeclarations(fragment).Pair(shape);
+
+        Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
+    }
+
     [Fact]
     public void SameSignatureUnderDifferentNamesIsAdmitted()
     {

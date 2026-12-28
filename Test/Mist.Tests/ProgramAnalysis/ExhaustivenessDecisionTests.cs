@@ -77,6 +77,18 @@ public sealed class ExhaustivenessDecisionTests
 
     [Fact]
     [Trait("Tier", "1")]
+    public void TestingOneUnionConstituentLeavesTheOtherReachable()
+    {
+        var text = built.Type("String");
+        var union = new UnionType([Int, text]);
+        var first = new TypeTestPattern(Node(), Int, new LocalVariable("n", Int), Int) { UnionInput = union };
+        var second = new TypeTestPattern(Node(), text, new LocalVariable("s", text), text) { UnionInput = union };
+
+        Assert.Null(PatternAnalyzer.ArmFinding([first], second, union, built.Interner));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
     public void AnEnumWithEveryVariantMatched_IsExhaustive()
     {
         var color = Enum("Color", Int);

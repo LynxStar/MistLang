@@ -69,6 +69,22 @@ public sealed class DeclarationPredicateDecisionTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void NestedComparisonOnAReadonlyStringFieldIsAdmitted()
+    {
+        var tagged = fragment.Struct("Tagged");
+        tagged.Modifiers = Public with { IsReadonly = true };
+        var text = fragment.Built.Type("String");
+        var field = ReadonlyField(tagged, "Name", text);
+        var comparison = new ComparisonPattern(Node(), text, ComparisonKind.GreaterThan, Literal(text, "m"));
+        var read = new PropertySubpattern(Node(30), field.Name, comparison, text, new FieldResult(field, tagged, []));
+        var predicate = new PropertyPattern(Node(), tagged, [read]);
+        _ = fragment.Alias("Late", RefinePattern(tagged, predicate, "Late"), access: Accessibility.Internal);
+
+        Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void OrderedEnumBoundIsAdmittedOnAMethodParameter()
     {
         var tone = Enum("Tone", Int);
@@ -243,7 +259,7 @@ public sealed class DeclarationPredicateDecisionTests
         return Getter(owner, "Length", Int, new PropertyAccessor { IsAuto = true });
     }
 
-    private static Field ReadonlyField(ClassType owner, string name, IMistType type)
+    private static Field ReadonlyField(ConcreteType owner, string name, IMistType type)
     {
         var field = new Field(name, type, OwnershipKind.Unrestricted, Public with { IsReadonly = true }) { DeclaringType = owner };
         owner.FieldsList.Add(field);

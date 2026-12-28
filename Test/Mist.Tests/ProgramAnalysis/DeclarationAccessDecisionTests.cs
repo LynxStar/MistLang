@@ -190,12 +190,17 @@ public sealed class DeclarationAccessDecisionTests
         var wider = fragment.Class("Wider");
         wider.BaseType = gauge;
         var input = site == "protected" ? wider : gauge;
-        var predicate = new PropertyPattern(Node(), input, [new PropertySubpattern(Node(30), field.Name,
-            new ComparisonPattern(Node(), Int, ComparisonKind.LessThan, Literal(Int, 3L)), Int, new FieldResult(field, gauge, []))]);
-        var refined = HandBuiltRefinements.RefinePattern(input, predicate);
+        RefinedType refinement(string? name)
+        {
+            var comparison = new ComparisonPattern(Node(), Int, ComparisonKind.LessThan, Literal(Int, 3L));
+            var read = new PropertySubpattern(Node(30), field.Name, comparison, Int, new FieldResult(field, gauge, []));
+            return HandBuiltRefinements.RefinePattern(input, new PropertyPattern(Node(), input, [read]), name);
+        }
+
         if(site == "private")
         {
-            gauge.MethodsList.Add(new Method("Take", Int, [new Parameter("gauge", refined)], Public with { Accessibility = access, IsStatic = true })
+            var parameter = new Parameter("gauge", refinement(name: null));
+            gauge.MethodsList.Add(new Method("Take", Int, [parameter], Public with { Accessibility = access, IsStatic = true })
             {
                 DeclaringType = gauge,
                 DeclarationNode = Node(20),
@@ -208,7 +213,7 @@ public sealed class DeclarationAccessDecisionTests
             "internal" => null,
             _ => input,
         };
-        _ = fragment.Alias("Low", refined, parent, site == "nested" ? Accessibility.Public : access);
+        _ = fragment.Alias("Low", refinement("Low"), parent, site == "nested" ? Accessibility.Public : access);
 
         Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
     }

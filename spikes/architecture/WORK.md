@@ -42,6 +42,18 @@ The number of tests is not a goal. Do not delete a test to make a number smaller
 that exists only to check a copy you removed goes with the copy. The answer is then
 tested once, where it is produced, and each reader keeps the tests of its own decision.
 
+## Size and order
+
+A task here is large. Deliver it in steps when that helps: each push leaves main meeting
+"What must not change" and passing the build, the format check and the tests. If your task
+names a correction, make it first, prove it, and push it before the restructuring.
+
+Other tasks give other answers a home at the same time, some in the same folders. Before
+you add a description of something, read main for one that already exists and extend it.
+When a rebase conflicts with another task's change, keep the intent of both. Never drop
+another task's work. If the two of you built two homes for one answer, keep one, move the
+other's readers onto it, and say so in your report.
+
 ## What must not change
 
 - **What rules decide.** Every rule decides the same on every input, except the wrong

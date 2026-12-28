@@ -263,6 +263,54 @@ public sealed class DeclarationAccessDecisionTests
         }
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Keeper")]
+    [InlineData("Peer")]
+    public void PrivateMembersMayExposeAPrivateNestedType(string holder)
+    {
+        var keeper = fragment.Class("Keeper");
+        var hidden = fragment.Class("Hidden", keeper, Accessibility.Private);
+        var owner = holder == "Keeper" ? keeper : fragment.Class("Peer", keeper);
+        var optional = new UnionType([hidden, fragment.Built.Type("Void")]);
+        var modifiers = Public with { Accessibility = Accessibility.Private };
+        owner.FieldsList.Add(new Field("kept", optional, OwnershipKind.Unrestricted, modifiers)
+        {
+            DeclaringType = owner,
+            DeclarationNode = Node(20),
+        });
+
+        if(owner == keeper)
+        {
+            keeper.MethodsList.Add(new Method("Make", hidden, [], modifiers with { IsStatic = true })
+            {
+                DeclaringType = keeper,
+                DeclarationNode = Node(30),
+            });
+        }
+
+        Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void DerivedClassMayUseAProtectedTypeInPrivateDeclarations()
+    {
+        var keeper = fragment.Class("Keeper");
+        var shared = fragment.Class("Shared", keeper, Accessibility.Protected);
+        var heir = fragment.Class("Heir");
+        heir.BaseType = keeper;
+        var own = fragment.Class("Own", heir, Accessibility.Private);
+        own.BaseType = shared;
+        heir.MethodsList.Add(new Method("Take", Int, [new Parameter("s", shared)], Public with { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = heir,
+            DeclarationNode = Node(20),
+        });
+
+        Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ClonedBodyNamesPrivateTypeInItsOriginalOwner()

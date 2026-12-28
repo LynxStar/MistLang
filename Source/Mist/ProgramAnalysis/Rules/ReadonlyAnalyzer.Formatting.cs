@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
@@ -15,7 +16,7 @@ internal sealed partial class ReadonlyAnalyzer
 {
     private static void JudgeFormatting(Expression at, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
     {
-        foreach(var formatted in FormattingCallbacks.Sites(at))
+        foreach(var formatted in FormattingCalls.Sites(at))
         {
             if(ReadonlyLocalReceivers.MutableFormatter(context.Graphs, formatted, inference.Formatting, inference.IsReadonly) is { } call)
             {
@@ -32,7 +33,7 @@ internal sealed partial class ReadonlyAnalyzer
             return;
         }
 
-        foreach(var use in FormattingCallbacks.Uses(at, frame.ScopeType()))
+        foreach(var use in FormattingCalls.Uses(at, frame.ScopeType()))
         {
             if(inference.Of(use.Callee).Readonly)
             {

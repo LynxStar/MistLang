@@ -1,9 +1,8 @@
-using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.ProgramAnalysis;
+namespace Mist.ProgramAnalysis.Content;
 
 internal static class LoopEnumerators
 {

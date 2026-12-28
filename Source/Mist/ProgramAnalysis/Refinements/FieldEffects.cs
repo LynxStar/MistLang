@@ -33,7 +33,7 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
     {
         return node switch
         {
-            InvocationExpression call => !Keeps(call, call.Method, call.Arguments, call.Parameters, handed),
+            InvocationExpression call => !Keeps(call, new CallTarget(call).Selected, call.Arguments, call.Parameters, handed),
             Expression and not CompoundAssignmentExpression when AppliedOperator.Dispatch(node) is { } applied =>
                 !Keeps(applied.Site, applied.Method, applied.Operands, applied.Method.ParametersList, handed),
             NewExpression => true,
@@ -76,7 +76,7 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
             }
         }
 
-        if(TypeInitializer.TriggeredBy(node).Any(trigger => new TypeInitializer(trigger.Type).Initializers().Any()))
+        if(InitializationCalls.TriggeredBy(node).Any(trigger => new TypeInitializer(trigger.Type).Initializers().Any()))
         {
             return false;
         }

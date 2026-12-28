@@ -1,3 +1,6 @@
+using Mist.ProgramModel;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -45,6 +48,36 @@ public sealed class MemberWaitsTests
     {
         var root = WaitMember.Of(Method("Use", expression));
         return MemberWaits.Analyze(new FlowGraphs(), [root]).Waits(root);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructorStartingWorkPreventsPrivateCaptureEvenWithoutAWait(bool starts)
+    {
+        var work = new Method("Start", task, [], new MemberModifiers { IsAsync = starts });
+        var constructor = new Constructor("Box", type, [], default) { DeclaringType = type, Body = Block(new ExpressionStatement(Call(work))) };
+        var creation = new NewExpression(Node(), type, [], constructor, [], []);
+        Assert.Equal(starts, ObjectMembers.Suspends(Method("Read", creation)));
+    }
+
+    [Theory]
+    [InlineData("extension", true)]
+    [InlineData("pattern", true)]
+    [InlineData("discard", false)]
+    public void ASelectedReferenceSurvivesOnlyAnArgumentWithoutAWait(string form, bool refused)
+    {
+        var frame = new FrameFragments();
+        var receiver = new SwitchExpression(Node(), Literal(type), [.. new[] { "a", "b" }.Select(name =>
+            new SwitchArm(Node(), new CatchAllPattern(Node(), type, null), null, FrameFragments.Ref(FrameFragments.Local(name, frame.Point))))], frame.Point);
+        var property = new Property("Read", type, default) { Getter = new PropertyAccessor { ExpressionBody = Wait() } };
+        Pattern test = form == "discard" ? new CatchAllPattern(Node(), type, null) : new TypeTestPattern(Node(), type, null);
+        var part = new PropertySubpattern(Node(), property.Name, test, type, new PropertyResult(property, type, []));
+        Expression argument = form == "extension"
+            ? new ExtensionPropertyAccessExpression(Node(), Literal(type), property, "Carrier", type)
+            : new IsPatternExpression(Node(), Literal(type), new PropertyPattern(Node(), type, [part]), type);
+        var call = FrameFragments.Call(frame.ClrExtension(ByRefDirection.Ref), receiver, 0, argument);
+        Assert.Equal(refused ? "a selection in a call that awaits" : null, ReferenceReceivers.Refused(call, FrameFragments.Run(call), null, new TaskDropRegistry()));
     }
 
     [Fact]

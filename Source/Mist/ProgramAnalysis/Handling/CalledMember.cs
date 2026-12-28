@@ -241,6 +241,6 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
 
     private static TypeSubstitution ClosingOf(object node, MistType? enclosing)
     {
-        return FormattingCallbacks.Uses(node, enclosing).Select(use => use.Closing).FirstOrDefault() ?? TypeSubstitution.Empty;
+        return FormattingCalls.Uses(node, enclosing).Select(use => use.Closing).FirstOrDefault() ?? TypeSubstitution.Empty;
     }
 }

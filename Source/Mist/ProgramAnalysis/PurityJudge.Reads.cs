@@ -334,7 +334,7 @@ internal static partial class PurityJudge
 
         private void JudgeFormatting(Expression expression)
         {
-            foreach(var formatted in FormattingCallbacks.Sites(expression))
+            foreach(var formatted in FormattingCalls.Sites(expression))
             {
                 JudgeFormat(formatted);
             }

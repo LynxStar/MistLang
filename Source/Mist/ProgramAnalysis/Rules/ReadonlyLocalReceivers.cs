@@ -48,7 +48,7 @@ internal static partial class ReadonlyLocalReceivers
         Expression expression, Func<Method, bool> isReadonly, bool includeDirectParameters = false, CloneDerivation? clones = null,
         Func<Expression, string?>? describe = null)
     {
-        var (method, receiver) = CallOf(expression);
+        var (method, receiver) = CallTarget.OnHolder(expression);
         var throughMember = method is not null || (receiver is not null && Operands.Unwrapped(receiver) is not LocalReferenceExpression);
         return MutableMember(flowGraphs, receiver, method, method => KeepsReceiver(receiver, method, isReadonly), method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones, describe: describe);
     }
@@ -69,17 +69,6 @@ internal static partial class ReadonlyLocalReceivers
             { Modifiers.IsClrProjected: true, DeclaringType: ClassType } => receiver is not null
                 && PurityJudge.DefinitionOf(receiver.Type) is StructType { IsReadonly: true, ClrMetadataName: not null },
             _ => false,
-        };
-    }
-
-    private static (Method? Method, Expression? Receiver) CallOf(Expression expression)
-    {
-        return expression switch
-        {
-            InvocationExpression { Method: null, Receiver.Type: IFunctionType { IsPure: true } } => (null, null),
-            InvocationExpression call => (call.Signature, ReadonlyReceiverPath.InstanceOf(call)),
-            IndexExpression index when new IndexCalls(index).Slice is { } slice => (slice, index.Receiver),
-            _ => (null, null),
         };
     }
 

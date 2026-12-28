@@ -125,7 +125,7 @@ internal static partial class PurityJudge
     {
         private void JudgeInvocation(InvocationExpression invocation)
         {
-            var method = invocation.Method ?? (invocation.Receiver as MethodReferenceExpression)?.Method;
+            var method = new CallTarget(invocation).Named;
 
             if(method is null)
             {

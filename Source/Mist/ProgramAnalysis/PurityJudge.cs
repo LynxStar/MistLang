@@ -318,7 +318,7 @@ internal static partial class PurityJudge
 
             if(node is Expression triggering)
             {
-                foreach(var trigger in TypeInitializer.TriggeredBy(node))
+                foreach(var trigger in InitializationCalls.TriggeredBy(node))
                 {
                     JudgeTypeInitializer(trigger, triggering);
                 }

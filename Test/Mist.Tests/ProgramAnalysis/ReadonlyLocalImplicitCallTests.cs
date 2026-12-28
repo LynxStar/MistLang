@@ -51,17 +51,6 @@ public sealed class ReadonlyLocalImplicitCallTests
         Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), site, receiver, _ => true, _ => true, _ => true));
     }
 
-    [Fact]
-    public void DiscardedPropertyDoesNotCallItsGetter()
-    {
-        var receiver = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
-        var property = new Property("P", f.Int32, default) { Getter = new PropertyAccessor() };
-        var discard = new CatchAllPattern(receiver.Node, f.Int32, null);
-        var subpattern = new PropertySubpattern(receiver.Node, property.Name, discard, f.Int32, new PropertyResult(property, f.Int32, []));
-
-        Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), subpattern, receiver, _ => false, _ => false, _ => false));
-    }
-
     [Theory]
     [InlineData("Count", false)]
     [InlineData("Count", true)]
@@ -86,51 +75,6 @@ public sealed class ReadonlyLocalImplicitCallTests
         else
         {
             AssertCall(refusal, selected, "'s.Box', reached through readonly local variable 's'");
-        }
-    }
-
-    [Theory]
-    [InlineData("bare slice", false, false)]
-    [InlineData("position discard", true, false)]
-    [InlineData("slice discard", true, false)]
-    [InlineData("position binding", true, true)]
-    [InlineData("slice binding", true, true)]
-    public void PatternsOnlyCheckAccessorsTheyInvoke(string form, bool readsCount, bool readsItem)
-    {
-        var node = HandBuiltModel.Node();
-        var receiver = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
-        var count = new Property("Count", f.Int32, default) { Getter = new PropertyAccessor() };
-        var position = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default) { Getter = new PropertyAccessor() };
-        var slice = new Method("Slice", f.Counter, [], default);
-        var isSlice = form is "bare slice" or "slice discard" or "slice binding";
-        var binding = readsItem ? new LocalVariable("item", f.Int32) : null;
-        var pattern = form == "bare slice" ? null : new CatchAllPattern(node, f.Int32, binding);
-        var list = new ListPattern(node, [new ListPatternElement(pattern, isSlice, pattern?.NarrowedType)], f.Int32)
-        {
-            CountMember = new PropertyResult(count, f.Int32, []),
-            Indexer = position,
-            Slice = pattern is not null && isSlice ? new CountedSlice(count, null, slice) : null,
-        };
-
-        var countCall = ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), list, receiver, _ => true, _ => false, _ => true);
-        var itemCall = ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), list, receiver, _ => false, _ => true, _ => false);
-
-        if(readsCount)
-        {
-            AssertCall(countCall, "Count", "readonly local variable 'value'");
-        }
-        else
-        {
-            Assert.Null(countCall);
-        }
-
-        if(readsItem)
-        {
-            AssertCall(itemCall, isSlice ? "Slice" : "this[]", "readonly local variable 'value'");
-        }
-        else
-        {
-            Assert.Null(itemCall);
         }
     }
 

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -9,7 +10,7 @@ internal sealed partial class ReadonlyInference
 {
     private bool Triggers(object node, object member, List<object> callees)
     {
-        foreach(var trigger in TypeInitializer.TriggeredBy(node))
+        foreach(var trigger in InitializationCalls.TriggeredBy(node))
         {
             if(trigger.Type is ConcreteType or EnumType
                 && flowGraphs.InitializerOf(trigger.Type) is var initializer
@@ -20,8 +21,8 @@ internal sealed partial class ReadonlyInference
             }
         }
 
-        return FormattingCallbacks.Sites(node).Any(formatted => FormatWrites(formatting.Reach(flowGraphs.Clones, formatted.Type), callees))
-            || FormattingCallbacks.Uses(node, ScopeTypeOf(member)).Any(use => FormatWrites(formatting.Through(flowGraphs.Clones, use), callees));
+        return FormattingCalls.Sites(node).Any(formatted => FormatWrites(formatting.Reach(flowGraphs.Clones, formatted.Type), callees))
+            || FormattingCalls.Uses(node, ScopeTypeOf(member)).Any(use => FormatWrites(formatting.Through(flowGraphs.Clones, use), callees));
     }
 
     private bool FormatWrites(IEnumerable<FormatStep> steps, List<object> callees)

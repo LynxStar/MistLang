@@ -128,10 +128,8 @@ internal sealed class ValueNames
     {
         var (member, modifiers, receiver) = access switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { } property } } read => ((object)property, property.Modifiers, read.Receiver),
-            PropertyReferenceExpression { Property: var property } => (property, property.Modifiers, null),
-            ExtensionPropertyAccessExpression { Property: var property } extension => (property, property.Modifiers, extension.Receiver),
-            IndexExpression { Indexer: { } indexer } index => (indexer, indexer.Modifiers, index.Receiver),
+            _ when AccessorSlot.Of(access) is { Property: { } property } slot => ((object)property, property.Modifiers, slot.Receiver),
+            _ when AccessorSlot.Of(access) is { Indexer: { } indexer } slot => (indexer, indexer.Modifiers, slot.Receiver),
             InvocationExpression { Method: { } method } call => (method, method.Modifiers, Operands.ReceiverOf(call)),
             _ => default,
         };

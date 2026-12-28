@@ -256,7 +256,7 @@ internal sealed partial class FlowContent
 
     private IEnumerable<MemberRun> Callbacks(object node)
     {
-        foreach(var value in node is InterpolatedStringHole hole ? [hole.Expression] : FormattingCallbacks.Sites(node))
+        foreach(var value in node is InterpolatedStringHole hole ? [hole.Expression] : FormattingCalls.Sites(node))
         {
             foreach(var method in formatting.DirectFormatters(slotClones, Close(value.Type)))
             {

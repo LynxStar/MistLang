@@ -124,7 +124,8 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Invoking(InvocationExpression node, BodyView view)
     {
-        var method = node.Method;
+        var target = new CallTarget(node);
+        var method = target.Selected;
         if(BorrowedElements.IsRelocation(method))
         {
             return Relocating(node, view);
@@ -142,7 +143,7 @@ internal static partial class UsesTable
         var receiver = method switch
         {
             null => null,
-            _ when Operands.ReceiverOf(node) is { } written => ReceiverOf(written, view, (node.Receiver as MemberAccessExpression)?.BoundReceiverType),
+            _ when target.Receiver is { } written => ReceiverOf(written, view, (node.Receiver as MemberAccessExpression)?.BoundReceiverType),
             { Modifiers.IsStatic: false, DeclaringBlock.Receiver: { } self } => new CallReceiver(Held(node, self, view), node, self.Type),
             { DeclaringType: null, DeclaringBlock: null } when signature.Level != ThisTier.None => new CallReceiver(Stands.Of(Named(node, BodyView.ThisPlace, view)), node, null),
             _ => ThisOf(method.Modifiers.IsStatic, method.DeclaringType, node, view),

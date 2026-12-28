@@ -1,9 +1,8 @@
-using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 
-namespace Mist.ProgramAnalysis.Refinements;
+namespace Mist.ProgramAnalysis.Content;
 
 /// <summary>
 /// The members a construct calls on a value without writing the call: what a pattern reads of its scrutinee, what a loop

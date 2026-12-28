@@ -89,8 +89,8 @@ internal static class ValueWrites
     {
         return node switch
         {
-            InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ValueBody.IsMember(method) && names.IsReceiver(Operands.ReceiverOf(call)) => [ValueBody.Entered(method)],
-            FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } method } reference when ValueBody.IsMember(method) && names.IsReceiver(reference.Receiver) => [ValueBody.Entered(method)],
+            InvocationExpression or FunctionReferenceExpression when CallTarget.Callable(node) is ({ Modifiers.IsStatic: false } method, var receiver)
+                && ValueBody.IsMember(method) && names.IsReceiver(receiver) => [ValueBody.Entered(method)],
             Expression access when AccessorSlot.Of(access) is { Property: { Modifiers.IsStatic: false } property } slot && names.IsReceiver(slot.Receiver)
                 => Accessed(node, property, names),
             IndexExpression index when names.IsReceiver(index.Receiver) =>

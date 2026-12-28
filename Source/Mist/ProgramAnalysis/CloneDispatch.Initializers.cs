@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -74,12 +75,7 @@ internal static partial class CloneDispatch
 
         private static Method? Callee(object node)
         {
-            var method = node switch
-            {
-                InvocationExpression call => call.Method,
-                FunctionReferenceExpression group => group.Method,
-                _ => null,
-            };
+            var method = CallTarget.Callable(node).Method;
             return method?.SourceDeclaration ?? method;
         }
 
@@ -168,7 +164,7 @@ internal static partial class CloneDispatch
 
         private IEnumerable<object> Triggered(object node, Scope? scope)
         {
-            foreach(var trigger in TypeInitializer.TriggeredBy(node))
+            foreach(var trigger in InitializationCalls.TriggeredBy(node))
             {
                 if(trigger.Member is { } member && helpers.TryGetValue(member, out var helper))
                 {
@@ -182,7 +178,7 @@ internal static partial class CloneDispatch
             }
 
             if(node is FunctionReferenceExpression group
-                && TypeInitializer.StaticCall(group.Method, group.Receiver) is { } callable
+                && InitializationCalls.StaticCall(group.Method, group.Receiver) is { } callable
                 && Initializes(callable, scope) is ClassType groupType && precise.Contains(groupType))
             {
                 yield return groupType;

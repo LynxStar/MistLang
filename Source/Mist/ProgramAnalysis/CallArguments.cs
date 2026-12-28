@@ -42,13 +42,7 @@ internal static class CallArguments
 
     public static Method? Callee(object node)
     {
-        return node switch
-        {
-            InvocationExpression invocation => invocation.Method,
-            NewExpression creation => creation.Constructor,
-            ObjectInitializerAssignment entry => entry.Add,
-            _ => AppliedOperator.Of(node)?.Method,
-        };
+        return CallTarget.Supplied(node);
     }
 
     public static bool IsOperatorCall(object node)

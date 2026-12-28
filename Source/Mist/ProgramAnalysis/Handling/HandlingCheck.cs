@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
@@ -120,7 +121,7 @@ internal sealed partial class HandlingCheck(FlowGraphs flowGraphs, object member
             yield return new HandlingUse(HandlingKind.Changed, HeldBy(changed), SiteOf(node, changed), SiteOf(node, changed), changed, $"call '{mutating}'");
         }
 
-        foreach(var formatted in FormattingCallbacks.Sites(node))
+        foreach(var formatted in FormattingCalls.Sites(node))
         {
             var held = HeldBy(formatted);
 
@@ -183,12 +184,12 @@ internal sealed partial class HandlingCheck(FlowGraphs flowGraphs, object member
             return null;
         }
 
-        var setter = location switch
+        var slot = AccessorSlot.Of(location);
+        var setter = slot.Owner switch
         {
             _ when StorageLocations.ReturnedReference(location) is not null => null,
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => ReadonlyInference.Declared(property.Setter, property.Modifiers),
-            ExtensionPropertyAccessExpression { Property: var property } => ReadonlyInference.Declared(property.Setter, property.Modifiers),
-            IndexExpression { Indexer: { } indexer } => ReadonlyInference.Declared(indexer.Setter, indexer.Modifiers),
+            Property property => ReadonlyInference.Declared(slot.Setter, property.Modifiers),
+            Indexer indexer => ReadonlyInference.Declared(slot.Setter, indexer.Modifiers),
             _ => default(MemberModifiers?),
         };
 

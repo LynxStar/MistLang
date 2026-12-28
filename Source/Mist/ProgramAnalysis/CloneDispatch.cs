@@ -194,7 +194,7 @@ internal static partial class CloneDispatch
             }
 
             if(node is FunctionReferenceExpression group
-                && TypeInitializer.StaticCall(group.Method, group.Receiver) is { Member: { } member } trigger
+                && InitializationCalls.StaticCall(group.Method, group.Receiver) is { Member: { } member } trigger
                 && Initializes(trigger, scope) is { } initializer)
             {
                 initializerTargets[(member, group.Node)] = initializer.StaticInitializers;
@@ -380,7 +380,7 @@ internal static partial class CloneDispatch
     private static void RecordInitialization(Expression expression, Scope? scope, object? within,
         Dictionary<(Scope, SyntaxNode), InitializerScope> targets, List<ClosingSite> sites)
     {
-        foreach(var trigger in TypeInitializer.TriggeredBy(expression))
+        foreach(var trigger in InitializationCalls.TriggeredBy(expression))
         {
             if(Initializes(trigger, scope) is not { } type)
             {

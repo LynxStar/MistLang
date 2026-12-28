@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -47,13 +48,7 @@ internal static class UnknownViewReferences
     /// <summary>The instance member an expression runs, and what it runs it on.</summary>
     public static (Expression Receiver, object Member, string Name)? Reached(Expression expression)
     {
-        return expression switch
-        {
-            InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when Operands.ReceiverOf(call) is { } receiver => (receiver, method, method.Name),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access => (access.Receiver, property, property.Name),
-            IndexExpression { Indexer: { } indexer } index => (index.Receiver, indexer, "this[]"),
-            _ => null,
-        };
+        return CallTarget.OnCopy(expression);
     }
 
     private static string? HeldCopy(Expression source)

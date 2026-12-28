@@ -253,7 +253,7 @@ internal sealed partial class FlowContent
             yield break;
         }
 
-        var method = call.Method;
+        var method = new CallTarget(call).Selected;
         var receiver = method is null ? new RunReceiver(ReceiverKind.Callable, call.Receiver) : Receiver(method, access?.Receiver);
         var signature = method is null ? Close(call.Receiver.Type) as FunctionType : null;
         var parameters = call.Parameters ?? [];

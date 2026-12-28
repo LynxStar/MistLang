@@ -321,7 +321,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        foreach(var trigger in TypeInitializer.TriggeredBy(node))
+        foreach(var trigger in InitializationCalls.TriggeredBy(node))
         {
             if(trigger.Type is ConcreteType or EnumType
                 && context.Graphs.InitializerOf(trigger.Type) is var initializer

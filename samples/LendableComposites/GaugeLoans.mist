@@ -1,0 +1,133 @@
+using Standard;
+
+namespace LendableComposites;
+
+public abstract Reader
+{
+    int Spin(borrowed Gauge gauge);
+    int Add(borrowed Gauge? gauge, ref int total);
+}
+
+public class DialReader : Reader
+{
+    public int Spin(borrowed Gauge gauge)
+    {
+        return gauge.Bump();
+    }
+
+    public int Add(borrowed Gauge? gauge, ref int total)
+    {
+        if (gauge is Gauge present)
+        {
+            total += present.Bump();
+        }
+        return total;
+    }
+}
+
+public class Panel
+{
+    public Gauge Dial;
+
+    public Panel(int rpm)
+    {
+        Dial = new Gauge(rpm);
+    }
+}
+
+public owned class Limit
+{
+    public int Rpm;
+
+    public Limit(int rpm)
+    {
+        Rpm = rpm;
+    }
+}
+
+public class GaugeLoans
+{
+    public static string Join(borrowed Gauge gauge, int after)
+    {
+        return $"{gauge.Rpm}/{after}";
+    }
+
+    public static int Spin(borrowed Gauge gauge)
+    {
+        return gauge.Bump();
+    }
+
+    static int Visit(borrowed Gauge | string value)
+    {
+        if (value is Gauge gauge)
+        {
+            return gauge.Bump();
+        }
+        return 0;
+    }
+
+    static int Forward(borrowed Gauge gauge)
+    {
+        return Spin(gauge) + Spin(gauge);
+    }
+
+    static Gauge Make()
+    {
+        return new Gauge(5);
+    }
+
+    static int Add(Reader reader, borrowed Gauge? gauge, ref int total)
+    {
+        return reader.Add(gauge, ref total);
+    }
+
+    static string Open<T>(borrowed T value, int after) where T : owned
+    {
+        if (value is Gauge gauge)
+        {
+            return $"{gauge.Rpm}/{after}";
+        }
+        if (value is Limit limit)
+        {
+            return $"{limit.Rpm}/{after}";
+        }
+        return "unknown";
+    }
+
+    static void Dispatch(Reader reader)
+    {
+        var dial = new Gauge(1);
+        Console.WriteLine($"  abstract spin={reader.Spin(dial)} lender={dial.Rpm}");
+
+        Gauge? saved = new Gauge(0);
+        var total = 3;
+        var first = Add(reader, saved, ref total);
+        var second = Add(reader, saved, ref total);
+        Console.WriteLine($"  optional totals={first}/{second} caller={total}");
+    }
+
+    public static void Run()
+    {
+        Dispatch(new DialReader());
+        Gauge | string stored = new Gauge(0);
+        var member = new Gauge(1);
+        Console.WriteLine($"  stored visits={Visit(stored)}/{Visit(stored)} member={Visit(member)}/{Visit(member)} lender={member.Rpm}");
+
+        var self = new Gauge(1);
+        Console.WriteLine($"  self loan={self.Lend()} spin={self.Spun()} lender={self.Rpm}");
+        var current = new Gauge(2);
+        Console.WriteLine($"  local loan={Join(current, current.Bump())} spin={Spin(current)} lender={current.Rpm}");
+        Console.WriteLine($"  forwarded sum={Forward(current)} lender={current.Rpm} factory={Spin(Make())} fresh={Spin(new Gauge(7))}");
+
+        var first = new Panel(1);
+        var second = new Panel(2);
+        var held = first;
+        func<int> move = () => { held = second; return 3; };
+        var before = Join(held.Dial, move());
+        Console.WriteLine($"  retained={before} spin={Spin(held.Dial)} panels={first.Dial.Rpm}/{second.Dial.Rpm}");
+
+        var limit = new Limit(3);
+        var dial = new Gauge(1);
+        Console.WriteLine($"  open class={Open<Limit>(limit, 1)} struct={Open<Gauge>(dial, dial.Bump())} lender={dial.Rpm}");
+    }
+}

@@ -652,6 +652,7 @@ public class Program
         Console.WriteLine("--- 14. Relevant: what a generic parameter or an indexer receives ---");
         HandToGenericAndIndexer();
 
+        Construction.Run();
         Console.WriteLine("=== Drop Semantics Done ===");
     }
 
@@ -866,5 +867,17 @@ public class Program
   Permit(counted).Drop() called
   Permit(displaced).Drop() called
   the setter was never entered: True
+  local stores: drop 2 held 1/3 drop 3 drop 1
+  conditional stores: drop 4 held 5 drop 5 held 5 drop 5
+  reads between stores: read 10 drop 10 read 11 drop 11 read 11 drop 11
+  parameter: drop 30 held 31 drop 31
+  fields fill=True: open 40 open 41 close 40 open 42 close 41 held 42 close 42 drop 45 held 46 drop 46
+  fields fill=False: open 50 open 52 close 50 held 52 close 52 held 56 drop 56
+  setters: drop 1 clear drop 2 drop 3 leave drop 4
+  delegated codes: triple 2/7/1 pair 1/3 made 271 drop 271 triple 3/7/3 pair 3/4 single 3 made 373 drop 373 calls 3
+  connections: open 60 open 61 held 60 close 60 close 61 open 62 single 62 held 62 close 62 open 63 single 63 delegated 63 held 63 close 63
+  transfer: open 70 open 71 closing 70 close 70 close 71
+  substring(1): open 81 suffix bc open 82 close 81 close 82 -> connected 81
+  substring(9): open 89 close 89 -> ArgumentOutOfRangeException
 === Drop Semantics Done ===
 ```

@@ -309,6 +309,11 @@ public owned struct Vec2
     {
         return $"Vec2({X}, {Y})";
     }
+
+    public int Sum()
+    {
+        return X + Y;
+    }
 }
 
 // The three loans denote the lender's vector. Only the owned call takes a separate copy of its numbers.
@@ -598,6 +603,7 @@ public class Program
         SlotBorrowDemo.Run();
         ExchangeDemo.Run();
         PatternDemo.Run();
+        GarageDemo.Run();
         Console.WriteLine("--- Ownership Done ---");
     }
 }

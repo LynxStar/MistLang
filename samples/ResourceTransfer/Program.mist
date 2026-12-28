@@ -222,6 +222,7 @@ public class Program
         SelectExplicitLoans(true, 38, 39);
         SelectExplicitLoans(false, 40, 41);
 
+        SelectedResources.Run();
         Console.WriteLine("=== Resource Transfer Done ===");
     }
 

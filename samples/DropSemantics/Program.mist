@@ -341,6 +341,7 @@ public class Program
         Console.WriteLine("--- 14. Relevant: what a generic parameter or an indexer receives ---");
         HandToGenericAndIndexer();
 
+        Construction.Run();
         Console.WriteLine("=== Drop Semantics Done ===");
     }
 

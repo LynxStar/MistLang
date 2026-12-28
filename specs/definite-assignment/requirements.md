@@ -243,6 +243,8 @@ public class Program
         var pair = [new Label("first"), new Label("second")];
         Console.WriteLine($"[da] pair[0]={pair[0].Describe()}");
         Console.WriteLine($"[da] pair[1]={pair[1].Describe()}");
+
+        JoinedPoint.Run();
     }
 }
 ```
@@ -257,6 +259,7 @@ public class Program
 [da] labels[2]=Label(item-2)
 [da] pair[0]=Label(first)
 [da] pair[1]=Label(second)
+[da] whole=(0,0) fields=(1,2)
 ```
 
 ### Requirement 10: Book Documentation

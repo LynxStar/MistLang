@@ -241,6 +241,8 @@ public class Program
         owned var inferredCopy = inferred.Clone();
         inferred.Item.Size = 99;
         Console.WriteLine($"  copy={inferredCopy.Item.Size} original={inferred.Item.Size}");
+
+        CallCopies.Run();
     }
 
     public static void Main()

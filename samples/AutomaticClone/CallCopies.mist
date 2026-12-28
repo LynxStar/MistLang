@@ -1,0 +1,149 @@
+using Standard;
+
+namespace AutomaticClone;
+
+public owned class Counter
+{
+    public int Value;
+
+    public Counter(int value)
+    {
+        Value = value;
+    }
+
+    public int Next
+    {
+        get
+        {
+            Value += 1;
+            return Value;
+        }
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  counter {Value} released");
+    }
+}
+
+public linear class Reading
+{
+    Socket Connection;
+    public string Seen;
+
+    public Reading(borrowed Counter source, int handle)
+    {
+        Connection = new Socket(handle);
+        Console.Write($"  socket {Connection.Handle} opened, ");
+        Seen = CallCopies.Take(source, CallCopies.Bump(source));
+    }
+}
+
+public owned class Snapshot
+{
+    public Counter Copy;
+    public int Tag;
+
+    public Snapshot(owned Counter copy, int tag)
+    {
+        Copy = copy;
+        Tag = tag;
+    }
+}
+
+public class CallCopies
+{
+    public static int Bump(borrowed Counter source)
+    {
+        source.Value += 1;
+        return source.Value;
+    }
+
+    public static string Take(owned Counter copy, int after)
+    {
+        var seen = copy.Value;
+        copy.Value += 10;
+        return $"{seen}/{after} changed={copy.Value}";
+    }
+
+    static string Pack(borrowed Counter source)
+    {
+        var saved = new Snapshot(source, Bump(source));
+        return $"{saved.Copy.Value}/{saved.Tag}";
+    }
+
+    static string Outside(owned Counter first, int middle, owned Counter last)
+    {
+        first.Value += 1;
+        return $"{first.Value}/{middle}/{last.Value}";
+    }
+
+    static string Middle(int first, owned Counter copy, int last)
+    {
+        return $"{first}/{copy.Value}/{last}";
+    }
+
+    static void Compare(borrowed Counter source)
+    {
+        var around = Outside(source, Bump(source), source);
+        var between = Middle(Bump(source), source, Bump(source));
+        var read = Middle(source.Value, source, Bump(source));
+        Console.WriteLine($"  copies around={around} between={between} after read={read} lender={source.Value}");
+    }
+
+    static string Match(owned Counter copy, bool matched)
+    {
+        return $"{copy.Value}/{matched}";
+    }
+
+    static string ByRead(borrowed Counter source)
+    {
+        return Match(source, source.Next == 1);
+    }
+
+    static string ByPattern(borrowed Counter source)
+    {
+        return Match(source, source is { Next: 1 });
+    }
+
+    static int Thicken(owned Border copy)
+    {
+        copy.Thicken(8);
+        return copy.Line.Size;
+    }
+
+    static int ChangeLine(borrowed Border source)
+    {
+        return Thicken(source);
+    }
+
+    static int Sum(owned Margin copy)
+    {
+        return copy.Rule.Size + copy.Inset;
+    }
+
+    static int Measure(borrowed Margin source)
+    {
+        return Sum(source);
+    }
+
+    public static void Run()
+    {
+        var counter = new Counter(3);
+        {
+            var reading = new Reading(counter, 9);
+            Console.WriteLine($"in constructor={reading.Seen} lender={counter.Value}");
+        }
+        Console.WriteLine($"  to constructor={Pack(counter)} lender={counter.Value}");
+
+        var source = new Counter(3);
+        Compare(source);
+        var direct = new Counter(0);
+        var pattern = new Counter(0);
+        Console.WriteLine($"  getter={ByRead(direct)} pattern={ByPattern(pattern)}");
+
+        var border = new Border(new Style("line", 1), 2);
+        var margin = new Margin(new Style("edge", 3), 4);
+        Console.WriteLine($"  changed line={ChangeLine(border)} original={border.Line.Size} margin={Measure(margin)}");
+    }
+}

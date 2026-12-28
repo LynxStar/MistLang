@@ -1455,6 +1455,7 @@ sum=600
 [da] labels[2]=Label(item-2)
 [da] pair[0]=Label(first)
 [da] pair[1]=Label(second)
+[da] whole=(0,0) fields=(1,2)
 === DisposableDropInterop Demo ===
 --- 1. IDisposable with block ---
   wrote byte, length=1
@@ -1698,6 +1699,18 @@ stack length=2 calls=1 updated=9 blank 0 0
   Permit(counted).Drop() called
   Permit(displaced).Drop() called
   the setter was never entered: True
+  local stores: drop 2 held 1/3 drop 3 drop 1
+  conditional stores: drop 4 held 5 drop 5 held 5 drop 5
+  reads between stores: read 10 drop 10 read 11 drop 11 read 11 drop 11
+  parameter: drop 30 held 31 drop 31
+  fields fill=True: open 40 open 41 close 40 open 42 close 41 held 42 close 42 drop 45 held 46 drop 46
+  fields fill=False: open 50 open 52 close 50 held 52 close 52 held 56 drop 56
+  setters: drop 1 clear drop 2 drop 3 leave drop 4
+  delegated codes: triple 2/7/1 pair 1/3 made 271 drop 271 triple 3/7/3 pair 3/4 single 3 made 373 drop 373 calls 3
+  connections: open 60 open 61 held 60 close 60 close 61 open 62 single 62 held 62 close 62 open 63 single 63 delegated 63 held 63 close 63
+  transfer: open 70 open 71 closing 70 close 70 close 71
+  substring(1): open 81 suffix bc open 82 close 81 close 82 -> connected 81
+  substring(9): open 89 close 89 -> ArgumentOutOfRangeException
 === Drop Semantics Done ===
 === Substructural Field Discipline Sample ===
 --- 1. Linear container holds linear field ---
@@ -1901,6 +1914,9 @@ immediate=7 waiting=42
   Countdown(1).Drop() called
   Countdown(0).Drop() called
   long chain completed
+early 5, drop 5, flushed 5, picked 1
+late 1, drop 1, flushed 1, picked 2
+flushed 4, flushed 6, total 20
 === AsyncDropChaining Done ===
 === Structured Context Sample ===
 --- 1. with var x = expr ---
@@ -2099,6 +2115,12 @@ immediate=7 waiting=42
 [pattern] moved Page(8) into the branch
 [page] Page(8) released
 [pattern] after the branch
+[garage] car 7 at 1100
+[garage] parked 8 at 1
+[garage] offset sum=7
+[garage] stored 900 drop 900 drop 1
+[garage] stored 700 drop 700 drop 5
+[garage] swap 7 2 1 holding second
 --- Ownership Done ---
 === Anonymous Types Sample ===
 --- Explicit property assignment ---
@@ -2594,6 +2616,18 @@ eight levels: 8
   SeeInstalled sees Token(41)
   Token(41) released
   Token(40) released
+  empty, hold Token(43)
+  Token(43) released
+  leaving with Token(44) and kept
+  Token(44) released
+  Note(42).Drop() released
+  existing=True, last 47, take Token(45) with 47
+  Token(45) released
+  caller after take=47
+  existing=False, last 50, take Token(49) with 50
+  Token(49) released
+  caller after take=50
+  Token(48) released
 === Resource Transfer Done ===
 === CLR Call Contracts ===
 3
@@ -3022,6 +3056,12 @@ code from regex: SFO
   socket 7 closed
 --- 6. An inferred generic copy keeps its own contents ---
   copy=1 original=99
+  socket 9 opened, in constructor=4/4 changed=14 lender=4
+  socket 9 closed
+  to constructor=5/5 lender=5
+  copies around=5/4/4 between=5/6/6 after read=6/7/7 lender=7
+  getter=1/True pattern=1/True
+  changed line=9 original=1 margin=7
 1
 drop 1
 drop 2
@@ -3186,6 +3226,14 @@ drop 43
   borrowed tuple: 111, the lender holds 110 and 1 item
   no keyword: the callee bumped its copy to 17, the caller keeps 7
   no keyword: a list of 2 and a field the callee reads as 11
+  abstract spin=11 lender=11
+  optional totals=13/33 caller=33
+  stored visits=10/20 member=11/21 lender=21
+  self loan=11/11 spin=21/21 lender=21
+  local loan=12/12 spin=22 lender=22
+  forwarded sum=74 lender=42 factory=15 fresh=17
+  retained=1/3 spin=12 panels=1/12
+  open class=3/1 struct=11/11 lender=11
 === Lendable Composites Done ===
 === Runtime Dependent Values Sample ===
 --- 1. Sizes: a slot closed with what is provable ---

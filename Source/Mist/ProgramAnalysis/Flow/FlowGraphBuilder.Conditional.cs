@@ -49,6 +49,30 @@ internal sealed partial class FlowGraphBuilder
         return selected;
     }
 
+    private static bool Reachable(FlowBlock from, FlowBlock to)
+    {
+        var seen = new HashSet<FlowBlock>();
+        var pending = new Stack<FlowBlock>();
+        pending.Push(from);
+        while(pending.TryPop(out var block))
+        {
+            if(ReferenceEquals(block, to))
+            {
+                return true;
+            }
+
+            if(seen.Add(block))
+            {
+                foreach(var successor in block.Successors)
+                {
+                    pending.Push(successor);
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool HasConditionalReceiver(Expression expression)
     {
         return expression switch

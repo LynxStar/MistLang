@@ -1,0 +1,16 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        if (false)
+        {
+            Result<int, string> r = "bad";
+            if (r is string e)
+            {
+                var y = e!;
+            }
+        }
+    }
+}

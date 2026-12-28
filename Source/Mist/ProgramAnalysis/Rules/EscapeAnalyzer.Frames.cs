@@ -40,7 +40,7 @@ internal sealed partial class EscapeAnalyzer
         AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, object body, ImmutableDictionary<LocalVariable, LocalFrame> entry, Expression? returned)
     {
         var stores = new Lazy<RefLocalScopes>(() => RefLocalScopes.OfStores(context.Model.TypeInterner.Emitted, body, context.Graphs.Compounds));
-        var solution = FlowSolution<ImmutableDictionary<LocalVariable, LocalFrame>>.Solve(graph, lattice, entry);
+        var solution = FlowSolution<ImmutableDictionary<LocalVariable, LocalFrame>>.Check(graph, lattice, entry);
         solution.Replay((state, step) => JudgeFrameStep(context, lattice, graph, stores, state, step));
 
         if(returned is not null && solution.ReachesExit)

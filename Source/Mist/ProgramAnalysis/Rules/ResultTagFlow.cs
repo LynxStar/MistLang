@@ -27,9 +27,9 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
     private void Solve(FlowGraphs flowGraphs, FlowGraph graph, FactState entry)
     {
         var flow = new FactFlow(flowGraphs, holders, lifted, effects, graph);
-        var entries = new Dictionary<object, FactState>(ReferenceEqualityComparer.Instance);
+        var calls = new FactFlow.ClosureEntries();
         var declarations = new Dictionary<object, FactState>(ReferenceEqualityComparer.Instance);
-        var rewritten = new HashSet<LocalVariable>();
+        var rewritten = new HashSet<(LocalVariable Local, int Depth)>();
         flow.Solve(graph, entry, []).Replay((state, step) =>
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: ResultIdentityExpression identity } && FactFlow.PayloadCase(state, identity.Operand) is { } selected)
@@ -39,23 +39,34 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
 
             if(step.Kind == FlowStepKind.Evaluate && Entered(graph, step.Node) is { } closure)
             {
-                var states = step.Node is LocalFunctionStatement ? declarations : entries;
-                states[closure] = states.TryGetValue(closure, out var earlier) ? flow.Join(earlier, state) : state;
+                if(step.Node is LocalFunctionStatement)
+                {
+                    declarations[closure] = state;
+                }
+                else
+                {
+                    calls.Record(closure, state);
+                }
             }
         }, (before, state, step) =>
         {
             if(graph.Nested.Count != 0 && step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run)
             {
                 rewritten.UnionWith(before.Bindings.Order.OfType<LocalVariable>()
-                    .Where(local => !ReferenceEquals(before.Bindings.Get(local), state.Bindings.Get(local))));
+                    .Where(local => !ReferenceEquals(before.Bindings.Get(local), state.Bindings.Get(local))).Select(local => (local, before.CheckingDepth)));
             }
         });
+
+        foreach(var (closure, states) in calls.All)
+        {
+            declarations[closure] = states.Aggregate(flow.Join);
+        }
 
         var indirect = graph.Nested.Keys.SelectMany(BodyWalker.DescendantsAndSelf).Select(LocalFunctionReads.Entered).OfType<Method>().ToHashSet();
         foreach(var (node, nested) in graph.Nested)
         {
             var seen = node is not LocalFunctionStatement { Function: var function } || !indirect.Contains(function);
-            var captured = entries.GetValueOrDefault(node) ?? declarations.GetValueOrDefault(node);
+            var captured = declarations.GetValueOrDefault(node);
             Solve(flowGraphs, nested, seen && captured is not null ? Captured(captured, rewritten) : FactFlow.Nothing);
         }
     }
@@ -68,7 +79,7 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
     }
 
     // The closure can run after any write the enclosing body makes, wherever that write stands.
-    private static FactState Captured(FactState state, HashSet<LocalVariable> rewritten)
+    private static FactState Captured(FactState state, HashSet<(LocalVariable Local, int Depth)> rewritten)
     {
         return FactFlow.Nothing with
         {
@@ -76,7 +87,7 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
             Details = state.Details,
             Bindings = state.Bindings.Remove(state.Bindings.Order.Where(holder => holder switch
             {
-                LocalVariable local => local.Parameter?.Modifier.IsRef == true || rewritten.Contains(local),
+                LocalVariable local => local.Parameter?.Modifier.IsRef == true || rewritten.Contains((local, state.CheckingDepth)),
                 MemberHolder { Member: Property { DeclaringType: { } declaring } } => !ResultTypes.IsResult(declaring),
                 _ => true,
             }).ToList()),

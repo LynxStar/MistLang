@@ -8,6 +8,11 @@ internal interface IFlowLattice<TState>
 
     TState Transfer(TState state, FlowStep step);
 
+    TState EnterUnreachable(TState state, int depth)
+    {
+        return state;
+    }
+
     TState PrepareWiden(TState joined, TState incoming, FlowBlock header)
     {
         return joined;
@@ -28,21 +33,31 @@ internal sealed class FlowSolution<TState>
     private readonly FlowGraph graph;
     private readonly IFlowLattice<TState> lattice;
     private readonly TState[] entries;
-    private readonly bool[] reached;
+    private readonly int[] regions;
 
-    private FlowSolution(FlowGraph graph, IFlowLattice<TState> lattice, TState[] entries, bool[] reached)
+    private FlowSolution(FlowGraph graph, IFlowLattice<TState> lattice, TState[] entries, int[] regions)
     {
         this.graph = graph;
         this.lattice = lattice;
         this.entries = entries;
-        this.reached = reached;
+        this.regions = regions;
     }
 
-    public bool ReachesExit => reached[graph.Exit.Ordinal];
+    public bool ReachesExit => Reaches(graph.Exit);
 
     public TState AtExit => entries[graph.Exit.Ordinal];
 
     public static FlowSolution<TState> Solve(FlowGraph graph, IFlowLattice<TState> lattice, TState entry)
+    {
+        return Solve(graph, lattice, entry, []);
+    }
+
+    public static FlowSolution<TState> Check(FlowGraph graph, IFlowLattice<TState> lattice, TState entry)
+    {
+        return Solve(graph, lattice, entry, graph.CheckingEntries);
+    }
+
+    private static FlowSolution<TState> Solve(FlowGraph graph, IFlowLattice<TState> lattice, TState entry, IReadOnlyList<(FlowSite From, FlowBlock To)> checkingEntries)
     {
         var count = graph.Blocks.Count;
         var entries = new TState[count];
@@ -66,90 +81,141 @@ internal sealed class FlowSolution<TState>
             }
         }
 
-        var order = ReversePostorder(graph);
+        var order = new int[count];
+        var regions = new int[count];
         var pending = new PriorityQueue<FlowBlock, int>();
+        var sources = checkingEntries.Count == 0 ? null : checkingEntries.ToLookup(edge => edge.From.Block);
+        var starts = new bool[count];
+        var next = new List<(FlowSite From, FlowBlock To)>();
+        var region = 1;
+        var rank = count;
+        start(graph.Entry, entry);
+        settle();
 
-        entries[graph.Entry.Ordinal] = entry;
-        reached[graph.Entry.Ordinal] = true;
-        queued[graph.Entry.Ordinal] = true;
-        pending.Enqueue(graph.Entry, order[graph.Entry.Ordinal]);
-
-        while(pending.TryDequeue(out var block, out _))
+        // Settle equally distant alternatives together. A checking path cannot feed a shorter path or a fresh continuation.
+        while(next.Count > 0)
         {
-            queued[block.Ordinal] = false;
-            var state = entries[block.Ordinal];
-
-            foreach(var step in block.Steps)
+            var candidates = next;
+            next = [];
+            region++;
+            foreach(var (from, to) in candidates)
             {
-                state = lattice.Transfer(state, step);
-            }
-
-            if(available[block.Ordinal] && lattice.Same(outputs[block.Ordinal], state))
-            {
-                continue;
-            }
-
-            outputs[block.Ordinal] = state;
-            available[block.Ordinal] = true;
-            foreach(var successor in block.Successors)
-            {
-                var index = successor.Ordinal;
-                // Rebuild from current predecessor outputs so a widening summary replaces earlier rounds on every path through the body.
-                var hasInput = ReferenceEquals(successor, graph.Entry);
-                var joined = entry;
-                foreach(var predecessor in predecessors[index])
+                if(reached[to.Ordinal])
                 {
-                    if(available[predecessor.Ordinal])
-                    {
-                        joined = hasInput ? lattice.Join(joined, outputs[predecessor.Ordinal]) : outputs[predecessor.Ordinal];
-                        hasInput = true;
-                    }
+                    continue;
                 }
 
-                if(reached[index])
+                var state = entries[from.Block.Ordinal];
+                for(var i = 0; i < from.BeforeStep; i++)
                 {
-                    var previous = entries[index];
-                    if(lattice.Same(joined, previous))
+                    state = lattice.Transfer(state, from.Block.Steps[i]);
+                }
+
+                start(to, lattice.EnterUnreachable(state, region - 1));
+            }
+
+            settle();
+        }
+
+        return new FlowSolution<TState>(graph, lattice, entries, regions);
+
+        void start(FlowBlock root, TState initial)
+        {
+            if(regions[root.Ordinal] == 0)
+            {
+                rank = ReversePostorder(root, order, regions, region, rank);
+            }
+
+            starts[root.Ordinal] = true;
+            entries[root.Ordinal] = initial;
+            reached[root.Ordinal] = true;
+            queued[root.Ordinal] = true;
+            pending.Enqueue(root, order[root.Ordinal]);
+        }
+
+        TState incoming(FlowBlock target, bool includeBackEdges)
+        {
+            var index = target.Ordinal;
+            var hasInput = ReferenceEquals(target, graph.Entry);
+            var joined = entry;
+            foreach(var predecessor in predecessors[index])
+            {
+                var source = predecessor.Ordinal;
+                if(regions[source] == region && available[source] && (includeBackEdges || order[source] < order[index]))
+                {
+                    joined = hasInput ? lattice.Join(joined, outputs[source]) : outputs[source];
+                    hasInput = true;
+                }
+            }
+
+            return joined;
+        }
+
+        void settle()
+        {
+            while(pending.TryDequeue(out var block, out _))
+            {
+                queued[block.Ordinal] = false;
+                var state = entries[block.Ordinal];
+
+                foreach(var step in block.Steps)
+                {
+                    state = lattice.Transfer(state, step);
+                }
+
+                if(available[block.Ordinal] && lattice.Same(outputs[block.Ordinal], state))
+                {
+                    continue;
+                }
+
+                if(!available[block.Ordinal] && sources is not null)
+                {
+                    next.AddRange(sources[block]);
+                }
+
+                outputs[block.Ordinal] = state;
+                available[block.Ordinal] = true;
+                foreach(var successor in block.Successors)
+                {
+                    var index = successor.Ordinal;
+                    if(regions[index] != region || (region > 1 && starts[index]))
                     {
                         continue;
                     }
 
-                    var round = ++changes[index];
-                    if(headers[index])
+                    var joined = incoming(successor, includeBackEdges: true);
+                    if(reached[index])
                     {
-                        var incoming = entry;
-                        var supplied = ReferenceEquals(successor, graph.Entry);
-                        foreach(var predecessor in predecessors[index])
+                        var previous = entries[index];
+                        if(lattice.Same(joined, previous))
                         {
-                            if(available[predecessor.Ordinal] && order[predecessor.Ordinal] < order[index])
-                            {
-                                incoming = supplied ? lattice.Join(incoming, outputs[predecessor.Ordinal]) : outputs[predecessor.Ordinal];
-                                supplied = true;
-                            }
+                            continue;
                         }
 
-                        joined = lattice.PrepareWiden(joined, incoming, successor);
-                        joined = lattice.Widen(previous, joined, round);
+                        var round = ++changes[index];
+                        if(headers[index])
+                        {
+                            joined = lattice.PrepareWiden(joined, incoming(successor, includeBackEdges: false), successor);
+                            joined = lattice.Widen(previous, joined, round);
+                        }
+
+                        if(lattice.Same(joined, previous))
+                        {
+                            continue;
+                        }
                     }
 
-                    if(lattice.Same(joined, previous))
+                    entries[index] = joined;
+                    reached[index] = true;
+
+                    if(!queued[index])
                     {
-                        continue;
+                        queued[index] = true;
+                        pending.Enqueue(successor, order[index]);
                     }
-                }
-
-                entries[index] = joined;
-                reached[index] = true;
-
-                if(!queued[index])
-                {
-                    queued[index] = true;
-                    pending.Enqueue(successor, order[index]);
                 }
             }
         }
-
-        return new FlowSolution<TState>(graph, lattice, entries, reached);
     }
 
     /// <summary>
@@ -157,14 +223,11 @@ internal sealed class FlowSolution<TState>
     /// not behind a back edge has settled. Successors are explored last first so a block's first successor -- the path a
     /// condition holds on -- comes ahead of its others.
     /// </summary>
-    private static int[] ReversePostorder(FlowGraph graph)
+    private static int ReversePostorder(FlowBlock root, int[] order, int[] regions, int region, int next)
     {
-        var order = new int[graph.Blocks.Count];
-        var visited = new bool[graph.Blocks.Count];
-        var next = graph.Blocks.Count;
         var path = new Stack<(FlowBlock Block, int Remaining)>();
-        visited[graph.Entry.Ordinal] = true;
-        path.Push((graph.Entry, graph.Entry.Successors.Count));
+        regions[root.Ordinal] = region;
+        path.Push((root, root.Successors.Count));
 
         while(path.TryPop(out var frame))
         {
@@ -176,19 +239,24 @@ internal sealed class FlowSolution<TState>
 
             path.Push((frame.Block, frame.Remaining - 1));
             var successor = frame.Block.Successors[frame.Remaining - 1];
-            if(!visited[successor.Ordinal])
+            if(regions[successor.Ordinal] == 0)
             {
-                visited[successor.Ordinal] = true;
+                regions[successor.Ordinal] = region;
                 path.Push((successor, successor.Successors.Count));
             }
         }
 
-        return order;
+        return next;
     }
 
     public bool Reaches(FlowBlock block)
     {
-        return reached[block.Ordinal];
+        return regions[block.Ordinal] == 1;
+    }
+
+    public bool Checks(FlowBlock block)
+    {
+        return regions[block.Ordinal] != 0;
     }
 
     public TState At(FlowBlock block)
@@ -198,13 +266,12 @@ internal sealed class FlowSolution<TState>
 
     public void ReplaySites(IEnumerable<FlowSite> sites, TState unreachable, Action<FlowSite, TState> at)
     {
-        var located = sites.Select(site => (Written: site, Replay: ReachableSite(site)));
-        foreach(var blockSites in located.GroupBy(site => site.Replay.Block))
+        foreach(var blockSites in sites.GroupBy(site => site.Block))
         {
             var block = blockSites.Key;
-            if(!Reaches(block))
+            if(!Checks(block))
             {
-                foreach(var (written, _) in blockSites)
+                foreach(var written in blockSites)
                 {
                     at(written, unreachable);
                 }
@@ -214,9 +281,9 @@ internal sealed class FlowSolution<TState>
 
             var state = At(block);
             var nextStep = 0;
-            foreach(var (written, replay) in blockSites.OrderBy(site => site.Replay.BeforeStep))
+            foreach(var written in blockSites.OrderBy(site => site.BeforeStep))
             {
-                while(nextStep < replay.BeforeStep)
+                while(nextStep < written.BeforeStep)
                 {
                     state = lattice.Transfer(state, block.Steps[nextStep]);
                     nextStep++;
@@ -227,21 +294,11 @@ internal sealed class FlowSolution<TState>
         }
     }
 
-    private FlowSite ReachableSite(FlowSite site)
-    {
-        while(!Reaches(site.Block) && site.Preceding is { } preceding)
-        {
-            site = preceding;
-        }
-
-        return site;
-    }
-
     public void Replay(Action<TState, FlowStep> judge, Action<TState, TState, FlowStep>? afterTransfer = null)
     {
         foreach(var block in graph.Blocks)
         {
-            if(!reached[block.Ordinal])
+            if(!Checks(block))
             {
                 continue;
             }

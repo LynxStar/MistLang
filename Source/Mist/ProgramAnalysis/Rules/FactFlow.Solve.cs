@@ -10,10 +10,12 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    public FlowSolution<FactState> Solve(FlowGraph graph, FactState entry, IReadOnlyList<Parameter> parameters)
+    public FlowSolution<FactState> Solve(FlowGraph graph, FactState entry, IReadOnlyList<Parameter> parameters, bool checking = true)
     {
         entry = Prepare(entry with { Holders = holders, Unseen = holders.Unseen }, graph, parameters);
-        return FlowSolution<FactState>.Solve(graph, this, entry);
+        return checking
+            ? FlowSolution<FactState>.Check(graph, new Checking(this), entry)
+            : FlowSolution<FactState>.Solve(graph, this, entry);
     }
 
     private FactState Prepare(FactState state, FlowGraph graph, IReadOnlyList<Parameter> parameters)

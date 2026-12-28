@@ -9,7 +9,7 @@ internal sealed class ReplacementFacts(FlowGraph graph, FactFlow flow, FlowSolut
 
     public FactState? AtWrite(Expression value, ReplaceExpression replace)
     {
-        if(!evaluations.TryGetValue(value, out var start) || !solution.Reaches(start.Block) || !evaluations.TryGetValue(replace, out var write))
+        if(!evaluations.TryGetValue(value, out var start) || !solution.Checks(start.Block) || !evaluations.TryGetValue(replace, out var write))
         {
             return null;
         }

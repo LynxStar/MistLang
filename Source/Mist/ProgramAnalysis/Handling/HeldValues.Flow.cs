@@ -40,7 +40,7 @@ internal sealed partial class HeldValues
     private Body? Solve(Evaluation scope, FlowGraph graph, Holdings entry, Action<Evaluation, FlowSolution<Holdings>>? settle = null)
     {
         scope = scope with { Graph = graph, Frame = IsOrdered ? new Reads(scope.Frame) : null, Met = null, IsHanded = false };
-        var solution = FlowSolution<Holdings>.Solve(graph, new Lattice(this, scope), entry);
+        var solution = FlowSolution<Holdings>.Check(graph, new Lattice(this, scope), entry);
         settle?.Invoke(scope, solution);
         return SolveNested(scope, graph, solution);
     }

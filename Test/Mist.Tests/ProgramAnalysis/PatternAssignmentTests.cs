@@ -413,13 +413,13 @@ public sealed class PatternAssignmentTests
     }
 
     [Fact]
-    public void UnreachablePatternReadIsNotJudged()
+    public void APatternReadAfterReturnStillNeedsItsBinding()
     {
         var fixture = new PatternAssignmentFixture();
         var variable = fixture.Variable();
 
-        Assert.Empty(fixture.Analyze(If(fixture.Or(fixture.Flag(), fixture.Match(variable)),
-            new ReturnStatement(null, fixture.Integer), Use(Read(variable)))));
+        AssertRead(Assert.Single(fixture.Analyze(If(fixture.Or(fixture.Flag(), fixture.Match(variable)),
+            new ReturnStatement(null, fixture.Integer), Use(Read(variable))))), variable.Name);
     }
 
     [Fact]

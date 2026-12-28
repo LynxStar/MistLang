@@ -1,0 +1,12 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        return;
+        int x = 1;
+        ref int y = x;
+        x := y;
+    }
+}

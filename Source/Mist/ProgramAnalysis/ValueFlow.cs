@@ -128,7 +128,7 @@ internal sealed class ValueFlow
 
     private void Follow(FlowGraph graph, BodyFlow current)
     {
-        FlowSolution<ImmutableHashSet<object>>.Solve(graph, current, entries[graph]).Replay((state, step) => Judge(current.At(state), state, step));
+        FlowSolution<ImmutableHashSet<object>>.Check(graph, current, entries[graph]).Replay((state, step) => Judge(current.At(state), state, step));
     }
 
     private void Judge(ValueNames.Lookup lookup, ImmutableHashSet<object> state, FlowStep step)

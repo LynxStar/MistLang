@@ -13,10 +13,7 @@ internal sealed partial class RefinementAnalyzer
 
         private delegate bool OperandCheck(FactState state, ref ProofReplay replay);
 
-        private readonly record struct StepProof(Check? Before, Check? After)
-        {
-            public static StepProof ReplayOnly => new(null, null);
-        }
+        private readonly record struct StepProof(Check? Before, Check? After);
 
         private sealed record BodyProof(
             Proving Prover, FlowGraph Graph, IReadOnlyDictionary<FlowStep, StepProof> Steps,
@@ -34,18 +31,10 @@ internal sealed partial class RefinementAnalyzer
         {
             var content = FlowContent.Open();
             var steps = new Dictionary<FlowStep, StepProof>();
-            var reachable = graph.ReachableBlocks().ToHashSet();
             foreach(var block in graph.Blocks)
             {
-                var reached = reachable.Contains(block);
                 foreach(var step in block.Steps)
                 {
-                    // The first request makes replay responsible for deciding which nested bodies were launched.
-                    if(!reached && steps.Count != 0)
-                    {
-                        break;
-                    }
-
                     if(Requests(step, tuples, content) is { } proof)
                     {
                         steps[step] = proof;
@@ -82,7 +71,7 @@ internal sealed partial class RefinementAnalyzer
                 written?.JudgeIn(graph, solution);
                 nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, calls, flow, written, lent);
                 var replacements = new Lazy<ReplacementFacts>(() => new ReplacementFacts(graph, flow, solution));
-                var replay = ProofReplay.For(graph.Blocks.Where(solution.Reaches).SelectMany(block => block.Steps));
+                var replay = ProofReplay.For(graph.Blocks.Where(solution.Checks).SelectMany(block => block.Steps));
                 solution.Replay((state, step) =>
                 {
                     nestedEntries?.Record(state, step);
@@ -100,17 +89,14 @@ internal sealed partial class RefinementAnalyzer
                         proof.After?.Invoke(state, ref replay, replacements);
                     }
                 });
-                nestedEntries?.RecordUncalled(solution);
+                nestedEntries?.Complete(solution);
             }
 
             foreach(var (node, child) in body.Nested)
             {
                 var entryFacts = nestedEntries?.At(node);
-                if(!needsReplay || node is LocalFunctionStatement || entryFacts is not null)
-                {
-                    var nested = child.Value;
-                    nested.Prover.Replay(nested, calls, entryFacts ?? FactFlow.Nothing, (node as LocalFunctionStatement)?.Function.ParametersList ?? []);
-                }
+                var nested = child.Value;
+                nested.Prover.Replay(nested, calls, entryFacts ?? FactFlow.Nothing, (node as LocalFunctionStatement)?.Function.ParametersList ?? []);
             }
         }
     }

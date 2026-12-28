@@ -78,9 +78,6 @@ internal sealed partial class RefinementAnalyzer
                     };
                     break;
 
-                case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: null, Local.Type: var type } } when Refined(type):
-                    return StepProof.ReplayOnly;
-
                 case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement } or { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement }
                     when SourceBinding.Of(step.Node) is { Local: var local, Source: var source } binding
                         && (step.Node is not RefRebindStatement || StorageLocations.NotALocation(source) is null):

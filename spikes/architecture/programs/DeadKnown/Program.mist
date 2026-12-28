@@ -1,0 +1,15 @@
+using Standard;
+
+type Pos = int > 0;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        bool flag = false;
+        if (flag)
+        {
+            Pos y = 0;
+        }
+    }
+}

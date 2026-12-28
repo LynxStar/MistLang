@@ -180,7 +180,7 @@ internal static class BodyCheck
                 state = walk.Transfer(state, chained);
             }
 
-            var solution = FlowSolution<OwnershipState>.Solve(graph, walk, state);
+            var solution = FlowSolution<OwnershipState>.Check(graph, walk, state);
             solution.Replay(judge);
             state = solution.ReachesExit ? solution.AtExit : state;
         }

@@ -1,0 +1,14 @@
+using Standard;
+
+public class Box { public int N; }
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        return;
+        readonly var x = new Box();
+        var y = x;
+        y.N = 1;
+    }
+}

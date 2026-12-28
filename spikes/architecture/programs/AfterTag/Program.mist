@@ -1,0 +1,14 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        return;
+        Result<int, string> r = "bad";
+        if (!r.IsSuccess)
+        {
+            var y = r.Value!;
+        }
+    }
+}

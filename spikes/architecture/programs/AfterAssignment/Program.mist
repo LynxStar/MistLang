@@ -1,0 +1,11 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        return;
+        int x;
+        int y = x;
+    }
+}

@@ -1,0 +1,16 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        return;
+        int? x = void;
+        x ??= 1;
+        while (args.Length > 0)
+        {
+            int y = x;
+            x = void;
+        }
+    }
+}

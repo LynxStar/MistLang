@@ -34,6 +34,7 @@ internal sealed record FactState(Bindings Bindings, Bag Bag, ImmutableDictionary
 {
     public static readonly FactState Empty = new(Bindings.Empty, Bag.Empty, ImmutableDictionary<Value, StoredRange>.Empty);
 
+    public int CheckingDepth { get; init; }
     public FactState? WideningEntry { get; init; }
     public FlowBlock? WideningHeader { get; init; }
     public ImmutableHashSet<object> StableHolders { get; init; } = [];

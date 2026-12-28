@@ -30,6 +30,8 @@ internal sealed partial class RefinementAnalyzer
         private readonly HashSet<object> needsFacts = graph.Nested.Where(pair => written?.HasSitesInOrBelow(pair.Value) == true)
             .Select(pair => pair.Key).ToHashSet(ReferenceEqualityComparer.Instance);
 
+        private readonly FactFlow.ClosureEntries reached = new();
+
         private readonly Dictionary<object, FactState> entries = new(ReferenceEqualityComparer.Instance);
 
         private readonly Dictionary<object, List<object>> launches = new(ReferenceEqualityComparer.Instance);
@@ -49,15 +51,27 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            RecordLaunch(launch, state);
-            if(ReferenceEquals(launch, step.Node))
+            foreach(var target in Targets(launch))
             {
-                _ = entries.TryAdd(step.Node, FactFlow.Nothing);
+                reached.Record(target, state);
             }
         }
 
-        public void RecordUncalled(FlowSolution<FactState> solution)
+        public void Complete(FlowSolution<FactState> solution)
         {
+            foreach(var (target, states) in reached.All)
+            {
+                if(lent.Contains(target))
+                {
+                    calls[target] = states.ConvertAll(state => flow.Lending(state, target));
+                }
+
+                if(needsFacts.Contains(target))
+                {
+                    entries[target] = states.Select(ImmutableEntry).Aggregate(flow.Join);
+                }
+            }
+
             var uncalled = graph.LocalFunctionSites.Where(pair => needsFacts.Contains(pair.Key) && !entries.ContainsKey(pair.Key))
                 .ToLookup(pair => pair.Value, pair => pair.Key);
             solution.ReplaySites(uncalled.Select(group => group.Key), FactFlow.Nothing, (site, state) =>
@@ -74,11 +88,11 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private void RecordLaunch(object launch, FactState state)
+        private List<object> Targets(object launch)
         {
             if(needsFacts.Count == 0 && lent.Count == 0)
             {
-                return;
+                return [];
             }
 
             if(!launches.TryGetValue(launch, out var targets))
@@ -87,26 +101,7 @@ internal sealed partial class RefinementAnalyzer
                     .Where(node => needsFacts.Contains(node) || lent.Contains(node)).ToList();
             }
 
-            if(targets.Count == 0)
-            {
-                return;
-            }
-
-            foreach(var target in targets.Where(lent.Contains))
-            {
-                if(!calls.TryGetValue(target, out var lending))
-                {
-                    calls[target] = lending = [];
-                }
-
-                lending.Add(flow.Lending(state, target));
-            }
-
-            var entry = ImmutableEntry(state);
-            foreach(var target in targets.Where(needsFacts.Contains))
-            {
-                entries[target] = entries.TryGetValue(target, out var previous) ? flow.Join(previous, entry) : entry;
-            }
+            return targets;
         }
     }
 }

@@ -28,6 +28,7 @@ internal sealed partial class FactFlow
 
         var joined = Nothing with
         {
+            CheckingDepth = left.CheckingDepth,
             Holders = holders,
             Unseen = holders.Unseen,
             PatternSources = left.PatternSources,

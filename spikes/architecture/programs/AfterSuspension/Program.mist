@@ -1,0 +1,18 @@
+using Standard;
+
+public relevant ref struct Cursor { public void Drop() {} }
+
+public class Program
+{
+    public static Cursor Get() { return new Cursor(); }
+    public static async int Next() { return 1; }
+
+    public static void Main(string[] args)
+    {
+        return;
+        if (Get() is Cursor x)
+        {
+            int n = Next();
+        }
+    }
+}

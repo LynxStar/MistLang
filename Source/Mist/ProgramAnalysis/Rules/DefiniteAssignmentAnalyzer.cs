@@ -146,7 +146,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         public FlowSolution<ImmutableHashSet<object>> Judge(FlowGraph graph, ImmutableHashSet<object> entry)
         {
-            var solution = FlowSolution<ImmutableHashSet<object>>.Solve(graph, this, entry);
+            var solution = FlowSolution<ImmutableHashSet<object>>.Check(graph, this, entry);
             solution.Replay((state, step) => Judge(graph, state, step));
             return solution;
         }

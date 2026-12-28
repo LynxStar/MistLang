@@ -30,10 +30,11 @@ public sealed class FlowDecisionTests
     }
 
     [Fact]
-    public void AConstantReturnMakesTheFollowingReadUnreachable()
+    public void AReadAfterAConstantReturnStillNeedsAssignment()
     {
         var x = Local(h.Int);
-        AssertAssigned(Declare(x), If(h.Literal(true), new ReturnStatement(null, null)), Evaluate(x));
+        var body = HandBuiltModel.Block(Declare(x), If(h.Literal(true), new ReturnStatement(null, null)), Evaluate(x));
+        Assert.Equal("MIST0220", Assert.Single(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), body)).Number.Value);
     }
 
     [Fact]

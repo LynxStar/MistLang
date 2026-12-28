@@ -1,0 +1,13 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        if (false)
+        {
+            int x;
+            int y = x;
+        }
+    }
+}

@@ -1,0 +1,16 @@
+using Standard;
+
+public linear class Token { public void Drop() {} }
+
+public class Program
+{
+    public static void Take(owned Token t) {}
+
+    public static void Main(string[] args)
+    {
+        return;
+        var x = new Token();
+        Take(x);
+        Take(x);
+    }
+}

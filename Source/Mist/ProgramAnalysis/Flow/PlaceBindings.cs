@@ -26,7 +26,7 @@ internal sealed class PlaceBindings(FlowContent content) : IFlowLattice<Bindings
 
     private void Collect(FlowGraph graph, HashSet<AssignmentExpression> found)
     {
-        var solution = FlowSolution<Bindings>.Solve(graph, this, Bindings.Empty);
+        var solution = FlowSolution<Bindings>.Check(graph, this, Bindings.Empty);
         solution.Replay((bindings, step) =>
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && SourceWrite.Of(assignment) is { Target: var target, Peer: { } source }
@@ -83,7 +83,7 @@ internal sealed class PlaceBindings(FlowContent content) : IFlowLattice<Bindings
     {
         var graph = graphs.GraphOf(body);
         var lattice = new Possible(new FlowContent(graphs.Clones, graph), names);
-        var solution = FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(graph, lattice, []);
+        var solution = FlowSolution<ImmutableHashSet<LocalVariable>>.Check(graph, lattice, []);
         var written = false;
         solution.Replay((state, step) =>
         {

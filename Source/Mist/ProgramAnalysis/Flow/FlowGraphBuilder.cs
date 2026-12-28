@@ -59,7 +59,11 @@ internal sealed partial class FlowGraphBuilder
 
         end.Successors.Add(builder.exit);
 
-        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites, builder.localFunctionSites) { FallibleGuards = builder.fallibleGuards };
+        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites, builder.localFunctionSites)
+        {
+            FallibleGuards = builder.fallibleGuards,
+            CheckingEntries = builder.checkingEntries,
+        };
     }
 
     private void Enter(object owner)
@@ -70,7 +74,7 @@ internal sealed partial class FlowGraphBuilder
         }
     }
 
-    private FlowBlock Statement(Statement statement, FlowBlock current, FlowSite? preceding = null)
+    private FlowBlock Statement(Statement statement, FlowBlock current)
     {
         switch(statement)
         {
@@ -219,7 +223,7 @@ internal sealed partial class FlowGraphBuilder
                 return Statement(withBlock.Body, current);
 
             case LocalFunctionStatement function:
-                RecordLocalFunction(function, current, preceding);
+                RecordLocalFunction(function, current);
                 Enter(function);
                 current.Steps.Add(Evaluate(function));
                 return current;
@@ -253,6 +257,7 @@ internal sealed partial class FlowGraphBuilder
 
         if(iterator is { } step)
         {
+            checkingEntries.Add((new FlowSite(bodyEntry, 0), bodyEnd));
             bodyEnd = Scoped(step, step, bodyEnd);
         }
 
@@ -331,7 +336,7 @@ internal sealed partial class FlowGraphBuilder
 
             case LiteralExpression { Value: bool constant }:
                 current.Steps.Add(Evaluate(condition));
-                return constant ? (Successor(current), NewBlock()) : (NewBlock(), Successor(current));
+                return constant ? (Successor(current), Untaken(current)) : (Untaken(current), Successor(current));
 
             default:
                 current = Expression(condition, current);
@@ -354,7 +359,7 @@ internal sealed partial class FlowGraphBuilder
         switch(pattern)
         {
             case CatchAllPattern:
-                return Bound(pattern, current, NewBlock(), input);
+                return Bound(pattern, current, Untaken(current), input);
 
             case TypeTestPattern test:
                 {
@@ -408,7 +413,7 @@ internal sealed partial class FlowGraphBuilder
 
             case TuplePattern tuple:
                 {
-                    var (matched, unmatched) = tuple.TestedType is null ? (current, NewBlock()) : Split(current);
+                    var (matched, unmatched) = tuple.TestedType is null ? (current, Untaken(current)) : Split(current);
                     var (all, some) = All(tuple.Elements.Select((element, index) => ((object?)new TupleElement(tuple, index), element)), matched, input);
                     return Bound(pattern, all, Join(unmatched, some), input);
                 }
@@ -635,30 +640,6 @@ internal sealed partial class FlowGraphBuilder
     private static FlowStep Evaluate(object node)
     {
         return new FlowStep(FlowStepKind.Evaluate, node);
-    }
-
-    private static bool Reachable(FlowBlock from, FlowBlock to)
-    {
-        var seen = new HashSet<FlowBlock>();
-        var pending = new Stack<FlowBlock>();
-        pending.Push(from);
-        while(pending.TryPop(out var block))
-        {
-            if(ReferenceEquals(block, to))
-            {
-                return true;
-            }
-
-            if(seen.Add(block))
-            {
-                foreach(var successor in block.Successors)
-                {
-                    pending.Push(successor);
-                }
-            }
-        }
-
-        return false;
     }
 
     private FlowBlock NewBlock()

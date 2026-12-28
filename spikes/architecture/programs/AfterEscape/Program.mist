@@ -1,0 +1,11 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Span<int> x;
+        return;
+        x = stackalloc int[2];
+    }
+}

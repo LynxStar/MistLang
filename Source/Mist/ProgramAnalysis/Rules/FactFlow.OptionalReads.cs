@@ -30,8 +30,8 @@ internal sealed partial class FactFlow
         var sites = bodies.ClosureSites(flowGraphs, graph, captures);
         var flow = new FactFlow(flowGraphs, holders, lifted, effects, graph, closureSites: sites);
         var solution = flow.Solve(graph, entry, parameters);
-        var lost = new HashSet<(object Closure, LocalVariable Local)>();
-        var nestedEntries = new Dictionary<object, HashSet<LocalVariable>>(ReferenceEqualityComparer.Instance);
+        var lost = new HashSet<(object Closure, LocalVariable Local, int Depth)>();
+        var nestedEntries = new ClosureEntries();
         solution.Replay((state, step) =>
         {
             if(state.Bag.Unreachable || step.Kind != FlowStepKind.Evaluate)
@@ -51,15 +51,7 @@ internal sealed partial class FactFlow
 
             foreach(var closure in closures)
             {
-                var available = captures[closure].Where(local => flow.ProvesPresent(state, local));
-                if(nestedEntries.TryGetValue(closure, out var earlier))
-                {
-                    earlier.IntersectWith(available);
-                }
-                else
-                {
-                    nestedEntries.Add(closure, available.ToHashSet());
-                }
+                nestedEntries.Record(closure, state);
             }
         }, (before, state, step) =>
         {
@@ -75,15 +67,16 @@ internal sealed partial class FactFlow
                     var key = new Presence(local);
                     if(!ReferenceEquals(before.Bindings.Get(key), state.Bindings.Get(key)) && !flow.ProvesPresent(state, local))
                     {
-                        _ = lost.Add((closure, local));
+                        _ = lost.Add((closure, local, before.CheckingDepth));
                     }
                 }
             }
         });
 
-        foreach(var (introducer, available) in nestedEntries)
+        foreach(var (introducer, states) in nestedEntries.All)
         {
-            var outsideWrites = lost.Where(change => ReferenceEquals(change.Closure, introducer)).Select(change => change.Local).ToHashSet();
+            var available = captures[introducer].Where(local => states.All(state => flow.ProvesPresent(state, local)));
+            var outsideWrites = lost.Where(change => ReferenceEquals(change.Closure, introducer) && change.Depth == states[0].CheckingDepth).Select(change => change.Local).ToHashSet();
             var nestedEntry = Nothing;
             // A suspended closure can resume after an enclosing write to its capture.
             foreach(var local in available.Except(outsideWrites))

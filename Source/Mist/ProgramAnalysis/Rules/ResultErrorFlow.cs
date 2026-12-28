@@ -3,7 +3,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -19,8 +18,7 @@ internal sealed class ResultErrorFlow(FlowContent content) : IFlowLattice<Immuta
 
     private void Judge(FlowGraph graph, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven, ImmutableHashSet<object> entry)
     {
-        var hoisted = graph.Nested.Where(pair => pair.Key is LocalFunctionStatement).ToDictionary(ReferenceEqualityComparer.Instance);
-        FlowSolution<ImmutableHashSet<object>>.Solve(graph, this, entry).Replay((state, step) =>
+        FlowSolution<ImmutableHashSet<object>>.Check(graph, this, entry).Replay((state, step) =>
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: ResultIdentityExpression identity }
                 && (proven.TryGetValue(identity, out var selected) ? selected == ResultCase.Failure : IsError(identity.Operand, state)))
@@ -30,15 +28,9 @@ internal sealed class ResultErrorFlow(FlowContent content) : IFlowLattice<Immuta
 
             if(step.Kind == FlowStepKind.Evaluate && graph.Nested.TryGetValue(step.Node, out var nested))
             {
-                _ = hoisted.Remove(step.Node);
                 Judge(nested, context, proven, state);
             }
         });
-
-        foreach(var unreached in hoisted.Values)
-        {
-            Judge(unreached, context, proven, Empty);
-        }
     }
 
     public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)

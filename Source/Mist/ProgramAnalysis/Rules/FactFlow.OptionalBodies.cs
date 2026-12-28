@@ -90,7 +90,7 @@ internal sealed partial class FactFlow
             var closures = new HashSet<object>(ReferenceEqualityComparer.Instance);
             var clearing = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
             var filling = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
-            new FactFlow(flowGraphs, holders, lifted, effects, graph).Solve(graph, Nothing, ReferenceEquals(graph, root) ? parameters : []).Replay((state, step) =>
+            new FactFlow(flowGraphs, holders, lifted, effects, graph).Solve(graph, Nothing, ReferenceEquals(graph, root) ? parameters : [], checking: false).Replay((state, step) =>
             {
                 if(state.Bag.Unreachable || (step.Kind is not (FlowStepKind.Evaluate or FlowStepKind.Declare)
                     && step is not { Kind: FlowStepKind.Run, Node: NewExpression }))

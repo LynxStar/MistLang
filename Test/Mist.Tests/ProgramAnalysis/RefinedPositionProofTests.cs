@@ -129,10 +129,10 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
-    [InlineData(false, false, "MIST0271")]
-    [InlineData(true, false, null)]
-    [InlineData(true, true, null)]
-    public void ARefinedDeclarationTriggersReachabilityForADeadLambda(bool declare, bool initialize, string? expected)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ADeadLambdaOwesItsResultRegardlessOfNeighbouringDeclarations(bool declare, bool initialize)
     {
         var h = new HandBuiltRefinements();
         var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
@@ -143,11 +143,11 @@ public sealed class RefinedPositionProofTests
             ? HandBuiltRefinements.If(h.Literal(false), new LocalDeclarationStatement(new LocalVariable("x", positive), initialize ? h.Literal(1L) : null), binding)
             : HandBuiltRefinements.If(h.Literal(false), binding);
 
-        AssertReportedAtTheValue(h.Built.Analyze(new RefinementAnalyzer(), branch), expected);
+        AssertReportedAtTheValue(h.Built.Analyze(new RefinementAnalyzer(), branch), "MIST0271");
     }
 
     [Fact]
-    public void ADeadBranchWithAProofRequestDoesNotLaunchItsLambda()
+    public void ADeadBranchAndItsLambdaEachOweTheirOwnProof()
     {
         var h = new HandBuiltRefinements();
         var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
@@ -155,13 +155,13 @@ public sealed class RefinedPositionProofTests
             h.Built.Interner.GetOrCreateFunctionType([], positive));
         var branch = HandBuiltRefinements.If(h.Literal(false), HandBuiltRefinements.Need(h.Literal(0L), positive), HandBuiltRefinements.Evaluate(lambda));
 
-        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), branch));
+        Assert.Equal(["MIST0271", "MIST0271"], h.Built.Analyze(new RefinementAnalyzer(), branch).Select(finding => finding.Number.Value));
     }
 
     [Theory]
-    [InlineData(false, null)]
-    [InlineData(true, "MIST0271")]
-    public void OnlyTheReachedArmOfANestedSwitchOwesItsResult(bool guard, string? expected)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANestedSwitchArmOwesItsResultEvenWhenItsGuardFails(bool guard)
     {
         var h = new HandBuiltRefinements();
         var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
@@ -175,7 +175,7 @@ public sealed class RefinedPositionProofTests
 
         var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(outer));
 
-        AssertReportedAtTheValue(findings, expected);
+        AssertReportedAtTheValue(findings, "MIST0271");
     }
 
     [Theory]

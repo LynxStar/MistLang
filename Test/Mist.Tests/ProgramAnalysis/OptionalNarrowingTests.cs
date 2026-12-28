@@ -374,7 +374,7 @@ public sealed class OptionalNarrowingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ALocalFunctionAfterReturnCanBeReachedThroughALambda(bool deadCall)
+    public void ALocalFunctionAfterReturnIsCheckedEvenIfItsOnlyCallCannotRun(bool deadCall)
     {
         var f = new Fixture();
         var condition = HandBuiltRefinements.Local(f.Types.Bool, "again");
@@ -388,7 +388,7 @@ public sealed class OptionalNarrowingTests
             HandBuiltRefinements.Give(code, f.Types.Literal(deadCall ? 2L : 1L)),
             HandBuiltRefinements.If(f.Types.Binary(code, BinaryOperatorKind.Equal, f.Types.Literal(1L)), call)), false, new FunctionType([], voidType));
 
-        f.Check(!deadCall, HandBuiltRefinements.Evaluate(lambda), new ReturnStatement(null, voidType), new LocalFunctionStatement(function, []));
+        f.Check(true, HandBuiltRefinements.Evaluate(lambda), new ReturnStatement(null, voidType), new LocalFunctionStatement(function, []));
     }
 
     [Theory]
@@ -403,6 +403,32 @@ public sealed class OptionalNarrowingTests
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, new FunctionType([], f.Types.Built.Type("Void")));
 
         f.Check(clears, f.Declare, f.Fill, HandBuiltRefinements.Evaluate(lambda), f.Read);
+    }
+
+    [Fact]
+    public void AnUnreachableWriteCannotClearAReachableCapture()
+    {
+        var f = new Fixture();
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(f.Read), false,
+            new FunctionType([], f.Types.Built.Type("Void")));
+
+        f.Check(false, f.Declare, f.Fill, HandBuiltRefinements.Evaluate(lambda), HandBuiltRefinements.If(f.Types.Literal(false), f.Clear));
+    }
+
+    [Fact]
+    public void ADeadCallCannotWeakenALiveFunctionsEntry()
+    {
+        var f = new Fixture();
+        var unit = f.Types.Built.Type("Void");
+        var function = new Method("Read", unit, [], new MemberModifiers()) { Body = HandBuiltModel.Block(f.Read) };
+        var declaration = new LocalFunctionStatement(function, []);
+        f.Check(false, f.Declare, f.Fill, declaration, call(), HandBuiltRefinements.If(f.Types.Literal(false), f.Clear, call()));
+
+        ExpressionStatement call()
+        {
+            var receiver = new MethodReferenceExpression(HandBuiltModel.Node(), function);
+            return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), receiver, [], unit, function, []));
+        }
     }
 
     private sealed class Fixture

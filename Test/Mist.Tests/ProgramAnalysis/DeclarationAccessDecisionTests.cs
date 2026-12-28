@@ -477,6 +477,68 @@ public sealed class DeclarationAccessDecisionTests
         }
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Outsider", "open", Accessibility.Public)]
+    [InlineData("Outsider", "shared", Accessibility.Internal)]
+    [InlineData("Nested", "secret", Accessibility.Private)]
+    [InlineData("Nested", "guarded", Accessibility.Protected)]
+    [InlineData("Inner", "guarded", Accessibility.Protected)]
+    public void ExplicitFieldReadUsesTheCallersAccessDomain(string caller, string name, Accessibility access)
+    {
+        var owner = fragment.Class("Owner");
+        var receiver = owner;
+        if(caller == "Inner")
+        {
+            receiver = fragment.Class("Derived");
+            receiver.BaseType = owner;
+        }
+
+        fragment.Owner = fragment.Class(caller, caller == "Outsider" ? null : receiver);
+        var field = new Field(name, Int, OwnershipKind.Unrestricted, Public with { Accessibility = access }) { DeclaringType = owner };
+        fragment.Root = new MemberAccessExpression(Node(30), HandBuiltRefinements.Local(receiver), name, Int,
+            member: new FieldResult(field, owner, []));
+
+        Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Owner", "secret", Accessibility.Private)]
+    [InlineData("Owner", "guarded", Accessibility.Protected)]
+    [InlineData("Derived", "guarded", Accessibility.Protected)]
+    public void BareFieldReadUsesTheEnclosingType(string caller, string name, Accessibility access)
+    {
+        var owner = fragment.Class("Owner");
+        fragment.Owner = owner;
+        if(caller == "Derived")
+        {
+            var derived = fragment.Class("Derived");
+            derived.BaseType = owner;
+            fragment.Owner = derived;
+        }
+
+        var field = new Field(name, Int, OwnershipKind.Unrestricted, Public with { Accessibility = access }) { DeclaringType = owner };
+        fragment.Root = new FieldReferenceExpression(Node(30), field);
+
+        Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void DeclaringTypeMayCallItsPrivateStaticMethodByName()
+    {
+        var owner = fragment.Class("Owner");
+        var hidden = new Method("Hidden", Int, [], Public with { IsStatic = true, Accessibility = Accessibility.Private })
+        {
+            DeclaringType = owner,
+        };
+        fragment.Owner = owner;
+        fragment.Root = new InvocationExpression(Node(30), new MethodReferenceExpression(Node(), hidden), [], Int, hidden, []);
+
+        Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
+    }
+
     private InvocationExpression StaticCall(ClassType type, string name, Accessibility access)
     {
         var method = new Method(name, Int, [], Public with { IsStatic = true, Accessibility = access }) { DeclaringType = type };

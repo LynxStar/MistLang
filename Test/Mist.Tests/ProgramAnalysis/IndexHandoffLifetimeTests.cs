@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -84,7 +83,7 @@ public sealed class IndexHandoffLifetimeTests
     {
         var indexer = Taking(Owned("key", f.Shared, ownership), HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Int32, 1))));
 
-        Assert.Equal(ends ? ["key"] : [], PurityJudge.ExitDrops(new FlowGraphs(), indexer.Getter!.Body!, indexer).Select(exit => exit.Name));
+        Assert.Equal(ends ? ["key"] : [], LocalLifetimes.Releases(new FlowGraphs(), indexer.Getter!.Body!, indexer).Select(exit => exit.Name));
     }
 
     [Fact]
@@ -94,7 +93,7 @@ public sealed class IndexHandoffLifetimeTests
         var take = new Method("Keep", f.Void, [new Parameter("value", f.Shared)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var indexer = Taking(parameter, HandBuiltModel.Block(Run(f.Call(take, Ref(parameter))), Return(HandBuiltModel.Literal(f.Int32, 1))));
 
-        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), indexer.Getter!.Body!, indexer));
+        Assert.Empty(LocalLifetimes.Releases(new FlowGraphs(), indexer.Getter!.Body!, indexer));
     }
 
     private Expression Update(IndexExpression access, bool coalescing)

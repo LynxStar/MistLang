@@ -77,7 +77,7 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 
     public static HeldTask AtEnd(FlowGraphs flowGraphs, object holder, object scope)
     {
-        var watched = Watched(flowGraphs, PurityJudge.ScopeNodes(scope), holder);
+        var watched = Watched(flowGraphs, BodyWalker.ScopeNodes(scope), holder);
         if(scope is not Statement statement || !BodyWalker.DescendantsAndSelf(scope).Any(node => Replaces(node, holder)))
         {
             return watched.Count > 0 ? HeldTask.Watched : HeldTask.Read;
@@ -185,7 +185,7 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 
     private static bool HandsOn(FlowGraphs flowGraphs, object node, object holder)
     {
-        return node is not ReturnStatement && PurityJudge.Moves(flowGraphs, node, moved => TaskHolders.Names(moved, holder));
+        return RelevantHandoffs.Direct(node).Any(move => move.Role != HandoffRole.Return && TaskHolders.Names(move.Value, holder) && move.Transfers(flowGraphs));
     }
 
     private static bool Replaces(object node, object holder)

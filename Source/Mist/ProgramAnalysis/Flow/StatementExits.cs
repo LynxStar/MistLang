@@ -22,14 +22,14 @@ internal static class StatementExits
 {
     public static bool CanLeave(FlowGraphs flowGraphs, Expression operand, ProvenOffsets offsets)
     {
-        var nodes = PurityJudge.ScopeNodes(operand).ToList();
+        var nodes = BodyWalker.ScopeNodes(operand).ToList();
         var bounded = nodes.OfType<IndexExpression>().Where(index => Lengths.IsSized(index.Receiver.Type)).SelectMany(BoundsOf).ToHashSet(ReferenceEqualityComparer.Instance);
         return nodes.Any(node => !bounded.Contains(node) && Leaves(flowGraphs, node, offsets));
     }
 
     public static bool Propagates(ObjectInitializerAssignment entry)
     {
-        return PurityJudge.ScopeNodes(entry).Any(node => node is ResultPropagationExpression);
+        return BodyWalker.ScopeNodes(entry).Any(node => node is ResultPropagationExpression);
     }
 
     /// <summary>
@@ -57,7 +57,7 @@ internal static class StatementExits
 
     private static bool RunsCode(Pattern pattern)
     {
-        return PurityJudge.ScopeNodes(pattern).Any(part => part switch
+        return BodyWalker.ScopeNodes(pattern).Any(part => part switch
         {
             PropertySubpattern subpattern => PatternCalls.GetterOf(subpattern) is not null,
             ListPattern list => PatternCalls.Of(list).Any(),
@@ -88,8 +88,8 @@ internal static class StatementExits
             ResultConstructionExpression or ResultIdentityExpression or ReplaceExpression or SwapExpression or SpreadSourceExpression or SpreadSourceReadExpression
                 or ElementReadExpression or BackingFieldReferenceExpression => false,
             ObjectInitializerAssignment entry => entry.Member is not (FieldResult or PropertyResult { Property.Setter.IsAuto: true }),
-            AsExpression { Refinement: var refinement } => refinement is not null && PurityJudge.ScopeNodes(refinement).Any(part => Leaves(flowGraphs, part, offsets)),
-            TypeTestPattern { Refinement: { } refinement } => PurityJudge.ScopeNodes(refinement).Any(part => Leaves(flowGraphs, part, offsets)),
+            AsExpression { Refinement: var refinement } => refinement is not null && BodyWalker.ScopeNodes(refinement).Any(part => Leaves(flowGraphs, part, offsets)),
+            TypeTestPattern { Refinement: { } refinement } => BodyWalker.ScopeNodes(refinement).Any(part => Leaves(flowGraphs, part, offsets)),
             PropertySubpattern subpattern => PatternCalls.GetterOf(subpattern) is not null,
             ListPattern list => PatternCalls.Of(list).Any(),
             InterpolatedStringExpression text => text.Parts.Any(part => part is InterpolatedStringHole),
@@ -138,7 +138,7 @@ internal static class StatementExits
 
     private static bool ValueLeaves(FlowGraphs flowGraphs, Expression value)
     {
-        return PurityJudge.ScopeNodes(value).Any(node => node is NewExpression or DefaultExpression or ArrayCreationExpression or StackallocExpression)
+        return BodyWalker.ScopeNodes(value).Any(node => node is NewExpression or DefaultExpression or ArrayCreationExpression or StackallocExpression)
             || CanLeave(flowGraphs, value, new ProvenOffsets(value));
     }
 }

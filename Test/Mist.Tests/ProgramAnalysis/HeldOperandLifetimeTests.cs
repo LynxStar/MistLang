@@ -294,7 +294,7 @@ public sealed class HeldOperandLifetimeTests
         var fresh = f.New(1);
         var body = HandBuiltModel.Block(Taking("call", fresh, mayThrow).Statement);
 
-        var exits = PurityJudge.ExitDrops(new FlowGraphs(), body, member: null).ToList();
+        var exits = LocalLifetimes.Releases(new FlowGraphs(), body, member: null).ToList();
 
         Assert.Equal(mayThrow ? ["held operand"] : [], exits.Select(exit => exit.Name));
         Assert.All(exits, exit => Assert.Same(fresh.Node, exit.At));

@@ -34,12 +34,37 @@ internal static class BodyWalker
         return children(node);
     }
 
+    public static object? ScopeBody(object root)
+    {
+        return root switch
+        {
+            LambdaExpression lambda => (object?)lambda.Body ?? lambda.Result,
+            LocalFunctionStatement function => function.Body,
+            _ => root,
+        };
+    }
+
+    public static object? NestedScope(object node)
+    {
+        return node switch
+        {
+            LambdaExpression or LocalFunctionStatement => node,
+            AsyncBlockExpression block => block.Body,
+            _ => null,
+        };
+    }
+
+    public static IEnumerable<object> ScopeNodes(object start)
+    {
+        return DescendantsAndSelf(start, false, static (_, state) => state, withinScope: true).Select(entry => entry.Node);
+    }
+
     public static IEnumerable<object> DescendantsAndSelf(object root)
     {
         return DescendantsAndSelf(root, false, static (_, state) => state).Select(entry => entry.Node);
     }
 
-    public static IEnumerable<(object Node, T State)> DescendantsAndSelf<T>(object root, T initial, Func<object, T, T> enter)
+    public static IEnumerable<(object Node, T State)> DescendantsAndSelf<T>(object root, T initial, Func<object, T, T> enter, bool withinScope = false)
     {
         var pending = new Stack<(object Node, T State)>();
         pending.Push((root, initial));
@@ -48,6 +73,11 @@ internal static class BodyWalker
         {
             var state = enter(next.Node, next.State);
             yield return (next.Node, state);
+
+            if(withinScope && NestedScope(next.Node) is not null)
+            {
+                continue;
+            }
 
             var children = Slots(next.Node);
 

@@ -1,4 +1,6 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -75,9 +77,14 @@ public sealed class PatternHandoffScopeTests
         var lastArm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, last) { MovesScrutinee = true }, null, HandBuiltModel.Literal(f.Int32, 3));
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, [firstArm, secondArm, lastArm], f.Int32);
 
-        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
+        var body = HandBuiltModel.Block(Return(choice));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
+        var scope = BodyWalker.ScopeNodes(body).ToHashSet(ReferenceEqualityComparer.Instance);
 
         Assert.True(plan.HoldsScrutinee(choice));
+        var release = Assert.Single(plan.MatchedReleases([choice], [], scope));
+        Assert.Same(scrutinee, release.Holder);
+        Assert.Equal([first, second, last], release.Alternatives.Select(path => path.Holder).OfType<LocalVariable>());
         foreach(var arm in choice.Arms)
         {
             var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(arm)));

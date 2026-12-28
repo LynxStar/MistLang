@@ -120,20 +120,20 @@ internal static class TaskHolders
 
     private static bool IsHandedOn(FlowGraphs flowGraphs, LocalVariable local, object scope)
     {
-        return PurityJudge.ScopeNodes(scope).SelectMany(node => RelevantHandoffs.Of(flowGraphs, node)).Any(handoff => Names(handoff.Operands[handoff.Index], local));
+        return BodyWalker.ScopeNodes(scope).SelectMany(node => RelevantHandoffs.Of(flowGraphs, node)).Any(handoff => Names(handoff.Value, local));
     }
 
     private static bool IsPassedOn(FlowGraphs flowGraphs, LocalVariable local, object scope)
     {
-        return PurityJudge.ScopeNodes(scope).Any(node => PassedTasks.PassedBy(flowGraphs, node).Any(passed => (passed.Held is not HeldTask.Unread || passed.MayHandOn) && Names(passed.Argument, local))
+        return BodyWalker.ScopeNodes(scope).Any(node => PassedTasks.PassedBy(flowGraphs, node).Any(passed => (passed.Held is not HeldTask.Unread || passed.MayHandOn) && Names(passed.Argument, local))
             || (node is ReturnStatement or InvocationExpression or NewExpression && TaskResult.Dropped((node as Expression)!) is null
-                && RelevantHandoffs.Of(flowGraphs, node).Any(handoff => Names(handoff.Operands[handoff.Index], local))));
+                && RelevantHandoffs.Of(flowGraphs, node).Any(handoff => Names(handoff.Value, local))));
     }
 
     private static bool MayBeRead(FlowGraphs flowGraphs, object holder, object scope, bool exceptPassed = false)
     {
         var settled = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        foreach(var node in PurityJudge.ScopeNodes(scope))
+        foreach(var node in BodyWalker.ScopeNodes(scope))
         {
             if(SourceWrite.Assignment(node) is { Coalescing: false } assignment && IsStarted(assignment.Value))
             {
@@ -145,9 +145,9 @@ internal static class TaskHolders
                 _ = settled.Add(dropped);
             }
 
-            foreach(var (operands, index) in RelevantHandoffs.Of(flowGraphs, node))
+            foreach(var handoff in RelevantHandoffs.Of(flowGraphs, node))
             {
-                _ = settled.Add(Operands.Unwrapped(operands[index]));
+                _ = settled.Add(Operands.Unwrapped(handoff.Value));
             }
 
             settled.UnionWith(PassedTasks.PassedBy(flowGraphs, node).Where(passed => exceptPassed || passed.Held is HeldTask.Unread).Select(passed => passed.Argument));

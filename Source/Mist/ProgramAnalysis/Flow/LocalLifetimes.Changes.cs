@@ -127,13 +127,13 @@ internal sealed partial class LocalLifetimes
 
     private IEnumerable<Change> AliasableChanges(object node, Holdings state)
     {
-        foreach(var (operands, index) in node is IndexExpression access && plan.IsRepeated(access) ? [] : RelevantHandoffs.Of(flowGraphs, node))
+        foreach(var handoff in node is IndexExpression access && plan.IsRepeated(access) ? [] : RelevantHandoffs.Of(flowGraphs, node))
         {
-            if((owners.AliasableAt(operands[index]) ?? owners.LambdaParameterAt(operands[index])) is { } handed && state.ContainsKey(handed)
-                && !(handed is Field or Property && RelevantHandoffs.PassesArgument(node, operands)))
+            if((owners.AliasableAt(handoff.Value) ?? owners.LambdaParameterAt(handoff.Value)) is { } handed && state.ContainsKey(handed)
+                && !(handed is Field or Property && handoff.PassesArgument))
             {
-                var time = HandoffTime.In(flowGraphs, operands, index, HandoffTime.LastPropagation(node));
-                yield return new(handed, false, time.After ?? operands[index], AtArgument: time.Pending && node is not AssignmentExpression);
+                var time = HandoffTime.In(flowGraphs, handoff.Operands, handoff.Index, HandoffTime.LastPropagation(node));
+                yield return new(handed, false, time.After ?? handoff.Value, AtArgument: time.Pending && node is not AssignmentExpression);
             }
         }
 

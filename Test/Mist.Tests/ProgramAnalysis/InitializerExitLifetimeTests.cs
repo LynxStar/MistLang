@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -43,7 +42,7 @@ public sealed class InitializerExitLifetimeTests
 
         Assert.Equal(leaves, plan.HoldsOperand(fresh));
         Assert.Equal(leaves ? [new LifetimeMark(fresh, Owned: false, AtArgument: true)] : [], plan.MarksAfter(fresh, atArgument: true));
-        Assert.Equal(leaves, PurityJudge.ExitDrops(new FlowGraphs(), body, member: null).Any(exit => exit.Name == "held operand"));
+        Assert.Equal(leaves, LocalLifetimes.Releases(new FlowGraphs(), body, member: null).Any(exit => exit.Name == "held operand"));
     }
 
     [Fact]

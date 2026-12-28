@@ -113,6 +113,6 @@ public sealed class FlowGraphReadingsTests
     private static IEnumerable<string> Names(FlowGraphs graphs, object body, object? member, string name)
     {
         var drop = new Method("Drop", new HandBuiltModel().Type("Void"), [], default);
-        return graphs.ExitsOf(body, member, _ => [new ExitDrop(name, drop, HandBuiltModel.Node(), IsAwait: false)]).Select(found => found.Name).ToList();
+        return graphs.ExitsOf(body, member, _ => [new ExitDrop(body, name, drop, HandBuiltModel.Node(), IsAwait: false)]).Select(found => found.Name).ToList();
     }
 }

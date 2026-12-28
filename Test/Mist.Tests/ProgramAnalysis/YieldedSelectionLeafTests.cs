@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -48,7 +47,7 @@ public sealed class YieldedSelectionLeafTests
         Assert.Same(fresh, Assert.Single(plan.LentLeaves(choice)));
         Assert.Empty(plan.HeldLeaves(choice));
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(source));
-        Assert.Contains(PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null), exit => ReferenceEquals(exit.At, fresh.Node));
+        Assert.Contains(LocalLifetimes.ReleaseEffects(new FlowGraphs(), body, member: null), exit => ReferenceEquals(exit.At, fresh.Node));
     }
 
     [Fact]

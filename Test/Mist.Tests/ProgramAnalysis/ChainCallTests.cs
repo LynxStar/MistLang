@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -61,7 +60,7 @@ public sealed class ChainCallTests
             _ => Chaining([LifetimeFragments.Owned("t", f.Token)], [fresh]),
         };
 
-        var exits = PurityJudge.ExitDrops(new FlowGraphs(), constructor.Body!, constructor).ToList();
+        var exits = LocalLifetimes.Releases(new FlowGraphs(), constructor.Body!, constructor).ToList();
 
         if(name is null)
         {

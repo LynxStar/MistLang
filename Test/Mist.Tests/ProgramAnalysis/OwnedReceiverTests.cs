@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -70,7 +69,7 @@ public sealed class OwnedReceiverTests
         var plan = LocalLifetimes.Plan(new FlowGraphs(), method.Body!, method);
 
         Assert.Equal(release, plan.ReleaseOf(OwnedReceivers.Of(new FlowGraphs(), method)!.Value.Owner).ToString());
-        Assert.Equal(release != "None", PurityJudge.ExitDrops(new FlowGraphs(), method.Body!, method).Any(exit => exit.Name == "this"));
+        Assert.Equal(release != "None", LocalLifetimes.Releases(new FlowGraphs(), method.Body!, method).Any(exit => exit.Name == "this"));
     }
 
     [Theory]

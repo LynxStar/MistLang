@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -48,7 +47,7 @@ public sealed class ChainParameterLifetimeTests
     {
         var source = Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), shape);
 
-        var exits = PurityJudge.ExitDrops(new FlowGraphs(), source.Body!, source).Select(exit => exit.Name);
+        var exits = LocalLifetimes.Releases(new FlowGraphs(), source.Body!, source).Select(exit => exit.Name);
 
         Assert.Equal(dropped, string.Join(' ', exits));
     }

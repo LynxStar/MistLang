@@ -32,7 +32,7 @@ public sealed class LocalTiersResultsTests
 
         var graphs = new FlowGraphs(u.F.Model.Model);
         var declared = graphs.WithOwnership(OwnershipReading.Declared);
-        var provisional = PurityJudge.ExitDrops(declared, outer.Body!, outer);
+        var provisional = LocalLifetimes.Releases(declared, outer.Body!, outer);
         var results = c.Results(_ => Promise.None, graphs);
         var plan = LocalLifetimes.Plan(graphs, outer.Body!);
 
@@ -41,7 +41,7 @@ public sealed class LocalTiersResultsTests
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(alias));
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(original));
         Assert.Equal(["alias"], provisional.Select(exit => exit.Name));
-        Assert.Equal(["original"], PurityJudge.ExitDrops(graphs, outer.Body!, outer).Select(exit => exit.Name));
+        Assert.Equal(["original"], LocalLifetimes.Releases(graphs, outer.Body!, outer).Select(exit => exit.Name));
     }
 
     [Fact]

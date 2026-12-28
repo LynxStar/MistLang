@@ -39,11 +39,11 @@ internal sealed class LifetimeOwners
 
     private readonly LocalTiers locals;
 
-    private LifetimeOwners(FlowGraphs flowGraphs, object root, LocalTiers locals, Func<SwitchArm, bool> guardCanFail)
+    private LifetimeOwners(FlowGraphs flowGraphs, BodyHandoffs handoffs, LocalTiers locals, Func<SwitchArm, bool> guardCanFail)
     {
         this.flowGraphs = flowGraphs;
         this.locals = locals;
-        Handoffs = new BodyHandoffs(flowGraphs, root);
+        Handoffs = handoffs;
         Bindings = new PatternBindings(flowGraphs, guardCanFail, type => OwnedTypes.IsOwnedValue(type, flowGraphs.Clones), BindingHome);
     }
 
@@ -81,9 +81,9 @@ internal sealed class LifetimeOwners
     public IEnumerable<Expression> HeldOperands => heldOperands;
 
     public static LifetimeOwners Of(FlowGraphs flowGraphs, object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null, Func<SwitchArm, bool>? guardCanFail = null,
-        Indexer? indexer = null)
+        Indexer? indexer = null, BodyHandoffs? handoffs = null)
     {
-        var owners = new LifetimeOwners(flowGraphs, root, tiers ?? flowGraphs.Tiers, guardCanFail ?? (arm => flowGraphs.GraphOf(root).GuardCanFail(arm)));
+        var owners = new LifetimeOwners(flowGraphs, handoffs ?? new BodyHandoffs(flowGraphs, root), tiers ?? flowGraphs.Tiers, guardCanFail ?? (arm => flowGraphs.GraphOf(root).GuardCanFail(arm)));
 
         if(method is Constructor chaining && ChainCalls.Holds(chaining, root))
         {
@@ -157,7 +157,7 @@ internal sealed class LifetimeOwners
                 owners.homes[carrier] = root;
             }
 
-            foreach(var held in owners.Handoffs.At(node).SelectMany(item => item.Held(flowGraphs)))
+            foreach(var held in owners.Handoffs.HeldAt(node))
             {
                 owners.homes[held] = root;
                 _ = owners.heldOperands.Add(held);

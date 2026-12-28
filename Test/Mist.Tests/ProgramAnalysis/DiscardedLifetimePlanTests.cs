@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -223,18 +222,6 @@ public sealed class DiscardedLifetimePlanTests
         var rest = f.Lambda(HandBuiltModel.Block(Run(read ? Ref(held) : f.Call(f.Risky))));
 
         Assert.Equal(unread, EndedValues.IsUnread(new FlowGraphs(), declaration, [rest]));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ADiscardedTasksResultDropIsAnExitEffect(bool named)
-    {
-        var task = f.TaskOf(f.Shared);
-        var started = Started(task, inAsyncContext: true);
-        var body = HandBuiltModel.Block(named ? Declare(f.Local("held", task), started) : Run(started));
-
-        Assert.Same(f.Shared.MethodsList[0], Assert.Single(PurityJudge.ExitDropEffects(new FlowGraphs(), body, null)).Drop);
     }
 
     [Fact]

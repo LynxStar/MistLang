@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -31,7 +32,7 @@ internal sealed partial class HandlingCheck
     {
         return FormsAt(node)
             .Concat(IsListCall(node) ? [] : values.CallsAt(node).Concat(SettersAt(node)).Concat(values.ImpliedCalls(node)).SelectMany(Through))
-            .Concat(PurityJudge.NestedExitScope(node) is { } scope ? Dropped(scope) : []);
+            .Concat(BodyWalker.NestedScope(node) is { } scope ? Dropped(scope) : []);
     }
 
     private IEnumerable<Held> FormsAt(object node)
@@ -87,7 +88,7 @@ internal sealed partial class HandlingCheck
 
     private IEnumerable<Held> Dropped(object scope)
     {
-        return PurityJudge.ExitDropEffects(flowGraphs, scope, member).Where(exit => !ForeignMembers.Is(exit.Drop))
+        return LocalLifetimes.ReleaseEffects(flowGraphs, scope, member).Where(exit => !ForeignMembers.Is(exit.Drop))
             .SelectMany(exit => exit.Declaration is { } declaration ? values.EverHeldBy(declaration.Local) : [new Held(Held.Anything)]);
     }
 

@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
@@ -198,7 +197,7 @@ public sealed class UnionLifetimePlanTests
         var method = f.Function("Hold", HandBuiltModel.Block(Declare(u, f.New(1))), Owned("p", u.Type));
         var token = f.Token.MethodsList.Single(member => member.Name == "Drop");
 
-        Assert.Equal([("u", token), ("p", token)], PurityJudge.ExitDrops(new FlowGraphs(), method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
+        Assert.Equal([("u", token), ("p", token)], LocalLifetimes.Releases(new FlowGraphs(), method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
     }
 
     [Theory]
@@ -223,7 +222,7 @@ public sealed class UnionLifetimePlanTests
         var method = f.Function("Hold", HandBuiltModel.Block(body));
         var member = (path == "untracked" ? f.Shared : f.Token).MethodsList.Single(drop => drop.Name == "Drop");
 
-        Assert.Contains((name, member), PurityJudge.ExitDrops(new FlowGraphs(), method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
+        Assert.Contains((name, member), LocalLifetimes.Releases(new FlowGraphs(), method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
     }
 
     private Method Maker(IMistType type)

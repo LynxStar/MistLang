@@ -1,4 +1,4 @@
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -37,7 +37,7 @@ public sealed class InheritedDropLifetimeTests
             _ => derived,
         };
 
-        Assert.Equal([(inherited, false)], PurityJudge.Drops(CloneDerivation.Empty, type, awaitable: false));
+        Assert.Equal([(inherited, false)], ReleaseCalls.Drops(CloneDerivation.Empty, type, awaitable: false));
         Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), type));
     }
 
@@ -50,7 +50,7 @@ public sealed class InheritedDropLifetimeTests
         var derived = (ConcreteType)f.Inheriting(isStruct, SubstructuralDiscipline.Relevant);
         var inherited = ((ConcreteType)derived.BaseType!).MethodsList[0];
 
-        Assert.Equal([(inherited, false)], PurityJudge.Drops(CloneDerivation.Empty, derived, awaitable: false));
+        Assert.Equal([(inherited, false)], ReleaseCalls.Drops(CloneDerivation.Empty, derived, awaitable: false));
         Assert.True(LocalLifetimes.IsRelevant(new FlowGraphs(), derived));
         Assert.Equal(isStruct, ReplacementLifetimes.TracksConstruction(new FlowGraphs(), derived));
     }
@@ -63,7 +63,7 @@ public sealed class InheritedDropLifetimeTests
     {
         var derived = f.Inheriting(isStruct: false, discipline);
 
-        Assert.Empty(PurityJudge.Drops(CloneDerivation.Empty, derived, awaitable: false));
+        Assert.Empty(ReleaseCalls.Drops(CloneDerivation.Empty, derived, awaitable: false));
         Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), derived) || LocalLifetimes.IsRelevant(new FlowGraphs(), derived) || LocalLifetimes.IsScoped(new FlowGraphs(), derived));
     }
 
@@ -75,7 +75,7 @@ public sealed class InheritedDropLifetimeTests
         var own = new Method("Drop", f.Void, [], default) { DeclaringType = derived };
         derived.MethodsList.Add(own);
 
-        Assert.Equal([(own, false)], PurityJudge.Drops(CloneDerivation.Empty, derived, awaitable: false));
+        Assert.Equal([(own, false)], ReleaseCalls.Drops(CloneDerivation.Empty, derived, awaitable: false));
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class InheritedDropLifetimeTests
         var first = Linear("First");
         first.BaseType = Linear("Second", first);
 
-        Assert.Empty(PurityJudge.Drops(CloneDerivation.Empty, first, awaitable: false));
+        Assert.Empty(ReleaseCalls.Drops(CloneDerivation.Empty, first, awaitable: false));
     }
 
     [Theory]
@@ -208,7 +208,7 @@ public sealed class InheritedDropLifetimeTests
     {
         var type = Synthesizing(shape);
 
-        Assert.Empty(PurityJudge.Drops(CloneDerivation.Empty, type, awaitable: false));
+        Assert.Empty(ReleaseCalls.Drops(CloneDerivation.Empty, type, awaitable: false));
         Assert.Equal(followed, LocalLifetimes.IsRelevant(new FlowGraphs(), type));
         Assert.False(LocalLifetimes.RunsKnownRelevantDrop(new FlowGraphs(), type));
     }
@@ -271,7 +271,7 @@ public sealed class InheritedDropLifetimeTests
         IMistType type = shape switch { "middle" => middle, "optional" => f.Optional(parent), _ => parent };
 
         Assert.Equal(followed, LocalLifetimes.IsTracked(new FlowGraphs(), type));
-        Assert.Empty(PurityJudge.Drops(CloneDerivation.Empty, type, awaitable: false));
+        Assert.Empty(ReleaseCalls.Drops(CloneDerivation.Empty, type, awaitable: false));
     }
 
     [Theory]

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -69,8 +70,8 @@ internal sealed partial class HandlingCheck
     /// </summary>
     private IEnumerable<HandlingUse> DropsInContext(object node)
     {
-        var scope = PurityJudge.NestedExitScope(node) ?? (roots.Contains(node, ReferenceEqualityComparer.Instance) ? node : null);
-        var exits = (scope is null ? [] : PurityJudge.ExitDropEffects(flowGraphs, scope, member))
+        var scope = BodyWalker.NestedScope(node) ?? (roots.Contains(node, ReferenceEqualityComparer.Instance) ? node : null);
+        var exits = (scope is null ? [] : LocalLifetimes.ReleaseEffects(flowGraphs, scope, member))
             .Where(exit => exit.Declaration?.Initializer is not null).Select(exit => (exit.Drop, At: (object)exit.Declaration!, Value: exit.Declaration!.Initializer!));
 
         foreach(var (drop, at, value) in node is WithBlockStatement block ? ReleaseCalls.ForScope(flowGraphs, block).Select(drop => (drop, At: node, block.Value)) : exits)

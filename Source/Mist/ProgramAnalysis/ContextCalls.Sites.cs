@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,7 +11,7 @@ namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// Read assignment direction before visiting its children to record the correct accessors.
-/// Scope cleanup follows <see cref="PurityJudge.ExitDrops"/>.
+/// Scope cleanup follows <see cref="LocalLifetimes.Releases"/>.
 /// </summary>
 internal sealed partial class ContextCalls
 {
@@ -78,7 +79,7 @@ internal sealed partial class ContextCalls
 
         foreach(var (scope, frame) in scopes)
         {
-            foreach(var exit in PurityJudge.ExitDrops(flowGraphs, scope, root.Member))
+            foreach(var exit in LocalLifetimes.Releases(flowGraphs, scope, root.Member))
             {
                 Record(exit.At, about: null, exit.Drop, ContextBinding.TypesOf(exit.Drop), exit.Declaration is { } declaration ? declared.GetValueOrDefault(declaration, frame) : frame);
             }

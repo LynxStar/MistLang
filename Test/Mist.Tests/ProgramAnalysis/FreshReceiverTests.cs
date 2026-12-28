@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
@@ -92,11 +91,11 @@ public sealed class FreshReceiverTests
     {
         var made = f.New(1, f.Shared);
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(Run(Count(made))), member: null));
+        var exit = Assert.Single(LocalLifetimes.Releases(new FlowGraphs(), HandBuiltModel.Block(Run(Count(made))), member: null));
 
         Assert.Same(f.Shared.MethodsList.Single(method => method.Name == "Drop"), exit.Drop);
         Assert.Same(made.Node, exit.At);
-        Assert.Empty(PurityJudge.ExitDrops(new FlowGraphs(), HandBuiltModel.Block(Run(Count(Ref(f.Local("shared", f.Shared))))), member: null));
+        Assert.Empty(LocalLifetimes.Releases(new FlowGraphs(), HandBuiltModel.Block(Run(Count(Ref(f.Local("shared", f.Shared))))), member: null));
     }
 
     private InvocationExpression Count(Expression receiver, params Expression[] arguments)

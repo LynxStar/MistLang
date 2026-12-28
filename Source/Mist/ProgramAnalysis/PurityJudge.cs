@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -84,6 +85,22 @@ internal readonly record struct ScopeDescription(string Text)
 /// </summary>
 internal static partial class PurityJudge
 {
+    public static Method? CloneOf(IMistType type)
+    {
+        return CopyCalls.Declared(type);
+    }
+
+    public static IMistType DefinitionOf(IMistType type)
+    {
+        return type switch
+        {
+            ConstructedType constructed => DefinitionOf(constructed.Definition),
+            TypeAlias { AliasedType: { } aliased } => DefinitionOf(aliased),
+            RefinedType refined => DefinitionOf(refined.BaseType),
+            _ => type,
+        };
+    }
+
     public static IEnumerable<Finding> Judge(
         object root, ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
         Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation = null)
@@ -105,20 +122,12 @@ internal static partial class PurityJudge
 
         public void Run(object root)
         {
-            var start = root switch
-            {
-                LambdaExpression lambda when origins.IsClosure => (object?)lambda.Body ?? lambda.Result,
-                LambdaExpression => null,
-                LocalFunctionStatement function => function.Body,
-                _ => root,
-            };
-
-            if(start is null)
+            if((root is LambdaExpression && !origins.IsClosure) || BodyWalker.ScopeBody(root) is not { } start)
             {
                 return;
             }
 
-            var nodes = ScopeNodes(start).ToList();
+            var nodes = BodyWalker.ScopeNodes(start).ToList();
 
             var accesses = new SourceAccesses();
             foreach(var node in nodes)
@@ -133,7 +142,7 @@ internal static partial class PurityJudge
 
             JudgeDeferredViewReads();
 
-            foreach(var exit in ExitDropEffects(origins.Graphs, root, origins.Member, nodes))
+            foreach(var exit in LocalLifetimes.ReleaseEffects(origins.Graphs, root, origins.Member, nodes))
             {
                 _ = JudgeCall(exit.Drop, Origin.Own, $"drop '{exit.Name}' at scope exit", exit.At, []);
             }

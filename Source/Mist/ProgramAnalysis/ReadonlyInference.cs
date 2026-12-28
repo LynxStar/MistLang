@@ -192,7 +192,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
 
     private bool ExitWrites(object scope, object member, List<object> callees)
     {
-        return PurityJudge.ExitDropEffects(flowGraphs, scope, member)
+        return LocalLifetimes.ReleaseEffects(flowGraphs, scope, member)
             .Any(exit => !IsLocalMember(exit.Drop, exit.Drop.Modifiers) && Unproven(exit.Drop, callees));
     }
 

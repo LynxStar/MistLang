@@ -57,7 +57,7 @@ public sealed class StructDropEffectTests
         parent.Modifiers = child.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         var drop = DeclareDrop(child);
 
-        Assert.Same(f.Shared.MethodsList.Single(), Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), drop.Body!, drop)).Drop);
+        Assert.Same(f.Shared.MethodsList.Single(), Assert.Single(LocalLifetimes.Releases(new FlowGraphs(), drop.Body!, drop)).Drop);
     }
 
     [Theory]

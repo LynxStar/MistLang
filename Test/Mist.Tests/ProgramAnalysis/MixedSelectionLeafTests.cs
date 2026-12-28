@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -65,7 +64,7 @@ public sealed class MixedSelectionLeafTests
     {
         var (_, fresh, _, body) = Selecting("fresh-and-local", "plain");
 
-        var exits = PurityJudge.ExitDropEffects(new FlowGraphs(), body, member: null).ToList();
+        var exits = LocalLifetimes.ReleaseEffects(new FlowGraphs(), body, member: null).ToList();
 
         var exit = Assert.Single(exits, exit => exit.Name == "matched temporary");
         Assert.Same(fresh[0].Node, exit.At);

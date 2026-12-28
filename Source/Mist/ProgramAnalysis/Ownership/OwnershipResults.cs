@@ -68,7 +68,7 @@ internal sealed class OwnershipResults
                 switchFieldOwners[choice] = owner;
             }
 
-            foreach(var node in body.Roots.SelectMany(PurityJudge.ScopeNodes))
+            foreach(var node in body.Roots.SelectMany(BodyWalker.ScopeNodes))
             {
                 switch(node)
                 {

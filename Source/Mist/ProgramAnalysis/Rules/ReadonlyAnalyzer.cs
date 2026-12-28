@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -35,7 +36,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             var frame = Frame.For(context.Graphs, root, inference);
             Walk(root.Root, frame, context, inference, promises);
 
-            if(frame.IsReadonly && !ReferenceEquals(PurityJudge.NestedExitScope(root.Root), root.Root))
+            if(frame.IsReadonly && !ReferenceEquals(BodyWalker.NestedScope(root.Root), root.Root))
             {
                 JudgeExits(root.Root, root.Member, frame, context, inference);
             }
@@ -66,7 +67,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             frame = frame.Deferred();
         }
 
-        if(frame.IsReadonly && PurityJudge.NestedExitScope(node) is { } nested)
+        if(frame.IsReadonly && BodyWalker.NestedScope(node) is { } nested)
         {
             JudgeExits(nested, frame.Member, frame, context, inference);
         }
@@ -87,7 +88,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static void JudgeExits(object root, object? member, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        foreach(var exit in PurityJudge.ExitDropEffects(context.Graphs, root, member).DistinctBy(exit => (exit.At, exit.Drop)))
+        foreach(var exit in LocalLifetimes.ReleaseEffects(context.Graphs, root, member).DistinctBy(exit => (exit.At, exit.Drop)))
         {
             if(!inference.IsReadonly(exit.Drop) && !inference.Of(exit.Drop).Local)
             {

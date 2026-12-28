@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -6,16 +7,36 @@ namespace Mist.ProgramAnalysis.Flow;
 internal sealed class BodyHandoffs
 {
     private readonly ILookup<object, ValueHandoff> transfers;
-    private readonly ILookup<object, Expression> loans;
+    private readonly ILookup<object, Expression> held;
+    private readonly ILookup<object, (Expression Value, Parameter Parameter)> arguments;
+    private readonly ILookup<object, Expression> receivers;
 
     public BodyHandoffs(FlowGraphs graphs, object root)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root).Distinct(ReferenceEqualityComparer.Instance).ToList();
         var ordered = nodes.SelectMany(node => graphs.HandoffsOf(node).Ordered()).ToList();
         transfers = ordered.Where(item => !item.IsLoan).ToLookup(item => item.Site, ReferenceEqualityComparer.Instance);
-        var arguments = ordered.Where(item => item.IsLoan).SelectMany(item => item.Lent(graphs).Select(value => (item.Site, Value: value)));
-        var receivers = nodes.SelectMany(node => LentValues.HeldReceiversAt(graphs, node, root).Select(value => (Site: node, Value: value)));
-        loans = arguments.Concat(receivers).ToLookup(item => item.Site, item => item.Value, ReferenceEqualityComparer.Instance);
+        held = Transfers.SelectMany(item => item.Held(graphs).Select(value => (item.Site, Value: value)))
+            .ToLookup(item => item.Site, item => item.Value, ReferenceEqualityComparer.Instance);
+        arguments = ordered.Where(item => item.IsLoan).SelectMany(item => item.Lent(graphs).Select(value => (item.Site, Value: value, Parameter: (Parameter)item.Recipient)))
+            .ToLookup(item => item.Site, item => (item.Value, item.Parameter), ReferenceEqualityComparer.Instance);
+        receivers = nodes.SelectMany(node => LentValues.HeldReceiversAt(graphs, node, root).Select(value => (Site: node, Value: value)))
+            .ToLookup(item => item.Site, item => item.Value, ReferenceEqualityComparer.Instance);
+    }
+
+    public IEnumerable<Expression> HeldAt(object site)
+    {
+        return held[site];
+    }
+
+    public IEnumerable<(Expression Value, Parameter Parameter)> ArgumentLoansAt(object site)
+    {
+        return arguments[site];
+    }
+
+    public IEnumerable<Expression> ReceiversAt(object site)
+    {
+        return receivers[site];
     }
 
     public IEnumerable<ValueHandoff> Transfers => transfers.SelectMany(group => group);
@@ -27,7 +48,7 @@ internal sealed class BodyHandoffs
 
     public IEnumerable<Expression> LoansAt(object site)
     {
-        return loans[site];
+        return arguments[site].Select(loan => loan.Value).Concat(receivers[site]);
     }
 
     public IEnumerable<ValueHandoff> Entering(FlowStep step)
@@ -71,7 +92,8 @@ internal sealed class BodyHandoffs
             return;
         }
 
-        var held = loans.SelectMany(group => group).Concat(choices.SelectMany(plan.HeldLeaves)).ToHashSet(ReferenceEqualityComparer.Instance);
+        var lent = arguments.SelectMany(group => group.Select(loan => loan.Value)).Concat(receivers.SelectMany(group => group));
+        var held = lent.Concat(choices.SelectMany(plan.HeldLeaves)).ToHashSet(ReferenceEqualityComparer.Instance);
         foreach(var (choice, leaves) in yielding.Where(found => found.Leaves.All(held.Contains)))
         {
             plan.LendLeaves(choice, leaves);

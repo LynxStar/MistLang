@@ -189,18 +189,18 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     public static LifetimePlan Plan(FlowGraphs flowGraphs,
         object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
-        bool handsOn = false, LifetimeExits? exits = null)
+        bool handsOn = false, LifetimeExits? exits = null, BodyHandoffs? handoffs = null)
     {
         var entering = method is Constructor constructor && ReferenceEquals(constructor.Body, root) ? ChainLifetimes.Of(flowGraphs, constructor)?.AtBody : null;
-        return Solved(flowGraphs, root, method, holder, graph, tiers, member, handsOn, entering: entering, exits: exits).Plan;
+        return Solved(flowGraphs, root, method, holder, graph, tiers, member, handsOn, entering: entering, exits: exits, handoffs: handoffs).Plan;
     }
 
     internal static (LifetimePlan Plan, Holdings Exit) Solved(FlowGraphs flowGraphs,
         object root, Method? method, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
-        bool handsOn = false, bool lends = false, Holdings? entering = null, LifetimeExits? exits = null)
+        bool handsOn = false, bool lends = false, Holdings? entering = null, LifetimeExits? exits = null, BodyHandoffs? handoffs = null)
     {
         var held = tiers ?? flowGraphs.Tiers;
-        var owners = LifetimeOwners.Of(flowGraphs, root, method, holder, held, arm => (graph ??= flowGraphs.GraphOf(root)).GuardCanFail(arm), member as Indexer);
+        var owners = LifetimeOwners.Of(flowGraphs, root, method, holder, held, arm => (graph ??= flowGraphs.GraphOf(root)).GuardCanFail(arm), member as Indexer, handoffs);
 
         if(handsOn && root is Expression handed)
         {

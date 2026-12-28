@@ -54,6 +54,14 @@ internal static class MethodGroupConversion
         MethodGroupExpression group, IMistType? targetType, TypeInterner interner, out bool ambiguous,
         Func<IMistType, IMistType>? constructTask = null)
     {
+        return Convert(group, targetType, interner, out ambiguous, constructTask, out _);
+    }
+
+    private static Expression? Convert(
+        MethodGroupExpression group, IMistType? targetType, TypeInterner interner, out bool ambiguous,
+        Func<IMistType, IMistType>? constructTask, out Method? selected)
+    {
+        selected = null;
         ambiguous = false;
 
         if(targetType is not IFunctionType target)
@@ -69,6 +77,7 @@ internal static class MethodGroupConversion
             return ambiguous ? DefaultOverloads.Refusal(group.Node, group, preferred.ConvertAll(each => each.Method), []) : null;
         }
 
+        selected = match.Method;
         List<IMistType> closedParameters = [.. match.Parameters.Select(parameter => parameter.Type)];
         var closedReturn = match.ReturnType;
         var (receiver, method) = Reached(group, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, interner);
@@ -190,8 +199,8 @@ internal static class MethodGroupConversion
     internal static Expression? Convert(
         MethodGroupExpression group, IMistType? targetType, BuilderContext context, out bool ambiguous, Scope? boundIn = null)
     {
-        var converted = Convert(group, targetType, context.ProgramModel.TypeInterner, out ambiguous, context.Resolver.ConstructTask);
-        group.SettleStated((converted as FunctionReferenceExpression)?.Method);
+        var converted = Convert(group, targetType, context.ProgramModel.TypeInterner, out ambiguous, context.Resolver.ConstructTask, out var selected);
+        group.SettleStated(selected);
 
         if(converted is FunctionReferenceExpression reference)
         {

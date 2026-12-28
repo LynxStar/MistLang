@@ -10,7 +10,10 @@ using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
-internal sealed record StatedResolution(IReadOnlyList<IMistType> Arguments, IReadOnlyList<SlotCapture> Captures, Withheld? Withheld);
+internal readonly record struct StatedList(IReadOnlyList<IMistType> Arguments, IReadOnlyList<SlotCapture> Captures);
+
+internal sealed record StatedResolution(
+    IReadOnlyList<IMistType> Arguments, IReadOnlyList<SlotCapture> Captures, BindingAttempt<StatedList>? Attempt);
 
 internal static class StatedMethodArguments
 {
@@ -31,23 +34,27 @@ internal static class StatedMethodArguments
         var written = 1 + stated.TypeArguments.Length;
         var candidates = group.Candidates;
         var perCandidate = ResolvePerCandidate(candidates, stated, written, ctx, context);
-        var values = new SlotValueBinder(ctx, context);
-        IReadOnlyList<IMistType>? arguments = null;
-        Withheld? shared = null;
+        StatedList? common = null;
+        BindingAttempt<StatedList>? shared = null;
         if(perCandidate is null)
         {
-            arguments = Shared(stated, values, ctx, context);
+            common = Resolve(stated, null, ctx, context);
         }
         else if(candidates.Any(candidate => !perCandidate.ContainsKey(candidate) && PackBinding.AbsorbingSlot(candidate.TypeParametersList) is not null)
             || perCandidate.Values.Any(resolved => resolved.Arguments.Any(argument => argument is SpreadType)))
         {
-            shared = context.Diagnostics.Withhold(() => arguments = Shared(stated, values, ctx, context));
-            if(arguments!.Any(argument => argument is SpreadType))
+            shared = ctx.Attempt(context, child => Resolve(stated, null, child, context));
+            common = shared.Bound;
+            if(shared.Bound.Arguments.Any(argument => argument is SpreadType))
             {
-                shared.Commit();
+                foreach(var report in shared.Reports.Occurrences)
+                {
+                    shared.Reports.Replay(report);
+                }
             }
         }
 
+        var arguments = common?.Arguments;
         if(perCandidate is not null)
         {
             candidates = Taking(candidates, perCandidate, shared is null ? null : arguments);
@@ -94,7 +101,7 @@ internal static class StatedMethodArguments
             {
                 perCandidate ??= new(ReferenceEqualityComparer.Instance);
                 var resolved = perCandidate.GetValueOrDefault(candidate);
-                perCandidate[candidate] = new StatedResolution(bound, resolved?.Captures ?? values.Captures, resolved?.Withheld);
+                perCandidate[candidate] = new StatedResolution(bound, resolved?.Captures ?? common!.Value.Captures, resolved?.Attempt);
             }
         }
 
@@ -109,14 +116,19 @@ internal static class StatedMethodArguments
             CallerConditions = group.CallerConditions,
             StatedTypeArguments = arguments ?? shape,
             StatedShared = shared,
-            StatedSharedCaptures = arguments is null ? [] : values.Captures,
+            StatedSharedCaptures = common?.Captures ?? [],
             StatedPerCandidate = perCandidate,
         };
     }
 
-    private static IReadOnlyList<IMistType> Shared(TypeArgumentListNode stated, SlotValueBinder values, BindingContext ctx, BuilderContext context)
+    private static StatedList Resolve(
+        TypeArgumentListNode stated, IReadOnlyList<TypeParameter>? parameters, BindingContext ctx, BuilderContext context)
     {
-        return context.Resolver.ResolveTypeArguments(stated, ctx.Scope, values);
+        var values = new SlotValueBinder(ctx, context);
+        var arguments = parameters is null
+            ? context.Resolver.ResolveTypeArguments(stated, ctx.Scope, values)
+            : context.Resolver.ResolveTypeArguments(stated, ctx.Scope, parameters, values);
+        return new StatedList(arguments, values.Captures);
     }
 
     /// <summary>
@@ -152,10 +164,7 @@ internal static class StatedMethodArguments
 
         foreach(var candidate in refusing)
         {
-            if(perCandidate.Remove(candidate, out var resolved) && resolved.Withheld is { Decided: false } withheld)
-            {
-                withheld.Discard();
-            }
+            _ = perCandidate.Remove(candidate);
         }
 
         return [.. candidates.Except(refusing)];
@@ -196,11 +205,8 @@ internal static class StatedMethodArguments
 
             if(shape.Resolution is null)
             {
-                var values = new SlotValueBinder(ctx, context);
-                IReadOnlyList<IMistType> arguments = [];
-                var withheld = context.Diagnostics.Withhold(
-                    () => arguments = context.Resolver.ResolveTypeArguments(stated, ctx.Scope, candidate.TypeParametersList, values));
-                shape = (slots, new StatedResolution(arguments, values.Captures, withheld));
+                var attempt = ctx.Attempt(context, child => Resolve(stated, candidate.TypeParametersList, child, context));
+                shape = (slots, new StatedResolution(attempt.Bound.Arguments, attempt.Bound.Captures, attempt));
                 shapes.Add(shape);
             }
 

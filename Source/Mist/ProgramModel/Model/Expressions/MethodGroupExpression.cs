@@ -1,4 +1,4 @@
-using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -15,7 +15,7 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// Two constraints consume it: an invocation selects on its bound argument types, and a conversion to
 /// a function type selects on the target signature. The second arrives either from the position the
 /// group sits in or, where an argument's own call has yet to choose, from the parameter that call
-/// settles on -- see <see cref="Construction.Binding.MethodGroupConversion"/>. Nothing else consumes
+/// settles on -- see <see cref="MethodGroupConversion"/>. Nothing else consumes
 /// one, so a group still standing at the end of binding is two failures rather than a representable
 /// state -- nothing resolved it, and nothing reported that.
 /// </para>
@@ -91,7 +91,7 @@ internal sealed class MethodGroupExpression : Expression
     /// </summary>
     public IReadOnlyDictionary<Method, StatedResolution>? StatedPerCandidate { get; init; }
 
-    public Withheld? StatedShared { get; init; }
+    public BindingAttempt<StatedList>? StatedShared { get; init; }
 
     public IReadOnlyList<SlotCapture> StatedSharedCaptures { get; init; } = [];
 
@@ -144,39 +144,23 @@ internal sealed class MethodGroupExpression : Expression
             return;
         }
 
-        var reports = StatedPerCandidate.Values.Select(resolution => resolution.Withheld).OfType<Withheld>().Distinct().ToList();
-        var clean = reports.Exists(report => report.Occurrences.IsEmpty);
-        var kept = selected is not null
-            ? StatedPerCandidate.GetValueOrDefault(selected)?.Withheld
-            : StatedShared is not null || clean ? null : reports.FirstOrDefault();
-
-        if(StatedShared is { Decided: false } shared)
+        var spread = StatedShared?.Bound.Arguments.Any(argument => argument is SpreadType) == true;
+        if(selected is not null)
         {
-            if(selected is not null ? kept is null : !clean)
+            var own = StatedPerCandidate.GetValueOrDefault(selected)?.Attempt;
+            if((own ?? StatedShared) is { Reports.Decided: false } chosen)
             {
-                shared.Commit();
+                _ = chosen.Apply(report: own is not null || !spread);
             }
-            else
-            {
-                shared.Discard();
-            }
+
+            return;
         }
 
-        foreach(var withheld in reports)
+        var attempts = StatedPerCandidate.Values.Select(resolution => resolution.Attempt).OfType<BindingAttempt<StatedList>>();
+        if(!spread && !attempts.Any(attempt => attempt.Reports.Occurrences.IsEmpty)
+            && (StatedShared ?? attempts.FirstOrDefault()) is { Reports.Decided: false } failure)
         {
-            if(withheld.Decided)
-            {
-                continue;
-            }
-
-            if(ReferenceEquals(withheld, kept))
-            {
-                withheld.Commit();
-            }
-            else
-            {
-                withheld.Discard();
-            }
+            failure.Reports.Commit();
         }
     }
 

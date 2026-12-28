@@ -56,7 +56,6 @@ internal sealed class BindingAttempt<T>
     private readonly Model.ProgramModel model;
     private readonly BindingRecords parent;
     private readonly BindingRecords records;
-    private readonly Withheld diagnostics;
     private readonly BindingAttempt.BodyEffects? body;
 
     internal BindingAttempt(BuilderContext context, Func<T> bind, BindingAttempt.BodyEffects? body, object? probeOwner, bool isolateTypes = false)
@@ -66,13 +65,15 @@ internal sealed class BindingAttempt<T>
         parent = model.Records;
         records = new BindingRecords(isolateTypes ? parent.Interner.Isolated() : parent.Interner) { ProbeOwner = probeOwner };
         T bound = default!;
-        diagnostics = context.Diagnostics.Withhold(() => bound = model.Collect(records, bind));
+        Reports = context.Diagnostics.Withhold(() => bound = model.Collect(records, bind));
         Bound = bound;
     }
 
     internal T Bound { get; }
 
-    internal bool Failed => diagnostics.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    internal Withheld Reports { get; }
+
+    internal bool Failed => Reports.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 
     internal BindingRequests Requests => body?.Requests ?? default;
 
@@ -89,11 +90,11 @@ internal sealed class BindingAttempt<T>
         EnsurePending();
         if(report)
         {
-            diagnostics.Commit();
+            Reports.Commit();
         }
         else
         {
-            diagnostics.Discard();
+            Reports.Discard();
         }
 
         body?.Apply();
@@ -105,14 +106,14 @@ internal sealed class BindingAttempt<T>
     internal T RetainTree()
     {
         EnsurePending();
-        diagnostics.Discard();
+        Reports.Discard();
         records.Interner.Retain(records.Captures);
         return Bound;
     }
 
     private void EnsurePending()
     {
-        if(diagnostics.Decided)
+        if(Reports.Decided)
         {
             throw new InvalidOperationException("The binding attempt was already applied.");
         }

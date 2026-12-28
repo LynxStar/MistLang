@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;

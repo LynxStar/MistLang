@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
@@ -122,12 +123,6 @@ internal sealed class AnalysisContext(
         return roots.TryGetValue(node, out var root) ? root.Assembly : null;
     }
 
-    /// <summary>
-    /// Answered from the assignment holding the node as its target, and read for everything else. The
-    /// model records no direction on an expression that can be a target -- see
-    /// <see cref="PropertyReferenceExpression"/> -- so this is the one place it is derived, and a
-    /// <c>??=</c> or compound target is both, since it is read before it is written.
-    /// </summary>
     public AccessDirection DirectionOf(object node)
     {
         if(!assignedBy.TryGetValue(node, out var assignment) || StorageLocations.ReturnedReference(node) is not null)
@@ -135,21 +130,7 @@ internal sealed class AnalysisContext(
             return AccessDirection.Read;
         }
 
-        return AssignmentDirection(assignment);
-    }
-
-    public static void RecordAssignment(Dictionary<object, Expression> assignedBy, AssignmentExpression assignment)
-    {
-        assignedBy[assignment.Target] = assignment;
-        if(assignment.Target is SpreadExpression spread)
-        {
-            assignedBy[spread.Operand] = assignment;
-        }
-    }
-
-    public static AccessDirection AssignmentDirection(Expression assignment)
-    {
-        return assignment is AssignmentExpression { IsCoalescing: false } ? AccessDirection.Write : AccessDirection.ReadWrite;
+        return SourceWrite.Access(assignment);
     }
 
     public bool IsInSource(SyntaxNode node)

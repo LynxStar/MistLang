@@ -100,22 +100,12 @@ internal sealed class RefLocalScopes
         var scopes = new RefLocalScopes(compounds, forStores: true) { storedSlots = slots };
         scopes.Read(root);
         var outlives = false;
-        foreach(var (target, value) in BodyWalker.DescendantsAndSelf(root).SelectMany(scopes.Stores))
+        foreach(var (target, value) in BodyWalker.DescendantsAndSelf(root).SelectMany(node => WriteEffects.Escaping(node, compounds)))
         {
             outlives |= scopes.OutlivesValue(target, value);
         }
 
         return outlives ? slots : new HashSet<Expression>();
-    }
-
-    private IEnumerable<(Expression Target, Expression Value)> Stores(object node)
-    {
-        return node switch
-        {
-            AssignmentExpression { IsCoalescing: false } assignment => [(assignment.Target, assignment.Value)],
-            CompoundAssignmentExpression compound => Stores(compounds!.LongForm(compound)),
-            _ => Exchanges.Stores(node),
-        };
     }
 
     public bool LendsRead(Expression read)

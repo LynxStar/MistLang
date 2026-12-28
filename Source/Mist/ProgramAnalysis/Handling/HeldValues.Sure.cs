@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;

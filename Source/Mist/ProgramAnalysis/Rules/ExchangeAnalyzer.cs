@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
@@ -36,7 +37,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
                     break;
 
-                case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
+                case AssignmentExpression assignment when SourceWrite.TakeOf(assignment) is { } take:
                     if(!located || ExchangeDecision.NotAnOperand(take.Slot) is not null)
                     {
                         break;

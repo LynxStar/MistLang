@@ -35,7 +35,7 @@ internal sealed class ObjectReach
         var escapes = graphs.ReceiverEscapes;
         foreach(var node in nodes)
         {
-            lent.UnionWith(Lent(node, graphs.Compounds));
+            lent.UnionWith(WriteEffects.Lent(node, graphs.Compounds));
             if(node is ForEachStatement loop && new IterationCalls(loop).Open is { Modifiers.IsReadonly: false })
             {
                 _ = iterated.Add(loop.Collection);
@@ -108,13 +108,7 @@ internal sealed class ObjectReach
 
     public static IEnumerable<Expression> Written(object node, FieldEffects effects)
     {
-        var targets = node switch
-        {
-            AssignmentExpression assignment => [assignment.Target],
-            CompoundAssignmentExpression compound => [compound.Target],
-            _ => Exchanges.Written(node),
-        };
-
+        var targets = SourceWrite.Direct(node).Select(write => write.Target);
         foreach(var receiver in targets.Select(ReceiverOf).OfType<Expression>())
         {
             yield return receiver;
@@ -183,20 +177,5 @@ internal sealed class ObjectReach
             { Property: { } property } => ObjectMembers.KeepsPrivate(escapes, property.Getter, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
             _ => false,
         });
-    }
-
-    private static IEnumerable<Expression> Lent(object node, CompoundAssignments compounds)
-    {
-        var places = node switch
-        {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Count() > 1 ? Deconstructions.Pairs(assignment).Select(pair => pair.Target) : [],
-            CompoundAssignmentExpression => [],
-            SwapExpression or ReplaceExpression => Exchanges.Written(node).OfType<LocalReferenceExpression>(),
-            RefRebindStatement rebind => [rebind.Source],
-            ReturnStatement { IsRef: true, Value: { } value } => [value],
-            _ => UnseenWrites.Stores(node, compounds).Select(store => store.Target),
-        };
-
-        return places.Concat(Rules.FactFlow.WrittenArguments(node));
     }
 }

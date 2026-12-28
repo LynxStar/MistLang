@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
@@ -135,19 +136,7 @@ internal sealed class HandBuiltModel
         {
             nodes.Add(node);
             roots[node] = body;
-            if(node is AssignmentExpression assignment)
-            {
-                AnalysisContext.RecordAssignment(assignments, assignment);
-            }
-            else if(node is CompoundAssignmentExpression compound)
-            {
-                assignments[compound.Target] = compound;
-            }
-
-            foreach(var written in Exchanges.Written(node))
-            {
-                assignments[written] = (Expression)node;
-            }
+            SourceWrite.Record(assignments, node, includeSpread: true);
         }
 
         return new AnalysisContext(Model, new AnalysisScope(types ?? [], bodies, extensions ?? [], []), nodes, roots, assignments,

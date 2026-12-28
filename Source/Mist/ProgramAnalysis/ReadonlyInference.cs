@@ -177,7 +177,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
             {
                 var readsTarget = position.Parent is not AssignmentExpression assignment
                     || !ReferenceEquals(node, assignment.Target)
-                    || AnalysisContext.AssignmentDirection(assignment).HasFlag(AccessDirection.Read);
+                    || SourceWrite.Access(assignment).HasFlag(AccessDirection.Read);
                 if(Writes(node, readsTarget, origins, member, callees)
                     || (!position.Deferred && node is AsyncBlockExpression block && ExitWrites(block.Body, member, callees)))
                 {
@@ -205,7 +205,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
         return Triggers(node, member, callees) || node switch
         {
             AssignmentExpression assignment => Deconstructions.Pairs(assignment).Any(pair => Writes(pair.Target, origins, member) || StoresUnowned(origins, pair.Target, pair.Value, cloneDerivation)),
-            SwapExpression or ReplaceExpression => Exchanges.Stores(node).Any(pair => Writes(pair.Target, origins, member) || StoresUnowned(origins, pair.Target, pair.Value, cloneDerivation)),
+            SwapExpression or ReplaceExpression => SourceWrite.ExchangePairs(node).Any(pair => Writes(pair.Target, origins, member) || StoresUnowned(origins, pair.Target, pair.Value, cloneDerivation)),
             CompoundAssignmentExpression compound => Writes(compound.Target, origins, member)
                 || (AppliedOperator.Dispatch(compound) is { Method: var compoundOperator } && Unproven(compoundOperator, callees)),
             ObjectInitializerAssignment { IsTargetFailed: false } entry => StoresUnowned(origins, entry, cloneDerivation) || EntryWrites(entry, callees),

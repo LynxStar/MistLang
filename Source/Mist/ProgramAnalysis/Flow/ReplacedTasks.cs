@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Generated;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -178,7 +179,7 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
         return state is HeldTask.Nothing ? state
             : HandsOn(flowGraphs, step.Node, holder) ? HeldTask.HandedOn
             : watched.Contains(step.Node) ? Join(state, HeldTask.Watched)
-            : TaskHolders.Names(step.Node, holder) || Exchanges.Written(step.Node).Any(written => TaskHolders.Names(written, holder)) ? Join(state, HeldTask.Read)
+            : TaskHolders.Names(step.Node, holder) || SourceWrite.Exchanged(step.Node).Any(written => TaskHolders.Names(written, holder)) ? Join(state, HeldTask.Read)
             : state;
     }
 

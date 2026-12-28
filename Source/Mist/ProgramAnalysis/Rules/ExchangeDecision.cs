@@ -78,7 +78,7 @@ internal static class ExchangeDecision
             SwapExpression swap => [(swap.Left, "swap", ":=:"), (swap.Right, "swap", ":=:")],
             ReplaceExpression { IsTake: true } take => [(take.Slot, "take from", ":=")],
             ReplaceExpression replace => [(replace.Slot, "replace", "=:")],
-            AssignmentExpression assignment when Exchanges.TakeOf(assignment) is not null => [(assignment.Target, "take into", ":=")],
+            AssignmentExpression assignment when SourceWrite.TakeOf(assignment) is not null => [(assignment.Target, "take into", ":=")],
             _ => [],
         };
     }

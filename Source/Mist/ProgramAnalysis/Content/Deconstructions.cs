@@ -2,7 +2,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
-namespace Mist.ProgramAnalysis;
+namespace Mist.ProgramAnalysis.Content;
 
 /// <summary>
 /// Expose deconstructions as individual writes so assignment rules also cover tuple targets.
@@ -12,15 +12,13 @@ internal static class Deconstructions
 {
     public static IEnumerable<(Expression Target, Expression Value)> Pairs(AssignmentExpression assignment)
     {
-        return Pairs(assignment.Target, assignment.Value);
+        var write = SourceWrite.Of(assignment);
+        return Pairs(write.Target, write.Value);
     }
 
-    /// <summary>
-    /// The writes a rule about who may write judges: a spread into a pack writes the pack's own storage.
-    /// </summary>
     public static IEnumerable<(Expression Target, Expression Value)> Stores(AssignmentExpression assignment)
     {
-        return Pairs(assignment).Select(pair => (pair.Target is SpreadExpression { Operand: var pack } ? pack : pair.Target, pair.Value));
+        return SourceWrite.Leaves(assignment).Select(write => (write.Storage, write.Value));
     }
 
     private static IEnumerable<(Expression Target, Expression Value)> Pairs(Expression target, Expression value)

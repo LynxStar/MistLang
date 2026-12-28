@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using Mist.Common.Diagnostics;
@@ -68,7 +69,7 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
     private ImmutableHashSet<LocalVariable> Exchanged(ImmutableHashSet<LocalVariable> state, object exchange)
     {
         var yielded = exchange is ReplaceExpression replace ? Set(state, Yielded(replace), IsError(replace.Slot, state)) : state;
-        return Exchanges.Stores(exchange)
+        return SourceWrite.ExchangePairs(exchange)
             .Where(store => store.Target is LocalReferenceExpression)
             .Aggregate(yielded, (exchanged, store) => Set(exchanged, ((LocalReferenceExpression)store.Target).Local, IsError(store.Value, state)));
     }

@@ -129,7 +129,7 @@ internal sealed class OriginSurvey
                     break;
 
                 case SwapExpression or ReplaceExpression:
-                    foreach(var (target, value) in Exchanges.Stores(node))
+                    foreach(var (target, value) in SourceWrite.ExchangePairs(node))
                     {
                         Assign(target, value);
                     }

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
@@ -137,13 +138,13 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                 return Copy(state, Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => Assign(current, pair.Target, pair.Value, Of(pair.Value), assignment.IsCoalescing)), Deconstructions.Pairs(assignment), assignment.IsCoalescing);
 
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
-                foreach(var written in Exchanges.Written(step.Node))
+                foreach(var written in SourceWrite.Exchanged(step.Node))
                 {
                     ObserveWithin(written, state);
                 }
 
-                return Copy(state, Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, Held: Of(store.Value))).ToList()
-                    .Aggregate(state, (current, store) => Assign(current, store.Target, store.Value, store.Held, mayKeep: false)), Exchanges.Stores(step.Node));
+                return Copy(state, SourceWrite.ExchangePairs(step.Node).Select(store => (store.Target, store.Value, Held: Of(store.Value))).ToList()
+                    .Aggregate(state, (current, store) => Assign(current, store.Target, store.Value, store.Held, mayKeep: false)), SourceWrite.ExchangePairs(step.Node));
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
                 ObserveWithin(compound.Target, state);

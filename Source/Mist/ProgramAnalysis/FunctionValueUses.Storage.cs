@@ -153,7 +153,7 @@ internal sealed partial class FunctionValueUses
     private State Exchange(State state, Expression exchange, bool report)
     {
         var result = state;
-        foreach(var (target, value) in Exchanges.Stores(exchange))
+        foreach(var (target, value) in SourceWrite.ExchangePairs(exchange))
         {
             var sources = exchange is SwapExpression && Locations(state, value) is { } slots
                 ? ReadLocations(state, slots) : ValueOf(state, value);

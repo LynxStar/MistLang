@@ -69,16 +69,8 @@ internal sealed partial class EscapeAnalyzer
                 JudgeReturned(context, value, state);
                 break;
 
-            case AssignmentExpression { IsCoalescing: false } assignment:
-                JudgeStored(context, assignment.Target, assignment.Value, stores, state);
-                break;
-
-            case CompoundAssignmentExpression compound:
-                JudgeFrameStep(context, lattice, graph, stores, state, step with { Node = context.Graphs.Compounds.LongForm(compound) });
-                break;
-
-            case SwapExpression or ReplaceExpression:
-                foreach(var (target, value) in Exchanges.Stores(step.Node))
+            case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in WriteEffects.Escaping(step.Node, context.Graphs.Compounds))
                 {
                     JudgeStored(context, target, value, stores, state);
                 }

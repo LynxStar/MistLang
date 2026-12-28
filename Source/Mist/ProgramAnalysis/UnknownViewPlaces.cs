@@ -29,7 +29,7 @@ internal static class UnknownViewPlaces
         {
             AssignmentExpression assignment => Target(assignment.Target),
             CompoundAssignmentExpression compound => Target(compound.Target),
-            SwapExpression or ReplaceExpression => Exchanges.Written(node).Select(place => new WrittenPlace(place)),
+            SwapExpression or ReplaceExpression => SourceWrite.Exchanged(node).Select(place => new WrittenPlace(place)),
             RefRebindStatement rebind => [new WrittenPlace(rebind.Source)],
             LocalDeclarationStatement { Local.IsRef: true, Initializer: { } aliased } => [new WrittenPlace(aliased)],
             ReturnStatement { IsRef: true, Value: { } returned } => [new WrittenPlace(returned)],

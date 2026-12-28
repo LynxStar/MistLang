@@ -14,7 +14,7 @@ internal sealed class PlaceBindings(FlowContent content) : IFlowLattice<Bindings
         var found = new HashSet<AssignmentExpression>(ReferenceEqualityComparer.Instance);
         if(context.Nodes.OfType<LocalDeclarationStatement>().Any(local => local.Local.IsRef))
         {
-            foreach(var root in context.Bodies.Where(body => BodyWalker.DescendantsAndSelf(body.Root).OfType<AssignmentExpression>().Any(a => Exchanges.TakeOf(a) is not null)))
+            foreach(var root in context.Bodies.Where(body => BodyWalker.DescendantsAndSelf(body.Root).OfType<AssignmentExpression>().Any(a => SourceWrite.TakeOf(a) is not null)))
             {
                 var graph = context.GraphOf(root);
                 new PlaceBindings(new FlowContent(context.Model.Clones, graph)).Collect(graph, found);
@@ -29,7 +29,7 @@ internal sealed class PlaceBindings(FlowContent content) : IFlowLattice<Bindings
         var solution = FlowSolution<Bindings>.Solve(graph, this, Bindings.Empty);
         solution.Replay((bindings, step) =>
         {
-            if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && Exchanges.TakeOf(assignment) is { } take
+            if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && SourceWrite.TakeOf(assignment) is { } take
                 && PlaceIdentity.SameLocation(assignment.Target, take.Slot, bindings))
             {
                 _ = found.Add(assignment);

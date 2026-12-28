@@ -223,11 +223,9 @@ internal sealed partial class FlowContent
             ObjectInitializerAssignment entry when !entry.IsTargetFailed => Initializer(entry),
             DefaultExpression fallback => Default(fallback),
             BinaryExpression or UnaryExpression or CastExpression or ImplicitConversionExpression when AppliedOperator.Dispatch(node) is { } applied => [Operation(applied)],
-            AssignmentExpression assignment => Access(assignment.Target, assignment.Value, assignment.IsCoalescing),
+            AssignmentExpression assignment => Store(SourceWrite.Of(assignment)),
             CompoundAssignmentExpression compound => Compound(compound),
-            ReplaceExpression replace => ExchangeAccess(replace.Slot).Concat(ExchangeAccess(replace.Slot, replace.Value)),
-            SwapExpression swap => ExchangeAccess(swap.Left).Concat(ExchangeAccess(swap.Right))
-                    .Concat(ExchangeAccess(swap.Left, swap.Right)).Concat(ExchangeAccess(swap.Right, swap.Left)),
+            SwapExpression or ReplaceExpression => Exchange(SourceWrite.Exchanges(node)),
             CloneExpression clone => Copies(clone),
             BinaryExpression or InterpolatedStringExpression or InterpolatedStringHole => Callbacks(node),
             MemberAccessExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => Access((Expression)node),
@@ -359,6 +357,17 @@ internal sealed partial class FlowContent
         { Conditional = applied.Site is CastExpression { IsConditional: true } };
     }
 
+    private IEnumerable<MemberRun> Store(SourceWrite write)
+    {
+        return Access(write.Target, write.Value, write.OldRead is not null);
+    }
+
+    private IEnumerable<MemberRun> Exchange(IReadOnlyList<SourceWrite> writes)
+    {
+        return writes.SelectMany(write => ExchangeAccess(write.Target))
+            .Concat(writes.SelectMany(write => ExchangeAccess(write.Target, write.Value)));
+    }
+
     private IEnumerable<MemberRun> Compound(CompoundAssignmentExpression compound)
     {
         if(AppliedOperator.Dispatch(compound) is { } applied)
@@ -366,7 +375,7 @@ internal sealed partial class FlowContent
             yield return Operation(applied);
         }
 
-        foreach(var run in Callbacks(compound).Concat(Access(compound.Target, compound, true)))
+        foreach(var run in Callbacks(compound).Concat(Store(SourceWrite.Of(compound))))
         {
             yield return run;
         }

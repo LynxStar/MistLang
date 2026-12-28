@@ -105,7 +105,7 @@ internal sealed partial class HeldValues
     public AccessDirection DirectionOf(object node)
     {
         return writtenBy.TryGetValue(node, out var assignment) && StorageLocations.ReturnedReference(node) is null
-            ? AnalysisContext.AssignmentDirection(assignment)
+            ? SourceWrite.Access(assignment)
             : AccessDirection.Read;
     }
 
@@ -325,24 +325,9 @@ internal sealed partial class HeldValues
             implied.Add(node);
         }
 
+        SourceWrite.Record(writtenBy, node, includeSpread: false);
         switch(node)
         {
-            case AssignmentExpression assignment:
-                writtenBy[assignment.Target] = assignment;
-                break;
-
-            case CompoundAssignmentExpression compound:
-                writtenBy[compound.Target] = compound;
-                break;
-
-            case SwapExpression or ReplaceExpression:
-                foreach(var written in Exchanges.Written(node))
-                {
-                    writtenBy[written] = (Expression)node;
-                }
-
-                break;
-
             case ForEachStatement { ElementConversion: { } conversion } loop:
                 ReadFrom(conversion, loop.Collection);
                 break;

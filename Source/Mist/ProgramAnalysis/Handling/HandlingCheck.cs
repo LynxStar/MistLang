@@ -168,7 +168,7 @@ internal sealed partial class HandlingCheck(FlowGraphs flowGraphs, object member
         return node switch
         {
             AssignmentExpression assignment => Deconstructions.Stores(assignment),
-            SwapExpression or ReplaceExpression => Exchanges.Stores(node),
+            SwapExpression or ReplaceExpression => SourceWrite.ExchangePairs(node),
             CompoundAssignmentExpression compound => [(compound.Target, compound)],
             _ => [],
         };

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using Mist.Common.Diagnostics;
@@ -196,19 +197,7 @@ internal static class ProgramAnalysisRunner
                 nodes.Add(node);
                 roots[node] = root;
 
-                if(node is AssignmentExpression assignment)
-                {
-                    AnalysisContext.RecordAssignment(assignedBy, assignment);
-                }
-                else if(node is CompoundAssignmentExpression compound)
-                {
-                    assignedBy[compound.Target] = compound;
-                }
-
-                foreach(var written in Exchanges.Written(node))
-                {
-                    assignedBy[written] = (Expression)node;
-                }
+                SourceWrite.Record(assignedBy, node, includeSpread: true);
             }
         }
 

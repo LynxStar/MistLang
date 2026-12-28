@@ -172,7 +172,7 @@ internal static class ReadonlyStorage
         {
             AssignmentExpression assignment => [assignment.Target],
             CompoundAssignmentExpression compound => [compound.Target],
-            _ => Exchanges.Written(node),
+            _ => SourceWrite.Exchanged(node),
         };
     }
 

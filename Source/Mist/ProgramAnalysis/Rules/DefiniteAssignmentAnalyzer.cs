@@ -128,13 +128,9 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         public ImmutableHashSet<object> Transfer(ImmutableHashSet<object> state, FlowStep step)
         {
-            if(step is { Kind: FlowStepKind.Evaluate, Node: InvocationExpression { CatchAdapter: null } or NewExpression { Initializer.Count: 0 } }
-                or { Kind: FlowStepKind.Run, Node: NewExpression })
+            foreach(var output in WriteEffects.Filled(step))
             {
-                foreach(var output in ArgumentInput.Outputs(step.Node))
-                {
-                    state = elements.Completed(state.Union(Written(output)));
-                }
+                state = elements.Completed(state.Union(Written(output)));
             }
 
             return step switch
@@ -143,14 +139,10 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     => state.Except(slots.Required(new LocalStoragePath(declaration.Local))),
                 { Kind: FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.Bind, Variable: { } declared }
                     => state.Union(slots.Written(new LocalStoragePath(declared))),
-                { Kind: FlowStepKind.Run, Node: AssignmentExpression { IsCoalescing: true, Target: TupleLiteralExpression tuple } }
+                { Kind: FlowStepKind.Run } when SourceWrite.Update(step.Node) is { Coalescing: true, Target: TupleLiteralExpression tuple }
                     => elements.Completed(state.Union(Written(tuple))),
-                { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }
-                    => elements.Completed(state.Union(Written(assignment.Target))),
-                { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
-                    => elements.Completed(state.Union(Written(compound.Target))),
-                { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
-                    => elements.Completed(state.Union(Exchanges.Written(step.Node).SelectMany(Written))),
+                { Kind: FlowStepKind.Evaluate } when SourceWrite.Direct(step.Node) is [ { Coalescing: false }, .. ] writes
+                    => elements.Completed(state.Union(writes.SelectMany(write => Written(write.Target)))),
                 { Kind: FlowStepKind.Evaluate, IsStorageReceiver: false, Node: Expression expression }
                     when LocalStoragePath.Of(expression) is { } read && slots.Tracks(read)
                     => state.Union(slots.Required(read)),
@@ -198,7 +190,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return;
             }
 
-            foreach(var exchanged in Exchanges.Written(step.Node))
+            foreach(var exchanged in SourceWrite.Exchanged(step.Node))
             {
                 JudgeExchanged(state, exchanged);
             }
@@ -208,7 +200,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 JudgeTupleRead(state, readAccess);
             }
 
-            var judged = step.Node is CompoundAssignmentExpression compound ? compound.Target : step.Node;
+            var judged = SourceWrite.Update(step.Node) is { Kind: WriteKind.Compound } write ? write.Target : step.Node;
 
             switch(judged)
             {

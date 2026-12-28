@@ -80,7 +80,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
             Walk(child, frame, context, inference, promises,
-                node is AssignmentExpression assignment && Exchanges.TakeOf(assignment) is { } take ? take : judged,
+                node is AssignmentExpression assignment && SourceWrite.TakeOf(assignment) is { } take ? take : judged,
                 ReadonlyLocalReceivers.PatternReceiver(node, child, scrutinee));
         }
     }
@@ -161,8 +161,8 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         switch(node)
         {
-            case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
-                JudgeExchange([(assignment.Target, assignment.Value), .. Exchanges.Stores(take)], frame, context, inference);
+            case AssignmentExpression assignment when SourceWrite.TakeOf(assignment) is { } take:
+                JudgeExchange([(assignment.Target, assignment.Value), .. SourceWrite.ExchangePairs(take)], frame, context, inference);
                 break;
 
             case AssignmentExpression assignment:
@@ -174,7 +174,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 break;
 
             case SwapExpression or ReplaceExpression:
-                JudgeExchange(Exchanges.Stores(node), frame, context, inference);
+                JudgeExchange(SourceWrite.ExchangePairs(node), frame, context, inference);
                 break;
 
             case CompoundAssignmentExpression compound:

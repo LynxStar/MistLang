@@ -65,31 +65,19 @@ internal sealed partial class ContextCalls
                     declared[declaration] = frame;
                     break;
 
-                case AssignmentExpression assignment:
-                    foreach(var (target, _) in Deconstructions.Pairs(assignment))
+                case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
+                    foreach(var write in SourceWrite.Leaves(node))
                     {
-                        _ = written.Add(target);
-
-                        if(assignment.IsCoalescing)
+                        _ = written.Add(write.Target);
+                        if(write.OldRead is not null)
                         {
-                            _ = readBack.Add(target);
+                            _ = readBack.Add(write.Target);
                         }
                     }
 
-                    break;
-
-                case CompoundAssignmentExpression compound:
-                    _ = written.Add(compound.Target);
-                    _ = readBack.Add(compound.Target);
-
-                    RecordOperator(compound, frame);
-                    break;
-
-                case SwapExpression or ReplaceExpression:
-                    foreach(var exchanged in Exchanges.Written(node))
+                    if(node is CompoundAssignmentExpression compound)
                     {
-                        _ = written.Add(exchanged);
-                        _ = readBack.Add(exchanged);
+                        RecordOperator(compound, frame);
                     }
 
                     break;

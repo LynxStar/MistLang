@@ -45,11 +45,11 @@ internal sealed partial class FlowContent
     {
         switch(step)
         {
-            case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } when Exchanges.TakeOf(assignment) is { } take:
+            case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } when SourceWrite.TakeOf(assignment) is { } take:
                 receiving[take] = PlaceOf(assignment.Target);
                 break;
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } value } local }
-                when Exchanges.Unconverted(value) is ReplaceExpression { IsTake: true } take:
+                when SourceWrite.Unconverted(value) is ReplaceExpression { IsTake: true } take:
                 receiving[take] = LocalSlot(local, local.Local);
                 break;
         }
@@ -127,15 +127,8 @@ internal sealed partial class FlowContent
         var node = step.Node;
         switch(step.Kind)
         {
-            case FlowStepKind.Declare when node is LocalDeclarationStatement { Initializer: { } initial } local:
-                if(local.Local.IsRef)
-                {
-                    return [new(node, WriteKind.RefBind, place!, initial) { Referent = PlaceOf(initial) }];
-                }
-
-                return Exchanges.Unconverted(initial) is ReplaceExpression { IsTake: true } take
-                    ? [new(node, WriteKind.TakeDestination, place!, initial) { Peer = PlaceOf(take.Slot) }]
-                    : [new(node, WriteKind.Initialize, place!, initial)];
+            case FlowStepKind.Declare when SourceBinding.Of(node) is { } binding:
+                return [BindingWrite(node, binding, place!)];
 
             case FlowStepKind.Introduce when node is TupleDeconstructionStatement tuple:
                 var index = tuple.Targets.Index().First(pair => pair.Item == step.Variable).Index;
@@ -194,27 +187,13 @@ internal sealed partial class FlowContent
             case CompoundAssignmentExpression compound:
                 return [Update(compound)];
 
-            case SwapExpression swap:
-                var left = PlaceOf(swap.Left);
-                var right = PlaceOf(swap.Right);
-                return
-                [
-                    new(node, WriteKind.Swap, left, swap.Right) { Peer = right, OldRead = swap.Left },
-                    new(node, WriteKind.Swap, right, swap.Left) { Peer = left, OldRead = swap.Right },
-                ];
+            case SwapExpression or ReplaceExpression:
+                return [.. SourceWrite.Exchanges(node).Select(CloseWrite)];
 
-            case ReplaceExpression replace:
-                return [new(node, replace.IsTake ? WriteKind.TakeSource : WriteKind.Replace, PlaceOf(replace.Slot), replace.Value)
-                {
-                    OldRead = replace.Slot,
-                    Peer = receiving.GetValueOrDefault(replace),
-                    Result = WriteResult.Old,
-                }];
+            case RefRebindStatement rebind when SourceBinding.Of(node) is { } binding:
+                return [BindingWrite(node, binding, LocalSlot(rebind.Target, binding.Local))];
 
-            case RefRebindStatement { Local: { } cell } rebind:
-                return [new(node, WriteKind.RefRebind, LocalSlot(rebind.Target, cell), rebind.Source) { Referent = PlaceOf(rebind.Source) }];
-
-            case ReturnStatement { IsRef: true, Value: { } value }:
+            case ReturnStatement when SourceBinding.Exposure(node) is { } value:
                 return [new(node, WriteKind.Expose, PlaceOf(value))];
 
             case ArrayLiteralExpression array:
@@ -239,6 +218,15 @@ internal sealed partial class FlowContent
         }
     }
 
+    private FlowWrite BindingWrite(object site, SourceBinding binding, FlowPlace destination)
+    {
+        return new(site, binding.Kind, destination, binding.Source)
+        {
+            Referent = binding.BindsReference ? PlaceOf(binding.Source) : null,
+            Peer = binding.Peer is { } peer ? PlaceOf(peer) : null,
+        };
+    }
+
     private FlowWrite Update(Expression expression)
     {
         if(updates.TryGetValue(expression, out var update))
@@ -246,34 +234,22 @@ internal sealed partial class FlowContent
             return update;
         }
 
-        if(expression is CompoundAssignmentExpression compound)
-        {
-            var destination = PlaceOf(compound.Target);
-            update = new(compound, WriteKind.Compound, destination, compound)
-            {
-                OldRead = compound.TargetRead,
-                Condition = Guard(destination),
-                Result = compound.IncrementForm == IncrementForm.Postfix ? WriteResult.Old : WriteResult.New,
-            };
-        }
-        else
-        {
-            var assignment = (AssignmentExpression)expression;
-            var target = assignment.Target is SpreadExpression spread ? spread.Operand : assignment.Target;
-            var destination = PlaceOf(target);
-            var take = Exchanges.TakeOf(assignment);
-            var kind = assignment.IsCoalescing ? WriteKind.Coalescing : take is null ? WriteKind.Assign : WriteKind.TakeDestination;
-            update = new(assignment, kind, destination, assignment.Value)
-            {
-                Peer = take is null ? null : PlaceOf(take.Slot),
-                OldRead = assignment.IsCoalescing ? target : null,
-                Condition = assignment.IsCoalescing ? WriteCondition.Absent : Guard(destination),
-                Result = assignment.IsCoalescing ? WriteResult.PresentOrNew : WriteResult.New,
-            };
-        }
-
+        update = CloseWrite(SourceWrite.Update(expression)!.Value);
         updates.Add(expression, update);
         return update;
+    }
+
+    private FlowWrite CloseWrite(SourceWrite write)
+    {
+        var destination = PlaceOf(write.Storage);
+        var condition = write.Exchange ? WriteCondition.Reached : Guard(destination);
+        return new(write.Site, write.Kind, destination, write.Value)
+        {
+            Peer = write.Site is ReplaceExpression replace ? receiving.GetValueOrDefault(replace) : write.Peer is { } peer ? PlaceOf(peer) : null,
+            OldRead = write.Coalescing ? write.Storage : write.OldRead,
+            Condition = write.Coalescing ? WriteCondition.Absent : condition,
+            Result = write.Result,
+        };
     }
 
     private static WriteCondition Guard(FlowPlace destination)

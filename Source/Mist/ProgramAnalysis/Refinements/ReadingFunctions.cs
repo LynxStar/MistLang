@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -47,7 +48,7 @@ internal static class ReadingFunctions
     {
         var inside = Captures.Inside(function);
         var own = Captures.OwnNames(function.Parameters, inside);
-        var assigned = inside.SelectMany(node => UnseenWrites.Stores(node, compounds)).Select(store => (Target: (store.Target as LocalReferenceExpression)?.Local, store.Value)).ToList();
+        var assigned = inside.SelectMany(node => WriteEffects.Captured(node, compounds)).Select(store => (Target: (store.Target as LocalReferenceExpression)?.Local, store.Value)).ToList();
         var stores = assigned.Concat(inside.OfType<LocalDeclarationStatement>().Select(declaration => (Target: (LocalVariable?)declaration.Local, Value: declaration.Initializer)))
             .Select(store => (store.Target, Source: Handed(store.Value))).ToList();
 

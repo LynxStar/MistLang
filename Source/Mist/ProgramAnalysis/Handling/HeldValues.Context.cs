@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Contracts.Types;
@@ -253,7 +254,7 @@ internal sealed partial class HeldValues
                 break;
 
             case SwapExpression or ReplaceExpression:
-                reassigned.UnionWith(Exchanges.Written(node).OfType<LocalReferenceExpression>().Select(target => target.Local));
+                reassigned.UnionWith(SourceWrite.Exchanged(node).OfType<LocalReferenceExpression>().Select(target => target.Local));
                 renamed.UnionWith(reassigned);
                 break;
         }

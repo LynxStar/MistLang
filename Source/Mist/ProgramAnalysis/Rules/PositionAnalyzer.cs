@@ -77,7 +77,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     localWrite.Report(context, "assigned to");
                     break;
 
-                case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
+                case AssignmentExpression assignment when SourceWrite.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
                     ReportNotAssignable(context, assignment.Target, value);
                     break;
 
@@ -122,7 +122,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case SwapExpression or ReplaceExpression:
-                    foreach(var written in Exchanges.Written(node))
+                    foreach(var written in SourceWrite.Exchanged(node))
                     {
                         JudgeExchanged(context, (Expression)node, written, storage);
                     }

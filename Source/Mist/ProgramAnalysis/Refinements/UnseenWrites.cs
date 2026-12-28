@@ -37,7 +37,7 @@ internal static class UnseenWrites
                     break;
 
                 case Expression { Type: var type } built and (InvocationExpression or NewExpression) when RefStructs.Is(type):
-                    unseen.UnionWith(BodyHolders.Places(built).Select(Referenced).OfType<object>());
+                    unseen.UnionWith(WriteEffects.Referents(built).Select(Referenced).OfType<object>());
                     break;
 
                 case InvocationExpression call:
@@ -48,9 +48,9 @@ internal static class UnseenWrites
                     AddByRef(unseen, creation);
                     break;
 
-                case RefRebindStatement { Local: { } local } rebind:
+                case RefRebindStatement when SourceBinding.Of(node) is { Local: var local } rebind:
                     _ = unseen.Add(local);
-                    var locations = BodyHolders.ReturnsRef(rebind.Source) ? BodyHolders.Places(rebind.Source) : [rebind.Source];
+                    var locations = BodyHolders.ReturnsRef(rebind.Source) ? WriteEffects.Referents(rebind.Source) : [rebind.Source];
                     unseen.UnionWith(locations.Select(Referenced).OfType<object>());
 
                     break;
@@ -58,7 +58,7 @@ internal static class UnseenWrites
                 case LocalDeclarationStatement { Local: { IsRef: true } alias, Initializer: var aliased } when BodyHolders.Named(aliased) is null:
                     if(aliased is not null && BodyHolders.ReturnsRef(aliased))
                     {
-                        unseen.UnionWith(BodyHolders.Places(aliased).Where(place => BodyHolders.Named(place) is null).Select(Referenced).OfType<object>());
+                        unseen.UnionWith(WriteEffects.Referents(aliased).Where(place => BodyHolders.Named(place) is null).Select(Referenced).OfType<object>());
                         break;
                     }
 
@@ -84,42 +84,17 @@ internal static class UnseenWrites
     public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside, CompoundAssignments compounds, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
         var targets = writes is null
-            ? inside.SelectMany(node => Stores(node, compounds).Select(store => store.Target))
+            ? inside.SelectMany(node => WriteEffects.Captured(node, compounds).Select(store => store.Target))
             : inside.SelectMany(node => writes.GetValueOrDefault(node) ?? []);
 
         return targets.Select(Referenced).OfType<object>().Where(written => written is not LocalVariable local || !own.Contains(local));
     }
 
-    public static IEnumerable<(Expression Target, Expression? Value)> Stores(object node, CompoundAssignments compounds)
-    {
-        return node switch
-        {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(store => (store.Target, (Expression?)store.Value)),
-            CompoundAssignmentExpression compound => [(compound.Target, compounds.LongForm(compound).Value)],
-            SwapExpression or ReplaceExpression => Exchanges.Stores(node).Select(store => (store.Target, (Expression?)store.Value)),
-            LocalDeclarationStatement { Local.IsRef: true, Initializer: { } initializer } => [(initializer, null)],
-            RefRebindStatement { Local: not null } rebind => [(rebind.Source, null)],
-            Expression expression => ByRef(expression).Select(target => (target, (Expression?)null)),
-            _ => [],
-        };
-    }
-
-    private static IEnumerable<Expression> ByRef(Expression node)
-    {
-        if(BodyHolders.ReturnsRef(node) || RefStructs.Is(node.Type))
-        {
-            return BodyHolders.Places(node);
-        }
-
-        var (arguments, parameters) = BodyHolders.Arguments(node);
-        return (arguments ?? []).Where((_, i) => parameters is not null && i < parameters.Count && parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out);
-    }
-
     private static void AddByRef(HashSet<object> unseen, Expression site)
     {
-        foreach(var input in ArgumentInput.Of(site))
+        foreach(var source in WriteEffects.Writable(site))
         {
-            if(input.Writable && BodyHolders.Named(input.Source) is null && Referenced(input.Source) is { } passed)
+            if(BodyHolders.Named(source) is null && Referenced(source) is { } passed)
             {
                 _ = unseen.Add(passed);
             }

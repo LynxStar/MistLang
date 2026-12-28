@@ -237,7 +237,7 @@ internal sealed class InstanceArrays
             AssignmentExpression assignment when use == Use.Discard && Grows(assignment.Target, assignment.Value) => Use.Growth,
             CompoundAssignmentExpression compound when ReferenceEquals(child, compound.Target) || ReferenceEquals(child, compound.TargetRead) => Use.Mutate,
             SwapExpression or ReplaceExpression when child is Expression place && ArrayName(place) is null
-                && Exchanges.Written(node).Any(target => ReferenceEquals(child, target)) => Use.Mutate,
+                && SourceWrite.Exchanged(node).Any(target => ReferenceEquals(child, target)) => Use.Mutate,
             ImplicitConversionExpression { Operator: null } => use,
             InvocationExpression call when use == Use.Growth && BorrowedElements.IsRelocation(call.Method)
                 && call.Arguments is [var source] && ReferenceEquals(child, source) => Use.Read,

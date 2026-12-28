@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
@@ -71,20 +72,9 @@ internal sealed partial class FactFlow
 
             foreach(var node in nodes)
             {
-                var target = node switch
+                foreach(var write in SourceWrite.Direct(node))
                 {
-                    AssignmentExpression assignment => assignment.Target,
-                    CompoundAssignmentExpression compound => compound.Target,
-                    _ => null,
-                };
-                if(target is not null && (Ends(flow, ref incoming, target, holder) || flow.holders.Reach(target).Covers(holder)))
-                {
-                    return true;
-                }
-
-                foreach(var exchanged in Exchanges.Written(node))
-                {
-                    if(Ends(flow, ref incoming, exchanged, holder) || flow.holders.Reach(exchanged).Covers(holder))
+                    if(Ends(flow, ref incoming, write.Target, holder) || flow.holders.Reach(write.Target).Covers(holder))
                     {
                         return true;
                     }
@@ -92,13 +82,13 @@ internal sealed partial class FactFlow
 
                 var byRef = holder is LocalVariable { Parameter.Modifier.IsRef: true };
                 var mayWrite = byRef ? flow.effects.MayWriteUnhanded(node) : holder is Field { Modifiers.IsReadonly: false } && flow.effects.MayWrite(node);
-                if(((holder is Field || byRef) && target is ThisExpression) || mayWrite
+                if(((holder is Field || byRef) && SourceWrite.Update(node)?.Target is ThisExpression) || mayWrite
                     || (node is Expression expression && flow.holders.Called(expression).Covers(holder)))
                 {
                     return true;
                 }
 
-                foreach(var location in WrittenArguments(node))
+                foreach(var location in WriteEffects.MayOverwrite(node))
                 {
                     if(Ends(flow, ref incoming, location, holder) || flow.holders.Reach(location).Covers(holder))
                     {
@@ -114,7 +104,7 @@ internal sealed partial class FactFlow
         {
             if(BodyHolders.ReturnsRef(place))
             {
-                foreach(var named in BodyHolders.Places(place))
+                foreach(var named in WriteEffects.Referents(place))
                 {
                     if(Ends(flow, ref incoming, named, holder))
                     {

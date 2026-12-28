@@ -120,7 +120,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
                 break;
 
             case SwapExpression or ReplaceExpression:
-                foreach(var bound in Exchanges.Written(node).OfType<LocalReferenceExpression>().Where(written => written.Local.IsContextBound))
+                foreach(var bound in SourceWrite.Exchanged(node).OfType<LocalReferenceExpression>().Where(written => written.Local.IsContextBound))
                 {
                     context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, bound.Node, [bound], new NameValue(bound.Local.Name), new NameValue(""));
                 }

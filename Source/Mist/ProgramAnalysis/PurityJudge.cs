@@ -138,7 +138,7 @@ internal static partial class PurityJudge
                 MarkWritten(compound.Target, alsoRead: true);
             }
 
-            foreach(var exchanged in nodes.SelectMany(Exchanges.Written))
+            foreach(var exchanged in nodes.SelectMany(SourceWrite.Exchanged))
             {
                 MarkWritten(exchanged, alsoRead: true);
             }
@@ -213,7 +213,7 @@ internal static partial class PurityJudge
 
                 case SwapExpression or ReplaceExpression:
                     var rearranges = origins.Graphs.InstanceArrays.ExchangesOwnElements(node);
-                    foreach(var (target, value) in Exchanges.Stores(node))
+                    foreach(var (target, value) in SourceWrite.ExchangePairs(node))
                     {
                         JudgeAssignment(target, value, rearranges);
                     }

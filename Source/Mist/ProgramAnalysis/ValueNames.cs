@@ -80,7 +80,7 @@ internal sealed class ValueNames
         {
             AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
             CompoundAssignmentExpression compound => [compound.Target],
-            _ => Exchanges.Written(node),
+            _ => SourceWrite.Exchanged(node),
         };
     }
 
@@ -209,7 +209,7 @@ internal sealed class ValueNames
             AssignmentExpression assignment => Stored(Deconstructions.Pairs(assignment)),
             IsPatternExpression { Pattern.Binding: { } bound, Scrutinee: var tested } => [(bound, SharedOf(tested))],
             InvocationExpression { Parameters: { } parameters } call => Filled(call.Arguments, parameters),
-            _ => Stored(Exchanges.Stores(node)),
+            _ => Stored(SourceWrite.ExchangePairs(node)),
         };
     }
 

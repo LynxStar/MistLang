@@ -10,7 +10,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
 /// What a reference a call returns may name besides what the call is handed by reference, which
-/// <see cref="BodyHolders.Places"/> names. The callee's returned storage is read as the caller's: its <c>this</c>, and
+/// <see cref="WriteEffects.Referents"/> names. The callee's returned storage is read as the caller's: its <c>this</c>, and
 /// an extension receiver it never reassigns, is the call's receiver, a parameter it never reassigns is the argument, and
 /// a struct field lies inside its holder, so a returned ref names that storage through every nested call. Each method's
 /// returns are read once in terms of its own receiver and parameters, the least fixpoint over its <c>return ref</c>
@@ -183,16 +183,10 @@ internal static class ReturnedStorage
     private static bool Unassigned(Method method, FlowGraphs? graphs, Func<Expression?, bool> names)
     {
         var nodes = BodyWalker.DescendantsAndSelf(method.Body!).ToList();
-        return !nodes.SelectMany(Writes).Any(names)
-            && !nodes.OfType<LocalDeclarationStatement>().Any(declaration => declaration.Local.IsRef && names(declaration.Initializer))
-            && !(nodes.OfType<RefRebindStatement>().Any(rebind => names(rebind.Source))
-                && PlaceBindings.MayWriteThrough(graphs ?? new FlowGraphs(), method.Body!, names, Writes));
-    }
-
-    private static IEnumerable<Expression> Writes(object node)
-    {
-        var stores = ValueNames.Stores(node);
-        return node is Expression expression ? stores.Concat(BodyHolders.Handed(expression)) : stores;
+        return !nodes.SelectMany(WriteEffects.Redirected).Any(names)
+            && !nodes.Any(node => SourceBinding.Of(node) is { Kind: WriteKind.RefBind } binding && names(binding.Source))
+            && !(nodes.Any(node => SourceBinding.Of(node) is { Kind: WriteKind.RefRebind } binding && names(binding.Source))
+                && PlaceBindings.MayWriteThrough(graphs ?? new FlowGraphs(), method.Body!, names, WriteEffects.Redirected));
     }
 
     private abstract record Returned;

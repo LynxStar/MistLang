@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
@@ -144,7 +145,7 @@ internal sealed partial class FactFlow
                     _ = closures.Add(closure);
                 }
 
-                foreach(var (target, value) in UnseenWrites.Stores(step.Node, flowGraphs.Compounds))
+                foreach(var (target, value) in WriteEffects.Captured(step.Node, flowGraphs.Compounds))
                 {
                     var mayClear = value is null || MayBeVoid(value, state);
                     if(step.Node is CompoundAssignmentExpression compound && UsesLiftedUpdate(compound))

@@ -526,7 +526,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
 
     private FactState InvalidateArguments(FactState state, object node)
     {
-        foreach(var location in WrittenArguments(node))
+        foreach(var location in WriteEffects.MayOverwrite(node))
         {
             if(reading.Holder(ref state, location) is { } holder)
             {
@@ -556,31 +556,10 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         return node is Expression expression ? EndCovered(state, holders.Called(expression), null) : state;
     }
 
-    internal static IEnumerable<Expression> WrittenArguments(object node)
-    {
-        var inputs = node switch
-        {
-            Expression expression => ArgumentInput.Of(expression),
-            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => ArgumentInput.Bind([entry.Value], add.ParametersList),
-            _ => [],
-        };
-        foreach(var input in inputs)
-        {
-            if(input.Formal is { } parameter && SlotBorrowArguments.IsSlotBorrow(parameter))
-            {
-                yield return SlotBorrowArguments.Location(input.Source);
-            }
-            else if(input.MayWrite)
-            {
-                yield return input.Source;
-            }
-        }
-    }
-
     private FactState Exchanged(FactState state, object exchange)
     {
         var before = state;
-        foreach(var (written, _) in Exchanges.Stores(exchange))
+        foreach(var (written, _) in SourceWrite.ExchangePairs(exchange))
         {
             if(reading.Holder(ref state, written) is { } holder)
             {
@@ -602,7 +581,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
             state = RememberPayload(state, replace, PayloadTag(before, replace.Slot));
         }
 
-        foreach(var (target, value) in Exchanges.Stores(exchange))
+        foreach(var (target, value) in SourceWrite.ExchangePairs(exchange))
         {
             if(reading.Holder(ref state, target) is { } stored)
             {
@@ -622,7 +601,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
             return state;
         }
 
-        foreach(var named in BodyHolders.Places(place))
+        foreach(var named in WriteEffects.Referents(place))
         {
             if(reading.Holder(ref state, named) is { } holder)
             {

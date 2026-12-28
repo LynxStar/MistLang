@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Model.Expressions;
 
-namespace Mist.ProgramAnalysis;
+namespace Mist.ProgramAnalysis.Content;
 
 /// <summary>
 /// Cache one expansion per node so rules keyed by operation identity share it.

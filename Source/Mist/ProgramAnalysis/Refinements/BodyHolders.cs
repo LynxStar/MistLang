@@ -154,29 +154,6 @@ internal sealed class BodyHolders
         };
     }
 
-    public static (IReadOnlyList<Expression>? Arguments, IReadOnlyList<Parameter>? Parameters) Arguments(Expression expression)
-    {
-        return expression switch
-        {
-            InvocationExpression call => (call.Arguments, call.Parameters),
-            NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
-            _ => (null, null),
-        };
-    }
-
-    public static IEnumerable<Expression> Places(Expression expression)
-    {
-        foreach(var place in Passed(expression, writable: false))
-        {
-            yield return place;
-        }
-
-        if(expression is InvocationExpression invocation && Operands.ReceiverOf(invocation) is { Type: StructType } receiver)
-        {
-            yield return receiver;
-        }
-    }
-
     public static bool ReturnsRef(Expression expression)
     {
         return SourcePlace.Of(expression).RefCall;
@@ -240,7 +217,7 @@ internal sealed class BodyHolders
     {
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
-            if(declaration is { Local.IsRef: true, Initializer: { } initializer } && Named(initializer) is null)
+            if(SourceBinding.Of(declaration) is { Kind: WriteKind.RefBind, Source: var initializer } && Named(initializer) is null)
             {
                 storage[declaration.Local] = SourcePlace.Of(initializer) switch
                 {
@@ -260,11 +237,27 @@ internal sealed class BodyHolders
         var created = nodes.OfType<LocalDeclarationStatement>().Where(declaration => !declaration.Local.IsRef && creates(declaration.Initializer))
             .Select(declaration => (object)declaration.Local).ToHashSet(ReferenceEqualityComparer.Instance);
         created.ExceptWith(unseen);
-        created.ExceptWith(nodes.OfType<Expression>().SelectMany(Handed).Select(Named).OfType<object>());
-        created.ExceptWith(nodes.OfType<AssignmentExpression>().Where(assignment => !creates(assignment.Value)).Select(assignment => Named(assignment.Target)).OfType<object>());
-        created.ExceptWith(nodes.OfType<CompoundAssignmentExpression>().Select(operation => Named(operation.Target)).OfType<object>());
-        created.ExceptWith(nodes.SelectMany(Exchanges.Written).Select(Named).OfType<object>());
-        created.ExceptWith(nodes.OfType<LocalDeclarationStatement>().Where(declaration => declaration.Local.IsRef).Select(declaration => Named(declaration.Initializer)).OfType<object>());
+        foreach(var node in nodes)
+        {
+            if(node is Expression expression)
+            {
+                created.ExceptWith(WriteEffects.Passed(expression, writable: true).Select(Named).OfType<object>());
+            }
+
+            foreach(var write in SourceWrite.Direct(node))
+            {
+                if((write.Exchange || !creates(write.Value)) && Named(write.Target) is { } replaced)
+                {
+                    _ = created.Remove(replaced);
+                }
+            }
+
+            if(SourceBinding.Of(node) is { Kind: WriteKind.RefBind } binding && Named(binding.Source) is { } bound)
+            {
+                _ = created.Remove(bound);
+            }
+        }
+
         return created;
     }
 
@@ -273,7 +266,7 @@ internal sealed class BodyHolders
         HashSet<object> lent(bool writable)
         {
             var named = new HashSet<object>(ReferenceEqualityComparer.Instance);
-            foreach(var holder in nodes.OfType<Expression>().SelectMany(expression => Passed(expression, writable)).Select(Named).OfType<object>())
+            foreach(var holder in nodes.OfType<Expression>().SelectMany(expression => WriteEffects.Passed(expression, writable)).Select(Named).OfType<object>())
             {
                 named.UnionWith((aliases.TryGetValue(holder, out var group) ? group : []).Concat(reached.TryGetValue(holder, out var found) ? found : []).Prepend(holder));
             }
@@ -328,25 +321,6 @@ internal sealed class BodyHolders
         return calls;
     }
 
-    public static IEnumerable<Expression> Handed(Expression expression)
-    {
-        return Passed(expression, writable: true);
-    }
-
-    private static IEnumerable<Expression> Passed(Expression expression, bool writable)
-    {
-        foreach(var input in ArgumentInput.Of(expression))
-        {
-            if(writable ? input.Writable : input.SuppliesPlace)
-            {
-                foreach(var place in ReturnsRef(input.Source) ? Places(input.Source) : [input.Source])
-                {
-                    yield return place;
-                }
-            }
-        }
-    }
-
     private static List<Nested> Functions(List<object> nodes, CompoundAssignments compounds)
     {
         var functions = new List<Nested>();
@@ -383,10 +357,10 @@ internal sealed class BodyHolders
         var reached = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
-            if(declaration.Local.IsRef && ReturnsRef(declaration.Initializer!))
+            if(SourceBinding.Of(declaration) is { Kind: WriteKind.RefBind } binding && ReturnsRef(binding.Source))
             {
                 var found = new HashSet<object>(ReferenceEqualityComparer.Instance);
-                foreach(var holder in Places(declaration.Initializer!).Select(Named).OfType<object>())
+                foreach(var holder in WriteEffects.Referents(binding.Source).Select(Named).OfType<object>())
                 {
                     var group = aliases.TryGetValue(holder, out var members) ? members : [];
                     found.UnionWith(group.Prepend(holder));
@@ -406,7 +380,7 @@ internal sealed class BodyHolders
         var groups = new Dictionary<object, HashSet<object>>(ReferenceEqualityComparer.Instance);
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
-            if(declaration.Local.IsRef && Named(declaration.Initializer) is { } target)
+            if(SourceBinding.Of(declaration) is { Kind: WriteKind.RefBind } binding && Named(binding.Source) is { } target)
             {
                 var joined = Group(groups, declaration.Local);
                 joined.UnionWith(Group(groups, target));

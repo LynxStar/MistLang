@@ -36,8 +36,8 @@ internal sealed partial class RefinementAnalyzer
                     || StorageClosing.OwesThrough(assignment.Target, StorageClosing.Assigned(assignment, context.Model.TypeInterner)),
                 { Node: CompoundAssignmentExpression compound } => Refined(compound.Target.Type) || compound.Target is IndexExpression
                     || Operates((BinaryExpression)context.Graphs.Compounds.LongForm(compound).Value) || StorageClosing.OwesThrough(compound.Target, StorageClosing.Stored(compound.Target)),
-                { Node: SwapExpression or ReplaceExpression } => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
-                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || StorageClosing.OwesThrough(store.Target, store.Target.Type)),
+                { Node: SwapExpression or ReplaceExpression } => SourceWrite.Exchanged(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
+                    || SourceWrite.ExchangePairs(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || StorageClosing.OwesThrough(store.Target, store.Target.Type)),
                 { Node: BinaryExpression operation } => Operates(operation),
                 { Node: ReturnStatement returned } => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 { Node: IndexExpression } => true,
@@ -70,7 +70,7 @@ internal sealed partial class RefinementAnalyzer
                 }
             }
 
-            foreach(var (target, value) in Exchanges.Stores(exchange).Where(store => StorageLocations.NotAssignable(store.Target) is null))
+            foreach(var (target, value) in SourceWrite.ExchangePairs(exchange).Where(store => StorageLocations.NotAssignable(store.Target) is null))
             {
                 var meeting = StorageClosing.Meeting(target, alike: exchange is SwapExpression) with { Continuing = continuing };
                 Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target), meeting: meeting);

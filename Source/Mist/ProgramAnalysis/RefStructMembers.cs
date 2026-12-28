@@ -174,7 +174,7 @@ internal static class RefStructMembers
             InvocationExpression { Method: { } method } call => [new Use(method, null, call, Operands.ReceiverOf(call), null)],
             AssignmentExpression assignment => Deconstructions.Pairs(assignment).SelectMany(pair => Accessed(pair.Target, isWritten: true)),
             CompoundAssignmentExpression compound => Accessed(compound.Target, isWritten: true),
-            SwapExpression or ReplaceExpression => Exchanges.Written(node).SelectMany(target => Accessed(target, isWritten: true)),
+            SwapExpression or ReplaceExpression => SourceWrite.Exchanged(node).SelectMany(target => Accessed(target, isWritten: true)),
             MemberAccessExpression or PropertyReferenceExpression => stored.Contains(node) ? [] : Accessed((Expression)node, isWritten: false),
             IndexExpression index => [.. stored.Contains(node) ? [] : Accessed(index, isWritten: false), .. Reads(index, new IndexCalls(index).Potential(), index.Receiver, null)],
             ObjectInitializerAssignment { Add: { } add } entry => [new Use(add, null, entry, null, receivers.Of(entry))],

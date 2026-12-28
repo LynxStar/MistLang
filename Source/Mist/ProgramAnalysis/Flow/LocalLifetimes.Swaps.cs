@@ -15,7 +15,7 @@ internal sealed partial class LocalLifetimes
             return swapped;
         }
 
-        foreach(var (target, value) in Exchanges.Stores(swap))
+        foreach(var (target, value) in SourceWrite.ExchangePairs(swap))
         {
             if(owners.AliasableAt(target) is Field field && state.ContainsKey(field))
             {

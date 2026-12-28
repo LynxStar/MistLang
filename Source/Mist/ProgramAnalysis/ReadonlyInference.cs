@@ -1,10 +1,8 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -175,8 +173,8 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
                 static (node, previous) => (previous.Current, node, previous.Deferred || node is LambdaExpression or LocalFunctionStatement));
             foreach(var (node, position) in visited)
             {
-                var readsTarget = SourceWrite.Assignment(position.Parent) is not { OldRead: null } write || !ReferenceEquals(node, write.Target);
-                if(Writes(node, readsTarget, origins, member, callees)
+                var use = SourceUse.Child(node, position.Parent);
+                if(Writes(use, origins, member, callees)
                     || (!position.Deferred && node is AsyncBlockExpression block && ExitWrites(block.Body, member, callees)))
                 {
                     return true;
@@ -198,40 +196,57 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
             .Any(exit => !IsLocalMember(exit.Drop, exit.Drop.Modifiers) && Unproven(exit.Drop, callees));
     }
 
-    private bool Writes(object node, bool readsTarget, Origins origins, object member, List<object> callees)
+    private bool Writes(SourceUse use, Origins origins, object member, List<object> callees)
     {
-        return Triggers(node, member, callees) || node switch
+        if(Triggers(use, member, callees))
         {
-            AssignmentExpression or SwapExpression or ReplaceExpression => SourceWrite.Leaves(node)
-                .Any(write => Writes(write.Target, origins, member) || StoresUnowned(origins, write.Target, write.Value, cloneDerivation)),
-            CompoundAssignmentExpression compound => Writes(SourceWrite.Of(compound).Target, origins, member)
-                || (AppliedOperator.Dispatch(compound) is { Method: var compoundOperator } && Unproven(compoundOperator, callees)),
-            ObjectInitializerAssignment { IsTargetFailed: false } entry => StoresUnowned(origins, entry, cloneDerivation) || EntryWrites(entry, callees),
-            IndexExpression index => IndexWrites(index, readsTarget, origins, callees),
-            ListPattern list => PatternCalls.Of(list).Any(accessor => accessor switch
+            return true;
+        }
+
+        foreach(var write in use.Writes)
+        {
+            if(Writes(write.Target, origins, member)
+                || (write.Kind != WriteKind.Compound && StoresUnowned(origins, write.Target, write.Value, cloneDerivation)))
+            {
+                return true;
+            }
+        }
+
+        if(use.Call is { } call)
+        {
+            return call.Selected is null ? CallsFunctionValue(call.Site, origins, callees)
+                : !use.DropsTask && ((!OwnLocalCallee(call.Site, origins) && Unproven(call.Selected, callees))
+                    || ComparesWriting(use.Comparisons(out _), callees));
+        }
+
+        if(use.Access.Index is { } index)
+        {
+            return IndexWrites(index, use.Access.ReadsValue, origins, callees);
+        }
+
+        if(use.Access.PropertyRead is { } read && use.Access.ReadsValue)
+        {
+            return (use.Access.Slot.Receiver is null || !OwnLocalCallee(read.Getter, read.Modifiers, HolderOf(origins, use.Access.Place.Site!), read.DeclaringType))
+                && UnprovenGetter(read.Getter, read.Modifiers, read.DeclaringType, callees);
+        }
+
+        return use switch
+        {
+            { Entry: { } entry } => StoresUnowned(origins, entry, cloneDerivation) || EntryWrites(use, callees),
+            { List: not null } => use.PatternMembers.Any(accessor => accessor switch
             {
                 Property count => UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees),
                 Indexer indexer => UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees),
                 Method slice => Unproven(slice, callees),
                 _ => false,
             }),
-            Expression when AppliedOperator.Dispatch(node) is { } applied => Unproven(applied.Method, callees),
-            CloneExpression clone => CloneWrites(clone, origins, callees),
-            InvocationExpression { Method: null } call => CallsFunctionValue(call, origins, callees),
-            InvocationExpression { Method: { } method } when TaskResult.IsDrop(method) => false,
-            InvocationExpression invocation => (!OwnLocalCallee(invocation, origins) && Unproven(invocation.Method, callees))
-                || ComparesWriting(ElementComparisons.Of(invocation, out _), callees),
-            BinaryExpression { Operator: null } comparison => ComparesWriting(ElementComparisons.OfAnonymous(comparison), callees),
-            DefaultExpression fallback when ConstructionCalls.DefaultsTypeParameter(fallback) => true,
-            NewExpression allocation => ConstructionCalls.ConstructorOf(allocation) is { } constructor
-                ? !ConstructorIsReadonly(constructor)
-                : ConstructionCalls.AllocatesTypeParameter(allocation),
-            Expression access when readsTarget && AccessorSlot.Of(access) is { Property: { } read } =>
-                (access is PropertyReferenceExpression || !OwnLocalCallee(read.Getter, read.Modifiers, HolderOf(origins, access), read.DeclaringType))
-                && UnprovenGetter(read.Getter, read.Modifiers, read.DeclaringType, callees),
-            PropertySubpattern subpattern when PatternCalls.GetterOf(subpattern) is { } tested =>
-                UnprovenGetter(tested.Getter, tested.Modifiers, tested.DeclaringType, callees),
-            ForEachStatement loop => LoopWrites(loop, origins, callees),
+            { Dispatch: { } applied } => Unproven(applied.Method, callees),
+            { Copy: { } clone } => CloneWrites(clone, use, origins, callees),
+            { Comparison: not null } => ComparesWriting(use.Comparisons(out _), callees),
+            { OpenDefault: not null } => true,
+            { Allocation: not null } => use.Constructor is { } constructor ? !ConstructorIsReadonly(constructor) : use.OpenConstruction,
+            { Tested: { } tested } => UnprovenGetter(tested.Getter, tested.Modifiers, tested.DeclaringType, callees),
+            { Iteration: { } calls } => LoopWrites(calls, origins, callees),
             _ => false,
         };
     }
@@ -259,10 +274,9 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
         return compared is not null && compared.Any(callee => Unproven(callee, callees));
     }
 
-    private bool IndexWrites(IndexExpression index, bool readsTarget, Origins origins, List<object> callees)
+    private bool IndexWrites(IndexCalls calls, bool readsTarget, Origins origins, List<object> callees)
     {
-        var calls = new IndexCalls(index);
-        var holder = origins.Of(index.Receiver);
+        var holder = origins.Of(calls.Site.Receiver);
         var count = calls.ReadCount;
         if(count is not null && !OwnLocalCallee(count.Getter, count.Modifiers, holder, count.DeclaringType)
             && UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees))
@@ -280,19 +294,19 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
         };
     }
 
-    private bool EntryWrites(ObjectInitializerAssignment entry, List<object> callees)
+    private bool EntryWrites(SourceUse use, List<object> callees)
     {
-        if(entry.Add is { } add)
+        if(use.Add is { } add)
         {
             return !IsLocalMember(add, add.Modifiers) && Unproven(add, callees);
         }
 
-        return AccessorSlot.Initialized(entry) is { Setter: { } setter } property
+        return use.Initialized is { Setter: { } setter } property
             && !LocalSetter(setter, property.Modifiers, property.DeclaringType)
             && UnprovenSetter(setter, property.Modifiers, callees);
     }
 
-    private bool CloneWrites(CloneExpression clone, Origins origins, List<object> callees)
+    private bool CloneWrites(CloneExpression clone, SourceUse use, Origins origins, List<object> callees)
     {
         bool writes(Method method)
         {
@@ -300,19 +314,19 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
                 && Unproven(method, callees);
         }
 
-        return CopyCalls.Targets(flowGraphs, clone, cloneDerivation).Any(call => call.Method is not { } method || writes(method));
+        return use.Copies(flowGraphs, cloneDerivation).Any(call => call.Method is not { } method || writes(method));
     }
 
-    private bool LoopWrites(ForEachStatement loop, Origins origins, List<object> callees)
+    private bool LoopWrites(IterationCalls calls, Origins origins, List<object> callees)
     {
-        var holder = origins.Of(loop.Collection);
+        var holder = origins.Of(calls.Loop.Collection);
 
-        if(ClrCallbacks.IsUnrecorded(loop))
+        if(calls.Unrecorded)
         {
             return true;
         }
 
-        foreach(var method in LoopEnumerators.CallsReachingPastTheEnumerator(loop))
+        foreach(var method in calls.EscapingMethods)
         {
             if(!(holder is Origin.Own && IsLocalMember(method, method.Modifiers)) && Unproven(method, callees))
             {
@@ -320,7 +334,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
             }
         }
 
-        return LoopEnumerators.CurrentReachingPastTheEnumerator(loop) is { } current
+        return calls.EscapingCurrent is { } current
             && !OwnLocalCallee(current.Getter, current.Modifiers, holder, current.DeclaringType)
             && UnprovenGetter(current.Getter, current.Modifiers, current.DeclaringType, callees);
     }

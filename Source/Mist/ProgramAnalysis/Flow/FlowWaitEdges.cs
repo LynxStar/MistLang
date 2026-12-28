@@ -3,8 +3,6 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -26,7 +24,13 @@ internal sealed partial class FlowContent
             }
         }
 
-        foreach(var run in LocalRuns(node))
+        var use = SourceUse.Of(node);
+        if(use.Deferred is not null || node is InterpolatedStringHole)
+        {
+            yield break;
+        }
+
+        foreach(var run in LocalRuns(use))
         {
             if(run.Kind == RunKind.Wait)
             {
@@ -40,16 +44,35 @@ internal sealed partial class FlowContent
         }
     }
 
-    private IEnumerable<MemberRun> LocalRuns(object node)
+    public IEnumerable<MemberRun> RunsAt(SourceUse use)
     {
-        return node switch
+        if(use.Writer is { } writer && use.Access.Place.Site is { } target)
         {
-            ListPattern list => Run(list).Concat(list.Elements.SelectMany(element => Element(list, element))),
-            PropertySubpattern or NewExpression => Run(node),
-            ForEachStatement loop => Enumeration(loop).Concat(Current(loop)).Concat(Disposal(loop)),
-            _ when SourceWrite.Assignment(node) is { Target: var target } && StorageLocations.ReturnedReference(target) is not null => Access(target),
-            FunctionReferenceExpression or InterpolatedStringHole => [],
-            _ => Evaluate(node),
+            return RunsAt(SourceUse.Of(writer)).Where(run => ReferenceEquals(run.Site, target));
+        }
+
+        if(use.Update is not { } update)
+        {
+            return LocalRuns(use).Select(Prepare);
+        }
+
+        var storage = update.Storage;
+        var access = update.Destination;
+        var reads = access.Place.ReturnsRef ? Evaluate(SourceUse.Of(storage))
+            : access.Reads ? Access(storage) : [];
+        var stores = storage == update.Target ? Evaluate(use) : Access(storage, update.Value, access.Reads);
+        return reads.Concat(stores).Select(Prepare);
+    }
+
+    private IEnumerable<MemberRun> LocalRuns(SourceUse use)
+    {
+        return use switch
+        {
+            { List: { } list } => Run(list).Concat(list.Elements.SelectMany(element => Element(list, element))),
+            { Tested: not null } or { Allocation: not null } => Run(use.Site),
+            { Iteration: { } calls } => calls.Start().Concat(Current(calls.Loop)).Concat(Disposal(calls.Loop)),
+            { Update: { Kind: not WriteKind.Compound, Target: var target } } when StorageLocations.ReturnedReference(target) is not null => Access(target),
+            _ => Evaluate(use),
         };
     }
 }

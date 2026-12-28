@@ -93,18 +93,10 @@ internal static partial class PurityJudge
         return walk.Findings;
     }
 
-    internal static bool IsValueStorage(Expression expression)
-    {
-        return SourcePlace.Of(expression) is { Field: not null } or { Backing: not null } or { Index.Indexer: null }
-            && (OwnedTypes.IsValueHolder(expression.Type) || Origins.HeldInOptional(expression.Type));
-    }
-
     private sealed partial class Walk(
         ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
         Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation)
     {
-        private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
-        private readonly HashSet<object> readBack = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> silenced = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<TypeInitializer> initialized = new(ReferenceEqualityComparer.Instance);
         private readonly List<IndexExpression> deferredViewReads = [];
@@ -128,14 +120,15 @@ internal static partial class PurityJudge
 
             var nodes = ScopeNodes(start).ToList();
 
-            foreach(var write in nodes.SelectMany(SourceWrite.Leaves))
+            var accesses = new SourceAccesses();
+            foreach(var node in nodes)
             {
-                MarkWritten(write.Storage, write.OldRead is not null);
+                accesses.Include(SourceUse.Of(node));
             }
 
             foreach(var node in nodes)
             {
-                JudgeNode(node);
+                JudgeNode(accesses.At(node));
             }
 
             JudgeDeferredViewReads();
@@ -146,141 +139,75 @@ internal static partial class PurityJudge
             }
         }
 
-        private void MarkWritten(Expression target, bool alsoRead)
+        private void JudgeNode(SourceUse use)
         {
-            if(StorageLocations.ReturnedReference(target) is not null)
+            var rearranges = use.Rearranges && origins.Graphs.InstanceArrays.ExchangesOwnElements(use.Site);
+            foreach(var write in use.Writes)
             {
-                return;
+                JudgeAssignment(write.Storage, write.Value, rearranges);
             }
 
-            _ = written.Add(target);
-
-            if(alsoRead)
+            if(use.Entry is { } entry)
             {
-                _ = readBack.Add(target);
+                JudgeInitializerEntry(entry, use);
             }
 
-            for(var hop = ReceiverOf(target); hop is not null && IsValueStorage(hop); hop = ReceiverOf(hop))
+            if(use.Access is { Reads: true, ReadsHolder: true } access && !silenced.Contains(use.Site))
             {
-                _ = written.Add(hop);
+                JudgeRead(access);
             }
-        }
 
-        private bool IsRead(object node)
-        {
-            return !silenced.Contains(node) && (!written.Contains(node) || readBack.Contains(node));
-        }
-
-        private void JudgeNode(object node)
-        {
-            switch(node)
+            if(use.Copy is { } clone)
             {
-                case AssignmentExpression assignment:
-                    JudgeAssignment(assignment);
-                    break;
+                JudgeClone(clone, use);
+            }
 
-                case CompoundAssignmentExpression compound:
-                    var write = SourceWrite.Of(compound);
-                    JudgeAssignment(write.Target, write.Value);
+            if(use.Call is { } call)
+            {
+                JudgeInvocation(call, use);
+            }
 
-                    if(AppliedOperator.Of(compound) is { Method: Operator compoundOperator })
-                    {
-                        _ = JudgeCall(compoundOperator, Origin.External, $"call operator {compoundOperator.Symbol}", compound.Node, [compound]);
-                    }
-                    else
-                    {
-                        JudgeFormatting(compound);
-                    }
+            if(use.Allocation is { } allocation)
+            {
+                JudgeAllocation(allocation, use);
+            }
 
-                    break;
+            if(use.OpenDefault is { } fallback)
+            {
+                JudgeDefault(fallback);
+            }
 
-                case SwapExpression or ReplaceExpression:
-                    var rearranges = origins.Graphs.InstanceArrays.ExchangesOwnElements(node);
-                    foreach(var (target, value) in SourceWrite.ExchangePairs(node))
-                    {
-                        JudgeAssignment(target, value, rearranges);
-                    }
+            if(use.Operation is { Method: Operator declared, Site: var operation })
+            {
+                _ = JudgeCall(declared, Origin.External, $"call operator {declared.Symbol}", operation.Node, [operation]);
+            }
+            else if(use.Operation is { Method: CastOperator conversion, Site: var at } applied)
+            {
+                _ = JudgeCall(conversion, Origin.External, $"call the conversion to '{TypeDisplay.Mist(conversion.TargetType)}'", at.Node, [at]);
+                JudgeCopy(conversion, applied.Operands[0], at);
+            }
+            else if(use.Comparison is { } comparison)
+            {
+                JudgeComparisons(use.Comparisons(out _), "compare anonymous values", comparison);
+            }
 
-                    break;
+            foreach(var formatted in use.Formatting)
+            {
+                JudgeFormat(formatted);
+            }
 
-                case ObjectInitializerAssignment entry:
-                    JudgeInitializerEntry(entry);
-                    break;
+            if(use.Iteration is { } calls)
+            {
+                JudgeLoop(calls);
+            }
 
-                case Expression access when SourcePlace.Of(access) is { Field: { } field, Receiver: var receiver } && IsRead(access):
-                    JudgeFieldRead(access, field, receiver);
-                    break;
+            foreach(var (pattern, scrutinee) in use.Tests())
+            {
+                JudgePattern(pattern, scrutinee);
+            }
 
-                case Expression access when AccessorSlot.Of(access) is { Property: { } property } slot && IsRead(access):
-                    var holder = access is ExtensionPropertyAccessExpression extension ? origins.Of(extension.Receiver) : HolderOf(property, slot.Receiver);
-                    JudgeGetter(property, holder, access.Node, [access]);
-                    break;
-
-                case BackingFieldReferenceExpression backing when IsRead(backing):
-                    JudgeBackingFieldRead(backing);
-                    break;
-
-                case IndexExpression index when IsRead(index):
-                    JudgeIndexRead(index);
-                    break;
-
-                case LocalReferenceExpression local when IsRead(local):
-                    JudgeLocalRead(local);
-                    break;
-
-                case CloneExpression clone:
-                    JudgeClone(clone);
-                    break;
-
-                case InvocationExpression invocation:
-                    JudgeInvocation(invocation);
-                    break;
-
-                case NewExpression allocation:
-                    JudgeAllocation(allocation);
-                    break;
-
-                case DefaultExpression fallback:
-                    JudgeDefault(fallback);
-                    break;
-
-                case Expression operation when AppliedOperator.Of(operation) is { Method: Operator declared }:
-                    _ = JudgeCall(declared, Origin.External, $"call operator {declared.Symbol}", operation.Node, [operation]);
-                    break;
-
-                case BinaryExpression { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate } concatenation:
-                    JudgeFormatting(concatenation);
-                    break;
-
-                case BinaryExpression comparison when ElementComparisons.IsAnonymous(comparison):
-                    JudgeComparisons(ElementComparisons.OfAnonymous(comparison), "compare anonymous values", comparison);
-                    break;
-
-                case Expression conversion when AppliedOperator.Of(conversion) is { Method: CastOperator declared } applied:
-                    _ = JudgeCall(declared, Origin.External, $"call the conversion to '{TypeDisplay.Mist(declared.TargetType)}'", conversion.Node, [conversion]);
-                    JudgeCopy(declared, applied.Operands[0], conversion);
-                    break;
-
-                case ForEachStatement loop:
-                    JudgeLoop(loop);
-                    break;
-
-                case InterpolatedStringExpression interpolated:
-                    JudgeFormatting(interpolated);
-                    break;
-
-                case IsPatternExpression test:
-                    JudgePattern(test.Pattern, test.Scrutinee);
-                    break;
-
-                case SwitchExpression chosen:
-                    foreach(var arm in chosen.Arms)
-                    {
-                        JudgePattern(arm.Pattern, chosen.Scrutinee);
-                    }
-
-                    break;
-
+            switch(use.Site)
+            {
                 case WithBlockStatement ambient:
                     Refuse(
                         ProgramAnalysisDiagnostics.PureScopeCallsImpure, ambient.Value.Node, [ambient.Value],
@@ -294,20 +221,38 @@ internal static partial class PurityJudge
                     break;
             }
 
-            if(node is Expression triggering)
+            if(use.Site is Expression triggering)
             {
-                foreach(var trigger in InitializationCalls.TriggeredBy(node))
+                foreach(var trigger in use.Triggers)
                 {
                     JudgeTypeInitializer(trigger, triggering);
                 }
             }
         }
 
-        private void JudgeAssignment(AssignmentExpression assignment)
+        private void JudgeRead(SourceAccess access)
         {
-            foreach(var (target, value) in SourceWrite.Stores(assignment))
+            var place = access.Place;
+            if(place.Field is { } field)
             {
-                JudgeAssignment(target, value);
+                JudgeFieldRead(place.Site!, field, place.Receiver);
+            }
+            else if(access.PropertyRead is { } property)
+            {
+                var holder = place.Extension is not null ? origins.Of(place.Receiver!) : HolderOf(property, place.Receiver);
+                JudgeGetter(property, holder, place.Site!.Node, [place.Site]);
+            }
+            else if(place.Backing is not null)
+            {
+                JudgeBackingFieldRead((BackingFieldReferenceExpression)place.Site!);
+            }
+            else if(access.Index is { } index)
+            {
+                JudgeIndexRead(index);
+            }
+            else if(place.Local is not null)
+            {
+                JudgeLocalRead((LocalReferenceExpression)place.Site!);
             }
         }
 
@@ -458,14 +403,9 @@ internal static partial class PurityJudge
             JudgeStore(value, slot);
         }
 
-        private void JudgeInitializerEntry(ObjectInitializerAssignment entry)
+        private void JudgeInitializerEntry(ObjectInitializerAssignment entry, SourceUse use)
         {
-            if(entry.IsTargetFailed)
-            {
-                return;
-            }
-
-            if(entry.Add is { } add)
+            if(use.Add is { } add)
             {
                 var promise = JudgeCall(add, Origin.Own, $"call '{add.Name}'", entry.Node, [entry.Value]);
                 JudgeArguments(promise, new Slot(Origin.Own, Owned: false, OfThis: false), [entry.Value]);
@@ -478,7 +418,7 @@ internal static partial class PurityJudge
                 _ => false,
             };
 
-            if(AccessorSlot.Initialized(entry) is { Setter: { } setter } initialized)
+            if(use.Initialized is { Setter: { } setter } initialized)
             {
                 _ = JudgeCall(setter, Origin.Own, $"set '{initialized.Name}'", entry.Node, [entry.Value]);
             }

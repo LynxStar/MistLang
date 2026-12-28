@@ -125,12 +125,12 @@ internal sealed class AnalysisContext(
 
     public AccessDirection DirectionOf(object node)
     {
-        if(!assignedBy.TryGetValue(node, out var assignment) || StorageLocations.ReturnedReference(node) is not null)
-        {
-            return AccessDirection.Read;
-        }
+        return UseOf(node).Access.Direction;
+    }
 
-        return SourceWrite.Access(assignment);
+    public SourceUse UseOf(object node)
+    {
+        return SourceUse.Of(node, assignedBy.GetValueOrDefault(node));
     }
 
     public bool IsInSource(SyntaxNode node)

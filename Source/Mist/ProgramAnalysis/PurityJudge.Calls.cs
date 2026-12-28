@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -118,9 +117,10 @@ internal static partial class PurityJudge
 
     private sealed partial class Walk
     {
-        private void JudgeInvocation(InvocationExpression invocation)
+        private void JudgeInvocation(CallTarget call, SourceUse use)
         {
-            var method = new CallTarget(invocation).Named;
+            var invocation = call.Site;
+            var method = call.Named;
 
             if(method is null)
             {
@@ -147,7 +147,7 @@ internal static partial class PurityJudge
             }
 
             JudgeFrozenReceiver(invocation, method, receiver, promise);
-            JudgeComparisons(ElementComparisons.Of(invocation, out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
+            JudgeComparisons(use.Comparisons(out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
             JudgeArguments(promise, new Slot(receiver, Owned: false, Operands.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
             JudgeLends(invocation.Arguments, method.ParametersList, method.Name);
             JudgeContexts(invocation.ContextTypes, $"'{method.Name}'", invocation);
@@ -244,16 +244,16 @@ internal static partial class PurityJudge
                 new NameValue($"it is an input the scope does not declare, so it can differ between calls; 'with {context}' on the scope would make it one"));
         }
 
-        private void JudgeLoop(ForEachStatement loop)
+        private void JudgeLoop(IterationCalls calls)
         {
-            var collection = loop.Collection;
+            var collection = calls.Loop.Collection;
 
             if(EnumerableElement.FlagsOf(collection.Type) is not null)
             {
                 return;
             }
 
-            if(ClrCallbacks.IsUnrecorded(loop))
+            if(calls.Unrecorded)
             {
                 Refuse(
                     ProgramAnalysisDiagnostics.PureScopeCallsImpure, collection.Node, [collection],
@@ -262,7 +262,6 @@ internal static partial class PurityJudge
                 return;
             }
 
-            var calls = new IterationCalls(loop);
             if(calls.Open is not { } getEnumerator)
             {
                 JudgeStorageRead(origins.Of(collection), $"the elements of {Spell(collection)}", collection.Node, [collection], collection);
@@ -311,11 +310,11 @@ internal static partial class PurityJudge
                 new EnumValue("a pure function type, whose values are proven pure where they convert"));
         }
 
-        private void JudgeClone(CloneExpression clone)
+        private void JudgeClone(CloneExpression clone, SourceUse use)
         {
             var source = origins.Of(clone.Source);
 
-            foreach(var (type, method) in CopyCalls.Targets(origins.Graphs, clone, origins.Graphs.Clones))
+            foreach(var (type, method) in use.Copies(origins.Graphs, origins.Graphs.Clones))
             {
                 var target = clone.CopiesOwnedFields ? $"a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}" : Spell(clone.Source);
                 _ = JudgeCall(method, source, $"call 'Clone' on {target}", clone.Node, [clone]);
@@ -329,18 +328,15 @@ internal static partial class PurityJudge
 
         private void JudgeDefault(DefaultExpression fallback)
         {
-            if(ConstructionCalls.DefaultsTypeParameter(fallback))
-            {
-                Refuse(
-                    ProgramAnalysisDiagnostics.PureScopeCallsImpure, fallback.Node, [fallback],
-                    new NameValue($"take the default of '{TypeDisplay.Mist(fallback.Type)}'"), new NameValue(scope.Text),
-                    new EnumValue("chosen by the type argument, and a default constraint states no promise"), new EnumValue("a default of a known type"));
-            }
+            Refuse(
+                ProgramAnalysisDiagnostics.PureScopeCallsImpure, fallback.Node, [fallback],
+                new NameValue($"take the default of '{TypeDisplay.Mist(fallback.Type)}'"), new NameValue(scope.Text),
+                new EnumValue("chosen by the type argument, and a default constraint states no promise"), new EnumValue("a default of a known type"));
         }
 
-        private void JudgeAllocation(NewExpression allocation)
+        private void JudgeAllocation(NewExpression allocation, SourceUse use)
         {
-            if(ConstructionCalls.AllocatesTypeParameter(allocation))
+            if(use.OpenConstruction)
             {
                 Refuse(
                     ProgramAnalysisDiagnostics.PureScopeCallsImpure, allocation.Node, [allocation],
@@ -349,7 +345,7 @@ internal static partial class PurityJudge
                 return;
             }
 
-            var constructor = ConstructionCalls.ConstructorOf(allocation);
+            var constructor = use.Constructor;
 
             if(constructor is null)
             {

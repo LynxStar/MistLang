@@ -172,24 +172,11 @@ internal sealed partial class FlowContent
         }
     }
 
-    private static IEnumerable<MemberRun> Enumeration(ForEachStatement loop)
-    {
-        if(new IterationCalls(loop).Open is { } get)
-        {
-            yield return new MemberRun(loop, RunKind.Call, get, new(ReceiverKind.Explicit, loop.Collection), []);
-        }
-
-        if(new IterationCalls(loop).Advance is { } move)
-        {
-            yield return new MemberRun(loop, RunKind.Advance, move, new(ReceiverKind.Enumerator, loop), []);
-        }
-    }
-
     private IEnumerable<MemberRun> Current(ForEachStatement loop)
     {
-        if(new IterationCalls(loop).Current is { } current)
+        if(new IterationCalls(loop).ReadCurrent is { } current)
         {
-            yield return Getter(loop, current, new(ReceiverKind.Enumerator, loop)) with { Kind = RunKind.Current };
+            yield return current;
         }
 
         foreach(var conversion in Conversion(loop.ElementConversion))
@@ -200,9 +187,9 @@ internal sealed partial class FlowContent
 
     private static IEnumerable<MemberRun> Disposal(ForEachStatement loop)
     {
-        if(new IterationCalls(loop).Dispose is { } dispose)
+        if(new IterationCalls(loop).Finish is { } dispose)
         {
-            yield return new MemberRun(loop, RunKind.Dispose, dispose, new(ReceiverKind.Enumerator, loop), []);
+            yield return dispose;
         }
         else if(new IterationCalls(loop).Open is { } get && DropOf(get.ReturnType) is { } drop)
         {

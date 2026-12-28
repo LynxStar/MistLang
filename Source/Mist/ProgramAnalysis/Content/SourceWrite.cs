@@ -11,6 +11,8 @@ internal readonly record struct SourceWrite(Expression Site, WriteKind Kind, Exp
     public Expression Storage => Site is AssignmentExpression && Target is SpreadExpression spread ? spread.Operand : Target;
     public Expression Operand => Site is CompoundAssignmentExpression compound ? compound.Value : Value;
     public IReadOnlyList<Expression> Operands => [Target, Operand];
+    public AccessorSlot TargetSlot => AccessorSlot.Of(Target);
+    public SourceAccess Destination => SourceAccess.Of(Storage, Direction);
     public AccessDirection Direction => OldRead is null ? AccessDirection.Write : AccessDirection.ReadWrite;
 
     public Expression Computed(CompoundAssignments compounds)

@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -72,15 +71,16 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             JudgeExits(nested, frame.Member, frame, context, inference);
         }
 
+        var use = context.UseOf(node);
         if(!ReferenceEquals(node, judged))
         {
-            Judge(node, frame, context, inference, promises, scrutinee);
+            Judge(use, frame, context, inference, promises, scrutinee);
         }
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
             Walk(child, frame, context, inference, promises,
-                node is AssignmentExpression assignment && SourceWrite.TakeOf(assignment) is { } take ? take : judged,
+                use.Take ?? judged,
                 ReadonlyLocalReceivers.PatternReceiver(node, child, scrutinee));
         }
     }
@@ -97,9 +97,10 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
     }
 
     private static void Judge(
-        object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, Expression? scrutinee)
+        SourceUse use, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, Expression? scrutinee)
     {
-        if(node is InvocationExpression { Method: { } method } && TaskResult.IsDrop(method))
+        var node = use.Site;
+        if(use.DropsTask)
         {
             return;
         }
@@ -108,7 +109,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         if(frame.IsReadonly)
         {
-            JudgeTriggers(node, frame, context, inference, promises);
+            JudgeTriggers(use, frame, context, inference, promises);
         }
         else if(node is Expression formatted)
         {
@@ -118,7 +119,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         if(ReadonlyLocalReceivers.MutableImplicitCall(context.Graphs,
             node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, !frame.IsReadonly, context.Model.Clones) is { } implicitCall)
         {
-            var expression = node is ForEachStatement loop ? loop.Collection : node as Expression;
+            var expression = use.Iteration?.Loop.Collection ?? node as Expression;
             var at = node switch
             {
                 Pattern pattern => pattern.Node,
@@ -139,7 +140,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             }
         }
 
-        if(node is NewExpression creation)
+        if(use.Allocation is { } creation)
         {
             foreach(var entry in creation.Initializer)
             {
@@ -150,55 +151,43 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             }
         }
 
-        var memberCall = node is Expression callSite && callSite is InvocationExpression or IndexExpression { Slice.Method: not null }
+        var memberCall = use.ReceiverCall is { } callSite
             ? ReadonlyLocalReceivers.MutableCall(context.Graphs, callSite, inference.IsReadonly, !frame.IsReadonly, context.Model.Clones)
             : null;
-        var getterCall = node is Expression getterSite && getterSite is MemberAccessExpression { Member: PropertyResult } or ExtensionPropertyAccessExpression or IndexExpression
+        var getterCall = use.Access.ReceiverAccess is { } getterSite
             ? ReadonlyLocalReceivers.MutableGetter(context.Graphs,
-                getterSite, context.DirectionOf(getterSite), inference.IsReadonlyGetter, inference.IsReadonlyGetter, !frame.IsReadonly, context.Model.Clones)
+                getterSite, use.Access.Direction, inference.IsReadonlyGetter, inference.IsReadonlyGetter, !frame.IsReadonly, context.Model.Clones)
             : null;
-        JudgeCounted(node, frame, context, inference, getterCall?.Member, memberCall is not null);
+        JudgeCounted(use, frame, context, inference, getterCall?.Member, memberCall is not null);
 
-        switch(node)
+        if(use.Exchanges)
         {
-            case AssignmentExpression assignment when SourceWrite.TakeOf(assignment) is { } take:
-                var destination = SourceWrite.Of(assignment);
-                JudgeExchange([(destination.Target, destination.Value), .. SourceWrite.ExchangePairs(take)], frame, context, inference);
-                break;
+            JudgeExchange(use.ExchangesTogether, frame, context, inference);
+            return;
+        }
 
-            case AssignmentExpression assignment:
-                foreach(var (target, value) in SourceWrite.Stores(assignment))
-                {
-                    JudgeAssignment(target, value, frame, context, inference);
-                }
+        if(use.Update is not null)
+        {
+            JudgeOperator(use, frame, context, inference);
+            foreach(var write in use.Writes)
+            {
+                JudgeAssignment(write.Storage, write.Value, frame, context, inference);
+            }
 
-                break;
+            return;
+        }
 
-            case SwapExpression or ReplaceExpression:
-                JudgeExchange(SourceWrite.ExchangePairs(node), frame, context, inference);
-                break;
-
-            case CompoundAssignmentExpression compound:
-                if(AppliedOperator.Dispatch(compound) is { Method: Operator compoundOperator } && frame.IsReadonly && !inference.IsReadonly(compoundOperator))
-                {
-                    context.Report(
-                        ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, compound.Node, [compound],
-                        new NameValue($"operator {compoundOperator.Symbol}"), new NameValue(frame.Describe()));
-                }
-
-                var write = SourceWrite.Of(compound);
-                JudgeAssignment(write.Target, write.Value, frame, context, inference);
-                break;
-
-            case ObjectInitializerAssignment { IsTargetFailed: false, Member: FieldResult { Field: { Modifiers.IsReadonly: true } initialized } } entry:
+        switch(use)
+        {
+            case { Entry: { Member: FieldResult { Field: { Modifiers.IsReadonly: true } initialized } } entry }:
                 ReportFixed(context, initialized, entry.Node);
                 break;
 
-            case ObjectInitializerAssignment { IsTargetFailed: false } entry when frame.IsReadonly:
-                JudgeEntry(entry, frame, context, inference);
+            case { Entry: { } entry } when frame.IsReadonly:
+                JudgeEntry(use, entry, frame, context, inference);
                 break;
 
-            case Expression expression when memberCall is not null || getterCall is not null:
+            case { Site: Expression expression } when memberCall is not null || getterCall is not null:
                 if(memberCall is { } namedCall)
                 {
                     context.Report(namedCall.Diagnostic, expression.Node, [expression], new NameValue(namedCall.Member), new NameValue(namedCall.Receiver));
@@ -211,7 +200,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
 
-            case InvocationExpression { Method: null } call when frame.IsReadonly:
+            case { Call: { Selected: null, Site: var call } } when frame.IsReadonly:
                 if(call.Receiver.Type is not IFunctionType { IsPure: true }
                     && !(call.Receiver is LocalReferenceExpression { Local: var holder } && frame.Origins.LambdaHeldBy(holder) is { } held && inference.Of(held).Readonly))
                 {
@@ -222,10 +211,10 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
 
-            case InvocationExpression invocation when frame.IsReadonly:
-                var mutable = invocation.Method is { } callee && !inference.IsReadonly(callee) && !frame.CallsLocalOnOwn(invocation, callee, inference)
+            case { Call: { Selected: { } callee, Site: var invocation } } when frame.IsReadonly:
+                var mutable = !inference.IsReadonly(callee) && !frame.CallsLocalOnOwn(invocation, callee, inference)
                     ? callee
-                    : ElementComparisons.Of(invocation, out _)?.FirstOrDefault(compared => !inference.IsReadonly(compared));
+                    : use.Comparisons(out _)?.FirstOrDefault(compared => !inference.IsReadonly(compared));
 
                 if(mutable is not null)
                 {
@@ -236,11 +225,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
 
-            case ForEachStatement loop when frame.IsReadonly:
-                JudgeLoop(loop, frame, context, inference);
+            case { Iteration: { } calls } when frame.IsReadonly:
+                JudgeLoop(calls, frame, context, inference);
                 break;
 
-            case IndexExpression { Indexer: { } indexer } read when frame.IsReadonly && context.DirectionOf(node).HasFlag(AccessDirection.Read):
+            case { Access: { IndexerRead: { } indexer, Place.Site: { } read } } when frame.IsReadonly:
                 if(!inference.IsReadonlyGetter(indexer) && !frame.LocalOnOwn(indexer.Getter, indexer.Modifiers, read, inference))
                 {
                     context.Report(
@@ -250,20 +239,17 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
 
-            case Expression operation when frame.IsReadonly && AppliedOperator.Dispatch(operation) is { Method: var selected } && !inference.IsReadonly(selected):
-                var symbol = selected is Operator op ? op.Symbol : TypeDisplay.Mist(((CastOperator)selected).TargetType);
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, operation.Node, [operation],
-                    new NameValue($"operator {symbol}"), new NameValue(frame.Describe()));
+            case { Dispatch: not null }:
+                JudgeOperator(use, frame, context, inference);
                 break;
 
-            case BinaryExpression { Operator: null } comparison
-                when frame.IsReadonly && ElementComparisons.OfAnonymous(comparison)?.FirstOrDefault(compared => !inference.IsReadonly(compared)) is { } comparing:
+            case { Comparison: { } comparison }
+                when frame.IsReadonly && use.Comparisons(out _)?.FirstOrDefault(compared => !inference.IsReadonly(compared)) is { } comparing:
                 context.Report(ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, comparison.Node, [comparison], new NameValue(comparing.Name), new NameValue(frame.Describe()));
                 break;
 
-            case CloneExpression clone when frame.IsReadonly:
-                if(CloneWrites(clone, frame, context, inference))
+            case { Copy: { } clone } when frame.IsReadonly:
+                if(CloneWrites(use, clone, frame, context, inference))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, clone.Node, [clone],
@@ -272,14 +258,14 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
 
-            case DefaultExpression fallback when frame.IsReadonly && ConstructionCalls.DefaultsTypeParameter(fallback):
+            case { OpenDefault: { } fallback } when frame.IsReadonly:
                 context.Report(
                     ProgramAnalysisDiagnostics.ReadonlyContextAllocatesMutable, fallback.Node, [fallback],
                     DiagnosticSnapshot.Type(fallback.Type), new NameValue(frame.Describe()));
                 break;
 
-            case NewExpression allocation when frame.IsReadonly:
-                if(!AllocatesReadonly(allocation, inference))
+            case { Allocation: { } allocation } when frame.IsReadonly:
+                if(!AllocatesReadonly(use, inference))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.ReadonlyContextAllocatesMutable, allocation.Node, [allocation],
@@ -288,11 +274,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
 
-            case Expression access when frame.IsReadonly && AccessorSlot.Of(access).Property is { } property && context.DirectionOf(node).HasFlag(AccessDirection.Read):
+            case { Access: { PropertyRead: { } property, Place.Site: { } access } } when frame.IsReadonly:
                 JudgeGetter(property, access, frame, context, inference);
                 break;
 
-            case PropertySubpattern subpattern when frame.IsReadonly && PatternCalls.GetterOf(subpattern) is { } tested:
+            case { Tested: { } tested, Site: PropertySubpattern subpattern } when frame.IsReadonly:
                 if(!inference.IsReadonlyGetter(tested))
                 {
                     context.Report(
@@ -304,24 +290,35 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static bool CloneWrites(CloneExpression clone, Frame frame, AnalysisContext context, PurityInference inference)
+    private static void JudgeOperator(SourceUse use, Frame frame, AnalysisContext context, PurityInference inference)
+    {
+        if(frame.IsReadonly && use.Dispatch is { Method: var selected, Site: var operation } && !inference.IsReadonly(selected))
+        {
+            var symbol = selected is Operator op ? op.Symbol : TypeDisplay.Mist(((CastOperator)selected).TargetType);
+            context.Report(
+                ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, operation.Node, [operation],
+                new NameValue($"operator {symbol}"), new NameValue(frame.Describe()));
+        }
+    }
+
+    private static bool CloneWrites(SourceUse use, CloneExpression clone, Frame frame, AnalysisContext context, PurityInference inference)
     {
         bool writes(Method method)
         {
             return !inference.IsReadonly(method) && !frame.LocalOn(clone.Source, method, inference);
         }
 
-        return CopyCalls.Targets(context.Graphs, clone, context.Model.Clones).Any(call => call.Method is not { } method || writes(method));
+        return use.Copies(context.Graphs, context.Model.Clones).Any(call => call.Method is not { } method || writes(method));
     }
 
-    private static void JudgeTriggers(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
+    private static void JudgeTriggers(SourceUse use, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
     {
-        if(node is not Expression at)
+        if(use.Site is not Expression at)
         {
             return;
         }
 
-        foreach(var trigger in InitializationCalls.TriggeredBy(node))
+        foreach(var trigger in use.Triggers)
         {
             if(trigger.Type is ConcreteType or EnumType
                 && context.Graphs.InitializerOf(trigger.Type) is var initializer
@@ -339,33 +336,33 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
     }
 
     private static void JudgeCounted(
-        object node, Frame frame, AnalysisContext context, PurityInference inference, string? namedGetter, bool hasNamedSliceCall)
+        SourceUse use, Frame frame, AnalysisContext context, PurityInference inference, string? namedGetter, bool hasNamedSliceCall)
     {
         if(!frame.IsReadonly)
         {
             return;
         }
 
-        if(node is IndexExpression { } index && new IndexCalls(index).Count is { } count && namedGetter != count.Name)
+        if(use.Access.Index is { Site: var index, Count: { } count } && namedGetter != count.Name)
         {
             JudgeGetter(count, index, frame, context, inference);
         }
 
-        if(!hasNamedSliceCall && node is IndexExpression sliced && new IndexCalls(sliced).Slice is { } method
+        if(!hasNamedSliceCall && use.Access.Index is { Site: var sliced, Slice: { } method }
             && !inference.IsReadonly(method) && !frame.LocalOn(sliced.Receiver, method, inference))
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, sliced.Node, [sliced], new NameValue(method.Name), new NameValue(frame.Describe()));
         }
 
-        if(node is ListPattern list && MutableRead(list, inference) is { } mutable)
+        if(use.List is { } list && MutableRead(use, inference) is { } mutable)
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, list.Node, [], new NameValue(mutable), new NameValue(frame.Describe()));
         }
     }
 
-    private static string? MutableRead(ListPattern list, PurityInference inference)
+    private static string? MutableRead(SourceUse use, PurityInference inference)
     {
-        return PatternCalls.Of(list).Select(accessor => accessor switch
+        return use.PatternMembers.Select(accessor => accessor switch
         {
             Property count when !inference.IsReadonlyGetter(count) => count.Name,
             Indexer indexer when !inference.IsReadonlyGetter(indexer) => "this[]",
@@ -374,22 +371,22 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }).FirstOrDefault(name => name is not null);
     }
 
-    private static bool AllocatesReadonly(NewExpression allocation, PurityInference inference)
+    private static bool AllocatesReadonly(SourceUse use, PurityInference inference)
     {
-        if(allocation.Constructor is { } constructor)
+        if(use.Constructor is Constructor constructor)
         {
             return constructor.Modifiers.IsReadonly || inference.IsReadonly(constructor);
         }
 
-        if(ConstructionCalls.AllocatesTypeParameter(allocation))
+        if(use.OpenConstruction)
         {
             return false;
         }
 
-        return ConstructionCalls.ImplicitConstructorOf(allocation) is not { } type || inference.Of(type).Readonly;
+        return use.Constructor is not ConcreteType type || inference.Of(type).Readonly;
     }
 
-    private static void JudgeEntry(ObjectInitializerAssignment entry, Frame frame, AnalysisContext context, PurityInference inference)
+    private static void JudgeEntry(SourceUse use, ObjectInitializerAssignment entry, Frame frame, AnalysisContext context, PurityInference inference)
     {
         if(ReadonlyInference.StoresUnowned(frame.Origins, entry, context.Model.Clones))
         {
@@ -397,7 +394,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(entry.Add is { } add)
+        if(use.Add is { } add)
         {
             if(!inference.IsReadonly(add) && !inference.Of(add).Local)
             {
@@ -407,7 +404,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(AccessorSlot.Initialized(entry) is { Setter: { } setter } property && inference.Of(setter) is { Readonly: false, Local: false })
+        if(use.Initialized is { Setter: { } setter } property && inference.Of(setter) is { Readonly: false, Local: false })
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyContextSetsProperty, entry.Node, [entry.Value], new NameValue(property.Name), new NameValue(frame.Describe()));
         }
@@ -424,17 +421,17 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeLoop(ForEachStatement loop, Frame frame, AnalysisContext context, PurityInference inference)
+    private static void JudgeLoop(IterationCalls calls, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        var collection = loop.Collection;
+        var collection = calls.Loop.Collection;
 
-        if(ClrCallbacks.IsUnrecorded(loop))
+        if(calls.Unrecorded)
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, collection.Node, [collection], new NameValue("GetEnumerator"), new NameValue(frame.Describe()));
             return;
         }
 
-        foreach(var method in LoopEnumerators.CallsReachingPastTheEnumerator(loop))
+        foreach(var method in calls.EscapingMethods)
         {
             if(!inference.IsReadonly(method) && !frame.LocalOn(collection, method, inference))
             {
@@ -443,7 +440,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             }
         }
 
-        if(LoopEnumerators.CurrentReachingPastTheEnumerator(loop) is { } current
+        if(calls.EscapingCurrent is { } current
             && !inference.IsReadonlyGetter(current)
             && !(frame.Origins.Of(collection) is Origin.Own && current.Getter is { } getter && inference.Of(getter).Local))
         {

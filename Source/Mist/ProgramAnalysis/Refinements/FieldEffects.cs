@@ -30,36 +30,39 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
 
     private bool Writes(object node, bool handed)
     {
-        return node switch
+        var use = SourceUse.Of(node);
+        if(use.Update is { } write)
         {
-            InvocationExpression call => !Keeps(call, new CallTarget(call).Selected, call.Arguments, call.Parameters, handed),
-            Expression and not CompoundAssignmentExpression when AppliedOperator.Dispatch(node) is { } applied =>
-                !Keeps(applied.Site, applied.Method, applied.Operands, applied.Method.ParametersList, handed),
-            NewExpression => true,
-            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry =>
+            return !KeepsAccess(write.TargetSlot, AccessDirection.Write)
+                || (write.Kind == WriteKind.Compound && (Writes(write.Computed(flowGraphs.Compounds), handed) || Writes(write.Target, handed)));
+        }
+
+        return use switch
+        {
+            { Call: { } call } => !Keeps(use, call.Selected, call.Site.Arguments, call.Site.Parameters, handed),
+            { Dispatch: { } applied } => !Keeps(use, applied.Method, applied.Operands, applied.Method.ParametersList, handed),
+            { Allocation: not null } => true,
+            { Entry: { } entry, Add: { } add } =>
                 !(add.SourceDeclaration ?? add).Modifiers.IsReadonly
                 || !ArgumentKeepsFields(entry.Value, ArgumentInput.At([entry.Value], add.ParametersList, 0).Formal, handed),
-            ObjectInitializerAssignment { IsTargetFailed: false } entry when AccessorSlot.Initialized(entry) is { Setter: { } setter } property =>
+            { Initialized: { Setter: { } setter } property } =>
                 !ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
                 && (property.DeclaringType is AbstractType || (!setter.IsAuto && !property.Modifiers.IsIntrinsic)),
-            _ when SourceWrite.Update(node) is { } write => !KeepsAccess(AccessorSlot.Of(write.Target), writing: true)
-                || (write.Kind == WriteKind.Compound && (Writes(write.Computed(flowGraphs.Compounds), handed) || Writes(write.Target, handed))),
-            _ => !KeepsAccess(AccessorSlot.Of(node), writing: false),
+            _ => !KeepsAccess(use.Access.Slot, use.Access.Direction),
         };
     }
 
-    private bool KeepsAccess(AccessorSlot slot, bool writing)
+    private bool KeepsAccess(AccessorSlot slot, AccessDirection direction)
     {
-        var accessor = writing ? slot.Setter : slot.Getter;
-        return slot.Owner switch
+        return slot.Accessors(direction).All(accessor => slot.Owner switch
         {
             Property property => Keeps(accessor, property, property.Modifiers, property.DeclaringType),
             Indexer indexer => Keeps(accessor, indexer, indexer.Modifiers, indexer.DeclaringType),
             _ => true,
-        };
+        });
     }
 
-    private bool Keeps(Expression node, Method? selected, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool handed)
+    private bool Keeps(SourceUse use, Method? selected, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool handed)
     {
         if(selected is null)
         {
@@ -74,7 +77,7 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
             }
         }
 
-        if(InitializationCalls.TriggeredBy(node).Any(trigger => new TypeInitializer(trigger.Type).Initializers().Any()))
+        if(use.Triggers.Any(trigger => new TypeInitializer(trigger.Type).Initializers().Any()))
         {
             return false;
         }

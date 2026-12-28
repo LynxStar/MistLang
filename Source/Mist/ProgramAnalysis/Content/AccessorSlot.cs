@@ -13,7 +13,11 @@ internal readonly record struct AccessorSlot(Expression? Receiver, Property? Pro
 
     public static AccessorSlot Of(object node)
     {
-        var place = SourcePlace.Of(node);
+        return Of(SourcePlace.Of(node));
+    }
+
+    public static AccessorSlot Of(SourcePlace place)
+    {
         return (place.Property ?? place.Extension) is { } property ? new(place.Receiver, property, null)
             : place.Index is { } index ? new(index.Receiver, null, place.Indexer) : default;
     }

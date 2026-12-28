@@ -138,7 +138,7 @@ internal sealed partial class FlowContent
         var runs = step.Kind switch
         {
             FlowStepKind.Run => Run(node),
-            FlowStepKind.Evaluate => Evaluate(node),
+            FlowStepKind.Evaluate => Evaluate(SourceUse.Of(node)),
             FlowStepKind.Introduce when node is TupleDeconstructionStatement tuple =>
                 tuple.Targets.Index().Where(pair => pair.Item == step.Variable)
                     .SelectMany(pair => Conversion(tuple.ElementConversions[pair.Index])),
@@ -146,11 +146,7 @@ internal sealed partial class FlowContent
             FlowStepKind.End when node is ForEachStatement loop => Disposal(loop),
             _ => [],
         };
-        var result = WithStorage(step, new StepContent([.. runs.Select(run => run with
-        {
-            Inputs = [.. run.Inputs.Select(Located)],
-            Order = [.. Schedule(run)],
-        })]));
+        var result = WithStorage(step, new StepContent([.. runs.Select(Prepare)]));
         if(step is { Kind: FlowStepKind.Evaluate, Node: DefaultExpression } or { Kind: FlowStepKind.Run, Node: Constructor }
             || (node is NewExpression && result.Runs is [{ Kind: RunKind.Construct }]))
         {
@@ -186,6 +182,15 @@ internal sealed partial class FlowContent
         };
     }
 
+    private MemberRun Prepare(MemberRun run)
+    {
+        return run with
+        {
+            Inputs = [.. run.Inputs.Select(Located)],
+            Order = [.. Schedule(run)],
+        };
+    }
+
     private IEnumerable<MemberRun> Run(object node)
     {
         return node switch
@@ -197,7 +202,7 @@ internal sealed partial class FlowContent
                     Context = ContextBinding.TypesOf(target as Method, Close),
                 }],
             CompoundAssignmentExpression compound => Access(SourceWrite.Of(compound).Target),
-            ForEachStatement loop => Enumeration(loop),
+            ForEachStatement loop => new IterationCalls(loop).Start(),
             PropertySubpattern sub when PatternCalls.GetterOf(sub) is { } property => [Getter(sub, property, Projection(sub))],
             ListPattern list when PatternCalls.CountOf(list) is { } count => [Getter(list, count, Projection(list))],
             ListPatternElement element when owners.GetValueOrDefault(element) is ListPattern parent => Element(parent, element),
@@ -205,13 +210,13 @@ internal sealed partial class FlowContent
         };
     }
 
-    private IEnumerable<MemberRun> Evaluate(object node)
+    private IEnumerable<MemberRun> Evaluate(SourceUse use)
     {
-        return node switch
+        return use switch
         {
-            InvocationExpression call => Invocation(call),
-            NewExpression { Initializer.Count: 0 } creation => [Construction(creation)],
-            FunctionReferenceExpression reference => [new MemberRun(reference, RunKind.Deferred, reference.Method,
+            { Call.Site: var call } => Invocation(call),
+            { Allocation: { Initializer.Count: 0 } creation } => [Construction(creation)],
+            { Deferred: { } reference } => [new MemberRun(reference, RunKind.Deferred, reference.Method,
                     Receiver(reference.Method, reference.Receiver), Forwarding(reference))
                 {
                     TypeArguments = reference.TypeArguments,
@@ -220,15 +225,15 @@ internal sealed partial class FlowContent
                         .CloseArguments(closing, interner),
                     Context = [.. reference.ContextTypes.Select(Close)],
                 }],
-            ObjectInitializerAssignment entry when !entry.IsTargetFailed => Initializer(entry),
-            DefaultExpression fallback => Default(fallback),
-            BinaryExpression or UnaryExpression or CastExpression or ImplicitConversionExpression when AppliedOperator.Dispatch(node) is { } applied => [Operation(applied)],
-            AssignmentExpression assignment => Store(SourceWrite.Of(assignment)),
-            CompoundAssignmentExpression compound => Compound(compound),
-            SwapExpression or ReplaceExpression => Exchange(SourceWrite.Exchanges(node)),
-            CloneExpression clone => Copies(clone),
-            BinaryExpression or InterpolatedStringExpression or InterpolatedStringHole => Callbacks(node),
-            MemberAccessExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => Access((Expression)node),
+            { Entry: { } entry } => Initializer(entry),
+            { Site: DefaultExpression fallback } => Default(fallback),
+            { Update: { Kind: WriteKind.Compound } update } => Compound(use, update),
+            { Update: { } update } => Store(update),
+            { Dispatch: { } applied } => [Operation(applied)],
+            { Rearranges: true } => Exchange(SourceWrite.Exchanges(use.Site)),
+            { Copy: { } clone } => Copies(clone),
+            { Site: BinaryExpression or InterpolatedStringExpression or InterpolatedStringHole } => Callbacks(use.Site),
+            { Access: { Slot.Property: not null } or { Index: not null } } => Access(use.Access.Place.Site!),
             _ => [],
         };
     }
@@ -368,14 +373,14 @@ internal sealed partial class FlowContent
             .Concat(writes.SelectMany(write => ExchangeAccess(write.Target, write.Value)));
     }
 
-    private IEnumerable<MemberRun> Compound(CompoundAssignmentExpression compound)
+    private IEnumerable<MemberRun> Compound(SourceUse use, SourceWrite update)
     {
-        if(AppliedOperator.Dispatch(compound) is { } applied)
+        if(use.Dispatch is { } applied)
         {
             yield return Operation(applied);
         }
 
-        foreach(var run in Callbacks(compound).Concat(Store(SourceWrite.Of(compound))))
+        foreach(var run in Callbacks(use.Site).Concat(Store(update)))
         {
             yield return run;
         }

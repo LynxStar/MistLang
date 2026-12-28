@@ -7,7 +7,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -25,8 +24,7 @@ internal sealed partial class ContextCalls
         var pending = new Stack<(object Node, Frame Frame)>();
         var scopes = new List<(object Scope, Frame Frame)> { (root.Root, entered) };
         var declared = new Dictionary<LocalDeclarationStatement, Frame>(ReferenceEqualityComparer.Instance);
-        var written = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var readBack = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var accesses = new SourceAccesses();
         pending.Push((root.Root, entered));
 
         while(pending.TryPop(out var visit))
@@ -63,81 +61,18 @@ internal sealed partial class ContextCalls
                 case LocalDeclarationStatement declaration:
                     declared[declaration] = frame;
                     break;
+            }
 
-                case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
-                    foreach(var write in SourceWrite.Leaves(node))
-                    {
-                        _ = written.Add(write.Target);
-                        if(write.OldRead is not null)
-                        {
-                            _ = readBack.Add(write.Target);
-                        }
-                    }
+            var use = accesses.Named(node);
+            accesses.Include(use);
+            foreach(var call in use.PotentialCalls(flowGraphs))
+            {
+                Record(call.At, call.About, call.Callee, call.Keys, frame);
+            }
 
-                    if(node is CompoundAssignmentExpression compound)
-                    {
-                        RecordOperator(compound, frame);
-                    }
-
-                    break;
-
-                case InvocationExpression { Method: { } callee } call:
-                    Record(call.Node, call, callee, call.ContextTypes, frame);
-                    foreach(var (_, drop) in ReleaseCalls.InheritedDropReleases(flowGraphs, call))
-                    {
-                        Record(call.Node, call, drop, ContextBinding.TypesOf(drop), frame);
-                    }
-
-                    break;
-
-                case NewExpression { Constructor: { } constructor } allocation:
-                    Record(allocation.Node, allocation, constructor, allocation.ContextTypes, frame);
-                    break;
-
-                case FunctionReferenceExpression reference:
-                    Record(reference.Node, reference, reference.Method, reference.ContextTypes, frame);
-                    break;
-
-                case ForEachStatement loop:
-                    foreach(var (called, _) in new IterationCalls(loop).Calls())
-                    {
-                        Record(loop.Collection.Node, loop.Collection, called, ContextBinding.TypesOf(called as Method), frame);
-                    }
-
-                    break;
-
-                case ObjectInitializerAssignment { Add: { } add } element:
-                    Record(element.Node, element.Value, add, ContextBinding.TypesOf(add), frame);
-                    break;
-
-                case ObjectInitializerAssignment { IsTargetFailed: false } element when AccessorSlot.Initialized(element)?.Setter is { } setter:
-                    Record(element.Node, element.Value, setter, [], frame);
-                    break;
-
-                case Expression access when access is IndexExpression || AccessorSlot.Of(access).Property is not null:
-                    foreach(var accessor in AccessorSlot.Of(access).Accessors(DirectionOf(access, written, readBack)))
-                    {
-                        Record(access.Node, access, accessor, [], frame);
-                    }
-
-                    if(access is IndexExpression index)
-                    {
-                        RecordReads(index.Node, index, new IndexCalls(index).Potential(), index.Slice?.ContextTypes ?? [], frame);
-                    }
-
-                    break;
-
-                case PropertySubpattern part when PatternCalls.GetterOf(part)?.Getter is { } getter:
-                    Record(part.Node, about: null, getter, [], frame);
-                    break;
-
-                case ListPattern list:
-                    RecordReads(list.Node, about: null, PatternCalls.Counted(list), list.Slice?.ContextTypes ?? [], frame);
-                    break;
-
-                case BinaryExpression or UnaryExpression or CastExpression or ImplicitConversionExpression:
-                    RecordOperator((Expression)node, frame);
-                    break;
+            if(use.Deferred is { } reference)
+            {
+                Record(reference.Node, reference, reference.Method, reference.ContextTypes, frame);
             }
 
             foreach(var child in BodyWalker.ChildrenOf(node).Reverse())
@@ -161,37 +96,6 @@ internal sealed partial class ContextCalls
         {
             Record(value.Node, value, drop, ContextBinding.TypesOf(drop), frame);
         }
-    }
-
-    private void RecordOperator(Expression site, Frame frame)
-    {
-        if(AppliedOperator.Of(site) is { } applied)
-        {
-            var keys = applied.Method is CastOperator ? ContextBinding.TypesOf(applied.Method)
-                : ContextBinding.TypesOf(applied.Method, type => applied.Closing.Apply(type, interner: null));
-            Record(site.Node, site, applied.Method, keys, frame);
-        }
-    }
-
-    private void RecordReads(SyntaxNode node, Expression? about, IEnumerable<object> members, IReadOnlyList<IMistType> sliceContexts, Frame frame)
-    {
-        foreach(var member in members)
-        {
-            if(((object?)AccessorSlot.Read(member) ?? member as Method) is { } called)
-            {
-                Record(node, about, called, called is Method ? sliceContexts : [], frame);
-            }
-        }
-    }
-
-    private static AccessDirection DirectionOf(Expression access, HashSet<Expression> written, HashSet<Expression> readBack)
-    {
-        if(!written.Contains(access) || StorageLocations.ReturnedReference(access) is not null)
-        {
-            return AccessDirection.Read;
-        }
-
-        return readBack.Contains(access) ? AccessDirection.ReadWrite : AccessDirection.Write;
     }
 
     private static IEnumerable<(Constructor From, Constructor Chained, IReadOnlyList<IMistType> Keys)> Chains(ConcreteType type)

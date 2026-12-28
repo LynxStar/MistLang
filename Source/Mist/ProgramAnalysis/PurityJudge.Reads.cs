@@ -58,7 +58,7 @@ internal static partial class PurityJudge
             }
 
             var origin = HolderOf(field, receiver);
-            var holder = new Held(origin, origin, receiver is not null && (IsValueStorage(receiver) || SelectsCopy(receiver)));
+            var holder = new Held(origin, origin, receiver is not null && (SourceAccess.IsValueStorage(receiver) || SelectsCopy(receiver)));
             JudgeFieldRead(field, holder, receiver?.Type, at.Node, at, receiver);
         }
 
@@ -75,7 +75,7 @@ internal static partial class PurityJudge
         {
             return Operands.Unwrapped(expression) is SwitchExpression or CoalesceExpression
                 && OwnedTypes.IsValueHolder(expression.Type) && !Origins.IsView(expression.Type)
-                && Operands.Selected(expression).All(leaf => IsValueStorage(leaf) || origins.OfStorage(leaf) is Origin.Own);
+                && Operands.Selected(expression).All(leaf => SourceAccess.IsValueStorage(leaf) || origins.OfStorage(leaf) is Origin.Own);
         }
 
         private void JudgeBackingFieldRead(BackingFieldReferenceExpression backing)
@@ -90,8 +90,9 @@ internal static partial class PurityJudge
             JudgeStorageRead(HolderOf(property, receiver: null), "'field'", backing.Node, [backing], chain: null);
         }
 
-        private void JudgeIndexRead(IndexExpression index)
+        private void JudgeIndexRead(IndexCalls calls)
         {
+            var index = calls.Site;
             JudgeFromEnd(index);
 
             if(index.Indexer is { } indexer)
@@ -119,7 +120,7 @@ internal static partial class PurityJudge
                 return;
             }
 
-            if(IsValueStorage(index.Receiver))
+            if(SourceAccess.IsValueStorage(index.Receiver))
             {
                 if(Origins.IsView(index.Receiver.Type))
                 {
@@ -339,14 +340,6 @@ internal static partial class PurityJudge
             }
         }
 
-        private void JudgeFormatting(Expression expression)
-        {
-            foreach(var formatted in FormattingCalls.Sites(expression))
-            {
-                JudgeFormat(formatted);
-            }
-        }
-
         private void JudgeFormat(Expression formatted)
         {
             if(!silenced.Contains(formatted) && !FormatsByType(formatted.Type))
@@ -367,7 +360,7 @@ internal static partial class PurityJudge
 
         private void JudgePattern(Pattern? pattern, Expression scrutinee)
         {
-            JudgePattern(pattern, new Held(origins.Of(scrutinee), origins.OfStorage(scrutinee), IsValueStorage(scrutinee) || SelectsCopy(scrutinee)), scrutinee, scrutinee.Type);
+            JudgePattern(pattern, new Held(origins.Of(scrutinee), origins.OfStorage(scrutinee), SourceAccess.IsValueStorage(scrutinee) || SelectsCopy(scrutinee)), scrutinee, scrutinee.Type);
         }
 
         private void JudgePattern(Pattern? pattern, Held scrutinee, Expression about, IMistType? level)

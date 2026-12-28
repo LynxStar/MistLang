@@ -1,0 +1,11 @@
+public owned class Item {}
+
+public class Program
+{
+    static void Take(borrowed Item? source)
+    {
+        if (source is owned Item moved) {}
+    }
+
+    public static void Main() {}
+}

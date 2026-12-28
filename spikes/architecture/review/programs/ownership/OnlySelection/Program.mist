@@ -1,0 +1,11 @@
+using Standard;
+
+public class Program
+{
+    public static Task<int> Pass(Task<int> task, int n)
+    {
+        return n switch { 0 => task, _ => task };
+    }
+
+    public static void Main() {}
+}

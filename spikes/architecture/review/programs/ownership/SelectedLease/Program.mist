@@ -1,0 +1,16 @@
+using Standard;
+
+public owned class Item {}
+
+public class Program
+{
+    static async int Read(borrowed Item item) { return 1; }
+
+    static async int Pick(borrowed Item item, int n)
+    {
+        var task = n switch { 0 => Read(item), _ => Read(item) };
+        return await task;
+    }
+
+    public static void Main() {}
+}

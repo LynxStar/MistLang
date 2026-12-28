@@ -1,0 +1,18 @@
+using Standard;
+
+public owned class Item {}
+
+public class Program
+{
+    static borrow(a) Item Take(borrowed Item a, borrowed Item b, borrowed Item c)
+    {
+        owned Array<borrowed Item, 2> items = [a, b];
+        var i = 0;
+        items[i] :=: items[1];
+        i = 1;
+        borrowed var old = items[i] =: c;
+        return old;
+    }
+
+    public static void Main() {}
+}

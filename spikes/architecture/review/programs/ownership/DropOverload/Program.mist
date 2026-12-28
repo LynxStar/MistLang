@@ -1,0 +1,16 @@
+using Standard;
+
+public linear class Item
+{
+    public void Drop() { Console.WriteLine("release"); }
+    public void Drop(int n) { Console.WriteLine(n); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        owned var item = new Item();
+        item.Drop(7);
+    }
+}

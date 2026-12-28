@@ -1,0 +1,18 @@
+public class Box { public int N; }
+
+public class Program
+{
+    Box kept;
+    func<void> run;
+
+    public Program(readonly Box input)
+    {
+        kept = input;
+        run = () => { kept.N = 1; };
+        Second(false);
+    }
+
+    void First(bool again) { run(); if (again) { Second(false); } }
+    void Second(bool again) { First(again); }
+    public static void Main() {}
+}

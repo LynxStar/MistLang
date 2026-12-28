@@ -1,0 +1,21 @@
+public class Box { public int N; }
+
+public class Program
+{
+    Box kept = new Box();
+
+    public Program(readonly Box input)
+    {
+        Forward(input, () => { kept.N = 1; });
+    }
+
+    void Forward(Box box, func<void> action) { Use(action, box); }
+    void Use(func<void> action, Box box)
+    {
+        kept = box;
+        action();
+        kept = new Box();
+    }
+
+    public static void Main() {}
+}

@@ -1,0 +1,17 @@
+using Standard;
+
+public class Program
+{
+    static Task<int> Pass(Task<int> task, int n)
+    {
+        return n switch { 0 => task, _ => task };
+    }
+
+    static async int Go()
+    {
+        var x = async { return 7; };
+        return await Pass(x, 0);
+    }
+
+    public static void Main() { Console.WriteLine(Go()); }
+}

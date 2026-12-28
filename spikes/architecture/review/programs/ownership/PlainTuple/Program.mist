@@ -1,0 +1,12 @@
+using Standard;
+
+public class Program
+{
+    static void Show((int, int) pair)
+    {
+        (int, int) | (int, long) choice = pair;
+        Console.WriteLine("stored");
+    }
+
+    public static void Main() { Show((1, 20)); }
+}

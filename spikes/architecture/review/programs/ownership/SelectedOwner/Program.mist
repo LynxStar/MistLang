@@ -1,0 +1,18 @@
+using Standard;
+
+public linear class Item
+{
+    public void Drop() { Console.WriteLine("drop"); }
+}
+
+public class Program
+{
+    static int Last() { Console.WriteLine("last"); return 0; }
+    static void Take(owned Item item, int n) { Console.WriteLine("take"); }
+
+    public static void Main()
+    {
+        owned var first = new Item();
+        Take(0 switch { 0 => first, _ => new Item() }, Last());
+    }
+}

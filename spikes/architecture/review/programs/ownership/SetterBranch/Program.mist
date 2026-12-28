@@ -1,0 +1,26 @@
+using Standard;
+
+public relevant class Item
+{
+    public void Drop() { Console.WriteLine("drop"); }
+}
+
+public relevant class Box
+{
+    public bool Keep;
+    public Item? Slot { get; set { if (Keep) { field = value; } } }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var box = new Box();
+        box.Slot = new Item();
+        Console.WriteLine("next");
+        box.Keep = true;
+        box.Slot = new Item();
+        box.Slot = void;
+        Console.WriteLine("done");
+    }
+}

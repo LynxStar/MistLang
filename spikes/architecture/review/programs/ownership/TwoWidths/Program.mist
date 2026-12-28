@@ -1,0 +1,9 @@
+public class Program
+{
+    public static void Store((int, int) pair)
+    {
+        (int, long) | (long, long) choice = pair;
+    }
+
+    public static void Main() {}
+}

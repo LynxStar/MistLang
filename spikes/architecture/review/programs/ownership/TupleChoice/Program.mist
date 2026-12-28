@@ -1,0 +1,14 @@
+using Standard;
+
+type Small = int < 10;
+
+public class Program
+{
+    static void Show((int, int) pair)
+    {
+        (int, Small) | (int, long) choice = pair;
+        Console.WriteLine("stored");
+    }
+
+    public static void Main() { Show((1, 20)); }
+}

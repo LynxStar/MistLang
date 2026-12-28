@@ -1,5 +1,5 @@
+using System.Collections.Immutable;
 using Mist.Generated;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -12,24 +12,20 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal static class DuplicateNames
 {
-    public static IEnumerable<NameRepeat> InType(MemberType type)
+    public static IEnumerable<NameRepeat> InType(ImmutableArray<DeclaredName> names)
     {
-        var fields = (type as ConcreteType)?.FieldsList.Select(field => (field.Name, Node: field.DeclarationNode, IsMethod: false, IsType: false)) ?? [];
-        var declared = fields
-            .Concat(type.PropertiesList.Where(property => property.ImplementedClosing is null)
-                .Select(property => (property.Name, Node: property.DeclarationNode, IsMethod: false, IsType: false)))
-            .Concat(type.MethodsList.Where(method => method.ImplementedClosing is null)
-                .Select(method => (method.Name, Node: method.DeclarationNode, IsMethod: true, IsType: false)))
-            .Concat(type.NestedTypes.OfType<DeclaredType>().Where(nested => nested is not TypeAlias)
-                .Select(nested => (Name: MistType.StripArity(nested.Name), Node: Declaration(nested), IsMethod: false, IsType: true)));
+        var declared = names.Where(member => member.Node is not null && member.Qualification is null
+            && (member.Kind is DeclaredNameKind.Field or DeclaredNameKind.Property or DeclaredNameKind.Method
+                || member is { Kind: DeclaredNameKind.NestedType, Source: DeclaredType and not TypeAlias }));
 
-        foreach(var named in declared.Where(member => member.Node is not null).GroupBy(member => member.Name, StringComparer.Ordinal))
+        // Kind order sets the order of name groups and breaks ties at the same source offset.
+        foreach(var named in declared.OrderBy(member => member.Kind).GroupBy(member => member.Name, StringComparer.Ordinal))
         {
             var members = named.OrderBy(member => member.Node!.Span.Start).ToList();
             for(var i = 1; i < members.Count; i++)
             {
                 var later = members[i];
-                var earlier = members.Take(i).FirstOrDefault(member => (!member.IsMethod || !later.IsMethod) && (!member.IsType || !later.IsType));
+                var earlier = members.Take(i).FirstOrDefault(member => member.Kind != later.Kind || later.Kind is not (DeclaredNameKind.Method or DeclaredNameKind.NestedType));
                 if(earlier.Node is not null)
                 {
                     yield return new NameRepeat(named.Key, later.Node!, earlier.Node);
@@ -61,17 +57,6 @@ internal static class DuplicateNames
                 yield return new NameRepeat(named.Key, later.DeclarationNode!, named.First().DeclarationNode);
             }
         }
-    }
-
-    /// <summary>The builder wraps a nested type's body in a declaration node that carries no position, so the body itself is named.</summary>
-    private static SyntaxNode? Declaration(DeclaredType nested)
-    {
-        return nested switch
-        {
-            ConcreteType { NewtypeDeclaration: { } newtype } => newtype,
-            MemberType { DeclarationNode: BodyTypeTypeDeclarationNode { TypeBody: { } body } } => body,
-            _ => Declarations.NodeOf(nested),
-        };
     }
 
     private static SyntaxNode? Declaration(Method method, int ordinal)

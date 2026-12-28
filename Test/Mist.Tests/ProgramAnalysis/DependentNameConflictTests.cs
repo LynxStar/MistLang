@@ -18,6 +18,8 @@ public sealed class DependentNameConflictTests
     [InlineData("property", true)]
     [InlineData("method", true)]
     [InlineData("nested-type", true)]
+    [InlineData("nested-alias", true)]
+    [InlineData("qualified-method", true)]
     [InlineData("other-name", false)]
     [InlineData("ordinary-parameter", false)]
     public void AMemberNamedLikeADependentParameterConflictsWithIt(string member, bool conflicts)
@@ -29,23 +31,18 @@ public sealed class DependentNameConflictTests
         parameter.Domain = fragment.Built.Type("Int32");
         var named = member == "other-name" ? "Count" : "N";
 
-        switch(member)
+        var integer = fragment.Built.Type("Int32");
+        var closing = member == "qualified-method" ? fragment.Abstract("IShape") : null;
+        var declaration = member switch
         {
-            case "property":
-                box.PropertiesList.Add(new Property(named, fragment.Built.Type("Int32"), DeclarationFragments.Public));
-                break;
-            case "method":
-                _ = DeclarationFragments.Method(box, named, fragment.Built.Type("Int32"));
-                break;
-            case "nested-type":
-                _ = fragment.Class(named, box);
-                break;
-            default:
-                box.FieldsList.Add(new Field(named, fragment.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public));
-                break;
-        }
+            "property" => new DeclaredName(named, new Property(named, integer, DeclarationFragments.Public), DeclaredNameKind.Property, null, null),
+            "method" or "qualified-method" => new DeclaredName(named, new Method(named, integer, [], DeclarationFragments.Public), DeclaredNameKind.Method, closing, null),
+            "nested-type" => new DeclaredName(named, fragment.Class(named, box), DeclaredNameKind.NestedType, null, null),
+            "nested-alias" => new DeclaredName(named, fragment.Alias(named, integer, box), DeclaredNameKind.NestedType, null, null),
+            _ => new DeclaredName(named, new Field(named, integer, OwnershipKind.Unrestricted, DeclarationFragments.Public), DeclaredNameKind.Field, null, null),
+        };
 
-        Assert.Equal(conflicts, DeclarationShapeAnalyzer.DependentNameConflicts(box).Contains(parameter));
+        Assert.Equal(conflicts, DeclarationShapeAnalyzer.DependentNameConflicts(box, [declaration]).Contains(parameter));
     }
 
     [Fact]
@@ -57,9 +54,9 @@ public sealed class DependentNameConflictTests
         var pack = DeclarationFragments.Parameter(box, box.Scope, "Items");
         pack.IsDependent = true;
         pack.PackKind = TypePackKind.Unbracketed;
-        box.FieldsList.Add(new Field("Items", fragment.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public));
+        var field = new Field("Items", fragment.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public);
 
-        Assert.Empty(DeclarationShapeAnalyzer.DependentNameConflicts(box));
+        Assert.Empty(DeclarationShapeAnalyzer.DependentNameConflicts(box, [new DeclaredName(field.Name, field, DeclaredNameKind.Field, null, null)]));
     }
 
     [Fact]
@@ -87,7 +84,6 @@ public sealed class DependentNameConflictTests
     [InlineData("method", true)]
     [InlineData("abstract", true)]
     [InlineData("explicit", false)]
-    [InlineData("inherited", false)]
     [InlineData("other-name", false)]
     [InlineData("dependent", false)]
     [InlineData("pack", false)]
@@ -95,32 +91,37 @@ public sealed class DependentNameConflictTests
     {
         var fragment = new DeclarationFragments();
         var integer = fragment.Built.Type("Int32");
-        var root = fragment.Class("Root");
         var box = fragment.Class("Box");
-        box.BaseType = root;
         var shape = fragment.Abstract("IShape");
         MemberType type = member == "abstract" ? shape : box;
         var parameter = DeclarationFragments.Parameter(type, type.Scope, "U");
         parameter.IsDependent = member == "dependent";
         parameter.PackKind = member == "pack" ? TypePackKind.Unbracketed : parameter.PackKind;
 
-        switch(member)
+        var name = member == "other-name" ? "V" : "U";
+        var declaration = member switch
         {
-            case "field":
-                box.FieldsList.Add(new Field("U", integer, OwnershipKind.Unrestricted, DeclarationFragments.Public));
-                break;
-            case "property":
-                box.PropertiesList.Add(new Property("U", integer, DeclarationFragments.Public));
-                break;
-            case "explicit":
-                box.MethodsList.Add(new Method("U", integer, [], DeclarationFragments.Public) { DeclaringType = box, ImplementedClosing = shape });
-                break;
-            default:
-                _ = DeclarationFragments.Method(member == "inherited" ? root : type, member == "other-name" ? "V" : "U", integer);
-                break;
-        }
+            "field" => new DeclaredName(name, new Field(name, integer, OwnershipKind.Unrestricted, DeclarationFragments.Public), DeclaredNameKind.Field, null, null),
+            "property" => new DeclaredName(name, new Property(name, integer, DeclarationFragments.Public), DeclaredNameKind.Property, null, null),
+            _ => new DeclaredName(name, new Method(name, integer, [], DeclarationFragments.Public), DeclaredNameKind.Method,
+                member == "explicit" ? shape : null, null),
+        };
 
-        Assert.Equal(repeats ? ["U"] : [], DeclarationShapeAnalyzer.MembersNamedLikeParameters(type).Select(named => named.Name));
+        Assert.Equal(repeats ? ["U"] : [],
+            DeclarationShapeAnalyzer.MembersNamedLikeParameters(type, [declaration]).Select(named => named.Name));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void DeclaredNamesExcludeInheritedMembers()
+    {
+        var fragment = new DeclarationFragments();
+        var root = fragment.Class("Root");
+        var box = fragment.Class("Box");
+        box.BaseType = root;
+        _ = DeclarationFragments.Method(root, "U", fragment.Built.Type("Int32"));
+
+        Assert.Empty(DeclaredNames.Collect(box));
     }
 
     [Fact]
@@ -132,6 +133,7 @@ public sealed class DependentNameConflictTests
         _ = DeclarationFragments.Parameter(box, box.Scope, "U");
         var integer = fragment.Built.Type("Int32");
         _ = DeclarationFragments.Method(box, "U", integer);
+        box.FieldsList.Add(new Field("U", integer, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(10) });
         box.MethodsList.Add(new Method("U", integer, [new Parameter("p", integer)], DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(30), DeclaringType = box });
 
         var finding = Assert.Single(fragment.Run(new DeclarationShapeAnalyzer()), each => each.Number.Value == "MIST0724");

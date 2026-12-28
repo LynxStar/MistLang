@@ -1,5 +1,7 @@
 # MIST-4722 Drop declarations with parameters
 
+MIST-4723 supersedes this investigation. The compiler now refuses `Drop(int)` at the method name with `MIST0737`.
+
 The standard pipeline has no declaration rule for
 [Drop semantics Requirement 2.3](../../../specs/drop-semantics/requirements.md#requirement-2-drop-method-declaration).
 The built CLI accepted `Drop(int n)` on a linear class both as its only

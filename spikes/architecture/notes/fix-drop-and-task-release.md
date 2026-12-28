@@ -1,5 +1,7 @@
 # MIST-4713 — Cleanup after overloads and incoming tasks
 
+MIST-4723 now refuses the declarations in `DropOverload` and `PureOverload` with `MIST0737` at the method name.
+
 ## Which call releases the receiver
 
 Four flow readers had five tests of the name alone. All four now use

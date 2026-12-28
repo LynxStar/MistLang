@@ -476,3 +476,4 @@ Rows: 430 fields; 421 numbered, 7 retired, 1 held back, 1 merged. Frozen history
 | `ProgramAnalysisDiagnostics.ArrayElementDiscipline` | `MIST_PA_ARRAY_ELEMENT_DISCIPLINE` | numbered (added on `main` after the reissue by `0d94a209`) | MIST0458 | Disciplined array element | OWN |
 | `BackendDiagnostics.UnboundedPackSpecialization` | none | issued after the reissue | MIST0678 | Unbounded pack growth | BCK |
 | `BackendDiagnostics.UnsupportedConstruct` | none | issued after the reissue | MIST0736 | Unsupported construct | BCK |
+| `ProgramAnalysisDiagnostics.DropMethodHasParameters` | none | issued after the reissue | MIST0737 | Parameters on a Drop method | DEC |

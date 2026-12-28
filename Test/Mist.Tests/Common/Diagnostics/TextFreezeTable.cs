@@ -222,6 +222,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.DuplicateMemberName"] = "Type 'arg0' already declares a member named 'arg1'. Only methods share a name, and only with other methods.",
         ["ProgramAnalysisDiagnostics.ParameterNamedLikeTypeParameter"] = "Parameter 'arg0' has the name of a type parameter of 'arg1'.",
         ["ProgramAnalysisDiagnostics.BaseDropObligation"] = "arg0 class 'arg1' cannot derive from arg2 class 'arg3': arg4.",
+        ["ProgramAnalysisDiagnostics.DropMethodHasParameters"] = "A method named 'Drop' cannot take parameters because 'Drop()' is the cleanup method the compiler calls. Give this method another name.",
         ["ProgramAnalysisDiagnostics.ExchangeOperandNotALocation"] = "Cannot arg0 arg1: each operand of 'arg2' must be a storage location named in this scope, a local, a parameter, a field path or an array element.",
         ["ProgramAnalysisDiagnostics.SwapTypesDiffer"] = "Cannot swap a 'arg0' with a 'arg1': both operands of ':=:' must have exactly the same type, since each receives the other's value.",
         ["ProgramAnalysisDiagnostics.TakeSourceNotDefaultable"] = "Cannot take from this 'arg0': ':=' leaves the source holding its type's default, and 'arg0' has none. Make the source optional, or put a value in its place with '=:'.",

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -44,7 +45,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                     ReportRepeat(context, ProgramAnalysisDiagnostics.DuplicateMemberName, repeat, DiagnosticSnapshot.Type(member), new NameValue(repeat.Name));
                 }
 
-                CheckSignatureNames(context, member.MethodsList);
+                CheckMethodDeclarations(context, member.MethodsList);
             }
 
             switch(type)
@@ -97,7 +98,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
         foreach(var block in context.Extensions)
         {
-            CheckSignatureNames(context, block.MethodsList);
+            CheckMethodDeclarations(context, block.MethodsList);
 
             foreach(var declaration in ExtensionSignatureDecision.ReceiverNameConflicts(block))
             {
@@ -533,10 +534,22 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 .SequenceEqual(right.ParametersList.Select(parameter => parameter.Type.FullyQualifiedName));
     }
 
-    private static void CheckSignatureNames(AnalysisContext context, List<Method> methods)
+    internal static MethodDeclarationNode? InvalidDropDeclaration(Method method)
+    {
+        return method is { Name: "Drop", ParametersList.Count: > 0, DeclarationNode: MethodDeclarationNode declaration }
+            ? declaration
+            : null;
+    }
+
+    private static void CheckMethodDeclarations(AnalysisContext context, List<Method> methods)
     {
         foreach(var method in methods)
         {
+            if(InvalidDropDeclaration(method) is { } declaration)
+            {
+                context.Report(ProgramAnalysisDiagnostics.DropMethodHasParameters, declaration, declaration.Name.Span, []);
+            }
+
             foreach(var repeat in DuplicateNames.InSignature(method))
             {
                 ReportRepeat(context, ProgramAnalysisDiagnostics.ParameterNamedLikeTypeParameter, repeat, new NameValue(repeat.Name), new NameValue(method.Name));

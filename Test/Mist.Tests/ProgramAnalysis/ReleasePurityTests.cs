@@ -12,9 +12,9 @@ public sealed class ReleasePurityTests
     private readonly PurityFragments fragments = new();
 
     [Fact]
-    public void APureDropOverloadLeavesTheImpureExitDropToBeJudged()
+    public void APureMemberCallLeavesTheImpureExitDropToBeJudged()
     {
-        Refused(fragments.PureMethodCallsAPureDropOverload(), CallsImpure, "drop 'h'");
+        Refused(fragments.PureMethodCallsAPureMemberOnALinearLocal(), CallsImpure, "drop 'h'");
     }
 
     [Fact]

@@ -1,0 +1,24 @@
+public class Instance
+{
+    public void Drop(int value) { }
+}
+
+public class Static
+{
+    public static void Drop(int value) { }
+}
+
+extension(string value)
+{
+    public void Drop(int count) { }
+}
+
+public abstract CleanupSlot
+{
+    void Drop(int value);
+}
+
+public class Parameterless
+{
+    public void Drop() { }
+}

@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+using SourceSpan = Storm.Runtime.SourceSpan;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
@@ -154,13 +155,23 @@ internal sealed class AnalysisContext(
         IReadOnlyList<Expression> about,
         params ReadOnlySpan<SlotValue> args)
     {
+        Report(descriptor, at, at.Span, about, args);
+    }
+
+    public void Report(
+        MistDiagnostic descriptor,
+        SyntaxNode at,
+        SourceSpan span,
+        IReadOnlyList<Expression> about,
+        params ReadOnlySpan<SlotValue> args)
+    {
         if(about.Any(expression => expression.Type is ErrorType || failures.Of(expression)) || (scope.Boundary is { } boundary && !boundary.Contains(at)))
         {
             return;
         }
 
         _ = reported.Add(at);
-        diagnostics.ReportAtNodeTyped(descriptor, at, analyzerId, args);
+        diagnostics.ReportAtNodeTyped(descriptor, at, span, analyzerId, args);
     }
 
     /// <summary>

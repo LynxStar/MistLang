@@ -120,34 +120,25 @@ public sealed class OwnedReceiverTests
 
     [Fact]
     [Trait("Tier", "1")]
-    public void AnOwnedDropOverloadReceivesItsOwnCleanupDuty()
+    public void AReleaseHandoffForAnOrdinaryCallIncludesOnlyTheArgument()
     {
-        var overload = Member(HandBuiltModel.Block(), ThisTier.Owned, "Drop", new Parameter("n", f.Int32));
-
-        _ = Assert.NotNull(OwnedReceivers.Of(new FlowGraphs(), overload));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void AReleaseHandoffForADropOverloadIncludesOnlyTheArgument()
-    {
-        var overload = Member(HandBuiltModel.Block(), ThisTier.Borrowed, "Drop", new Parameter("n", f.Int32));
+        var method = Member(HandBuiltModel.Block(), ThisTier.Borrowed, parameters: new Parameter("n", f.Int32));
         var argument = HandBuiltModel.Literal(f.Int32, 7);
-        var call = Calls(overload, This(), argument);
+        var call = Calls(method, This(), argument);
 
         Assert.Same(argument, Assert.Single(RelevantHandoffs.Direct(call)).Value);
     }
 
     [Fact]
     [Trait("Tier", "2")]
-    public void ADropOverloadBorrowsTheReceiverAndTakesTheSelectedArgument()
+    public void AnOrdinaryCallBorrowsTheReceiverAndTakesTheSelectedArgument()
     {
-        var overload = Member(HandBuiltModel.Block(), ThisTier.Borrowed, "Drop", Owned("input", f.Token));
+        var method = Member(HandBuiltModel.Block(), ThisTier.Borrowed, parameters: Owned("input", f.Token));
         var receiver = f.Local("receiver");
         var binding = f.Local("selected", ownership: OwnershipKind.Owned);
         var argument = new SwitchExpression(HandBuiltModel.Node(), f.New(2),
             [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, binding), null, Ref(binding))], f.Token);
-        var call = Calls(overload, Ref(receiver), argument);
+        var call = Calls(method, Ref(receiver), argument);
         var body = HandBuiltModel.Block(Declare(receiver, f.New(1)), Run(call));
         var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 

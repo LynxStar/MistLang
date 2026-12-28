@@ -254,13 +254,13 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), use);
     }
 
-    public IReadOnlyList<Diagnostic> PureMethodCallsAPureDropOverload()
+    public IReadOnlyList<Diagnostic> PureMethodCallsAPureMemberOnALinearLocal()
     {
-        var overload = Method(handle, "Drop", unit, Pure, HandBuiltModel.Block(), Input("n", Integer));
+        var member = Method(handle, "Observe", unit, Pure, HandBuiltModel.Block(), Input("n", Integer));
         var h = new LocalVariable("h", handle);
         var use = Method(probe, "Use", unit, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(h, new NewExpression(Node(37), handle, [Literal(Integer, 1L)], handle.ConstructorsList[0], [], [Integer])),
-            new ExpressionStatement(Call(overload, Ref(h), 41, Literal(Integer, 2L)))));
+            new ExpressionStatement(Call(member, Ref(h), 41, Literal(Integer, 2L)))));
         return Judge(new PurityAnalyzer(), use);
     }
 

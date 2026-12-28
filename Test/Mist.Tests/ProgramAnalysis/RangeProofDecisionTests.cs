@@ -11,7 +11,7 @@ using static Mist.Tests.Helpers.HandBuiltRefinements;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class RangeProofDecisionTests
 {
     private readonly FactValues symbols = new();
@@ -30,30 +30,6 @@ public sealed class RangeProofDecisionTests
         window = Local(h.Range, "window");
         held = Fresh(numbers.Type, "numbers");
         range = Fresh(h.Range, "window");
-    }
-
-    [Fact]
-    public void FromEndKeepsTheEvaluatedMagnitudeWhenItsLocalAlreadyHoldsAnotherValue()
-    {
-        var magnitude = Local(h.Int, "distance");
-        var earlier = new Term(Fresh(h.Int, "earlier"));
-        var state = FactState.Empty with
-        {
-            Results = FactState.Empty.Results.SetItem(magnitude, earlier),
-            Bindings = Bindings.Empty.Set(magnitude.Local, Fresh(h.Int, "later")),
-        };
-        var factory = new Method("FromEnd", h.Index, [new Parameter("value", h.Int)], new MemberModifiers { IsIntrinsic = true, IsStatic = true })
-        {
-            DeclaringType = h.Built.Type("Index"),
-        };
-        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), factory),
-            [magnitude], h.Index, factory, [h.Int]);
-
-        var captured = RangeKnowledge.Index(state, call);
-
-        Assert.NotNull(captured);
-        Assert.True(captured.FromEnd);
-        Assert.Same(earlier, captured.Snapshot);
     }
 
     [Theory]

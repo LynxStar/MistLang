@@ -62,8 +62,7 @@ internal sealed partial class RefinementAnalyzer
 
         private FactState CompoundValue(FactState state, CompoundAssignmentExpression compound, SourceWrite write, BinaryExpression result)
         {
-            var old = state.CompoundInputs.GetValueOrDefault(compound) ?? factReading.Read(ref state, write.Target);
-            var term = factReading.Operation(ref state, result, old, factReading.Evaluated(ref state, write.Operand));
+            var (old, term) = factReading.Compound(ref state, compound, write, result);
             return state with { Results = state.Results.SetItem(result, term).SetItem(write.Target, old) };
         }
 

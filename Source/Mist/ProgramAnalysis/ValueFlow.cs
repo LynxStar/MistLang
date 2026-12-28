@@ -4,7 +4,6 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis;
 
@@ -29,10 +28,9 @@ internal sealed class ValueFlow
     private readonly HashSet<LocalReferenceExpression> reached = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalReferenceExpression> held = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, (object Function, ImmutableHashSet<object> State)> calls = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<object, FlowGraph> functions = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<FlowGraph, object> introducers = new(ReferenceEqualityComparer.Instance);
+    private readonly NestedCalls nested;
     private readonly Dictionary<FlowGraph, ImmutableHashSet<object>> entries = new(ReferenceEqualityComparer.Instance);
-    private readonly Stack<FlowGraph> pending = new();
+    private readonly Stack<(FlowGraph Graph, object Introducer)> pending = new();
     private bool grew;
     private bool isSettled;
 
@@ -42,26 +40,13 @@ internal sealed class ValueFlow
         this.names = names;
         this.body = body;
 
-        foreach(var node in names.Nodes)
+        nested = flowGraphs.NestedOf(body.Root);
+        foreach(var scope in nested.Source.Scopes)
         {
-            var (parameters, inside) = node switch
+            declaredIn[scope.Node] = scope.Own.Select(ValueNames.KeyOf).ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach(var reference in scope.Inside.OfType<LocalReferenceExpression>())
             {
-                LambdaExpression lambda => (lambda.Parameters, Captures.Inside(lambda)),
-                LocalFunctionStatement function => (function.Parameters, Captures.Inside(function)),
-                AsyncBlockExpression block => ([], Captures.Inside(block)),
-                _ => default((IReadOnlyList<LocalVariable>, IReadOnlyList<object>)),
-            };
-
-            if(inside is null)
-            {
-                continue;
-            }
-
-            declaredIn[node] = new HashSet<object>(Captures.OwnNames(parameters, inside).Select(ValueNames.KeyOf), ReferenceEqualityComparer.Instance);
-
-            foreach(var reference in inside.OfType<LocalReferenceExpression>())
-            {
-                within[reference] = node;
+                within[reference] = scope.Node;
             }
         }
     }
@@ -71,16 +56,15 @@ internal sealed class ValueFlow
         var entry = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
         entry = body.Value is Parameter or LocalVariable ? entry.Add(ValueNames.KeyOf(body.Value)) : entry;
         var graph = flowGraphs.GraphOf(body.Root);
-        introducers[graph] = body.Root;
 
         while(true)
         {
             grew = false;
             entries.Clear();
-            Enter(graph, entry);
+            Enter(graph, body.Root, entry);
             while(pending.TryPop(out var next))
             {
-                Follow(next, new BodyFlow(this, introducers[next]));
+                Follow(next.Graph, new BodyFlow(this, next.Introducer));
             }
 
             if(!grew && isSettled)
@@ -131,25 +115,19 @@ internal sealed class ValueFlow
         }
     }
 
-    private void Enter(FlowGraph graph, ImmutableHashSet<object> state)
+    private void Enter(FlowGraph graph, object introducer, ImmutableHashSet<object> state)
     {
         var known = entries.GetValueOrDefault(graph);
         var joined = known is null ? state : known.Union(state);
         if(known is null || !known.SetEquals(joined))
         {
             entries[graph] = joined;
-            pending.Push(graph);
+            pending.Push((graph, introducer));
         }
     }
 
     private void Follow(FlowGraph graph, BodyFlow current)
     {
-        foreach(var (introducer, nested) in graph.Nested)
-        {
-            introducers[nested] = introducer;
-            functions[introducer is LocalFunctionStatement { Function: var function } ? function : introducer] = nested;
-        }
-
         FlowSolution<ImmutableHashSet<object>>.Solve(graph, current, entries[graph]).Replay((state, step) => Judge(current.At(state), state, step));
     }
 
@@ -170,7 +148,7 @@ internal sealed class ValueFlow
 
         if(FunctionIn(step) is { } function)
         {
-            Enter(function, state.Add(Running));
+            Enter(nested[function], function, state.Add(Running));
             var known = calls.TryGetValue(step.Node, out var earlier) ? earlier.State : state;
             calls[step.Node] = (lookup.Function, known.Union(state));
             grew |= earlier.State is null || !known.SetEquals(calls[step.Node].State);
@@ -208,13 +186,8 @@ internal sealed class ValueFlow
         return ReferenceEquals(function, body.Root) || declaredIn[function].Contains(ValueNames.KeyOf(reference.Local));
     }
 
-    private FlowGraph? FunctionIn(FlowStep step)
+    private object? FunctionIn(FlowStep step)
     {
-        return step.Kind is not FlowStepKind.Evaluate ? null : functions.GetValueOrDefault(step.Node switch
-        {
-            InvocationExpression { Method: { } method } => method.SourceDeclaration ?? method,
-            FunctionReferenceExpression { Method: { } method } => method.SourceDeclaration ?? method,
-            var node => node,
-        });
+        return step.Kind == FlowStepKind.Evaluate ? nested.DeclarationAt(step.Node) : null;
     }
 }

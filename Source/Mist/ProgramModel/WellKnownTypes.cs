@@ -59,8 +59,13 @@ internal static class WellKnownTypes
 
     public static bool HasErasedLength(IMistType definition)
     {
+        return definition.FullyQualifiedName == Array.FullyQualifiedName || IsSpan(definition);
+    }
+
+    public static bool IsSpan(IMistType definition)
+    {
         var name = definition.FullyQualifiedName;
-        return name == Array.FullyQualifiedName || name == Span.FullyQualifiedName || name == ReadOnlySpan.FullyQualifiedName;
+        return name == Span.FullyQualifiedName || name == ReadOnlySpan.FullyQualifiedName;
     }
 
     public static readonly ImmutableArray<WellKnownType> PrimitiveTypes =

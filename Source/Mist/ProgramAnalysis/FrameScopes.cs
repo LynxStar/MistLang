@@ -133,7 +133,6 @@ internal static class FrameScopes
 
     internal static bool IsSpan(IMistType type)
     {
-        return Requirement.Unrefined(type) is ConstructedType { Definition.FullyQualifiedName: var name }
-            && (name == WellKnownTypes.Span.FullyQualifiedName || name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName);
+        return Requirement.Unrefined(type) is ConstructedType span && WellKnownTypes.IsSpan(span.Definition);
     }
 }

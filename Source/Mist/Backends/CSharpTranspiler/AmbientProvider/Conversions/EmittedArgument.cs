@@ -79,7 +79,7 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
 
             return ConversionEvidence.PossibleIf(ConversionReason.Callable,
                 accepts(shape) && (value is not LambdaExpression lambda || !OptionalUnion.IsVoid(function.ReturnType)
-                    || OptionalUnion.IsVoid(ResultType(lambda, ((IFunctionType)lambda.Type).ReturnType)) || IsStatement(lambda.Result)));
+                    || OptionalUnion.IsVoid(TaskResult.Yielded(((IFunctionType)lambda.Type).ReturnType, lambda.IsAsync)) || IsStatement(lambda.Result)));
         }
 
         if(SpannedElement(value.Type) is { } element && SpanElement(target) is { } spanned)
@@ -110,7 +110,7 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
             return false;
         }
 
-        var result = ResultType(lambda, shape.ReturnType);
+        var result = TaskResult.Yielded(shape.ReturnType, lambda.IsAsync);
         return EmittedConversion.SameTarget(natural.ReturnType, shape.ReturnType, interner)
             || (lambda.IsAsync && TaskResult.Of(natural.ReturnType) is { } awaited && EmittedConversion.SameTarget(awaited, result, interner))
             || (lambda.Result is { } body && new EmittedArgument(body, interner).IsExact(result));
@@ -138,7 +138,7 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
             return IsStatement(lambda.Result);
         }
 
-        var result = ResultType(lambda, target);
+        var result = TaskResult.Yielded(target, lambda.IsAsync);
         var values = lambda.Body is { } body ? LambdaBinder.Returns(body).Select(returned => returned.Value) : [lambda.Result];
 
         return values.OfType<Expression>().All(part => new EmittedArgument(part, interner).To(result).CanPass
@@ -167,11 +167,6 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
         return result is InvocationExpression or NewExpression or AssignmentExpression or CompoundAssignmentExpression;
     }
 
-    private static IMistType ResultType(LambdaExpression lambda, IMistType target)
-    {
-        return lambda.IsAsync ? TaskResult.Of(target) ?? target : target;
-    }
-
     private static string? SpannedElement(IMistType written)
     {
         var type = EmittedType.Stored(written, interner: null);
@@ -182,6 +177,6 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
 
     private static IMistType? SpanElement(IMistType type)
     {
-        return type is ConstructedType { Definition: var definition, TypeArguments: [var element, ..] } && RunTimeClosings.IsSpan(definition) ? element : null;
+        return type is ConstructedType { Definition: var definition, TypeArguments: [var element, ..] } && WellKnownTypes.IsSpan(definition) ? element : null;
     }
 }

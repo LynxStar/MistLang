@@ -32,10 +32,8 @@ internal sealed partial class FactFlow
         var solution = flow.Solve(graph, entry, parameters);
         var lost = new HashSet<(object Closure, LocalVariable Local)>();
         var nestedEntries = new Dictionary<object, HashSet<LocalVariable>>(ReferenceEqualityComparer.Instance);
-        var before = Nothing;
         solution.Replay((state, step) =>
         {
-            before = state;
             if(state.Bag.Unreachable || step.Kind != FlowStepKind.Evaluate)
             {
                 return;
@@ -63,7 +61,7 @@ internal sealed partial class FactFlow
                     nestedEntries.Add(closure, available.ToHashSet());
                 }
             }
-        }, (state, step) =>
+        }, (before, state, step) =>
         {
             if(step.Kind is not (FlowStepKind.Evaluate or FlowStepKind.Run) || before.Bag.Unreachable || state.Bag.Unreachable)
             {

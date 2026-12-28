@@ -14,11 +14,11 @@ internal sealed partial class RefinementAnalyzer
             {
                 foreach(var (element, expected, meeting) in sites.Replaced(replace))
                 {
-                    checks += (_, replacements) =>
+                    checks += (_, ref replay, replacements) =>
                     {
                         if(replacements.Value.AtWrite(element, replace) is { } reached)
                         {
-                            NeedClosing(reached, element, expected, meeting with { Continuing = value => replacements.Value.AtWrite(value, replace) });
+                            NeedClosing(ref replay, reached, element, expected, meeting with { Continuing = value => replacements.Value.AtWrite(value, replace) });
                         }
                     };
                 }
@@ -37,11 +37,11 @@ internal sealed partial class RefinementAnalyzer
                 return checks;
             }
 
-            return (state, replacements) =>
+            return (state, ref replay, replacements) =>
             {
                 if(!context.HasFailure(site))
                 {
-                    checks(state, replacements);
+                    checks(state, ref replay, replacements);
                 }
             };
         }
@@ -66,25 +66,25 @@ internal sealed partial class RefinementAnalyzer
                 return null;
             }
 
-            return (state, replacements) =>
+            return (state, ref replay, replacements) =>
             {
                 if(write.Site is CompoundAssignmentExpression compound)
                 {
                     state = CompoundValue(state, compound, write, (BinaryExpression)value);
                 }
 
-                if(operands?.Invoke(state) != false && owed)
+                if(operands?.Invoke(state, ref replay) != false && owed)
                 {
                     var meeting = write.Site is ReplaceExpression replace
                         ? proof.Meeting with { Continuing = part => replacements.Value.AtWrite(part, replace) }
                         : proof.Meeting;
-                    Need(state, proof.Value, proof.Target, proof.At, onConstraint: RefinementFindings.Display(location),
+                    Need(ref replay, state, proof.Value, proof.Target, proof.At, onConstraint: RefinementFindings.Display(location),
                         meeting: meeting, plain: write.Kind == WriteKind.Compound ? PlainEntry.None : PlainEntry.Factory);
                 }
 
                 if(index is not null)
                 {
-                    NeedIndex(state, index);
+                    NeedIndex(ref replay, state, index);
                 }
             };
         }

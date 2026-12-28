@@ -26,6 +26,9 @@ public sealed class NestedCallsTests
         var nested = graphs.NestedOf(root);
 
         Assert.Same(nested, graphs.WithOwnership(OwnershipReading.Declared).NestedOf(root));
+        Assert.Same(second, nested.DeclarationAt(call));
+        Assert.Same(second, nested.DeclarationAt(conversion));
+        Assert.Null(nested.DeclarationAt(second));
         Assert.Same(second.Function, Assert.Single(nested.Source.HandedOn));
         Assert.Same(second.Function, Assert.Single(nested.Source[first].Calls));
         Assert.Same(second, nested.ReferencesIn(graph.Nested[first])[call.Receiver]);
@@ -78,6 +81,8 @@ public sealed class NestedCallsTests
         var graphs = new FlowGraphs();
         var nested = graphs.NestedOf(root);
 
+        Assert.Same(function, nested.DeclarationAt(call));
+        Assert.Null(nested.DeclarationAt(receiver));
         Assert.Same(function.Function, nested.Source.At(call).Selected);
         Assert.Same(function, nested.ReferencesIn(graphs.GraphOf(root))[receiver]);
         Assert.Empty(nested.Source.HandedOn);

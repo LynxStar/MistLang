@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
@@ -217,9 +218,10 @@ internal sealed partial class RefinementAnalyzer
     {
         private readonly Dictionary<FlowGraph, Dictionary<FlowSite, List<LocatedClosing>>> sites = Locate(closings, graphs);
         private readonly HashSet<TypeArgumentClosing> judged = new(ReferenceEqualityComparer.Instance);
-        private readonly Dictionary<SyntaxNode, List<TypeArgumentClosing>> refusals = new(ReferenceEqualityComparer.Instance);
+        private readonly ImmutableDictionary<SyntaxNode, ImmutableList<TypeArgumentClosing>>.Builder refusals =
+            ImmutableDictionary.CreateBuilder<SyntaxNode, ImmutableList<TypeArgumentClosing>>(ReferenceEqualityComparer.Instance);
 
-        public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>> Refusals => refusals;
+        public ImmutableDictionary<SyntaxNode, ImmutableList<TypeArgumentClosing>> Refusals => refusals.ToImmutable();
 
         public void JudgeUnplaced()
         {
@@ -274,12 +276,7 @@ internal sealed partial class RefinementAnalyzer
 
             for(var syntax = closing.Node; syntax is not null; syntax = syntax.Parent)
             {
-                if(!refusals.TryGetValue(syntax, out var at))
-                {
-                    refusals[syntax] = at = [];
-                }
-
-                at.Add(closing);
+                refusals[syntax] = refusals.TryGetValue(syntax, out var at) ? at.Add(closing) : [closing];
                 if(ReferenceEquals(syntax, anchor))
                 {
                     break;

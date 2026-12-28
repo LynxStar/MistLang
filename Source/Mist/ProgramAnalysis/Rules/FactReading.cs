@@ -327,7 +327,13 @@ internal sealed partial class FactReading(LiftedReturns lifted, FactValues value
         return state.Results.TryGetValue(expression, out var term) ? term : Read(ref state, expression);
     }
 
-    public Term Operation(ref FactState state, BinaryExpression operation, Term left, Term right)
+    public (Term Old, Term Result) Compound(ref FactState state, CompoundAssignmentExpression compound, SourceWrite write, BinaryExpression operation)
+    {
+        var old = state.CompoundInputs.GetValueOrDefault(compound) ?? Read(ref state, write.Target);
+        return (old, Operation(ref state, operation, old, Evaluated(ref state, write.Operand)));
+    }
+
+    private Term Operation(ref FactState state, BinaryExpression operation, Term left, Term right)
     {
         if(BitwiseOperators.IsBinary(operation.OperatorKind))
         {

@@ -123,8 +123,8 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
     private static int? CompareTupleResults(LambdaExpression lambda, IMistType left, IMistType right, TypeInterner interner)
     {
-        left = ResultTarget(lambda, left);
-        right = ResultTarget(lambda, right);
+        left = TaskResult.Yielded(left, lambda.IsAsync);
+        right = TaskResult.Yielded(right, lambda.IsAsync);
         var leftIsTuple = ConversionClassifier.Normalized(left, interner) is ITupleType;
         var rightIsTuple = ConversionClassifier.Normalized(right, interner) is ITupleType;
         // Two union results compare as whole types because their other constituents can differ.
@@ -219,7 +219,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
     private static bool Produces(LambdaExpression lambda, IMistType returnType, TypeInterner interner)
     {
-        var expected = ResultTarget(lambda, returnType);
+        var expected = TaskResult.Yielded(returnType, lambda.IsAsync);
 
         if(OptionalUnion.IsVoid(expected))
         {
@@ -244,11 +244,6 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
             || (value.Type is not ErrorType && ConversionClassifier.IsImplicit(value.Type, expected, interner))
             || ConstantConversion.Fits(value, expected)
             || TupleLiteralConversion.Fits(value, expected, interner);
-    }
-
-    private static IMistType ResultTarget(LambdaExpression lambda, IMistType returnType)
-    {
-        return lambda.IsAsync ? TaskResult.Of(returnType) ?? returnType : returnType;
     }
 
     private static IEnumerable<Expression> Results(LambdaExpression lambda)

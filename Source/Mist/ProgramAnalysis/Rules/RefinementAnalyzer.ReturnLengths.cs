@@ -68,7 +68,8 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            Need(FactFlow.Nothing, passed, contract, passed, plain: PlainEntry.None);
+            var replay = ProofReplay.Empty;
+            Need(ref replay, FactFlow.Nothing, passed, contract, passed, plain: PlainEntry.None);
         }
     }
 }

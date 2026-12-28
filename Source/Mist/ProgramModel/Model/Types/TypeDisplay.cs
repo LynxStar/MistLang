@@ -265,8 +265,7 @@ internal static class TypeDisplay
         }
 
         if(!structural && constructed.TypeArguments is [var element, UnknownType or (UnknownValueType and not RefinementArgument)]
-            && (constructed.Definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
-                || constructed.Definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName)
+            && WellKnownTypes.IsSpan(constructed.Definition)
             && spell?.Invoke(constructed.TypeArguments[1], constructed, 1) is null)
         {
             return $"{name}<{render(element)}>";

@@ -131,7 +131,7 @@ internal sealed partial class FactFlow
             }
 
             var runs = step.Node is NewExpression
-                ? step.Kind is FlowStepKind.Run or FlowStepKind.Evaluate && step.Content(content).Runs.Any(run => run.Kind == RunKind.Construct)
+                ? step.RunsConstructor(content)
                 : step is { Kind: FlowStepKind.Evaluate, Node: Expression or ObjectInitializerAssignment { IsTargetFailed: false } };
             if(!runs)
             {

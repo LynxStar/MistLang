@@ -19,7 +19,8 @@ internal sealed partial class RefinementAnalyzer
             var arguments = constructor.ChainArgumentsList;
             var closings = ArgumentClosing.Of(context.Model.TypeInterner, arguments, constructor.ChainParameterTypes,
                 chained.ParametersList, null, chained, null, null, null);
-            NeedArguments(FactFlow.Nothing, arguments, closings, chained, chained.ParametersList, null);
+            var replay = ProofReplay.Empty;
+            NeedArguments(ref replay, FactFlow.Nothing, arguments, closings, chained, chained.ParametersList, null);
         }
 
         private Check? Arguments(
@@ -34,16 +35,16 @@ internal sealed partial class RefinementAnalyzer
                 return null;
             }
 
-            return (state, _) =>
+            return (state, ref replay, _) =>
             {
                 if(invoked is null || !context.HasFailure(invoked))
                 {
-                    NeedArguments(state, arguments, closings, callee, parameters, receiver);
+                    NeedArguments(ref replay, state, arguments, closings, callee, parameters, receiver);
                 }
             };
         }
 
-        private void NeedArguments(FactState state, IReadOnlyList<Expression> arguments, IEnumerable<ArgumentClosing> closings,
+        private void NeedArguments(ref ProofReplay replay, FactState state, IReadOnlyList<Expression> arguments, IEnumerable<ArgumentClosing> closings,
             Method? callee, IReadOnlyList<Parameter>? parameters, Expression? receiver)
         {
             var reading = Reading.Of(state, arguments, callee?.SourceDeclaration ?? callee, ArgumentTargets.HasPack(parameters), this, receiver);
@@ -51,17 +52,17 @@ internal sealed partial class RefinementAnalyzer
             {
                 if(typeOnly)
                 {
-                    NeedClosing(state, argument.Type, target, argument.Node, [argument], meeting);
+                    NeedClosing(ref replay, state, argument.Type, target, argument.Node, [argument], meeting);
                     continue;
                 }
 
                 if(parameter is { IsFlattened: true } && PlainConstituent.Takes(target, argument, PlainEntry.Factory))
                 {
-                    NeedClosing(state, argument, target, meeting);
+                    NeedClosing(ref replay, state, argument, target, meeting);
                     continue;
                 }
 
-                Need(state, argument, target, argument, onConstraint: parameter?.Name ?? RefinementFindings.Display(argument),
+                Need(ref replay, state, argument, target, argument, onConstraint: parameter?.Name ?? RefinementFindings.Display(argument),
                     measured: Measured(receiver), reading: reading, meeting: meeting);
             }
         }
@@ -86,20 +87,20 @@ internal sealed partial class RefinementAnalyzer
                 return null;
             }
 
-            return (state, _) =>
+            return (state, ref replay, _) =>
             {
                 foreach(var (source, met, meeting) in checks)
                 {
-                    if(source is not ErrorType && SlotIdentity.Judge(state, source, met, through: null, factReading, budget, Met(meeting)) is { } unproven)
+                    if(source is not ErrorType && SlotIdentity.Judge(state, source, met, through: null, factReading, budget, Met(replay, meeting)) is { } unproven)
                     {
-                        ReportClosing(unproven, reference.Node, [reference]);
+                        ReportClosing(ref replay, unproven, reference.Node, [reference]);
                         return;
                     }
                 }
             };
         }
 
-        private Func<FactState, bool>? Operands(BinaryExpression operation, Expression? stored = null)
+        private OperandCheck? Operands(BinaryExpression operation, Expression? stored = null)
         {
             var shift = BitwiseOperators.IsShift(operation.OperatorKind) && BitwiseOperators.Width(operation.Right.Type) > 0
                 ? BitwiseOperators.Width(operation.Left.Type) : 0;
@@ -116,7 +117,7 @@ internal sealed partial class RefinementAnalyzer
                 return null;
             }
 
-            return state =>
+            return (state, ref replay) =>
             {
                 if(shift > 0)
                 {
@@ -126,9 +127,9 @@ internal sealed partial class RefinementAnalyzer
 
                 foreach(var (operand, target, at, meeting) in operands)
                 {
-                    if(SlotIdentity.Judge(state, operand, target, factReading, budget, Met(meeting)) is { } unproven)
+                    if(SlotIdentity.Judge(state, operand, target, factReading, budget, Met(replay, meeting)) is { } unproven)
                     {
-                        ReportClosing(unproven, at.Node, [operand]);
+                        ReportClosing(ref replay, unproven, at.Node, [operand]);
                         return false;
                     }
 

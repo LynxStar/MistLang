@@ -21,23 +21,19 @@ internal sealed partial class RefinementAnalyzer
 
     private sealed partial class Proving
     {
-        private readonly Dictionary<Expression, FactState> evaluated = new(ReferenceEqualityComparer.Instance);
-
-        private readonly HashSet<Expression> refused = new(ReferenceEqualityComparer.Instance);
-
-        private void NeedClosing(FactState state, Expression value, IMistType target, SlotMeeting? meeting)
+        private void NeedClosing(ref ProofReplay replay, FactState state, Expression value, IMistType target, SlotMeeting? meeting)
         {
-            if(value.Type is not ErrorType && SlotIdentity.Judge(state, value, target, factReading, budget, Met(meeting)) is { } unproven)
+            if(value.Type is not ErrorType && SlotIdentity.Judge(state, value, target, factReading, budget, Met(replay, meeting)) is { } unproven)
             {
-                ReportClosing(unproven, value.Node, [value]);
+                ReportClosing(ref replay, unproven, value.Node, [value]);
             }
         }
 
-        private void NeedClosing(FactState state, IMistType source, IMistType target, SyntaxNode at, IReadOnlyList<Expression> about, SlotMeeting? meeting = null)
+        private void NeedClosing(ref ProofReplay replay, FactState state, IMistType source, IMistType target, SyntaxNode at, IReadOnlyList<Expression> about, SlotMeeting? meeting = null)
         {
-            if(source is not ErrorType && SlotIdentity.Judge(state, source, target, through: null, factReading, budget, Met(meeting)) is { } unproven)
+            if(source is not ErrorType && SlotIdentity.Judge(state, source, target, through: null, factReading, budget, Met(replay, meeting)) is { } unproven)
             {
-                ReportClosing(unproven, at, about);
+                ReportClosing(ref replay, unproven, at, about);
             }
         }
 
@@ -53,14 +49,14 @@ internal sealed partial class RefinementAnalyzer
                 && !PlainConstituent.Takes(read.Variable.Type, read.Value, PlainEntry.Conversion);
         }
 
-        private SlotMeeting Met(SlotMeeting? meeting)
+        private SlotMeeting Met(ProofReplay replay, SlotMeeting? meeting)
         {
-            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Evaluated = evaluated, Refused = refused, WrittenRefusals = written?.Refusals };
+            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Replay = replay, WrittenRefusals = written?.Refusals };
         }
 
-        private void ReportClosing(UnprovenSlot unproven, SyntaxNode at, IReadOnlyList<Expression> about)
+        private void ReportClosing(ref ProofReplay replay, UnprovenSlot unproven, SyntaxNode at, IReadOnlyList<Expression> about)
         {
-            refused.UnionWith(about);
+            replay = replay.Refusing(about);
 
             switch(unproven.Kind)
             {

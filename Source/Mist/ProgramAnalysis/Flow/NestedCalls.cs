@@ -32,6 +32,17 @@ internal sealed class NestedCalls
         return sites[graph].References;
     }
 
+    public object? DeclarationAt(object site)
+    {
+        if(site is Expression && bodies.ContainsKey(site))
+        {
+            return site;
+        }
+
+        var use = Source.At(site);
+        return use.Reference is null && (use.Selected ?? use.HandedOn) is { } target ? functions.GetValueOrDefault(target) : null;
+    }
+
     public object? LaunchAt(FlowGraph graph, object site)
     {
         var launch = sites[graph].Launches.GetValueOrDefault(site);
@@ -104,7 +115,7 @@ internal sealed class NestedCalls
                 }
 
                 object? launch = null;
-                if(node is LambdaExpression or AsyncBlockExpression && graph.Nested.ContainsKey(node))
+                if(node is Expression && graph.Nested.ContainsKey(node))
                 {
                     launch = node;
                 }

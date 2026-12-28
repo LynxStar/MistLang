@@ -44,7 +44,7 @@ internal static class ParamsCollection
         }
 
         if(type is ConstructedType { TypeArguments.Count: > 0 } constructed
-            && (IsSpan(constructed.Definition) || InterfaceNames.Contains(constructed.Definition.FullyQualifiedName)))
+            && (WellKnownTypes.IsSpan(constructed.Definition) || InterfaceNames.Contains(constructed.Definition.FullyQualifiedName)))
         {
             return constructed.TypeArguments[0];
         }
@@ -106,12 +106,6 @@ internal static class ParamsCollection
         var unaliased = type is TypeAlias { AliasedType: { } aliased } ? aliased : type;
 
         return OptionalUnion.InnerType(unaliased) ?? unaliased;
-    }
-
-    private static bool IsSpan(IMistType definition)
-    {
-        return definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
-            || definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName;
     }
 
     private static bool Fills(IMistType type, IMistType element)

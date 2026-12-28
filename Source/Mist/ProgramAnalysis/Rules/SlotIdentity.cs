@@ -57,7 +57,7 @@ internal static partial class SlotIdentity
             return Judge(state, SlotReads.Written(value).Type, target, value, reading, budget, meeting);
         }
 
-        foreach(var (operand, source) in operands.Where(operand => meeting?.Refused.Contains(operand.Value) != true))
+        foreach(var (operand, source) in operands.Where(operand => meeting?.Replay.Refused.Contains(operand.Value) != true))
         {
             var facts = meeting is null ? state : meeting.AtOperand(state, operand);
             if(facts is not null && !SlotReads.IsAbsent(operand, facts) && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
@@ -87,7 +87,7 @@ internal static partial class SlotIdentity
     }
 
     // A ?? or a switch holds whichever operand or arm produced it, so its slot is that value's own, met as that value would be where it
-    // was evaluated (SlotMeeting.Evaluated), and the left of ?? by the value it holds when present; one already refused there owes nothing more.
+    // was evaluated (ProofReplay.Snapshot), and the left of ?? by the value it holds when present; one already refused there owes nothing more.
     private static List<(Expression Value, IMistType Source)>? Operands(Expression value, bool held)
     {
         IEnumerable<(Expression Part, bool Held)>? parts = SlotReads.Written(value) switch

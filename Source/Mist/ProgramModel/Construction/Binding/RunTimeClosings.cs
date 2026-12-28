@@ -41,7 +41,7 @@ internal static class RunTimeClosings
         {
             TypeAlias { AliasedType: { } aliased } => Qualifies(aliased),
             ConstructedType { Definition: ClassType or AbstractType } constructed => Indexability.ArrayElement(constructed) is null && HoldsRunTimeSlot(constructed),
-            ConstructedType { Definition: StructType definition } constructed => !IsSpan(definition) && DependentArguments(constructed).Any(Unanchored),
+            ConstructedType { Definition: StructType definition } constructed => !WellKnownTypes.IsSpan(definition) && DependentArguments(constructed).Any(Unanchored),
             _ => false,
         };
     }
@@ -94,11 +94,5 @@ internal static class RunTimeClosings
     private static bool IsStructClosing(IMistType type)
     {
         return type is TypeAlias { AliasedType: { } aliased } ? IsStructClosing(aliased) : type is ConstructedType { Definition: StructType };
-    }
-
-    public static bool IsSpan(IMistType definition)
-    {
-        return definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
-            || definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName;
     }
 }

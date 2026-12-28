@@ -23,7 +23,7 @@ internal sealed partial class RefinementAnalyzer
                 : index;
         }
 
-        private void NeedIndex(FactState state, IndexExpression index)
+        private void NeedIndex(ref ProofReplay replay, FactState state, IndexExpression index)
         {
             if(index.IsRepeated)
             {
@@ -99,7 +99,7 @@ internal sealed partial class RefinementAnalyzer
 
             if(index.ParameterType is { } slot && ArgumentInput.SingleIndex(index) is { } parameter)
             {
-                Need(state, index.Index, slot, index.Index, onConstraint: parameter.Name, reading: Reading.ForReceiver(index.Receiver), meeting: new SlotMeeting(index.Captures, Receiver: index.Receiver) { Declared = parameter.Type, Path = OwnSlots.Path(index) });
+                Need(ref replay, state, index.Index, slot, index.Index, onConstraint: parameter.Name, reading: Reading.ForReceiver(index.Receiver), meeting: new SlotMeeting(index.Captures, Receiver: index.Receiver) { Declared = parameter.Type, Path = OwnSlots.Path(index) });
             }
         }
 

@@ -46,8 +46,7 @@ internal readonly record struct ValueDestination(Expression Value, IMistType Typ
             return null;
         }
 
-        var result = function.ReturnType;
-        var declared = lambda.IsAsync ? TaskResult.Of(result) ?? result : result;
+        var declared = TaskResult.Yielded(function.ReturnType, lambda.IsAsync);
 
         return OptionalUnion.IsVoid(declared) ? null : declared;
     }

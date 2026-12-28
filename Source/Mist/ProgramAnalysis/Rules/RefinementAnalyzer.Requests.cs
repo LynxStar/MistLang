@@ -19,45 +19,45 @@ internal sealed partial class RefinementAnalyzer
                 || (Meeting.Alike && SlotReads.HasSlots(Target));
         }
 
-        private StepProof? Requests(FlowStep step, TupleRefinementSites tuples)
+        private StepProof? Requests(FlowStep step, TupleRefinementSites tuples, FlowContent content)
         {
             Check? before = null;
-            Action<FactState>? after = null;
+            Check? after = null;
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression value })
             {
                 var target = sites.TargetOf(value);
                 if(target is { } closing && ClosingSites.Owes(value, closing.Type, closing.Meeting))
                 {
-                    before = (state, _) => NeedClosing(state, value, closing.Type, closing.Meeting);
+                    before = (state, ref replay, _) => NeedClosing(ref replay, state, value, closing.Type, closing.Meeting);
                 }
 
                 foreach(var (received, at) in sites.ReceivedBy(value))
                 {
-                    before += (state, _) => NeedReceived(state, received, at);
+                    before += (state, ref _, _) => NeedReceived(state, received, at);
                 }
 
                 foreach(var slot in tuples.Owed[value])
                 {
-                    after += state => Need(state, value, slot, value);
+                    after += (state, ref replay, _) => Need(ref replay, state, value, slot, value);
                 }
 
                 foreach(var slot in tuples.Contested[value])
                 {
-                    after += state => context.Refinements.Prove(value, slot, Meets(state, value, slot, Reading.None, measured: null));
+                    after += (state, ref _, _) => context.Refinements.Prove(value, slot, Meets(state, value, slot, Reading.None, measured: null));
                 }
 
                 foreach(var (element, slot) in tuples.Stored[value])
                 {
-                    after += state => NeedStored(state, element, slot, value);
+                    after += (state, ref _, _) => NeedStored(state, element, slot, value);
                 }
 
                 if(value.Type is not ErrorType && target is { OwesRefinement: true } owed
                     && (Refined(owed.Type) || (owed.Plain == PlainEntry.Conversion && TupleEntry.HoldsRefinedSlot(owed.Type)))
                     && !PlainConstituent.Takes(owed.Type, value, owed.Plain))
                 {
-                    after += state =>
+                    after += (state, ref replay, _) =>
                     {
-                        if(!refused.Contains(value))
+                        if(!replay.Refused.Contains(value))
                         {
                             NeedRefinement(state, value, owed.Type, value, onConstraint: null, measured: null, Reading.None, owed.Plain);
                         }
@@ -69,7 +69,7 @@ internal sealed partial class RefinementAnalyzer
             {
                 case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: SlotCapture capture, Initializer: { } captured } }:
                     before += Capture(capture, captured);
-                    after += state =>
+                    after += (state, ref _, _) =>
                     {
                         if(SlotReads.Handed(state, capture) is { } kept)
                         {
@@ -105,11 +105,11 @@ internal sealed partial class RefinementAnalyzer
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: BinaryExpression operation } when Operands(operation) is { } operands:
-                    before += (state, replacements) => _ = operands(state);
+                    before += (state, ref replay, replacements) => _ = operands(state, ref replay);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: IndexExpression index }:
-                    before += (state, _) => NeedIndex(state, index);
+                    before += (state, ref replay, _) => NeedIndex(ref replay, state, index);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
@@ -117,8 +117,7 @@ internal sealed partial class RefinementAnalyzer
                         [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call), OwnSlots.Path(call), call.Receiver);
                     break;
 
-                case { Node: NewExpression construction }
-                    when step.Kind == (construction.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate):
+                case { Node: NewExpression construction } when step.RunsConstructor(content):
                     before += Arguments(construction.Arguments, construction.ParameterTypes, construction.Constructor?.ParametersList,
                         callee: construction.Constructor, exact: construction.Captures, stated: ClosingSites.Stated(construction));
                     break;
@@ -144,11 +143,11 @@ internal sealed partial class RefinementAnalyzer
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ImplicitConversionExpression conversion } when EntersRefined(conversion):
-                    before += (state, _) => NeedRefinement(state, conversion.Operand, conversion.ParameterType!, conversion.Operand, null, null, Reading.None, PlainEntry.Factory);
+                    before += (state, ref _, _) => NeedRefinement(state, conversion.Operand, conversion.ParameterType!, conversion.Operand, null, null, Reading.None, PlainEntry.Factory);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: AsExpression { Kind: AsConversionKind.Widening } converted } when Refined(converted.TargetType):
-                    before += (state, _) => NeedRefinement(state, converted.Operand, converted.TargetType, converted, null, null, Reading.None, PlainEntry.Factory);
+                    before += (state, ref _, _) => NeedRefinement(state, converted.Operand, converted.TargetType, converted, null, null, Reading.None, PlainEntry.Factory);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: Expression site } when SourceWrite.Direct(site) is { Count: > 0 } writes:
@@ -161,13 +160,13 @@ internal sealed partial class RefinementAnalyzer
 
         private Check? ForValue(ValueProof proof, string? constraint = null)
         {
-            return proof.Owed ? (state, _) => Need(state, proof.Value, proof.Target, proof.At, constraint, meeting: proof.Meeting) : null;
+            return proof.Owed ? (state, ref replay, _) => Need(ref replay, state, proof.Value, proof.Target, proof.At, constraint, meeting: proof.Meeting) : null;
         }
 
         private Check Capture(SlotCapture capture, Expression captured)
         {
             var sized = Sized(capture);
-            return (state, _) =>
+            return (state, ref replay, _) =>
             {
                 if(sized is { } owed)
                 {
@@ -175,7 +174,7 @@ internal sealed partial class RefinementAnalyzer
                 }
                 else
                 {
-                    Need(state, captured, capture.Type, captured, reading: Reading.ForClosing(sites.ClosingOf(capture), bound => Later(state, capture, bound)));
+                    Need(ref replay, state, captured, capture.Type, captured, reading: Reading.ForClosing(sites.ClosingOf(capture), bound => Later(state, capture, bound)));
                 }
 
                 NeedRelations(state, capture);
@@ -187,13 +186,13 @@ internal sealed partial class RefinementAnalyzer
             Check? checks = null;
             if(read.Conversion is { } conversion && EntersRefined(conversion))
             {
-                checks = (state, _) => NeedRefinement(state, conversion.Operand, conversion.ParameterType!, read.Source, null, null, Reading.None, PlainEntry.Conversion);
+                checks = (state, ref _, _) => NeedRefinement(state, conversion.Operand, conversion.ParameterType!, read.Source, null, null, Reading.None, PlainEntry.Conversion);
             }
 
             if(OwesRefinement(read))
             {
                 var result = read.Value;
-                checks += (state, _) => NeedRefinement(state, result, read.Variable.Type, read.Source, null, null, Reading.None, PlainEntry.Conversion, read.Variable);
+                checks += (state, ref _, _) => NeedRefinement(state, result, read.Variable.Type, read.Source, null, null, Reading.None, PlainEntry.Conversion, read.Variable);
             }
 
             if(read.Conversion is not null || read.Element is ErrorType || !SlotIdentity.Owes(read.Element, read.Variable.Type))
@@ -202,15 +201,15 @@ internal sealed partial class RefinementAnalyzer
             }
 
             var meeting = SlotMeeting.Fit with { TargetSite = read.Variable.DeclarationNode };
-            return (state, replacements) =>
+            return (state, ref replay, replacements) =>
             {
-                if(SlotIdentity.Judge(state, read.Element, read.Variable.Type, through: null, factReading, budget, Met(meeting)) is { } unproven)
+                if(SlotIdentity.Judge(state, read.Element, read.Variable.Type, through: null, factReading, budget, Met(replay, meeting)) is { } unproven)
                 {
-                    ReportClosing(unproven, read.Source.Node, [read.Source]);
+                    ReportClosing(ref replay, unproven, read.Source.Node, [read.Source]);
                     return;
                 }
 
-                checks?.Invoke(state, replacements);
+                checks?.Invoke(state, ref replay, replacements);
             };
         }
     }

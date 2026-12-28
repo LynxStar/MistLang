@@ -11,7 +11,7 @@ internal sealed partial class RefinementAnalyzer
     private sealed partial class Proving
     {
         private void Need(
-            FactState state, Expression value, IMistType target, Expression at, string? onConstraint = null,
+            ref ProofReplay replay, FactState state, Expression value, IMistType target, Expression at, string? onConstraint = null,
             Expression? measured = null, Reading? reading = null, SlotMeeting? meeting = null, PlainEntry plain = PlainEntry.Factory)
         {
             reading ??= Reading.None;
@@ -21,9 +21,9 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            if(SlotIdentity.Judge(state, value, target, factReading, budget, Met(meeting)) is { } unproven)
+            if(SlotIdentity.Judge(state, value, target, factReading, budget, Met(replay, meeting)) is { } unproven)
             {
-                ReportClosing(unproven, at.Node, [value]);
+                ReportClosing(ref replay, unproven, at.Node, [value]);
                 return;
             }
 

@@ -99,7 +99,7 @@ internal sealed partial class SignaturePass
 
     private static IMistType? Yielded(LambdaExpression lambda)
     {
-        return lambda.Type is FunctionType { ReturnType: var returned } ? lambda.IsAsync ? TaskResult.Of(returned) ?? returned : returned : null;
+        return lambda.Type is FunctionType { ReturnType: var returned } ? TaskResult.Yielded(returned, lambda.IsAsync) : null;
     }
 
     private void Enter(SourceRoot root)

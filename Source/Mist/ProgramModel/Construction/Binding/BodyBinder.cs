@@ -55,9 +55,7 @@ internal static class BodyBinder
         // transform MethodBuilder applied is undone for the body's own target type.
         var isAsync = method.Modifiers.IsAsync;
         var returnType = method is Constructor ? context.Resolver.LookupWellKnown(WellKnownTypes.Void)
-            : isAsync ? TaskResult.Of(method.ReturnType) ?? method.ReturnType
-            : method.ReturnType
-            ;
+            : TaskResult.Yielded(method.ReturnType, isAsync);
 
         BindStatements(
             body,

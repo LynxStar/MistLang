@@ -113,11 +113,7 @@ internal static class ForeignMembers
 
     private static bool IsElement(Indexer indexer)
     {
-        var name = indexer.DeclaringType?.FullyQualifiedName;
-
-        return string.Equals(name, WellKnownTypes.Array.FullyQualifiedName, StringComparison.Ordinal)
-            || string.Equals(name, WellKnownTypes.Span.FullyQualifiedName, StringComparison.Ordinal)
-            || string.Equals(name, WellKnownTypes.ReadOnlySpan.FullyQualifiedName, StringComparison.Ordinal);
+        return indexer.DeclaringType is { } declaring && WellKnownTypes.HasErasedLength(declaring);
     }
 
     private static MistAssemblyKind? Assembly(MemberType? declaring)

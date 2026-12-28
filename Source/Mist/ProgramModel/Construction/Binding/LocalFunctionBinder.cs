@@ -124,10 +124,7 @@ internal static class LocalFunctionBinder
         }
 
         var isAsync = function.Modifiers.IsAsync;
-        var returnType = isAsync
-            ? TaskResult.Of(function.ReturnType) ?? function.ReturnType
-            : function.ReturnType
-            ;
+        var returnType = TaskResult.Yielded(function.ReturnType, isAsync);
 
         var bodyCtx = new BindingContext(scope, returnType, ctx)
         {

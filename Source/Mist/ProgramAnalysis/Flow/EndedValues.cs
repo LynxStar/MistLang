@@ -213,7 +213,7 @@ internal static class EndedValues
     public static bool ReturnsNothing(LambdaExpression lambda)
     {
         var result = lambda.Type is IFunctionType function ? function.ReturnType : lambda.Result?.Type ?? lambda.Type;
-        return OptionalUnion.IsVoid(lambda.IsAsync ? TaskResult.Of(result) ?? result : result);
+        return OptionalUnion.IsVoid(TaskResult.Yielded(result, lambda.IsAsync));
     }
 
     private static bool EndsAtScopeExit(FlowGraphs flowGraphs, IMistType type)

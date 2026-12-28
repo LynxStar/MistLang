@@ -95,8 +95,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
                 }
 
                 var longForm = flowGraphs.Compounds.LongForm(compound);
-                var old = state.CompoundInputs.GetValueOrDefault(compound) ?? reading.Read(ref state, update.Target);
-                var result = reading.Operation(ref state, (BinaryExpression)longForm.Value, old, reading.Evaluated(ref state, update.Operand));
+                var (old, result) = reading.Compound(ref state, compound, update, (BinaryExpression)longForm.Value);
                 state = state with { Results = state.Results.SetItem(longForm.Value, result), CompoundInputs = state.CompoundInputs.Remove(compound) };
                 var destination = changes.Stores[0].Place.Resolve(ref state, reading);
                 state = ApplyWrites(state, changes);

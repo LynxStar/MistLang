@@ -146,8 +146,7 @@ internal static partial class TypeClasses
 
     public static IMistType? SpanElement(IMistType type)
     {
-        return Unaliased(type) is ConstructedType span && (span.Definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
-            || span.Definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName) ? span.TypeArguments[0] : null;
+        return Unaliased(type) is ConstructedType span && WellKnownTypes.IsSpan(span.Definition) ? span.TypeArguments[0] : null;
     }
 
     public static IMistType? SequenceElement(IMistType type)

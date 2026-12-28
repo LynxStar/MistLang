@@ -35,6 +35,11 @@ internal readonly record struct FlowStep(
         return body.Entering(this);
     }
 
+    public bool RunsConstructor(FlowContent body)
+    {
+        return Kind is FlowStepKind.Run or FlowStepKind.Evaluate && Content(body).Runs.Any(run => run.Kind == RunKind.Construct);
+    }
+
     public StepContent Content(FlowContent body)
     {
         return body.At(this);

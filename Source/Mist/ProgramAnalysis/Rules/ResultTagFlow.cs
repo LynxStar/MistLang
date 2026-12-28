@@ -30,10 +30,8 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
         var entries = new Dictionary<object, FactState>(ReferenceEqualityComparer.Instance);
         var declarations = new Dictionary<object, FactState>(ReferenceEqualityComparer.Instance);
         var rewritten = new HashSet<LocalVariable>();
-        var before = entry;
         flow.Solve(graph, entry, []).Replay((state, step) =>
         {
-            before = state;
             if(step is { Kind: FlowStepKind.Evaluate, Node: ResultIdentityExpression identity } && FactFlow.PayloadCase(state, identity.Operand) is { } selected)
             {
                 proven[identity] = selected;
@@ -44,7 +42,7 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
                 var states = step.Node is LocalFunctionStatement ? declarations : entries;
                 states[closure] = states.TryGetValue(closure, out var earlier) ? flow.Join(earlier, state) : state;
             }
-        }, (state, step) =>
+        }, (before, state, step) =>
         {
             if(graph.Nested.Count != 0 && step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run)
             {

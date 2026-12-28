@@ -15,7 +15,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 /// A <c>??</c> or a switch meets a target exactly when every operand or arm does, each with the facts in hand where
 /// it was evaluated (runtime-dependent-values Requirement 2).
 /// </summary>
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class OperandSlotDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
@@ -115,10 +115,11 @@ public sealed class OperandSlotDecisionTests
         var arm = slots.Create(first);
         var switched = Switch(slots.ArrayOf(Unknown), arm);
         var joined = FactState.Empty with { Bindings = Bindings.Empty.Set(own, m) };
-        var evaluated = new Dictionary<Expression, FactState>(ReferenceEqualityComparer.Instance) { [arm] = Holding(m, n) };
+        var evaluation = new FlowStep(FlowStepKind.Evaluate, arm);
+        var replay = ProofReplay.For([evaluation, new FlowStep(FlowStepKind.Evaluate, switched)]).After(evaluation, Holding(m, n));
 
         Assert.NotNull(SlotIdentity.Judge(joined, switched, Target, reading, meeting: Exact));
-        Assert.Null(SlotIdentity.Judge(joined, switched, Target, reading, meeting: Exact with { Evaluated = evaluated }));
+        Assert.Null(SlotIdentity.Judge(joined, switched, Target, reading, meeting: Exact with { Replay = replay }));
     }
 
     [Fact]
@@ -126,10 +127,11 @@ public sealed class OperandSlotDecisionTests
     {
         var refused = slots.Create(second);
         var switched = Switch(slots.ArrayOf(Unknown), slots.Create(first), refused);
+        var meeting = Exact with { Replay = ProofReplay.Empty.Refusing([refused]) };
 
         Assert.NotNull(SlotIdentity.Judge(Holding(m, n), switched, Target, reading, meeting: Exact));
-        Assert.Null(SlotIdentity.Judge(Holding(m, n), switched, Target, reading, meeting: Exact with { Refused = new HashSet<Expression>([refused]) }));
-        Assert.NotNull(SlotIdentity.Judge(Holding(n, n), switched, Target, reading, meeting: Exact with { Refused = new HashSet<Expression>([refused]) }));
+        Assert.Null(SlotIdentity.Judge(Holding(m, n), switched, Target, reading, meeting: meeting));
+        Assert.NotNull(SlotIdentity.Judge(Holding(n, n), switched, Target, reading, meeting: meeting));
     }
 
     [Fact]

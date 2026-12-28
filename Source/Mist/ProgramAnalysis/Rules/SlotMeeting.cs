@@ -27,10 +27,6 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     private static readonly ImmutableDictionary<SlotCapture, TypeParameter> NoneOwned = ImmutableDictionary.Create<SlotCapture, TypeParameter>(ReferenceEqualityComparer.Instance);
 
-    private static readonly ImmutableDictionary<Expression, FactState> NoneEvaluated = ImmutableDictionary.Create<Expression, FactState>(ReferenceEqualityComparer.Instance);
-
-    private static readonly ImmutableHashSet<Expression> NoneRefused = ImmutableHashSet.Create<Expression>(ReferenceEqualityComparer.Instance);
-
     public static readonly SlotMeeting Fit = new([]);
 
     public static readonly SlotMeeting Equal = new([], Alike: true);
@@ -49,13 +45,11 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     public IReadOnlyDictionary<SlotCapture, TypeParameter> Reached { get; init; } = NoneOwned;
 
-    public IReadOnlyDictionary<Expression, FactState> Evaluated { get; init; } = NoneEvaluated;
-
-    public IReadOnlySet<Expression> Refused { get; init; } = NoneRefused;
+    public ProofReplay Replay { get; init; } = ProofReplay.Empty;
 
     public SyntaxNode? TargetSite { get; init; }
 
-    public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>>? WrittenRefusals { get; init; }
+    public ImmutableDictionary<SyntaxNode, ImmutableList<TypeArgumentClosing>>? WrittenRefusals { get; init; }
 
     public Func<Expression, FactState?>? Continuing { get; init; }
 
@@ -66,7 +60,7 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
             return continueFrom(operand);
         }
 
-        if(!Evaluated.TryGetValue(operand, out var earlier))
+        if(Replay.Snapshot(operand) is not { } earlier)
         {
             return state;
         }

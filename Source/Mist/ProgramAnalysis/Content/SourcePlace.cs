@@ -162,10 +162,7 @@ internal readonly record struct SourcePlace(Expression? Site, object? Declaratio
 
     public static bool HoldsElements(IMistType receiver)
     {
-        return Requirement.Unrefined(receiver) is ConstructedType { Definition.FullyQualifiedName: var name }
-            && (name == WellKnownTypes.Array.FullyQualifiedName
-                || name == WellKnownTypes.Span.FullyQualifiedName
-                || name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName);
+        return Requirement.Unrefined(receiver) is ConstructedType sequence && WellKnownTypes.HasErasedLength(sequence.Definition);
     }
 
     public static (int Index, Field Field)? TupleField(IMistType holder, Field selected)

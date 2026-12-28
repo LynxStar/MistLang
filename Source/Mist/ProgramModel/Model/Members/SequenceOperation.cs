@@ -47,7 +47,7 @@ internal abstract record SequenceOperation
                 => new Validation(access.Receiver, length),
             ("Standard.String", "ToCharArray", []) when method.ParametersList.Count == 0 && OwnReceiver(host, access)
                 => SequenceLengthOperation.Preserved.Bind(method, access?.Receiver, arguments),
-            (_, "Slice", [_, _]) when IsSpan(host) && method.ParametersList.Count == 2 && OwnReceiver(host, access) && ReferenceEquals(Definition(result), host)
+            (_, "Slice", [_, _]) when WellKnownTypes.IsSpan(host) && method.ParametersList.Count == 2 && OwnReceiver(host, access) && ReferenceEquals(Definition(result), host)
                 => SequenceLengthOperation.Slice.Bind(method, access?.Receiver, arguments),
             _ => null,
         };
@@ -65,7 +65,7 @@ internal abstract record SequenceOperation
             [var magnitude, LiteralExpression { Value: bool fromEnd }] when host.FullyQualifiedName == "Standard.Index"
                 => new Offset(magnitude, fromEnd),
             [var start, var end] when host.FullyQualifiedName == "Standard.Range" => new Bounds(start, end),
-            [var source] when host.Modifiers.IsIntrinsic && IsSpan(host) && ReferenceEquals(Definition(result), host)
+            [var source] when host.Modifiers.IsIntrinsic && WellKnownTypes.IsSpan(host) && ReferenceEquals(Definition(result), host)
                 => new SpanConstruction(source),
             _ => null,
         };
@@ -98,10 +98,5 @@ internal abstract record SequenceOperation
     {
         var unrefined = UnionMembers.Unwrapped(type);
         return unrefined is ConstructedType constructed ? constructed.Definition : unrefined;
-    }
-
-    private static bool IsSpan(IMistType type)
-    {
-        return type.FullyQualifiedName is "Standard.Span<,>" or "Standard.ReadOnlySpan<,>";
     }
 }

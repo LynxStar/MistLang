@@ -159,18 +159,25 @@ public sealed class RefinementIndexAdmissionTests
             Access(window, h.Literal(1L)), If(match, Access(middle, h.Literal(2L))));
     }
 
-    [Fact]
-    public void SpanSliceChecksTheStartAgainstTheReceiverAndKeepsItsResultLength()
+    [Theory]
+    [InlineData(1L, null)]
+    [InlineData(2L, "MIST0274")]
+    public void SpanSliceChecksTheStartAgainstTheReceiverAndKeepsItsResultLength(long index, string? expected)
     {
         var span = Local(h.Sequence("Span"));
-        var result = h.Sequence("Span", length: 2L);
-        var length = ((ClassType)((ConstructedType)span.Type).Definition).TypeParametersList[1];
+        var result = span.Type;
+        var host = (ClassType)((ConstructedType)result).Definition;
+        host.Modifiers = host.Modifiers with { IsIntrinsic = true };
+        var length = host.TypeParametersList[1];
         var start = h.Refine(h.Int, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length), null);
-        var slice = new Method("Slice", result, [new Parameter("start", start), new Parameter("length", h.Int)], new MemberModifiers());
+        var slice = new Method("Slice", result, [new Parameter("start", start), new Parameter("length", h.Int)], new MemberModifiers { IsIntrinsic = true })
+        { DeclaringType = host };
         var receiver = new MemberAccessExpression(HandBuiltModel.Node(), span, "Slice", result);
         var call = new InvocationExpression(HandBuiltModel.Node(), receiver, [h.Literal(1L), h.Literal(2L)], result, slice, [start, h.Int]);
 
-        AssertAdmitted(Give(span, h.Array(4L, "Span", erased: true)), Access(call, h.Literal(1L)));
+        var body = HandBuiltModel.Block(Give(span, h.Array(4L, "Span", erased: true)), Access(call, h.Literal(index, offset: 24)));
+
+        RefinedPositionProofTests.AssertReportedAtTheValue(h.Built.Analyze(new RefinementAnalyzer(), body), expected);
     }
 
     [Fact]

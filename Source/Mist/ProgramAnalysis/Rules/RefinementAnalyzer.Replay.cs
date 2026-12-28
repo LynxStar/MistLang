@@ -9,9 +9,11 @@ internal sealed partial class RefinementAnalyzer
 {
     private sealed partial class Proving
     {
-        private delegate void Check(FactState state, Lazy<ReplacementFacts> replacements);
+        private delegate void Check(FactState state, ref ProofReplay replay, Lazy<ReplacementFacts> replacements);
 
-        private readonly record struct StepProof(Check? Before, Action<FactState>? After)
+        private delegate bool OperandCheck(FactState state, ref ProofReplay replay);
+
+        private readonly record struct StepProof(Check? Before, Check? After)
         {
             public static StepProof ReplayOnly => new(null, null);
         }
@@ -30,6 +32,7 @@ internal sealed partial class RefinementAnalyzer
 
         private BodyProof Plan(FlowGraph graph, TupleRefinementSites tuples)
         {
+            var content = FlowContent.Open();
             var steps = new Dictionary<FlowStep, StepProof>();
             var reachable = graph.ReachableBlocks().ToHashSet();
             foreach(var block in graph.Blocks)
@@ -43,7 +46,7 @@ internal sealed partial class RefinementAnalyzer
                         break;
                     }
 
-                    if(Requests(step, tuples) is { } proof)
+                    if(Requests(step, tuples, content) is { } proof)
                     {
                         steps[step] = proof;
                     }
@@ -79,26 +82,22 @@ internal sealed partial class RefinementAnalyzer
                 written?.JudgeIn(graph, solution);
                 nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, calls, flow, written, lent);
                 var replacements = new Lazy<ReplacementFacts>(() => new ReplacementFacts(graph, flow, solution));
-                var parts = graph.Blocks.Where(solution.Reaches).SelectMany(block => block.Steps)
-                    .SelectMany(step => SlotIdentity.Parts(step.Node)).ToHashSet(ReferenceEqualityComparer.Instance);
+                var replay = ProofReplay.For(graph.Blocks.Where(solution.Reaches).SelectMany(block => block.Steps));
                 solution.Replay((state, step) =>
                 {
                     nestedEntries?.Record(state, step);
                     if(body.Steps.TryGetValue(step, out var proof) && proof.Before is { } check)
                     {
                         var atCheck = step is { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call } ? flow.AtCall(state, call) : state;
-                        check(atCheck, replacements);
+                        check(atCheck, ref replay, replacements);
                     }
-                }, (state, step) =>
+                }, (_, state, step) =>
                 {
-                    if(step is { Kind: FlowStepKind.Evaluate, Node: Expression value } && (parts.Contains(value) || SlotReads.HasTupleSlots(value.Type)))
-                    {
-                        evaluated[value] = state;
-                    }
+                    replay = replay.After(step, state);
 
                     if(body.Steps.TryGetValue(step, out var proof))
                     {
-                        proof.After?.Invoke(state);
+                        proof.After?.Invoke(state, ref replay, replacements);
                     }
                 });
                 nestedEntries?.RecordUncalled(solution);

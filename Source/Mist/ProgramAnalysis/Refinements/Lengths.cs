@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -13,7 +14,7 @@ internal static class Lengths
 {
     public static bool IsIndexable(IMistType definition)
     {
-        return definition.FullyQualifiedName is "Standard.Array<,>" or "Standard.Span<,>" or "Standard.ReadOnlySpan<,>";
+        return WellKnownTypes.HasErasedLength(definition);
     }
 
     public static bool IsSized(IMistType type)

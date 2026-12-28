@@ -115,7 +115,7 @@ internal static class LambdaBinder
             TypeResolution? bodyTarget = null;
             if(returnType is not null)
             {
-                var result = isAsync ? TaskResult.Of(returnType) ?? returnType : returnType;
+                var result = TaskResult.Yielded(returnType, isAsync);
                 bodyTarget = new TypeResolution(result, PriorFailure.InTypeSlot(result, signatureIsFailed));
             }
             else if(signatureIsFailed)

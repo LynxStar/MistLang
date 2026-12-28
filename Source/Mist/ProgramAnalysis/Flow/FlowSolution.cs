@@ -237,7 +237,7 @@ internal sealed class FlowSolution<TState>
         return site;
     }
 
-    public void Replay(Action<TState, FlowStep> judge, Action<TState, FlowStep>? afterTransfer = null)
+    public void Replay(Action<TState, FlowStep> judge, Action<TState, TState, FlowStep>? afterTransfer = null)
     {
         foreach(var block in graph.Blocks)
         {
@@ -250,9 +250,10 @@ internal sealed class FlowSolution<TState>
 
             foreach(var step in block.Steps)
             {
-                judge(state, step);
-                state = lattice.Transfer(state, step);
-                afterTransfer?.Invoke(state, step);
+                var before = state;
+                judge(before, step);
+                state = lattice.Transfer(before, step);
+                afterTransfer?.Invoke(before, state, step);
             }
         }
     }

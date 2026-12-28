@@ -305,18 +305,7 @@ internal static class OwnedTypes
 
     internal static IMistType Unwrapped(IMistType type)
     {
-        return type switch
-        {
-            TypeAlias { AliasedType: { } aliased } => Unwrapped(aliased),
-            ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } } alias
-                => Unwrapped(TypeSubstitution.ForReceiver(alias).Apply(aliased, interner: null)),
-            RefinedType refined => Unwrapped(refined.BaseType),
-            LiftedType lifted => Unwrapped(lifted.Type),
-            Newtype { SourceType: { } source } => Unwrapped(source),
-            ConstructedType { Definition: Newtype { SourceType: { } source } } newtype
-                => Unwrapped(TypeSubstitution.ForReceiver(newtype).Apply(source, interner: null)),
-            _ => type,
-        };
+        return ConvertedValue.Unwrapped(type);
     }
 
     internal static TypeParameter? ProjectionOrigin(IMistType type)

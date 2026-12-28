@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
+using static Mist.ProgramModel.Construction.Binding.UnionConversion;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -144,14 +145,6 @@ internal static class PlainConstituent
         return Same(left, right) || ConversionClassifier.AgreesUpToUnknownValues(Bare(left), Bare(right));
     }
 
-    internal static bool Reaches(IMistType from, IMistType to)
-    {
-        var (source, target) = (Bare(from), Bare(to));
-
-        return ConversionClassifier.IsFree(source, target, interner: null) && !ConversionRelation.CopiesAClone(source, target)
-            && !(Definition(source) is ConcreteType { IsIntrinsic: true } && Definition(target).FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName);
-    }
-
     private static bool IsPlain(IMistType constituent)
     {
         return Requirement.Refined(constituent) is null;
@@ -160,15 +153,5 @@ internal static class PlainConstituent
     private static bool Same(IMistType left, IMistType right)
     {
         return ConversionRelation.IsIdentity(Bare(left), Bare(right));
-    }
-
-    private static IMistType Bare(IMistType type)
-    {
-        return ConversionClassifier.Normalized(Requirement.Unrefined(type), interner: null);
-    }
-
-    private static IMistType Definition(IMistType type)
-    {
-        return Bare(type) is ConstructedType constructed ? constructed.Definition : Bare(type);
     }
 }

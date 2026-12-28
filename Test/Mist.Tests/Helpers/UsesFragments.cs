@@ -151,7 +151,7 @@ internal sealed class UsesFragments
 
     public BodyView View(params object[] roots)
     {
-        return BodyView.Over(new FlowGraphs(),
+        return BodyView.Over(new FlowGraphs(HandBuiltModel.CreateModel()),
             roots, local => tiers.GetValueOrDefault(local, Holder.Owner), This, new Signatures(members, getters, setters), new CloneDerivation([.. F.Types, Gauge, Meter, Blade]));
     }
 

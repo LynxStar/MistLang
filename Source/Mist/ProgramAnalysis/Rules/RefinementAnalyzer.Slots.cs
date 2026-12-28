@@ -16,11 +16,11 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class RefinementAnalyzer
 {
-    private static void NeedTuple(AnalysisContext context, Expression value, IMistType target)
+    private static void NeedTuple(AnalysisContext context, TupleChoices choices)
     {
-        if(TupleEntry.Of(value, target, context.Refinements.Proves) is { Constituent: null, Refused: var refused })
+        if(TupleEntry.Of(choices, context.Refinements.Proves) is { Constituent: null, Refused: var refused })
         {
-            RefinementFindings.ReportUnreadable(context, value, refused, DiagnosticSnapshot.Type(target), value, onConstraint: null);
+            RefinementFindings.ReportUnreadable(context, choices.Value, refused, DiagnosticSnapshot.Type(choices.Target), choices.Value, onConstraint: null);
         }
     }
 

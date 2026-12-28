@@ -207,7 +207,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
         foreach(var (entering, slot, tuples) in TupleRefinementSites.Ambiguous(value, target, context.Model.TypeInterner))
         {
-            if(TupleEntry.Entered(entering, slot) is null && isCarried?.Value == true)
+            if(TupleEntry.Entered(context.Model.TypeInterner.Emitted.Unions, entering, slot) is null && isCarried?.Value == true)
             {
                 continue;
             }

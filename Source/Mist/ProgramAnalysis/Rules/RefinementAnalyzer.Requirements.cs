@@ -44,7 +44,7 @@ internal sealed partial class RefinementAnalyzer
                     NeedRefinement(state, new ElementReadExpression(value.Node, payload), target, at, onConstraint, measured, reading, PlainEntry.Factory, optional);
                 }
                 else if(plain == PlainEntry.Conversion
-                    && TupleEntry.Of(value, target, (element, slot) => Meets(state, element, slot, reading, measured: null)) is { } entry)
+                    && TupleEntry.Of(TupleEntry.Choices(context.Model.TypeInterner.Emitted.Unions, value, target), (element, slot) => Meets(state, element, slot, reading, measured: null)) is { } entry)
                 {
                     if(entry.Constituent is { } entered)
                     {

@@ -75,9 +75,9 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         written.JudgeRemaining();
 
-        foreach(var (value, target) in tupleSites.Entries)
+        foreach(var choices in tupleSites.Entries)
         {
-            NeedTuple(context, value, target);
+            NeedTuple(context, choices);
         }
 
         foreach(var concrete in context.Types.OfType<ConcreteType>())

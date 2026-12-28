@@ -171,12 +171,7 @@ internal sealed record Requirement(Admitted Values, ImmutableArray<SymbolicBound
 
     public static IMistType Unrefined(IMistType type)
     {
-        return type switch
-        {
-            RefinedType refined => Unrefined(refined.BaseType),
-            TypeAlias { AliasedType: { } aliased } => Unrefined(aliased),
-            _ => type,
-        };
+        return UnionMembers.Unwrapped(type);
     }
 
     public static bool IsIntegral(IMistType type)

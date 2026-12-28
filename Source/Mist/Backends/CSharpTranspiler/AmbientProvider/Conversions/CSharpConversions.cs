@@ -8,6 +8,8 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 
 internal readonly struct CSharpConversions : IEmittedConversions
 {
+    public IUnionRepresentation Unions => UnionRepresentation.Instance;
+
     public IEmittedArgument Describe(Expression value, TypeInterner interner)
     {
         return new EmittedArgument(value, interner);

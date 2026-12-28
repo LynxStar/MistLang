@@ -16,6 +16,7 @@ internal interface IEmittedArgument
 
 internal interface IEmittedConversions
 {
+    IUnionRepresentation Unions { get; }
     IEmittedArgument Describe(Expression value, TypeInterner interner);
     bool SameTarget(IMistType left, IMistType right, TypeInterner interner);
     IReadOnlyList<IMistType>? Best(

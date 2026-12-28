@@ -142,6 +142,8 @@ public class Program
         keyed["title"] = "Mist";
         var title = keyed["title"];
         Console.WriteLine($"title={title} upper={title.ToUpper()}");
+
+        ParamsKeys.RunDemo();
     }
 
     public static void Main(string[] args)

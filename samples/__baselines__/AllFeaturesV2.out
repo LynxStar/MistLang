@@ -1038,6 +1038,13 @@ sumEmpty=0
 widths=2210
 abstractCountOne=1 describeOne=1 describeZero=0
 emptyPackChain=0 0
+params element casts=1 length=1
+params whole casts=1 length=2
+params bytes=2
+params readers count=2 values=45
+params results count=1 payload=2
+pack ref ordinary=0,1,2
+pack ref context=1,0,2
 === Variadics Done ===
 === ArrayBoundsFlowAnalysis Sample ===
 --- 1. Literal indices on concrete arrays ---
@@ -2241,6 +2248,15 @@ closing=300
 first=120 second=45 drop=75
 --- Generic receiver ---
 title=Mist upper=MIST
+keys single=1 three=3 array=2
+keys leading empty=4 two=7 tuple=3
+keys inherited int=1 string=11
+keys assigned=11 compound=17
+keys element casts=1 length=1
+keys whole casts=1 length=2
+keys readers count=2 values=45
+keys results count=1 payload=2
+ref key returned=2 caller=2
 === Optional Type Parameters ===
 Bare(7) = present 7
 Bare("seven") = present seven

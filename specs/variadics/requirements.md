@@ -549,6 +549,9 @@ public class Program
         //        empty tuple, for a class and for a flattened struct alike.
         Console.WriteLine($"emptyPackChain={new Uncounted().Width} {new Unsized().Width}");
 
+        ParamsCalls.RunDemo();
+        PackSuffix.RunDemo();
+
         Console.WriteLine("=== Variadics Done ===");
     }
 
@@ -654,6 +657,13 @@ sumEmpty=0
 widths=2210
 abstractCountOne=1 describeOne=1 describeZero=0
 emptyPackChain=0 0
+params element casts=1 length=1
+params whole casts=1 length=2
+params bytes=2
+params readers count=2 values=45
+params results count=1 payload=2
+pack ref ordinary=0,1,2
+pack ref context=1,0,2
 === Variadics Done ===
 ```
 

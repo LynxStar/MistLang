@@ -1,0 +1,134 @@
+using Standard;
+
+namespace Variadics;
+
+public class Batch
+{
+    public static int Casts;
+    public int[] Values;
+
+    public Batch(int[] values)
+    {
+        Values = values;
+    }
+
+    public static implicit operator Batch(int[] values)
+    {
+        Casts++;
+        return new Batch(values);
+    }
+
+    public static implicit operator int[](Batch batch)
+    {
+        Casts++;
+        return batch.Values;
+    }
+}
+
+public class ParamsCalls
+{
+    private static int CountBatches(params Batch[] batches)
+    {
+        return batches.Length;
+    }
+
+    private static int CountValues(params int[] values)
+    {
+        return values.Length;
+    }
+
+    private static int CountBytes(params byte[] bytes)
+    {
+        return bytes.Length;
+    }
+
+    private static int CountBytes<T>(string text)
+    {
+        return -1;
+    }
+
+    private static string Read<T>(T tag, params Func<int>[] readers)
+    {
+        var digits = "";
+        foreach (var read in readers)
+        {
+            digits = $"{digits}{read()}";
+        }
+
+        return $"count={readers.Length} values={digits}";
+    }
+
+    private static int Four()
+    {
+        return 4;
+    }
+
+    private static int Five()
+    {
+        return 5;
+    }
+
+    private static string Unwrap(params Result<int[], string>[] results)
+    {
+        var length = 0;
+        foreach (var result in results)
+        {
+            if (result.Value is int[] values)
+            {
+                length += values.Length;
+            }
+        }
+
+        return $"count={results.Length} payload={length}";
+    }
+
+    public static void RunDemo()
+    {
+        int[] values = [4, 5];
+        Batch.Casts = 0;
+        var batches = CountBatches(values);
+        Console.WriteLine($"params element casts={Batch.Casts} length={batches}");
+
+        Batch.Casts = 0;
+        var whole = CountValues(new Batch(values));
+        Console.WriteLine($"params whole casts={Batch.Casts} length={whole}");
+        Console.WriteLine($"params bytes={CountBytes([1, 2])}");
+        Console.WriteLine($"params readers {Read(1, Four, Five)}");
+        Console.WriteLine($"params results {Unwrap(values)}");
+    }
+}
+
+public class PackSuffix
+{
+    private static void Measure<params T>(params T values, ref int width)
+    {
+        width = T.Length;
+    }
+
+    private static void FromContext() with int label
+    {
+        var one = -1;
+        var empty = -1;
+        var two = -1;
+        Measure(label, ref one);
+        Measure(ref empty);
+        Measure(label, label, ref two);
+        Console.WriteLine($"pack ref context={one},{empty},{two}");
+    }
+
+    public static void RunDemo()
+    {
+        var empty = -1;
+        var one = -1;
+        var two = -1;
+        Measure(ref empty);
+        Measure(11, ref one);
+        Measure(11, 22, ref two);
+        Console.WriteLine($"pack ref ordinary={empty},{one},{two}");
+
+        with (7)
+        {
+            FromContext();
+        }
+    }
+}

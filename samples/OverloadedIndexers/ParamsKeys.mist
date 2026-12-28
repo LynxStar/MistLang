@@ -1,0 +1,171 @@
+using Standard;
+
+namespace OverloadedIndexers;
+
+public class KeyCount
+{
+    public int this[params int[] keys] { get => keys.Length; }
+}
+
+public class LeadingKey
+{
+    public int this[int head, params int[] rest] { get => head + rest.Length; }
+}
+
+public class KeyPair
+{
+    public int this[params (int, int) pair] { get => pair.Item1 + pair.Item2; }
+}
+
+public abstract Table<T>
+{
+    int this[params T[] keys] { get; }
+}
+
+public abstract BothTables : Table<int>, Table<string> {}
+
+public class Lookup : BothTables
+{
+    public int this[params int[] keys] { get => keys.Length; }
+    public int this[params string[] keys] { get => 10 + keys.Length; }
+}
+
+public class RunningTotal
+{
+    private int held;
+
+    public int this[params int[] keys]
+    {
+        get => held;
+        set
+        {
+            held = value + keys.Length;
+        }
+    }
+}
+
+public class KeyBatch
+{
+    public static int Casts;
+    public int[] Keys;
+
+    public KeyBatch(int[] keys)
+    {
+        Keys = keys;
+    }
+
+    public static implicit operator KeyBatch(int[] keys)
+    {
+        Casts++;
+        return new KeyBatch(keys);
+    }
+
+    public static implicit operator int[](KeyBatch batch)
+    {
+        Casts++;
+        return batch.Keys;
+    }
+}
+
+public class BatchCount
+{
+    public int this[params KeyBatch[] batches] { get => batches.Length; }
+}
+
+public class ResultKeys
+{
+    public string this[params Result<int[], string>[] results]
+    {
+        get
+        {
+            var length = 0;
+            foreach (var result in results)
+            {
+                if (result.Value is int[] keys)
+                {
+                    length += keys.Length;
+                }
+            }
+
+            return $"count={results.Length} payload={length}";
+        }
+    }
+}
+
+public class ReaderKeys
+{
+    public string this[string tag, params Func<int>[] readers] { get => "string"; }
+
+    public string this[int tag, params Func<int>[] readers]
+    {
+        get
+        {
+            var digits = "";
+            foreach (var read in readers)
+            {
+                digits = $"{digits}{read()}";
+            }
+
+            return $"count={readers.Length} values={digits}";
+        }
+    }
+}
+
+public class NextKey
+{
+    public int this[ref int key]
+    {
+        get
+        {
+            key++;
+            return key;
+        }
+    }
+}
+
+public class ParamsKeys
+{
+    private static int Four()
+    {
+        return 4;
+    }
+
+    private static int Five()
+    {
+        return 5;
+    }
+
+    public static void RunDemo()
+    {
+        var count = new KeyCount();
+        int[] keys = [4, 5];
+        Console.WriteLine($"keys single={count[1]} three={count[1, 2, 3]} array={count[keys]}");
+
+        var leading = new LeadingKey();
+        Console.WriteLine($"keys leading empty={leading[4]} two={leading[5, 4, 3]} tuple={new KeyPair()[1, 2]}");
+
+        BothTables table = new Lookup();
+        var byName = table["abc"];
+        Console.WriteLine($"keys inherited int={table[2]} string={byName}");
+
+        var total = new RunningTotal();
+        total[1] = 10;
+        var assigned = total[1];
+        total[2, 3] += 4;
+        Console.WriteLine($"keys assigned={assigned} compound={total[1]}");
+
+        KeyBatch.Casts = 0;
+        var batches = new BatchCount()[keys];
+        Console.WriteLine($"keys element casts={KeyBatch.Casts} length={batches}");
+
+        KeyBatch.Casts = 0;
+        var whole = count[new KeyBatch(keys)];
+        Console.WriteLine($"keys whole casts={KeyBatch.Casts} length={whole}");
+        Console.WriteLine($"keys readers {new ReaderKeys()[1, Four, Five]}");
+        Console.WriteLine($"keys results {new ResultKeys()[keys]}");
+
+        var key = 1;
+        var next = new NextKey()[key];
+        Console.WriteLine($"ref key returned={next} caller={key}");
+    }
+}

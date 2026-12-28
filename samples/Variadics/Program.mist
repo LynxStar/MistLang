@@ -232,6 +232,7 @@ public class Program
 
         ParamsCalls.RunDemo();
         PackSuffix.RunDemo();
+        PackValues.RunDemo();
 
         Console.WriteLine("=== Variadics Done ===");
     }

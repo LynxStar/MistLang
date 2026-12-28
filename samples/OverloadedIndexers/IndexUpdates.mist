@@ -1,0 +1,129 @@
+using Standard;
+
+namespace OverloadedIndexers;
+
+public abstract Entries
+{
+    int this[int key] { get; set; }
+}
+
+public class Series : Entries
+{
+    private int stored;
+    public string Trace = "";
+
+    public Series Pick()
+    {
+        Trace += " receiver";
+        return this;
+    }
+
+    public int Mark(int value)
+    {
+        Trace += $" input({value})";
+        return value;
+    }
+
+    public int Distance()
+    {
+        Trace += " offset";
+        return 2;
+    }
+
+    public int Count
+    {
+        get
+        {
+            Trace += " count";
+            return 5;
+        }
+    }
+
+    public int this[int key]
+    {
+        get
+        {
+            Trace += $" get({key})";
+            return stored + key;
+        }
+        set
+        {
+            Trace += $" set({key},{value})";
+            stored = value - key;
+        }
+    }
+}
+
+public class SharedSlot
+{
+    private int stored;
+    public string Trace = "";
+
+    public ref int this[int key]
+    {
+        get
+        {
+            Trace += $" address({key})";
+            return ref stored;
+        }
+    }
+}
+
+public struct Cell
+{
+    public int Amount;
+    public int this[int key] { set => Amount = value + key; }
+    public int this[string label] { get => Amount + label.Length; }
+}
+
+public class Sheet
+{
+    public Cell Entry;
+}
+
+public class Scores : Ledger
+{
+    public int Total { get => this[0] + this[1]; }
+}
+
+public class IndexUpdates
+{
+    public static void RunDemo()
+    {
+        var series = new Series();
+        series.Pick()[series.Mark(1)] = series.Mark(10);
+        series.Pick()[series.Mark(2)] += series.Mark(4);
+        Console.WriteLine($"index order{series.Trace}");
+
+        series.Trace = "";
+        Entries entries = series;
+        var old = entries[3]++;
+        var current = entries[3];
+        var first = entries[1];
+        Console.WriteLine($"abstract{series.Trace} old={old} new={current} first={first}");
+
+        series.Trace = "";
+        series[^series.Distance()] = 6;
+        series[^series.Distance()] += 2;
+        var updated = series[^series.Distance()];
+        Console.WriteLine($"from end{series.Trace} value={updated}");
+
+        var slot = new SharedSlot();
+        slot[1] = 3;
+        slot[2] *= 7;
+        var product = slot[3];
+        Console.WriteLine($"ref index{slot.Trace} value={product}");
+
+        var sheet = new Sheet();
+        sheet.Entry[2] = 7;
+        var answer = sheet.Entry["abc"];
+        Console.WriteLine($"nested cell={sheet.Entry.Amount} by label={answer}");
+
+        var scores = new Scores();
+        Ledger ledger = scores;
+        ledger[0] = 3;
+        ledger[1] = 7;
+        scores[1] += 5;
+        Console.WriteLine($"inherited entry={ledger[1]} total={scores.Total}");
+    }
+}

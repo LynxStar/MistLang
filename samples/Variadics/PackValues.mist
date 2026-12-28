@@ -1,0 +1,73 @@
+using Standard;
+
+namespace Variadics;
+
+public class PackValues
+{
+    private int pairs;
+    private int unions;
+
+    private (int, int) Pair()
+    {
+        pairs++;
+        return (4, 5);
+    }
+
+    private (int | string, int | string) Mixed()
+    {
+        unions++;
+        int | string left = 7;
+        int | string right = "seven";
+        return (left, right);
+    }
+
+    private static int Difference(int first, int second)
+    {
+        return first - second;
+    }
+
+    private static string Describe(int | string left, int | string right)
+    {
+        if (left is int number && right is string text)
+        {
+            return $"{number} {text}";
+        }
+
+        return "other";
+    }
+
+    private static ref int Last<params Ts>(params Ts values, ref int last)
+    {
+        return ref last;
+    }
+
+    public static void RunDemo()
+    {
+        var row = new Bundle<int, string>(3, "x");
+        row.Item1 = 8;
+        Console.WriteLine($"pack write={row.Item1} {row.Item2} aggregate={row.Item.Item1}");
+
+        var source = new PackValues();
+        var (a, b) = source.Pair();
+        var afterSplit = source.pairs;
+        var difference = Difference(source.Pair()...);
+        var pair = (a, b);
+        var empty = Program.SumAll();
+        var sum = Program.SumAll(a, b);
+        Console.WriteLine($"pair calls={afterSplit},{source.pairs} sums={empty},{sum} difference={difference} match={pair is (4, 5)}");
+
+        var mixed = Describe(source.Mixed()...);
+        Console.WriteLine($"union spread calls={source.unions} values={mixed}");
+
+        var first = 1;
+        var other = 3;
+        ref int selected = first;
+        if (a < b)
+        {
+            ref selected = ref Last(ref other);
+        }
+
+        other = 13;
+        Console.WriteLine($"empty pack ref={selected} first={first}");
+    }
+}

@@ -340,6 +340,7 @@ public class Program
         Console.WriteLine($"[method] {given} | {absent} | {Twice<[long, bool]>(9)}");
         ResidualShapes.RunDemo();
         PackPatterns.RunDemo();
+        PackLinks.RunDemo();
     }
 
     public static void Main(string[] args)

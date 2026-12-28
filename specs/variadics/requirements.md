@@ -551,6 +551,7 @@ public class Program
 
         ParamsCalls.RunDemo();
         PackSuffix.RunDemo();
+        PackValues.RunDemo();
 
         Console.WriteLine("=== Variadics Done ===");
     }
@@ -664,6 +665,10 @@ params readers count=2 values=45
 params results count=1 payload=2
 pack ref ordinary=0,1,2
 pack ref context=1,0,2
+pack write=8 x aggregate=8
+pair calls=1,2 sums=0,9 difference=-1 match=True
+union spread calls=1 values=7 seven
+empty pack ref=13 first=1
 === Variadics Done ===
 ```
 

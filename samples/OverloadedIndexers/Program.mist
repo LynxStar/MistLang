@@ -144,6 +144,7 @@ public class Program
         Console.WriteLine($"title={title} upper={title.ToUpper()}");
 
         ParamsKeys.RunDemo();
+        IndexUpdates.RunDemo();
     }
 
     public static void Main(string[] args)

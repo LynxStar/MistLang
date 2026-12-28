@@ -70,6 +70,7 @@ Add(int): 7
 Add(double): 4
 Clamp(int): 10
 Clamp(double): 1
+Optional overload forwarded=T? direct=int?
 Point(3, 4)
 Point(0, 0)
 #25500
@@ -341,6 +342,7 @@ Done!
   37 C = 310.15 K
 --- Explicit cast on derived type ---
   Weight 72.5 as Kelvin: 72.5 K
+  offset literal=11 captured=13
 Done!
 === Default Keyword Sample ===
 --- Primitive Defaults ---
@@ -931,6 +933,8 @@ Done!
   unknown->int failed: void
 --- Compose with ?? ---
   fallback: Default, Unknown
+  breed through union: Beagle, none
+  length 3=True length 2=False cast absent=True
 Done!
 --- Associated Types ---
 --- Single Abstract Type Constraint ---
@@ -1083,6 +1087,10 @@ params readers count=2 values=45
 params results count=1 payload=2
 pack ref ordinary=0,1,2
 pack ref context=1,0,2
+pack write=8 x aggregate=8
+pair calls=1,2 sums=0,9 difference=-1 match=True
+union spread calls=1 values=7 seven
+empty pack ref=13 first=1
 === Variadics Done ===
 === ArrayBoundsFlowAnalysis Sample ===
 --- 1. Literal indices on concrete arrays ---
@@ -2219,6 +2227,7 @@ sum = (6, 7)
 total = 16.25 EUR
 total == 16.25 = True
 lunch != coffee = True
+score + -change = 8, score += change = 14, additions = 2
 === Operator Overloads Done ===
 === Standard Surface ===
 --- Clone on every primitive ---
@@ -2351,6 +2360,12 @@ keys whole casts=1 length=2
 keys readers count=2 values=45
 keys results count=1 payload=2
 ref key returned=2 caller=2
+index order receiver input(1) input(10) set(1,10) receiver input(2) get(2) input(4) set(2,15)
+abstract get(3) set(3,17) get(3) get(1) old=16 new=17 first=15
+from end offset count set(3,6) offset count get(3) set(3,8) offset count get(3) value=8
+ref index address(1) address(2) address(3) value=21
+nested cell=9 by label=12
+inherited entry=12 total=15
 === Optional Type Parameters ===
 Bare(7) = present 7
 Bare("seven") = present seven
@@ -2497,6 +2512,10 @@ eight levels: 8
 [tuple arms] int-string 7s | pair | width 3 | width 0
 [pack fields] flag True t | some pair | three 1aTrue | width 1
 [narrowed types] two Int32 String 4x | two Boolean Char Truec | width 1 | width 0
+[type arrays] 2 Int32 String | 0
+[wrapped element] Int32 9
+[fixed links] 7 True end
+[spread links] 7 width=2 4 five width=0
 === Sized Sequence Patterns Sample ===
 [is] True False True False
 [switch] three summing to 0 | five of 5 | another length | not an int array

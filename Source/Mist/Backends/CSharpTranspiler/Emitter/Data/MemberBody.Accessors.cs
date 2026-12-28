@@ -26,7 +26,8 @@ internal sealed partial class MemberBody
 
     public static bool Supports(Indexer indexer)
     {
-        return indexer is { ParametersList.Count: 1, Modifiers.IsStatic: false, DeclaringType: ClassType or StructType or AbstractType };
+        return indexer is { Modifiers.IsStatic: false, DeclaringType: ClassType or StructType or AbstractType }
+            && (indexer.ParametersList.Count == 1 || indexer.ParametersList.Exists(parameter => parameter.IsFlattened));
     }
 
     public static MethodKey Index(Indexer indexer, IMistType owner)

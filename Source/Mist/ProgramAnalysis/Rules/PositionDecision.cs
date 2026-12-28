@@ -96,7 +96,7 @@ internal static class PositionDecision
 
     public static bool IsReadonlySpanElement(Expression expression)
     {
-        return expression is IndexExpression index && !Indexability.IsRange(index.Index.Type)
+        return expression is IndexExpression { Arguments: [var position] } index && !Indexability.IsRange(position.Type)
             && Requirement.Unrefined(index.Receiver.Type) is ConstructedType { Definition.FullyQualifiedName: var name } && name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName;
     }
 

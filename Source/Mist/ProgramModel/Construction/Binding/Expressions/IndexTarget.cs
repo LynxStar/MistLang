@@ -97,7 +97,7 @@ internal static class IndexTarget
                 return (ExpressionBinder.BindExpression(expression, ctx, context), null);
             }
 
-            parameterType = HoldsSwitch(expression) ? Indexability.WrittenAgainst(choice, interner) : null;
+            parameterType = HoldsSwitch(expression) ? Indexability.WrittenAgainst(choice) : null;
         }
 
         using(ctx.PushTargetType(positional ? null : parameterType))
@@ -141,7 +141,7 @@ internal static class IndexTarget
 
         var reachable = ReceiverAccess.Reachable(indexers, indexer => indexer.Modifiers, receiverType, ctx.Scope);
         var choice = Select(reachable, receiverType, deferred, ctx, context);
-        if(Indexability.WrittenAgainst(choice, context.ProgramModel.TypeInterner) is not { } parameter)
+        if(Indexability.WrittenAgainst(choice) is not { } parameter)
         {
             return null;
         }
@@ -185,7 +185,7 @@ internal static class IndexTarget
 
         var attempt = indexers.Count == 0 ? null : BindTrial(expression, ctx, context, targeted: true);
         if(attempt is not { Failed: false, Bound: var targeted } || PriorFailure.Of(targeted)
-            || Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context), interner) is not { } parameter
+            || Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context)) is not { } parameter
             || !ConversionClassifier.IsImplicit(targeted.Type, parameter, interner))
         {
             return null;

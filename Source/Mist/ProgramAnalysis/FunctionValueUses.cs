@@ -311,7 +311,7 @@ internal sealed partial class FunctionValueUses(FlowGraphs flowGraphs,
         }
 
         return hasTarget ? result : read is IndexExpression index
-            ? Escape(ValueOf(state, index.Index), state, report)
+            ? Escape(index.Arguments.SelectMany(argument => ValueOf(state, argument)), state, report)
             : state;
     }
 

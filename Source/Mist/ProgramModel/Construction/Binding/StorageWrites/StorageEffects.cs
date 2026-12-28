@@ -72,7 +72,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
                     break;
 
                 case IndexExpression { Indexer: { } indexer } index when Reads(index, written, alsoRead):
-                    Member(indexer, StorageAccess.Read, index.Receiver.Type, [index.Index.Type], into);
+                    Member(indexer, StorageAccess.Read, index.Receiver.Type, [.. index.Arguments.Select(argument => argument.Type)], into);
                     break;
 
                 case ExtensionPropertyAccessExpression extension when Reads(extension, written, alsoRead):
@@ -136,7 +136,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
                 break;
 
             case IndexExpression { Indexer: { } indexer } index:
-                Member(indexer, StorageAccess.Write, index.Receiver.Type, [index.Index.Type, value], into);
+                Member(indexer, StorageAccess.Write, index.Receiver.Type, [.. index.Arguments.Select(argument => argument.Type), value], into);
                 break;
 
             case IndexExpression element:

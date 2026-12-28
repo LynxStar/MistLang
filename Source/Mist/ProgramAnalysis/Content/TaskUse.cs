@@ -172,7 +172,7 @@ internal sealed class TaskUse
             case Expression converted when Operands.Conversion(converted) is { Operator: not null }:
             case BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null }:
             case ObjectInitializerAssignment { Add: not null }:
-            case IndexExpression index when ReferenceEquals(index.Index, value):
+            case IndexExpression index when index.Arguments.Contains(value):
                 return at(TaskRole.Argument);
             case MemberAccessExpression or ExtensionPropertyAccessExpression or IndexExpression or InvocationExpression:
                 return at(TaskRole.Receiver);

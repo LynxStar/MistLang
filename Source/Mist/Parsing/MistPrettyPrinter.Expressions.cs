@@ -320,6 +320,11 @@ public sealed partial class MistPrettyPrinter
             case IndexSuffixPostfixSuffixNode indexSuffix:
                 {
                     var index = EmitExpression(indexSuffix.Index);
+                    if(!indexSuffix.More.IsDefaultOrEmpty)
+                    {
+                        index += ", " + string.Join(", ", indexSuffix.More.Select(argument => EmitExpression(argument.Expression)));
+                    }
+
                     return $"{target}[{index}]";
                 }
             case InvocationSuffixPostfixSuffixNode invocation:

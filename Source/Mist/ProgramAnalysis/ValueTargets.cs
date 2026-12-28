@@ -73,6 +73,14 @@ internal static class ValueTargets
 
                 break;
 
+            case IndexExpression { Indexer: { } accessor, ParameterTypes: { } types } index:
+                foreach(var pair in Arguments(index.Arguments, types, accessor, index.Node, interner, index.Form))
+                {
+                    yield return pair;
+                }
+
+                break;
+
             case IndexExpression { ParameterType: { } parameter } index:
                 yield return ValueTarget.Of(index.Index, parameter);
                 break;
@@ -201,7 +209,7 @@ internal static class ValueTargets
     }
 
     private static IEnumerable<ValueTarget> Arguments(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call,
+        IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, IOverload? callee, SyntaxNode? call,
         TypeInterner interner, CallForm? form = null, Method? abstractSlot = null)
     {
         if(parameters is null)

@@ -48,7 +48,7 @@ internal sealed partial class FlowContent
 
     internal InputPack? Pack(MemberRun run)
     {
-        if(run.Member is not Method method || ValuePack.FlattenedSlot(method.ParametersList) is not { } ordinal)
+        if(run.Member is not IOverload method || ValuePack.FlattenedSlot(method.ParametersList) is not { } ordinal)
         {
             return null;
         }
@@ -57,6 +57,7 @@ internal sealed partial class FlowContent
         var bound = run.Site switch
         {
             InvocationExpression call => call.ParameterTypes,
+            IndexExpression index => index.ParameterTypes,
             NewExpression creation => creation.ParameterTypes,
             Constructor chain => chain.ChainParameterTypes,
             ObjectInitializerAssignment entry => entry.AddParameterTypes,

@@ -72,7 +72,7 @@ internal readonly record struct ArgumentInput(
 
     public static Parameter? SingleIndex(IndexExpression index)
     {
-        return index.Indexer is { ParametersList.Count: 1 } accessor ? IndexParameter(accessor) : null;
+        return index.Arguments.Count == 1 && index.Indexer is { ParametersList.Count: 1 } accessor ? IndexParameter(accessor) : null;
     }
 
     public static Expression? Sibling(IReadOnlyList<Expression> arguments, Method method, Parameter parameter)
@@ -137,7 +137,7 @@ internal readonly record struct ArgumentInput(
 
     public static IEnumerable<(T Parameter, Expression? Value)> Activation<T>(IEnumerable<T> parameters, Expression? site)
     {
-        var inputs = site is IndexExpression index ? Bind([index.Index], index.Indexer?.ParametersList)
+        var inputs = site is IndexExpression index ? Bind(index.Arguments, index.Indexer?.ParametersList)
             : site is InvocationExpression call ? Of(call) : [];
         return Activation(parameters, inputs);
     }

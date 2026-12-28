@@ -298,7 +298,7 @@ internal sealed class InstanceArrays
             FunctionReferenceExpression { Receiver: { } receiver } => ReferenceEquals(receiver, child) && OwnedTypes.IsValueHolder(receiver.Type),
             MethodGroupExpression { Receiver: { } receiver } => ReferenceEquals(receiver, child) && OwnedTypes.IsValueHolder(receiver.Type),
             IndexExpression { Indexer: { } indexer } index => ReferenceEquals(index.Receiver, child)
-                ? indexer.Modifiers.IsRef || OwnedTypes.IsValueHolder(index.Receiver.Type) : Lent([index.Index], indexer.ParametersList, child),
+                ? indexer.Modifiers.IsRef || OwnedTypes.IsValueHolder(index.Receiver.Type) : Lent(index.Arguments, indexer.ParametersList, child),
             ForEachStatement { Variable.IsRef: true } loop => ReferenceEquals(child, loop.Collection),
             _ => false,
         };

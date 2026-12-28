@@ -494,9 +494,10 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private CsExpression AccessorTarget(Call call, object member)
     {
-        if(member is Indexer)
+        if(member is Indexer indexer)
         {
-            return new CsElement(Target(call.Target, call.Receiver).Receiver, Value(call.Arguments[0].Value));
+            var indices = call.Arguments.Take(indexer.ParametersList.Count).Select(argument => Value(argument.Value));
+            return CsElement.At(Target(call.Target, call.Receiver).Receiver, [.. indices]);
         }
 
         var property = representation.Signatures[call.Target].Accessor;

@@ -176,6 +176,76 @@ public sealed class IndexabilityBindingTests
         Assert.Same(closings.Single(closing => ReferenceEquals(closing.TypeArguments[0], read.Type)), Assert.Single(read.ReceiverPath));
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    [InlineData(1, true)]
+    public void AParamsIndexerKeepsItsArraySlotAndEachConversionDestination(int count, bool whole)
+    {
+        var f = new Fixture();
+        var bag = f.Type("Bag");
+        var array = f.Built.Interner.GetOrCreateConstructedType(f.Built.Type("Array<,>"), [f.Int32, f.Built.Interner.GetOrCreateUnknownValue(f.Int32)]);
+        var items = new Parameter("items", array) { IsFlattened = true };
+        bag.IndexersList.Add(new Indexer(f.Int32, [items], DeclarationFragments.Public) { DeclaringType = bag, Getter = new() });
+        _ = f.Fragments.Local("values", array);
+
+        var read = Assert.IsType<IndexExpression>(f.Access(bag, whole ? "values" : "position", count));
+
+        Assert.Empty(f.Errors());
+        var form = read.Form!.Value;
+        Assert.Equal(!whole, form.Expanded);
+        Assert.Same(array, Assert.Single(read.ParameterTypes!));
+        Assert.Same(count == 1 ? form.Arguments[0].ConversionTarget : null, read.ParameterType);
+        Assert.Equal(count, read.Arguments.Count);
+        Assert.Equal(count, form.Arguments.Count);
+        Assert.All(form.Arguments, match =>
+        {
+            Assert.Same(items, match.Declared);
+            Assert.Same(whole ? array : f.Int32, match.ConversionTarget);
+        });
+    }
+
+    [Fact]
+    public void AValuePackIndexKeepsBothArgumentsAndTheSingleTupleSlot()
+    {
+        var f = new Fixture();
+        var bag = f.Type("Bag");
+        var tuple = f.Built.Interner.GetOrCreateTupleType([f.Int32, f.Int32]);
+        var items = new Parameter("items", tuple) { IsFlattened = true };
+        bag.IndexersList.Add(new Indexer(f.Int32, [items], DeclarationFragments.Public) { DeclaringType = bag, Getter = new() });
+
+        var read = Assert.IsType<IndexExpression>(f.Access(bag, "position", 2));
+
+        Assert.Empty(f.Errors());
+        Assert.True(read.Form!.Value.HasValuePack);
+        Assert.Same(tuple, Assert.Single(read.ParameterTypes!));
+        Assert.Equal(2, read.Arguments.Count);
+    }
+
+    [Fact]
+    public void AParamsIndexerReachedAtTwoClosingsRetainsTheDeclarationAndTheWinningElement()
+    {
+        var f = new Fixture();
+        var parent = new DeclarationFragments().Abstract("Table");
+        var key = new TypeParameter("T", 0, parent.Scope, parent);
+        parent.TypeParametersList.Add(key);
+        var array = f.Built.Interner.GetOrCreateConstructedType(f.Built.Type("Array<,>"), [key, f.Built.Interner.GetOrCreateUnknownValue(f.Int32)]);
+        var items = new Parameter("items", array) { IsFlattened = true };
+        parent.IndexersList.Add(new Indexer(f.Int32, [items], DeclarationFragments.Public) { DeclaringType = parent, Getter = new() });
+        var both = new DeclarationFragments().Abstract("Both");
+        both.BaseAbstractTypes.Add(f.Built.Interner.GetOrCreateConstructedType(parent, [f.String]));
+        var chosen = f.Built.Interner.GetOrCreateConstructedType(parent, [f.Int32]);
+        both.BaseAbstractTypes.Add(chosen);
+
+        var read = Assert.IsType<IndexExpression>(f.Access(both, "position"));
+
+        Assert.Empty(f.Errors());
+        var match = Assert.Single(read.Form!.Value.Arguments);
+        Assert.Same(items, match.Declared);
+        Assert.Same(f.Int32, match.ConversionTarget);
+        Assert.Same(chosen, Assert.Single(read.ReceiverPath));
+    }
+
     private static Property DeclareCount(MemberType owner, IMistType type)
     {
         var property = new Property("Count", type, DeclarationFragments.Public)
@@ -212,11 +282,15 @@ public sealed class IndexabilityBindingTests
             return type;
         }
 
-        public Expression Access(IMistType receiver, string argument)
+        public Expression Access(IMistType receiver, string argument, int count = 1)
         {
             _ = Fragments.Local("receiver", receiver);
             var index = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
             index.Index = BindingFragments.Expression(BindingFragments.Identifier(argument));
+            index.More = [.. Enumerable.Range(1, count - 1).Select(_ => new IndexArgumentNode
+            {
+                Expression = BindingFragments.Expression(BindingFragments.Identifier(argument)),
+            })];
             return Fragments.Bind(BindingFragments.Identifier("receiver"), index);
         }
 

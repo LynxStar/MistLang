@@ -614,7 +614,7 @@ internal sealed partial class FlowGraphBuilder
             MemberAccessExpression member when LocalStoragePath.Of(member) is not null && !SourcePlace.NarrowedReceiver(member) => Captured(member, current),
             MemberAccessExpression member => Expression(member.Receiver, Captured(member, current), isStorageReceiver: LocalStoragePath.Of(member) is not null || TupleStorage.IsNestedTupleElement(member)
                 || member.Receiver is MemberAccessExpression { Receiver: ThisExpression, Type: ITupleType }),
-            IndexExpression index => Expression(index.Index, Expression(index.Receiver, Captured(index, current))),
+            IndexExpression index => IndexArguments(index, Expression(index.Receiver, Captured(index, current))),
             ExtensionPropertyAccessExpression extension => Expression(extension.Receiver, current),
             TupleLiteralExpression tuple => tuple.Elements.Aggregate(current, (block, element) => TargetParts(element, block)),
             InvocationExpression call => Expression(call, current),

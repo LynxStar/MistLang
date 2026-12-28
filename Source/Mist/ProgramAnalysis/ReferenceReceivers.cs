@@ -77,7 +77,7 @@ internal static class ReferenceReceivers
             _ when PackedComponents.Root(read) is not null => true,
             { Conditional: false, Property: not null } or { Site: MemberAccessExpression, Conditional: false, Declaration: TypeParameter } => true,
             { Declaration: EnumMemberResult { DeclaringType: var declaring } } => !emitted.IsForeign(declaring),
-            { Index: { } index } => !Indexability.IsRange(index.Index.Type),
+            { Index: { } index } => index.ParameterTypes is not null || !Indexability.IsRange(index.Index.Type),
             _ => false,
         };
     }

@@ -35,7 +35,7 @@ internal static class FrameScopes
                     .. creation.Initializer.Select(entry => Held(entry.Value, locals))]),
             BinaryExpression or UnaryExpression when AppliedOperator.Of(expression) is { } applied && RefStructs.Is(applied.Site.Type)
                 => Narrowest([.. Lent(applied.Operands, applied.Method.ParametersList, locals)]),
-            IndexExpression index when RefStructs.Is(index.Type) => Narrowest([Held(index.Receiver, locals), Held(index.Index, locals)]),
+            IndexExpression index when RefStructs.Is(index.Type) => Narrowest([Held(index.Receiver, locals), .. index.Arguments.Select(argument => Held(argument, locals))]),
             _ when Operands.Conversion(expression) is { } conversion => Value(conversion.Operand, locals),
             _ when Operands.Alternatives(expression) is { } alternatives => Narrowest([.. alternatives.Select(value => Value(value, locals))]),
             _ when SourceWrite.Yielded(expression) is { } yielded => Value(yielded, locals),
@@ -55,7 +55,7 @@ internal static class FrameScopes
             { ValueHolder: { } held } => Referent(held, locals),
             { Index: { } index } when IsSpan(index.Receiver.Type) => Value(index.Receiver, locals),
             { Index: { } index, Indexer: { Modifiers.IsRef: true } indexer }
-                => Narrowest([Held(index.Receiver, locals), .. Lent([index.Index], indexer.ParametersList, locals)]),
+                => Narrowest([Held(index.Receiver, locals), .. Lent(index.Arguments, indexer.ParametersList, locals)]),
             { ReturnsRef: true, Call: { } call }
                 => Narrowest([LentReceiver(call, locals), HeldReceiver(call, locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             { Property.Modifiers.IsRef: true, Receiver: { } accessed } => Held(accessed, locals),

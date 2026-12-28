@@ -102,7 +102,7 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
                 break;
 
             case IndexExpression index when AccessorSlot.Of(index) is { Indexer: { } indexer, Getter: { } getter } && directionOf(node).HasFlag(AccessDirection.Read):
-                yield return new CalledMember(getter, "this[]", ClosingOf(node, enclosing), [Indexing(index, indexer)])
+                yield return new CalledMember(getter, "this[]", ClosingOf(node, enclosing), [.. Indexing(index, indexer)])
                 {
                     Receiver = index.Receiver,
                     RunsOnInstance = true,
@@ -162,7 +162,7 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
         var closing = target is ExtensionPropertyAccessExpression { BlockClosing: { } block } ? block
             : FormattingCallbacks.Inherited(receiver?.Type ?? enclosing, property?.DeclaringType ?? indexer?.DeclaringType);
 
-        return new CalledMember(setter, property?.Name ?? "this[]", closing, target is IndexExpression at ? [Indexing(at, indexer!), stored] : [stored])
+        return new CalledMember(setter, property?.Name ?? "this[]", closing, target is IndexExpression at ? [.. Indexing(at, indexer!), stored] : [stored])
         {
             Receiver = receiver,
             RunsOnInstance = property is null or { Modifiers.IsStatic: false },
@@ -215,10 +215,12 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
         }
     }
 
-    private static HandedArgument Indexing(IndexExpression index, Indexer indexer)
+    private static IEnumerable<HandedArgument> Indexing(IndexExpression index, Indexer indexer)
     {
-        var parameter = ArgumentInput.IndexParameter(indexer);
-        return new HandedArgument(index.Index, parameter, parameter?.Name ?? "", false);
+        foreach(var input in ArgumentInput.Bind(index.Arguments, indexer.ParametersList))
+        {
+            yield return new HandedArgument(input.Source, input.Formal, input.Formal?.Name ?? "", false);
+        }
     }
 
     private static CalledMember Getting(object node, Property property, PropertyAccessor getter, Expression? receiver, MistType? enclosing)

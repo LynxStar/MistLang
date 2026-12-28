@@ -26,7 +26,7 @@ internal static class Lengths
 
     public static bool IsRangeSlice(IndexExpression index)
     {
-        return Requirement.Unrefined(index.Index.Type).FullyQualifiedName == "Standard.Range" && IsSized(index.Receiver.Type);
+        return IsSized(index.Receiver.Type) && Requirement.Unrefined(index.Index.Type).FullyQualifiedName == "Standard.Range";
     }
 
     public static Admitted? Typed(IMistType type)

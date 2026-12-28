@@ -71,6 +71,20 @@ public sealed class NativeCallFormTests
         Assert.Equal((expanded, collected), (form.Expanded, form.Collected));
     }
 
+    [Fact]
+    public void ASelectedIndexUsesTheConversionTargetWhenItDiffersFromRanking()
+    {
+        var items = Assert.Single(Signature("params Int32[]"));
+        var element = Type("Int32");
+        var match = new ArgumentMatch(0, items, items, items.Type, element, element);
+        var choice = new OverloadChoice<Indexer>(new CallForm(false, 1, 0, items.Type, [items], [match]))
+        {
+            Selected = new Indexer(element, [items], default),
+        };
+
+        Assert.Same(element, Indexability.WrittenAgainst(choice));
+    }
+
     [Theory]
     [InlineData("Int32[]", true)]
     [InlineData("Int32[][]", false)]

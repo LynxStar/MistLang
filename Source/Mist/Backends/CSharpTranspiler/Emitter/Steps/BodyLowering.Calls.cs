@@ -291,9 +291,15 @@ internal sealed partial class BodyLowering
             validate?.Invoke();
         }
 
-        plan.Follow(() => receive?.Invoke(), (i, input) => ReadArguments(frame, plan, inputs, i, input), (i, input) =>
+        plan.Follow(() => receive?.Invoke(), (i, input) =>
         {
-            if(input.Role == InputRole.Default)
+            if(input.Role != InputRole.SetterValue)
+            {
+                ReadArguments(frame, plan, inputs, i, input);
+            }
+        }, (i, input) =>
+        {
+            if(input.Role is InputRole.Default or InputRole.SetterValue)
             {
                 return;
             }
@@ -301,7 +307,7 @@ internal sealed partial class BodyLowering
             var value = Transfer(frame, inputs[i]);
             passed.Add(new LoweredArgument(value, ProgramFacts.Transport(input.Mode), input.Formal, inputs[i].Slot));
         }, (slot, i) => capture?.Invoke(slot, i < 0 ? null : inputs[i].Value), prepare);
-        if(pack is { Whole: false } && plan.Member is Method { IsSupplied: false } and not { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient })
+        if(pack is { Whole: false } && plan.Member is Indexer or (Method { IsSupplied: false } and not { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient }))
         {
             CollectPack(plan, pack, passed);
         }

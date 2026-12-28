@@ -1,0 +1,6 @@
+using Standard;
+class Bag {
+    public int this[params (int, int) items] { get => items.Item1 + items.Item2; }
+}
+var b = new Bag();
+Console.WriteLine(b[1, 2]);

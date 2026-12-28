@@ -176,7 +176,7 @@ internal sealed partial class Origins
         var (arguments, parameters) = call switch
         {
             InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
-            IndexExpression index => ([index.Index], null),
+            IndexExpression index => (index.Arguments, null),
             _ => ([], null),
         };
 

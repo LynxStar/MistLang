@@ -1,0 +1,7 @@
+using Standard;
+class Bag {
+    public int this[int head, params int[] rest] { get => head + rest.Length; }
+}
+var b = new Bag();
+Console.WriteLine(b[4]);
+Console.WriteLine(b[5, 4, 3]);

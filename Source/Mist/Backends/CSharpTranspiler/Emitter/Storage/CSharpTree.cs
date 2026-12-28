@@ -203,7 +203,18 @@ internal sealed record CsMember(CsExpression Receiver, string Name) : CsExpressi
     public ImmutableArray<CsType> TypeArguments { get; init; } = [];
 }
 
-internal sealed record CsElement(CsExpression Array, CsExpression Index) : CsExpression;
+internal sealed record CsElement(CsExpression Array, CsExpression Index) : CsExpression
+{
+    private ImmutableArray<CsExpression> Additional { get; init; } = [];
+
+    public ImmutableArray<CsExpression> Indices => [Index, .. Additional];
+
+    public static CsElement At(CsExpression array, ImmutableArray<CsExpression> indices)
+    {
+        return indices is [var single] ? new CsElement(array, single)
+            : new CsElement(array, indices[0]) { Additional = indices.RemoveAt(0) };
+    }
+}
 
 internal sealed record CsNewArray(CsType Element, CsExpression Size, bool OnStack = false) : CsExpression;
 

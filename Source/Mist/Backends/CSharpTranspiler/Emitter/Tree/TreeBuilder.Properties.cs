@@ -56,7 +56,7 @@ internal sealed partial class TreeBuilder
             {
                 var value = new CsVariable(new CsLocal("value", signature.Result!, false));
                 CsStatement write = target.Accessor is { SetterHelper: false } property
-                    ? new CsAssign(property.Indexed ? new CsElement(receiver, arguments[0]) : new CsMember(receiver, property.Name), value)
+                    ? new CsAssign(property.Indexed ? CsElement.At(receiver, arguments) : new CsMember(receiver, property.Name), value)
                     : new CsEvaluate(new CsCall(new CsMember(receiver, implementation?.Signature.Name ?? target.Name), [.. arguments, value]));
                 setter = new CsBlock([write]);
             }

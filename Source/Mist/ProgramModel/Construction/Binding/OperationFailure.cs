@@ -49,7 +49,7 @@ internal readonly record struct OperationFailure(ImmutableArray<FailureInput> In
                 Reported: access.IsFailed || StorageTypeIsFailed(access),
                 Pending: access.Type is ErrorType && (access.IsConditional
                     || (access.Receiver.Type is UnknownType && access.Member is null or NotFoundResult))),
-            IndexExpression index => new([new(index.Receiver), new(index.Index)], Reported: StorageTypeIsFailed(index)),
+            IndexExpression index => new([new(index.Receiver), .. Arguments(index.Arguments, index.EmptySpreads)], Reported: StorageTypeIsFailed(index)),
             AssignmentExpression assignment => new([new(assignment.Target), new(assignment.Value)]),
             CompoundAssignmentExpression compound => new([new(compound.Target), new(compound.Value)]),
             ReplaceExpression replace => new([new(replace.Slot, FailureRole.PriorOnly), new(replace.Value, FailureRole.Independent)]),

@@ -1,0 +1,10 @@
+using Standard;
+abstract Table<T> { int this[params T[] key] { get; } }
+abstract Both : Table<int>, Table<string> {}
+class Lookup : Both {
+    public int this[params int[] key] { get => key.Length; }
+    public int this[params string[] key] { get => key.Length + 10; }
+}
+Both t = new Lookup();
+Console.WriteLine(t[2]);
+Console.WriteLine(t["abc"]);

@@ -10,15 +10,28 @@ namespace Mist.ProgramModel.Model.Expressions;
 internal sealed class IndexExpression(
     SyntaxNode node,
     Expression receiver,
-    Expression index,
+    IReadOnlyList<Expression> arguments,
     IMistType type,
     CallForm? form = null) : Expression(node)
 {
+    public IndexExpression(SyntaxNode node, Expression receiver, Expression index, IMistType type, CallForm? form = null)
+        : this(node, receiver, [index], type, form)
+    {
+    }
+
     public CallForm? Form { get; } = form;
 
     public Expression Receiver { get; } = receiver;
 
-    public Expression Index { get; } = index;
+    public IReadOnlyList<Expression> Arguments { get; } = arguments;
+
+    public Expression Index => Arguments[0];
+
+    public IReadOnlyList<Expression> Operands => EmptySpread.InOrder(Arguments, EmptySpreads);
+
+    public IReadOnlyList<EmptySpread> EmptySpreads { get; init; } = [];
+
+    public IReadOnlyList<IMistType>? ParameterTypes { get; init; }
 
     /// <summary>
     /// The user indexer the index selected among the receiver's, or null for an access the target
@@ -30,10 +43,8 @@ internal sealed class IndexExpression(
     public IReadOnlyList<ConstructedType> ReceiverPath { get; init; } = [];
 
     /// <summary>
-    /// The type the index was bound against: the parameter of the indexer it selected, read through the
-    /// receiver's type arguments, and recorded for an intrinsic indexer too, where <see cref="Indexer"/> is
-    /// not. Null for a from-end index, which reaches the element through the receiver's Count or Length
-    /// rather than through the parameter.
+    /// A single written index can target an element of the collection in <see cref="ParameterTypes"/>.
+    /// A computed position instead carries its slot on <see cref="FromEnd"/>.
     /// </summary>
     public IMistType? ParameterType { get; init; }
 

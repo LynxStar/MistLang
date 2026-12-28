@@ -11,6 +11,12 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed record ArgumentClosing(Expression Value, IMistType Target, Parameter? Parameter, SlotMeeting Meeting, bool TypeOnly)
 {
+    public static IEnumerable<ArgumentClosing> Of(TypeInterner interner, IndexExpression index)
+    {
+        return Of(interner, index.Arguments, index.ParameterTypes, index.Indexer?.ParametersList, index.Receiver,
+            null, index.Captures, null, OwnSlots.Path(index), index.Form);
+    }
+
     public static IEnumerable<ArgumentClosing> Of(
         TypeInterner interner, IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameterTypes,
         IReadOnlyList<Parameter>? parameters, Expression? receiver, Method? callee,

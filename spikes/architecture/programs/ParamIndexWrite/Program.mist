@@ -1,0 +1,15 @@
+using Standard;
+class Bag
+{
+    private int held;
+    public int this[params int[] items]
+    {
+        get => held;
+        set { held = value + items.Length; }
+    }
+}
+var bag = new Bag();
+bag[1] = 10;
+Console.WriteLine(bag[1]);
+bag[2, 3] += 4;
+Console.WriteLine(bag[1]);

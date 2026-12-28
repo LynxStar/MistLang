@@ -147,7 +147,7 @@ internal sealed class OriginSurvey
                     break;
 
                 case IndexExpression { Indexer: { } indexer } index:
-                    MarkHanded([index.Index], indexer.ParametersList);
+                    MarkHanded(index.Arguments, indexer.ParametersList);
 
                     if(Leaks(indexer.Getter, indexer.Setter))
                     {

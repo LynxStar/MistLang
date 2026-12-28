@@ -368,14 +368,14 @@ internal sealed class RefLocalScopes
     /// </summary>
     private int IndexDepth(IndexExpression index)
     {
-        if(receiverBound is null)
+        if(receiverBound is null || index.ParameterTypes is not null)
         {
             if(forStores && LentSlot(index) is { } slot)
             {
                 return SlotDepth(index.Index, slot);
             }
 
-            return !forStores && LendsGetterRead(index) ? GetterDepth(index.Index) : LentDepth([index.Index], index.Indexer?.ParametersList);
+            return !forStores && LendsGetterRead(index) ? GetterDepth(index.Index) : LentDepth(index.Arguments, index.Indexer?.ParametersList);
         }
 
         if(ArgumentInput.SingleIndex(index) is not { Modifier: var modifier })

@@ -107,10 +107,10 @@ internal static class Indexability
         return sole;
     }
 
-    public static IMistType? WrittenAgainst(OverloadChoice<Indexer>? choice, TypeInterner interner)
+    public static IMistType? WrittenAgainst(OverloadChoice<Indexer>? choice)
     {
-        return choice is { Selected: { ParametersList: [var parameter] } selected }
-            ? Written(selected, choice.Substitution.Apply(parameter.Type, interner))
+        return choice is { Selected: { } selected, Form.Arguments: [var match] }
+            ? Written(selected, match.ConversionTarget)
             : null;
     }
 
@@ -286,20 +286,39 @@ internal static class Indexability
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding,
         IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays = false, bool readsEnums = false)
     {
+        return Select(indexers, receiverType, [index], context, binding, paths, retypesArrays, readsEnums);
+    }
+
+    public static OverloadChoice<Indexer> Select(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, IReadOnlyList<Expression> arguments, BuilderContext context, BindingContext? binding,
+        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays, bool readsEnums)
+    {
         var closings = SeveralClosings(indexers, receiverType, context.ProgramModel.TypeInterner);
         if(closings.Count == 0)
         {
-            return SelectAmong(indexers, receiverType, index, context, binding, paths, retypesArrays, readsEnums);
+            return SelectAmong(indexers, receiverType, arguments, context, binding, paths, retypesArrays, readsEnums);
         }
 
         var reached = new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(paths ?? new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(), ReferenceEqualityComparer.Instance);
         closings.ForEach(each => reached[each.Closed] = each.Path);
 
         var single = indexers.Where(indexer => !closings.Exists(each => ReferenceEquals(each.Declared, indexer)));
-        var choice = SelectAmong([.. single, .. closings.Select(each => each.Closed)], receiverType, index, context, binding, reached, retypesArrays, readsEnums);
-        return choice.Selected is not { } selected ? choice : new OverloadChoice<Indexer>(choice.Form)
+        var choice = SelectAmong([.. single, .. closings.Select(each => each.Closed)], receiverType, arguments, context, binding, reached, retypesArrays, readsEnums);
+        if(choice.Selected is not { } selected)
         {
-            Selected = closings.Find(each => ReferenceEquals(each.Closed, selected)).Declared ?? selected,
+            return choice;
+        }
+
+        var declaration = closings.Find(each => ReferenceEquals(each.Closed, selected)).Declared ?? selected;
+        var form = choice.Form;
+        if(form.Collection is not null && !ReferenceEquals(declaration, selected))
+        {
+            form = form with { Arguments = [.. form.Arguments.Select(match => match with { Declared = declaration.ParametersList[match.OriginalSlot] })] };
+        }
+
+        return new OverloadChoice<Indexer>(form)
+        {
+            Selected = declaration,
             Substitution = choice.Substitution,
             Path = reached.GetValueOrDefault(selected) ?? [],
         };
@@ -332,30 +351,32 @@ internal static class Indexability
     }
 
     private static OverloadChoice<Indexer> SelectAmong(
-        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding,
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, IReadOnlyList<Expression> arguments, BuilderContext context, BindingContext? binding,
         IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays, bool readsEnums)
     {
-        var isRange = IsRange(index.Type);
+        var index = arguments.Count == 1 ? arguments[0] : null;
+        var isRange = index is not null && IsRange(index.Type);
         var constructed = Unwrapped(receiverType) as ConstructedType;
         var interner = context.ProgramModel.TypeInterner;
         var declared = isRange ? indexers.Where(candidate => candidate.ProjectedSlice is null).ToList() : indexers;
-        var choice = binding is not null && TupleArgumentConversion.IsDeferred(index)
-            && index is TupleLiteralExpression or UnboundLambdaExpression or UnboundContextualExpression
-            ? OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths,
-                new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask, sourceReceiver: receiverType)
-            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType, retypesArrays: retypesArrays,
+        var choice = binding is not null && arguments.Any(argument => TupleArgumentConversion.IsDeferred(argument)
+            && argument is TupleLiteralExpression or UnboundLambdaExpression or UnboundContextualExpression)
+            ? OverloadResolution.Select(declared, arguments, constructed, null, interner, null, paths,
+                new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask,
+                sourceReceiver: receiverType, retypesArrays: retypesArrays, readsEnums: readsEnums)
+            : OverloadResolution.Select(declared, arguments, constructed, null, interner, null, paths, sourceReceiver: receiverType, retypesArrays: retypesArrays,
                 readsEnums: readsEnums);
 
-        if(isRange && choice.Ambiguous.Count == 0 && !Takes(choice, index.Type, context))
+        if(isRange && choice.Ambiguous.Count == 0 && !Takes(choice, index!.Type, context))
         {
             var projected = indexers.Where(candidate => candidate.ProjectedSlice is not null).ToList();
             if(projected.Count > 0)
             {
-                return OverloadResolution.Select(projected, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType);
+                return OverloadResolution.Select(projected, arguments, constructed, null, interner, null, paths, sourceReceiver: receiverType);
             }
         }
 
-        return choice.Selected is null && IsIndex(index.Type)
+        return choice.Selected is null && index is not null && IsIndex(index.Type)
             ? OverloadResolution.Select(declared, [Position(index.Node, context)], constructed, null, interner, null, paths, sourceReceiver: receiverType)
             : choice
             ;
@@ -445,12 +466,12 @@ internal static class Indexability
     {
         var interner = context.ProgramModel.TypeInterner;
 
-        if(choice is not { Selected.ParametersList: [var parameter] })
+        if(WrittenAgainst(choice) is not { } target)
         {
             return false;
         }
 
-        var slot = ConversionRelation.Unrefined(choice.Substitution.Apply(parameter.Type, interner));
+        var slot = ConversionRelation.Unrefined(target);
 
         return (IsInt(argumentType) && IsIndex(slot))
             || ConversionClassifier.Classify(argumentType, slot, interner) is not (ConversionKind.None or ConversionKind.Explicit);

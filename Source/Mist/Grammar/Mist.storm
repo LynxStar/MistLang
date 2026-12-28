@@ -722,13 +722,15 @@ rule PostfixSuffix
     // itself is NOT in the set: `Box<Span<T, unknown>> b;` would read its inner list as one of these.
     | DOT name:IDENTIFIER typeArgs:TypeArgumentList &(SEMICOLON | COMMA | RIGHT_PARENTHESIS | RIGHT_BRACKET | RIGHT_BRACE)  as GenericMethodGroupSuffix
     | DOT name:IDENTIFIER                                                         as MemberAccessSuffix
-    | LEFT_BRACKET index:Expression RIGHT_BRACKET                                 as IndexSuffix
+    | LEFT_BRACKET index:Expression more:IndexArgument* RIGHT_BRACKET             as IndexSuffix
     | LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS                       as InvocationSuffix
     | SWITCH LEFT_BRACE arms:SwitchArmList? RIGHT_BRACE                           as SwitchExpressionSuffix
     | EXCLAMATION                                                                 as PropagationSuffix
     | operator:(PLUS_PLUS | MINUS_MINUS)                                          as IncrementSuffix
     | ELLIPSIS                                                                    as SpreadSuffix
     ;
+
+rule IndexArgument = comma:COMMA expression:Expression;
 
 rule SwitchArmList = SwitchArm (COMMA SwitchArm)* COMMA?;
 

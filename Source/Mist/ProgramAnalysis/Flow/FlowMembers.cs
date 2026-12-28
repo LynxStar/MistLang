@@ -146,7 +146,8 @@ internal sealed partial class FlowContent
         {
             var arguments = index.FromEnd is not null || index.Slice is not null
                 ? Generated(index, accessor.ParametersList)
-                : Bind(accessor.ParametersList, [index.Index], index.ParameterType is { } slot ? [slot] : null);
+                : Bind(accessor.ParametersList, index.Arguments, index.ParameterTypes ?? (index.ParameterType is { } slot ? [slot] : null),
+                    empty: index.EmptySpreads, form: index.Form);
             if(value is not null)
             {
                 arguments = arguments.Add(SetterValue(accessor, value, index.Type, arguments.Length));

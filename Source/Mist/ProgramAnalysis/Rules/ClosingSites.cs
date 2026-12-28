@@ -194,6 +194,7 @@ internal sealed class ClosingSites
                 InvocationExpression call when call.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, call.Arguments, call.ParameterTypes,
                     call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
                     [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], Stated(call), OwnSlots.Path(call), call.Form),
+                IndexExpression { ParameterTypes: not null } index when index.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, index),
                 NewExpression creation when creation.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, creation.Arguments, creation.ParameterTypes,
                     creation.Constructor?.ParametersList, null, creation.Constructor, creation.Captures, Stated(creation), null, creation.Form),
                 ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry when HasTuple(entry.Value) =>

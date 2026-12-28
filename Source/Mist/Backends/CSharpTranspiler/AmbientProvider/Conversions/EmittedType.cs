@@ -86,7 +86,7 @@ internal static class EmittedType
         {
             MemberAccessExpression access => isDynamic(access.Receiver),
             ExtensionPropertyAccessExpression access => isDynamic(access.Receiver),
-            IndexExpression index => isDynamic(index.Receiver) || isDynamic(index.Index),
+            IndexExpression index => isDynamic(index.Receiver) || index.Arguments.Any(isDynamic),
             InvocationExpression call => isDynamic(call.Receiver) || call.Arguments.Any(isDynamic),
             CoalesceExpression coalesce => isDynamic(coalesce.Left) || isDynamic(coalesce.Right),
             SwitchExpression selection => selection.Arms.Any(arm => isDynamic(arm.Result)),

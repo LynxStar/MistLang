@@ -151,8 +151,8 @@ internal sealed class TemporaryFolding(List<CsStatement> output, Dictionary<CsLo
             case CsMember member:
                 return member with { Receiver = Receiver(member.Receiver, prefix) };
             case CsElement element:
-                var index = Value(element.Index, After(prefix, element.Array));
-                return element with { Array = Receiver(element.Array, prefix), Index = index };
+                var indices = Arguments(element.Indices, After(prefix, element.Array));
+                return CsElement.At(Receiver(element.Array, prefix), indices);
             case CsNewArray array:
                 return array with { Size = Value(array.Size, prefix) };
             case CsNew creation:

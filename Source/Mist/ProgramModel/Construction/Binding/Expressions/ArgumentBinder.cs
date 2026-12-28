@@ -504,11 +504,11 @@ internal static class ArgumentBinder
         BindingContext ctx,
         BuilderContext context,
         ConstructedType? receiverConstructed = null,
-        IReadOnlyDictionary<Method, IReadOnlyList<ConstructedType>>? paths = null,
+        IReadOnlyDictionary<T, IReadOnlyList<ConstructedType>>? paths = null,
         IReadOnlyList<IMistType>? typeArguments = null,
         Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
         IMistType? sourceReceiver = null)
-        where T : Method
+        where T : class, IOverload
     {
         var written = argumentList?.GetAllExpressions() ?? [];
         var interner = context.ProgramModel.TypeInterner;
@@ -541,7 +541,7 @@ internal static class ArgumentBinder
             inferredParameters: typeArguments is null ? sole?.TypeParametersList : null);
     }
 
-    private static PackSlot? Absorbing(Method sole, bool inferring)
+    private static PackSlot? Absorbing(IOverload sole, bool inferring)
     {
         return ValuePack.FlattenedSlot(sole.ParametersList) is { } flattened
             && ValuePack.PackParameterOf(sole.ParametersList[flattened]) is { } pack
@@ -631,7 +631,7 @@ internal static class ArgumentBinder
     private static T? SoleByArity<T>(
         IReadOnlyList<T> candidates, int argumentCount, IReadOnlyList<IMistType>? typeArguments,
         Func<IOverload, IReadOnlyList<IMistType>?>? statedFor)
-        where T : Method
+        where T : class, IOverload
     {
         T? sole = null;
 

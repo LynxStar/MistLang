@@ -234,14 +234,15 @@ internal sealed partial class FlowContent
     {
         var holder = PlaceOf(index.Receiver);
         var accessor = new IndexCalls(index).Indexer;
-        var slice = index.Slice is not null || Indexability.IsRange(index.Index.Type);
-        var offset = PlaceIndex.Of(index.Index);
+        var slice = index.Slice is not null || (index.ParameterTypes is null && Indexability.IsRange(index.Index.Type));
+        var offset = index.Arguments is [var single] ? PlaceIndex.Of(single) : (PlaceIndex?)null;
         var kind = slice ? HopKind.Slice : accessor is null ? HopKind.Element : HopKind.Accessor;
         var hop = new PlaceHop(kind, index, type, (object?)index.Slice?.Method ?? accessor)
         {
-            Parts = [new(index.Receiver, accessor is not null && OwnedTypes.IsValueHolder(holder.Type) ? PartUse.Storage : PartUse.Value), new(index.Index, PartUse.Index)],
-            FromEnd = index.FromEnd is not null || offset.FromEnd,
-            ConstantIndex = offset.Constant,
+            Parts = [new(index.Receiver, accessor is not null && OwnedTypes.IsValueHolder(holder.Type) ? PartUse.Storage : PartUse.Value),
+                .. index.Operands.Select(argument => new PlacePart(argument, PartUse.Index))],
+            FromEnd = index.FromEnd is not null || offset?.FromEnd == true,
+            ConstantIndex = offset?.Constant,
         };
         if(accessor is { Modifiers.IsRef: true })
         {

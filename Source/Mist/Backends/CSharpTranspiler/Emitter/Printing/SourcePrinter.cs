@@ -425,7 +425,7 @@ internal sealed class SourcePrinter
             CsVariable local => Name(local.Local),
             CsTypeName name => Type(name.Type, true),
             CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}{ArgumentsOf(member.TypeArguments)}",
-            CsElement element => $"{Expression(element.Array)}[{Expression(element.Index)}]",
+            CsElement element => $"{Expression(element.Array)}[{Arguments(element.Indices)}]",
             CsNewArray array => Allocation(array),
             CsNew { Type: CsAnonymous shape } creation =>
                 "new { " + string.Join(", ", shape.Names.Zip(creation.Arguments, (name, value) => $"{Identifier(name)} = {Expression(value)}")) + " }",

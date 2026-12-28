@@ -40,7 +40,7 @@ internal static class TreeWalk
             CsConditional conditional => Visit(conditional.Condition).Concat(Visit(conditional.Then)).Concat(Visit(conditional.Else)),
             CsChoose choice => Visit(choice.Condition).Concat(Visit(choice.Then)).Concat(Visit(choice.Else)),
             CsMember member => Visit(member.Receiver),
-            CsElement element => Visit(element.Array).Concat(Visit(element.Index)),
+            CsElement element => Visit(element.Array).Concat(element.Indices.SelectMany(Visit)),
             CsNewArray array => Visit(array.Size),
             CsNew creation => creation.Arguments.SelectMany(Visit),
             CsCall call => Visit(call.Target).Concat(call.Arguments.SelectMany(Visit)),

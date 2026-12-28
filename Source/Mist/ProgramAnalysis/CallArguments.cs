@@ -35,7 +35,7 @@ internal static class CallArguments
             NewExpression creation => Paired(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, clones, creation.WrittenRef),
             ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => Paired([entry.Value], add.ParametersList, add, clones),
             _ when AppliedOperator.Of(node) is { } applied => Paired(applied.Operands, applied.Method.ParametersList, applied.Method, clones),
-            IndexExpression { Indexer: { } indexer } index when ForeignMembers.Is(indexer) => Paired([index.Index], indexer.ParametersList, indexer, clones),
+            IndexExpression { Indexer: { } indexer } index when ForeignMembers.Is(indexer) => Paired(index.Arguments, indexer.ParametersList, indexer, clones),
             _ => null,
         };
     }

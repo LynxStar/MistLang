@@ -30,9 +30,16 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            index = AsWritten(index);
+            index = index.ParameterTypes is null ? AsWritten(index) : index;
             if(FactFlow.Refused(state, index.Receiver, lifted, factReading))
             {
+                return;
+            }
+
+            if(index is { Indexer: { } accessor, ParameterTypes: not null })
+            {
+                var closings = ArgumentClosing.Of(context.Model.TypeInterner, index);
+                NeedArguments(ref replay, state, index.Arguments, closings, null, accessor.ParametersList, index.Receiver);
                 return;
             }
 

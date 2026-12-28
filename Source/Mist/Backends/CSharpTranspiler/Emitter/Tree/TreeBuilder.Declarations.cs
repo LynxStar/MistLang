@@ -88,7 +88,7 @@ internal sealed partial class TreeBuilder
         }
 
         CsExpression value = forward.Target.Accessor is { Indexed: true, WriteOnly: false }
-            ? new CsElement(new CsThis(), arguments[0]) : forward.Getter ? target : new CsCall(target, [.. arguments]);
+            ? CsElement.At(new CsThis(), [.. arguments]) : forward.Getter ? target : new CsCall(target, [.. arguments]);
         if(forward.Target.Async && !forward.Slot.Async)
         {
             value = TaskStorage.Complete(value);

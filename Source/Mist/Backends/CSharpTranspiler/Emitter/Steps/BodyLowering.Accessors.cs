@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private sealed record AccessTarget(Operand? Holder, LoweredArgument? Index, MethodKey? Getter, MethodKey? Setter)
+    private sealed record AccessTarget(Operand? Holder, IReadOnlyList<LoweredArgument>? Indices, MethodKey? Getter, MethodKey? Setter)
     {
         public List<LoweredArgument> Keys { get; init; } = [];
 
@@ -20,14 +20,14 @@ internal sealed partial class BodyLowering
                 return new Call(site, Getter!, null, Keys, type);
             }
 
-            return Index is null ? new GetProperty(site, Getter!, Holder, type) : new Call(site, Getter!, Holder, [Index], type);
+            return Indices is null ? new GetProperty(site, Getter!, Holder, type) : new Call(site, Getter!, Holder, Indices, type);
         }
 
         public Call Store(object site, Operand value)
         {
             var method = Setter!.Declaration;
             var input = new LoweredArgument(value, ArgumentPassing.Value, method.ParametersList[^1], value.Type);
-            return new Call(site, Setter, Holder, Index is null ? [input, .. Keys] : [Index, input], method.ReturnType);
+            return new Call(site, Setter, Holder, Indices is null ? [input, .. Keys] : [.. Indices, input], method.ReturnType);
         }
     }
 
@@ -128,10 +128,11 @@ internal sealed partial class BodyLowering
         return PrepareAccess(frame, plan, use, opened).Read(plan.Source, type);
     }
 
-    private MethodKey ResolveAccessor(MethodKey key, Operand? holder)
+    private MethodKey ResolveAccessor(MethodKey key, Operand? holder, MemberRun? run = null)
     {
         var writer = OnSelf(holder) ? facts.Writer : null;
-        return ProgramFacts.Resolve(key, writer, writer is null ? null : facts.Closing);
+        var context = run?.Site is IndexExpression { ParameterTypes: not null } ? run.Closing : writer is null ? null : facts.Closing;
+        return ProgramFacts.Resolve(key, writer, context);
     }
 
     private AccessTarget PrepareAccess(StepScope frame, FlowPlace plan, AccessorUse use, Operand? opened = null)
@@ -144,7 +145,7 @@ internal sealed partial class BodyLowering
         }
 
         Operand? holder = null;
-        LoweredArgument? index = null;
+        IReadOnlyList<LoweredArgument>? indices = null;
         void receive()
         {
             if(opened is null && plan.Receiver is null && Self is null)
@@ -167,7 +168,7 @@ internal sealed partial class BodyLowering
                 var position = offset.Compute(distance => Snapshot(Value(frame, distance ?? throw new UnsupportedConstructException("indexer: computed Index"))),
                     count => Hold(GetterCall(plan.Site, count, holder!, facts.Integer)),
                     (kind, left, right) => Hold(new BinaryOperation(plan.Site, kind, left, right, facts.Integer)));
-                index = new LoweredArgument(position, ProgramFacts.Transport(input.Mode), input.Formal, facts.Integer);
+                indices = [new LoweredArgument(position, ProgramFacts.Transport(input.Mode), input.Formal, facts.Integer)];
                 return;
             }
 
@@ -177,11 +178,19 @@ internal sealed partial class BodyLowering
             }
 
             var argument = ReadInput(frame, input);
-            index = new LoweredArgument(argument.Value, ProgramFacts.Transport(input.Mode), input.Formal, argument.Slot);
+            indices = [new LoweredArgument(argument.Value, ProgramFacts.Transport(input.Mode), input.Formal, argument.Slot)];
         }
 
         ReadCaptures(frame, facts.Content.Of(plan.Site));
-        run.Follow(receive, read, (_, _) => { });
+        if(run.Site is IndexExpression { ParameterTypes: not null })
+        {
+            indices = Inputs(frame, run, receive);
+        }
+        else
+        {
+            run.Follow(receive, read, (_, _) => { });
+        }
+
         var owner = holder?.Type ?? StaticHolder(DeclaringOf(member), plan.Receiver, "access");
         member = ProgramFacts.Accessor(member, plan.Receiver, owner);
         MethodKey? getter = null;
@@ -189,15 +198,15 @@ internal sealed partial class BodyLowering
         if(use.Get is not null)
         {
             getter = ResolveAccessor(member is Property property ? MemberBody.Getter(property, owner)
-                : MemberBody.Index((Indexer)member, owner), holder);
+                : MemberBody.Index((Indexer)member, owner), holder, run);
         }
 
         if(use.Set is not null)
         {
-            setter = ResolveAccessor(MemberBody.Setter(member, owner, facts.Unit!), holder);
+            setter = ResolveAccessor(MemberBody.Setter(member, owner, facts.Unit!), holder, run);
         }
 
-        return new AccessTarget(holder, index, getter is null ? null : duties.Receiving(getter, run), setter is null ? null : duties.Receiving(setter, run))
+        return new AccessTarget(holder, indices, getter is null ? null : duties.Receiving(getter, run), setter is null ? null : duties.Receiving(setter, run))
         {
             Keys = holder is null ? ClosingArguments(plan.Site, owner, WrittenOwner(plan.Receiver)) : [],
         };

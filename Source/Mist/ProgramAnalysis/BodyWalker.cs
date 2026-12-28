@@ -143,7 +143,7 @@ internal static class BodyWalker
         add<FlagsLiteralExpression>(e => [.. e.Elements]);
         add<FunctionReferenceExpression>(e => [.. Written(e.Captures), e.Receiver]);
         add<ImplicitConversionExpression>(e => [e.Operand]);
-        add<IndexExpression>(e => [.. Written(e.Captures), e.Receiver, e.Index]);
+        add<IndexExpression>(e => [.. Written(e.Captures), e.Receiver, .. e.Operands]);
         add<InterpolatedStringExpression>(e => [.. e.Parts]);
         add<InterpolatedStringText>(_ => []);
         add<InterpolatedStringHole>(h => [h.Expression]);

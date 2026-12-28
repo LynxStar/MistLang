@@ -110,7 +110,7 @@ internal sealed partial class FlowGraphBuilder
 
             case IndexExpression index:
                 current = Postfix(index.Receiver, current, skipped);
-                current = Expression(index.Index, Captured(index, current));
+                current = IndexArguments(index, Captured(index, current));
                 break;
 
             case InvocationExpression call:
@@ -121,6 +121,16 @@ internal sealed partial class FlowGraphBuilder
         if(!target || expression is InvocationExpression)
         {
             current.Steps.Add(new FlowStep(FlowStepKind.Evaluate, expression, IsStorageReceiver: isStorageReceiver));
+        }
+
+        return current;
+    }
+
+    private FlowBlock IndexArguments(IndexExpression index, FlowBlock current)
+    {
+        foreach(var argument in index.Operands)
+        {
+            current = Expression(argument, current);
         }
 
         return current;

@@ -135,7 +135,8 @@ internal sealed partial class CloseDeclarations(
         else
         {
             census.Reach(key);
-            census.Attempt(key.Owner.FullyQualifiedName, StagedCensus.MemberName(key), StagedCensus.Origin(key.Owner), () => Discover(key, path));
+            census.Attempt(key.Owner.FullyQualifiedName, StagedCensus.MemberName(key), StagedCensus.Origin(key.Owner),
+                (Key: key, Path: path), input => Discover(input.Key, input.Path));
         }
     }
 
@@ -250,7 +251,8 @@ internal sealed partial class CloseDeclarations(
         else
         {
             census.Reach(type);
-            census.Attempt(type.FullyQualifiedName, "", StagedCensus.Origin(type), () => Discover(type, path));
+            census.Attempt(type.FullyQualifiedName, "", StagedCensus.Origin(type),
+                (Type: type, Path: path), input => Discover(input.Type, input.Path));
         }
     }
 

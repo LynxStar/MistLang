@@ -1,0 +1,16 @@
+using Standard;
+
+type Zero = int >= 0 and <= 0;
+
+public class Program
+{
+    int x;
+    int P { get { x = 9; return 0; } set { } }
+    static int Need(Zero n) { Console.WriteLine(n); return n; }
+
+    public static void Main(string[] args)
+    {
+        var a = new Program();
+        if (a.x == 0) { a.P += Need(a.x); }
+    }
+}

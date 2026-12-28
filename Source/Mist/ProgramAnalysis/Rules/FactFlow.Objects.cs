@@ -14,14 +14,20 @@ internal sealed partial class FactFlow
 {
     private FactState FollowObjects(FactState state, FlowStep step)
     {
-        if(step.Kind != FlowStepKind.Evaluate)
+        var operation = step switch
+        {
+            { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression compound } => SourceWrite.Of(compound).Target,
+            { Kind: FlowStepKind.Evaluate } => step.Node,
+            _ => null,
+        };
+        if(operation is null)
         {
             return state;
         }
 
         if(!state.Controlled.IsEmpty)
         {
-            foreach(var receiver in ObjectReach.Written(step.Node, effects))
+            foreach(var receiver in ObjectReach.Written(operation, effects))
             {
                 if(Named(reading.Evaluated(ref state, receiver)) is { } written)
                 {
@@ -29,7 +35,7 @@ internal sealed partial class FactFlow
                 }
             }
 
-            if(step.Node is Expression occurrence && Named(state.Results.GetValueOrDefault(occurrence)) is { } held
+            if(step.Kind == FlowStepKind.Evaluate && step.Node is Expression occurrence && Named(state.Results.GetValueOrDefault(occurrence)) is { } held
                 && state.Controlled.Contains(held))
             {
                 state = !holders.Objects.Keeps(occurrence) ? Release(state, held)

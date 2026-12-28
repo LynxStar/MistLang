@@ -1,8 +1,6 @@
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Content;
 

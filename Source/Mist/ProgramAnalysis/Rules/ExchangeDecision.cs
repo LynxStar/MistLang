@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -7,7 +6,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -121,8 +119,7 @@ internal static class ExchangeDecision
 
     private static string? InvalidPath(Expression operand)
     {
-        var current = SourcePlace.Normalized(operand);
-        while(current.Site is MemberAccessExpression or IndexExpression && current.Receiver is { } receiver)
+        foreach(var (current, receiver) in PlacePaths.ExchangeHops(operand))
         {
             if(current.Conditional)
             {
@@ -133,8 +130,6 @@ internal static class ExchangeDecision
             {
                 return Undetermined(element);
             }
-
-            current = SourcePlace.Normalized(receiver);
         }
 
         return null;
@@ -142,16 +137,10 @@ internal static class ExchangeDecision
 
     private static string? Unnamed(Expression operand)
     {
-        var place = SourcePlace.Of(operand);
-        while((place.Field is not null || place.IntrinsicElement) && place.Receiver is { } receiver)
-        {
-            place = SourcePlace.Of(receiver);
-        }
-
+        var place = PlacePaths.ExchangeRoot(operand);
         return place.Local is not null || place.Self || place.Field is not null || place.Backing is not null
             || place.Site is TypeReferenceExpression or ErrorExpression or UnresolvedExpression
             ? null
             : $"storage reached through {StorageLocations.NotALocation(place.Site!) ?? "a computed value"}";
     }
-
 }

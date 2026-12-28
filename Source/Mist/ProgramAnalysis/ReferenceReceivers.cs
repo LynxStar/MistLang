@@ -72,13 +72,12 @@ internal static class ReferenceReceivers
 
     public static bool IsReadOf(Expression argument, IMistType type)
     {
-        return Passed(argument, type) switch
+        return Passed(argument, type) is { } read && SourcePlace.Of(read) switch
         {
-            { } read when PackedComponents.Root(read) is not null => true,
-            PropertyReferenceExpression => true,
-            MemberAccessExpression { IsConditional: false, Member: PropertyResult or TypeResult { Type: TypeParameter } } => true,
-            MemberAccessExpression { Member: EnumMemberResult { DeclaringType: var declaring } } => !EmittedType.IsForeign(declaring),
-            IndexExpression read => !Indexability.IsRange(read.Index.Type),
+            _ when PackedComponents.Root(read) is not null => true,
+            { Conditional: false, Property: not null } or { Site: MemberAccessExpression, Conditional: false, Declaration: TypeParameter } => true,
+            { Declaration: EnumMemberResult { DeclaringType: var declaring } } => !EmittedType.IsForeign(declaring),
+            { Index: { } index } => !Indexability.IsRange(index.Index.Type),
             _ => false,
         };
     }
@@ -90,11 +89,11 @@ internal static class ReferenceReceivers
 
     public static Expression? ClassSlot(Expression argument, IMistType type)
     {
-        return Passed(argument, type) is MemberAccessExpression
+        return SourcePlace.Of(Passed(argument, type)) is
         {
-            IsConditional: false, Receiver: not TypeReferenceExpression,
-            Member: TypeResult { Type: TypeParameter { IsDependent: true, DeclaringType: ClassType { Modifiers.IsIntrinsic: false } } },
-        } read ? read : null;
+            Site: MemberAccessExpression read, Conditional: false, Receiver: not TypeReferenceExpression,
+            Declaration: TypeParameter { IsDependent: true, DeclaringType: ClassType { Modifiers.IsIntrinsic: false } },
+        } ? read : null;
     }
 
     private static Expression? Passed(Expression argument, IMistType type)

@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;

@@ -1,6 +1,6 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using System.Numerics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;

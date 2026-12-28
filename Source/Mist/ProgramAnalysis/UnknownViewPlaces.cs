@@ -4,7 +4,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -42,21 +41,7 @@ internal static class UnknownViewPlaces
 
     public static ValuePath PathOf(Expression place)
     {
-        var fields = new List<MemberAccessExpression>();
-        var at = Operands.Unwrapped(place);
-
-        while(SourcePlace.Of(at) is { Conditional: false, InstanceField: { } holder, Site: MemberAccessExpression access })
-        {
-            fields.Insert(0, access);
-            at = Operands.Unwrapped(holder);
-
-            if(!OwnedTypes.IsValueHolder(holder.Type))
-            {
-                break;
-            }
-        }
-
-        return new ValuePath(at, fields);
+        return PlacePaths.ValueFields(place);
     }
 
     public static string? CopyWritten(Expression place)

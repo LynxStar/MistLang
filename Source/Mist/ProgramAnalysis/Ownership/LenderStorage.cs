@@ -1,12 +1,9 @@
-using Mist.ProgramAnalysis.Content;
 using System.Globalization;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -64,7 +61,7 @@ internal sealed record LenderStorage(Place Place, Expression? Receiver = null, I
         object key = offset switch
         {
             LocalReferenceExpression local => local.Local,
-            _ when(position with { Offset = offset }).Constant is { } constant => constant,
+            _ when new PlaceIndex(position.FromEnd, offset).Constant is { } constant => constant,
             _ => item,
         };
 

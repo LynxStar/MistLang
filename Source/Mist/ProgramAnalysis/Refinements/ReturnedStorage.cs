@@ -1,9 +1,8 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -160,14 +159,8 @@ internal static class ReturnedStorage
 
     private static (bool Known, Expression? Root) Receiver(InvocationExpression call)
     {
-        return call.Receiver switch
-        {
-            MemberAccessExpression access => (true, access.Receiver),
-            FunctionReferenceExpression function => (true, function.Receiver),
-            MethodGroupExpression group => (true, group.Receiver),
-            MethodReferenceExpression => (true, null),
-            _ => (false, null),
-        };
+        return call.Receiver is MemberAccessExpression or FunctionReferenceExpression or MethodGroupExpression or MethodReferenceExpression
+            ? (true, SourcePlace.Of(call).Receiver) : (false, null);
     }
 
     private static bool Held(Method method, Parameter parameter, FlowGraphs? graphs)

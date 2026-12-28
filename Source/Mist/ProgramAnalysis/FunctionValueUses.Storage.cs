@@ -1,11 +1,9 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 using Sources = System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.FunctionValueUses.Callable>;
 
 namespace Mist.ProgramAnalysis;

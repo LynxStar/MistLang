@@ -4,7 +4,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Refinements;
@@ -85,12 +84,12 @@ internal sealed record RangeBound(Admitted Values, object? Symbol, bool FromEnd)
 
     private static BoundReceiver? ReceiverOf(Expression? expression, bool isStatic)
     {
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            null => new BoundReceiver(null),
-            ThisExpression when !isStatic => new BoundReceiver(null),
-            LocalReferenceExpression { Local.IsRef: false } local when !isStatic => new BoundReceiver(local.Local),
-            TypeReferenceExpression when isStatic => new BoundReceiver(null),
+            { Site: null } => new BoundReceiver(null),
+            { Self: true } when !isStatic => new BoundReceiver(null),
+            { Local: { IsRef: false } local } when !isStatic => new BoundReceiver(local),
+            { Site: TypeReferenceExpression } when isStatic => new BoundReceiver(null),
             _ => null,
         };
     }

@@ -25,7 +25,8 @@ what it releases, which body it calls and when it waits are language facts.
 5. A stage consumes only inputs available from earlier stages.
 6. Emit the whole program or stop. The first unsupported construct raises
    `UnsupportedConstructException`. The driver reports one **MIST0736** naming
-   it. The staged entry check can also report MIST0657 for an escaping
+   it. Stage 2 selects one growth refusal after checking independent paths.
+   The staged entry check can also report MIST0657 for an escaping
    reference rebind identified by `RefLocalScopes` before building bodies.
    Storage refusals with a specific diagnostic stop at stage 5 and report
    that diagnostic once. No fallback. Keep sources in memory until every file has printed.
@@ -167,7 +168,9 @@ reads and writes against backing fields.
    `Retained`, the ordered formal indices whose caller keeps the release.
    Calls with the same duties share a body.
    The queue, call edges, wait set and signature table compare closings
-   structurally and declarations by identity.
+   structurally and declarations by identity. `ClosingComparison.Copy`
+   compares and hashes type arguments through aliases and refinements.
+   A signature keeps its other refinements for wait analysis.
 3. Mark a key seen before requesting its body. A getter is keyed by its
    property or indexer and a setter by its accessor. A declared operator
    or conversion has a method key. A field or computed enum initializer
@@ -175,6 +178,10 @@ reads and writes against backing fields.
 4. Follow closed owners and types in steps, calls, accessors and constructor
    delegation, each array or span element type and a union's constituents,
    until the queue empties. A closed Standard `Result` reaches both constituents.
+
+`ClosingPath` cuts off expanding uses before discovery follows them.
+Independent paths continue in queue order. If several grow, stage 2
+reports the last growth refusal and stops before stage 4.
 
 **Member tables.** A table holds its closed base, fields, method keys,
 abstract contracts and slot bindings. A class keeps its closed base and
@@ -708,5 +715,6 @@ order of two reads.
 composed program through stage 4 and writes a report instead of sources. It
 keeps going past a refusal, records every body as lowered, refused, rejected
 by the check or crashed, records declaration refusals, and discards the reach
-of a body that did not lower. A normal staged build still stops at the first
-refusal. [CENSUS.md](CENSUS.md) gives the commands. The [tail report](notes/tail.md) compares execution through stage 9.
+of a body that did not lower. Unbounded specialization stops discovery
+in either mode. There is no wait graph or census report for such a program.
+[CENSUS.md](CENSUS.md) gives the commands. The [tail report](notes/tail.md) compares execution through stage 9.

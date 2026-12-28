@@ -1,8 +1,8 @@
 # Preparing the staged emitter for landing
 
-`spike/staged-land` combines the five-step working line at `52040a34a` with all thirteen MIST-4551 commits through `4ca766a6b`. The merge is `e4d0dd480`, the recursion fix is `9bdfe2d87` and the source probes are in `184c8e52d`. Publication is confined to this branch. The decision to land remains with the owner.
+`spike/staged-land` combines the five-step working line at `52040a34a` with all thirteen MIST-4551 commits through `4ca766a6b`. The merge is `e4d0dd480` and the 87 MIST-4551 source probes are in `184c8e52d`. MIST-4648 adds the static storage probe in `d636a1860` and the copy comparison in `1f79de57c`. Publication is confined to this branch. The decision to land remains with the owner.
 
-**All 37 new programs that ran on main give the same output here.** Of main’s 49 name-limit errors, 27 become a named stop and 22 programs run. Both compilers refuse the anonymous argument in binding. The [owner review](#before-landing) also covers differences already present on the working line.
+**35 of the 37 MIST-4551 probes that ran on main give the same output here.** Staged refuses `LandPlainCall` and `LandRefineWrap` because each call requires another closed copy. Of main’s 49 name-limit errors, 27 become a named stop and 22 programs run. Both compilers refuse the anonymous argument in binding. The [owner review](#before-landing) also covers differences already present on the working line.
 
 ## Merge resolution
 
@@ -20,12 +20,29 @@ The only first-parent changes in the merge are main’s four MIST0027 edits. I c
 
 ## Three recursive calls
 
-Each of these new inputs prints `1` on main. Before the fix the working CLI refused `LandPlainCall` and `LandRefineWrap` with MIST0736 for Grow. On `LandRefineLoop` it aborted with a stack overflow in `TypeSubstitution.Apply` via `MemberWaits.Follow`. All three now exit 0 and print `1`.
+Main and the starting branch at `9e17c75ee` print `1` for all three calls. On this branch `LandRefineLoop` still prints `1`. Its `Same<T>` refines `T`, so the call returns to the same copy. In `LandPlainCall` the argument grows from `T` to `Wrap<T>`. In `LandRefineWrap` the refinement also has `Wrap<T>` as its base. Both stop with the same diagnostic as `GrowingUse`.
 
-* Stage 3 asks [RecursiveCalls](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Facts/RecursiveCalls.cs) whether a direct static self-call can reuse its body. A refinement over the same type adds no new storage. For a repeated unary wrapper the decision requires a single ordinary type parameter, fixed primitive inputs and result, and a restricted scalar body. It can read parameters, branch, compute with built-ins and recurse. A literal in a fixed alternative of an unread union local cannot reveal the growing argument. Taking the type as a value prevents sharing.
-* The emitter supplies the same decision to the wait graph. Otherwise the graph follows the original substitutions even when the call already targets an existing copy. The optional projection changes which emitted body the edge reaches. The wait rules, argument transfer, analysis gate and diagnostics are unchanged. Without the projection the graph uses its original targets.
-* The general growth guard remains in [ClosingPath](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Declarations/ClosingPath.cs). This small sharing rule cannot compile arbitrary polymorphic recursion. In particular the unconditionally recursive void `GrowingUse` still stops.
-* No new field has a writer outside its constructor. `MemberWaits.sharesBody` is readonly and set only by that constructor. A tracked-source search under `Source/Mist` found zero thread-static, thread-local or async-local fields. The one `AsyncLocal` string in `TreeBuilder.Contexts` names a type in emitted user code. The [Storm parser exemption](caches.md) concerns generated output. The pinned submodule is unchanged.
+```text
+error MIST0736: The staged pipeline cannot emit unbounded specialization of 'Grow'.
+```
+
+[ClosingComparison.Copy](../../../../Source/Mist/ProgramModel/Construction/ClosingComparison.cs) compares and hashes arguments through aliases and refinements at every depth. Discovery uses it for declarations and `MethodKey`, and the wait graph uses it for the receiver and bindings in `WaitMember`. `ClosingNames` spells the same underlying arguments. `MemberWaits.Analyze` receives only the graphs and roots. No call needs a test of the caller or its body.
+
+The comparison for storage enters the copy comparison at a generic argument. A function signature otherwise retains its refinements, so a wait on one signature cannot turn a distinct callback into an async function. Language checks keep the exact structural comparison.
+
+[ClosingPath](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Declarations/ClosingPath.cs) stops each expanding path at discovery. Independent paths finish in queue order. Reporting the last growth refusal preserves `Next` in `LandTwoLoops` even when `First` grows too. A growth refusal stops both ordinary and census builds before wait analysis.
+
+### Static storage
+
+[LandRefineStorage](../programs/LandRefineStorage/Program.mist) increments a static counter through `X<P>`, `X<int>` and `X<string>`, where `P` refines `int` to positive values. All three builds exit 0 with empty stderr.
+
+| Compiler | Output lines | Meaning |
+| --- | --- | --- |
+| Main at `4ca766a6b` | `1`, `2`, `1` | Both integer calls reach the same counter. |
+| Starting branch at `9e17c75ee` | `1`, `1`, `1` | Separate `X_Of_P` and `X_Of_Int32` classes hold separate counters. |
+| Staged at `1f79de57c` | `1`, `2`, `1` | Both integer calls reach `X_Of_Int32`. The string counter stays separate. |
+
+Reversing the first two calls in a scratch copy produced the same output and byte-identical generated files.
 
 ## MIST-4551 probes
 
@@ -59,8 +76,8 @@ The lexer accepts ASCII identifiers. For a multibyte name the byte probes infer 
 | [`LandReorder`](../programs/LandReorder/Program.mist) | Two arguments swap with no growth | `1` | `1` |
 | [`LandThree`](../programs/LandThree/Program.mist) | Wrap, forward, return to start | `MIST0027` | `MIST0736` `A` |
 | [`LandTwoLoops`](../programs/LandTwoLoops/Program.mist) | Direct loop and independent mutual loop | `MIST0027` | `MIST0736` `Next` |
-| [`LandRefineLoop`](../programs/LandRefineLoop/Program.mist) | Reapply the refinement to the parameter itself | `1` | `1` |
-| [`LandRefineWrap`](../programs/LandRefineWrap/Program.mist) | Reapply a refinement over a wrapper around the parameter | `1` | `1` |
+| [`LandRefineLoop`](../programs/LandRefineLoop/Program.mist) | Refine the parameter itself, reaching the same copy | `1` | `1` |
+| [`LandRefineWrap`](../programs/LandRefineWrap/Program.mist) | Reapply a refinement over a wrapper around the parameter | `1` | `MIST0736` `Grow` |
 | [`LandEnclosing`](../programs/LandEnclosing/Program.mist) | Grow through the enclosing type of a nested argument | `MIST0027` | `MIST0736` `Grow` |
 | [`LandTuple`](../programs/LandTuple/Program.mist), [`LandNamedTuple`](../programs/LandNamedTuple/Program.mist) | Grow through an unnamed or named tuple | `MIST0027` | `MIST0736` `Grow` |
 | [`LandInput`](../programs/LandInput/Program.mist), [`LandResult`](../programs/LandResult/Program.mist) | Grow through the input or result of a function type | `MIST0027` | `MIST0736` `Grow` |
@@ -101,7 +118,7 @@ The lexer accepts ASCII identifiers. For a multibyte name the byte probes infer 
 | [`LandReset`](../programs/LandReset/Program.mist) | Wrap a parameter that the next call resets | `1` | `1` |
 | [`LandFour`](../programs/LandFour/Program.mist) | Four nested unions through distinct methods | `4` | `4` |
 | [`LandIndependent`](../programs/LandIndependent/Program.mist) | Three by ten by ten independent closings | `300` | `300` |
-| [`LandPlainCall`](../programs/LandPlainCall/Program.mist) | Ordinary recursion without a union, one runtime step | `1` | `1` |
+| [`LandPlainCall`](../programs/LandPlainCall/Program.mist) | Ordinary recursion without a union, one runtime step | `1` | `MIST0736` `Grow` |
 | [`LandUnused`](../programs/LandUnused/Program.mist) | Uninstantiated growing cycle | `7` | `7` |
 
 ### UnionSpecializationGrowthTests.Replay
@@ -136,6 +153,8 @@ The lexer accepts ASCII identifiers. For a multibyte name the byte probes infer 
 ### What changes for programs
 
 The MIST-4551 tables above give every new comparison. Main measures the specialized name including its namespace where applicable. Staged [shortens generated names](names.md) beyond 160 UTF-8 bytes and on collisions. It discovers concrete uses and can finish without writing unreachable siblings, methods or nested copies. It stops repeated growth on a path, including growing packs, with MIST0736. There is no guarantee it will reach the same edge first or accept every finite substitution sequence. Main can keep an ordinary generic open. Staged generally needs each reached closing. Generated type identity, reflection names and the presence of unused generic definitions in libraries can therefore differ. See [metadata](metadata.md) for the reached-copy and empty-library cases.
+
+**Programs main runs and staged refuses** include `LandPlainCall` and `LandRefineWrap` from the table above. Main prints `1` in each. Its output keeps `Grow<T>` open in `LandPlainCall` and calls `Grow__Positive__` again in `LandRefineWrap`. Staged requires an unbounded sequence of copies even though the run would take only one step. The older probes below include the other observed refusals.
 
 I also ran main on **all 365 existing projects**. All 125 samples matched. These are the 30 differences among the existing probes, grouped by cause. The [arguments](step5-arguments.md), [calls](step5-calls.md), [places](step5-places.md) and [writes](step5-writes.md) reports explain the rules. Their starting points already used staged emission. The main column here is from the separate build at `4ca766a6b`.
 
@@ -201,7 +220,7 @@ The [switch audit](switch.md#which-checks-survive) counted 5,366 removed methods
 * R17’s factory, initializer and synchronous slice restrictions and R20’s full matrix of wait sites have no one-for-one replacement. Host safety, waiting receivers and liveness have direct tests. No test exhaustively verifies every Standard intrinsic against a template table. P29, P40 and P41 concern reached copies only.
 * [ClosingNamesTests](../../../../Test/Mist.Tests/Backend/Staged/Storage/ClosingNamesTests.cs) and [ClosingPathTests](../../../../Test/Mist.Tests/Backend/Staged/Declarations/ClosingPathTests.cs) check naming and growth. No staged assertion checks main’s lower and upper byte estimates, exact final 1,023-byte cutoff, tuple name erasure, delayed name charging, exact copy sets, open CLR fallback, generated getter spelling, or MIST0027 count, stage, offset and message attribution. The cycle graph’s edge order, replay fairness, maximum copy counts and progress through large permutation sets also lack direct replacements. The source probes demonstrate outcomes on concrete inputs. They cannot establish those internal bounds or exercise arbitrary synthetic models.
 
-## Verification
+## Verification of the original merge
 
 I used macOS arm64, `taskpolicy -a`, .NET SDK 10.0.113, the pinned Storm revision `b71f60543` and `DOTNET_USE_POLLING_FILE_WATCHER=1`. I saved the working CLI before merging and built main’s CLI in a separate detached worktree. The three builds had separate CLI outputs.
 
@@ -216,8 +235,35 @@ The comparison used `dotnet <mist.dll> run <absolute project> --quiet --output <
 
 ClrRefReadonly, Tuples, TypeAliases and TypeUnions still give MIST0108 when run separately. AllFeaturesV2 exited 0 with empty stderr on all three compilers. Its 3,863 lines and 112,314 bytes matched the unchanged `samples/__baselines__/AllFeaturesV2.out`, SHA-256 `2a07f1aea9bc67700f4085ec700e683ebd557c65060a595d0ef22d790739cb52`.
 
-Of the 87 new projects, all 56 that succeeded on the working CLI still match exactly. Of the others, 27 still give byte-identical refusals and the three recursive programs above now succeed. The fourth change is in `LandTwoLoops`, where both stages of the comparison refuse with MIST0736. Sharing the first scalar recursion exposes the second growing loop, so the named construct changes from `First` to `Next`. The template stays the same.
-
-`dotnet build Mist.slnx` finished with zero warnings and zero errors. `dotnet format Mist.slnx --verify-no-changes` exited 0 without diagnostics. New hand-built tests in [RecursiveCallTests](../../../../Test/Mist.Tests/Backend/Staged/Facts/RecursiveCallTests.cs) cover the refinement decision at Tier 1 and a scalar body with and without an observation of the type argument at Tier 2. The source probes are manual comparisons outside xUnit.
+Of the original 87 probes, the 56 that succeeded at `52040a34a` still match. Of the 31 that failed there, 29 retain their original refusals, `LandRefineLoop` runs and `LandTwoLoops` names `Next` in place of `First`. The comparison against the start of MIST-4648 is separate below.
 
 At `184c8e52d`, `taskpolicy -a tools/test-ledger/run.sh Mist.slnx` rebuilt the solution and ran the full suite. The test command exited 0 after 101 seconds. All 29,347 cases passed, with 28,033 in Mist, 333 in Mist.CLI, 935 in Storm.SourceGenerator and 46 in Storm.ConsumerIntegration. The four TRX files record zero skipped or failed cases and `failures.txt` is empty. The local run is `TestResults/ledger/20261228-001617-2-nLAqgU/`.
+
+## MIST-4648 verification
+
+The replay compares `9e17c75ee` with `1f79de57c` under .NET SDK 10.0.113 at macOS background priority. Each pair used the same project, working directory and cleared output paths. Libraries and `GrowingUse` used `build`. The remaining projects used `run`. The new static storage probe is separate.
+
+| Inputs | Projects | Identical exit status, stdout and stderr |
+| --- | ---: | ---: |
+| Samples | 125 | 125 |
+| Staged programs at the start | 288 | 286 |
+| Facts programs | 39 | 39 |
+| Older probes in `notes/old-tests` | 38 | 38 |
+| Total | 490 | 488 |
+
+Only `LandPlainCall` and `LandRefineWrap` changed. Each went from exit 0 and `1` to exit 1 with empty stdout and the diagnostic above. Both `ChosenExit` and `ConstructorThatThrows` build successfully. Their programs still exit 7 and 134 respectively.
+
+Both `AllFeaturesV2` runs match the 112,314-byte baseline with empty stderr. All 1,343 generated C# files match by path and bytes, so there are no merged copies to list in this sample.
+
+The only new field assigned after construction is `CloseDeclarations.unbounded`. Its only writer, `Admit`, retains the growth diagnostic for that discovery queue. `ClosingPath.Refusal` is init-only. The comparison instances have no mutable state. A search under `Source/Mist` finds no thread-static, thread-local or async-local fields. The `AsyncLocal` string in `TreeBuilder.Contexts` names a type in the generated program.
+
+With `MIST_STAGED_CENSUS` set to a fresh report path for each of the 289 staged programs, 251 builds wrote reports and 38 exited 1 with diagnostics. No compiler process terminated abnormally in either mode. Census builds collect measurements without running the output program.
+
+| Program | Ordinary build or run | Census build |
+| --- | --- | --- |
+| `LandRefineLoop` | Exit 0, prints `1` | Exit 0, one lowered `Grow<Standard.Int32>` body |
+| `GrowingUse` | Exit 1, MIST0736 for `Grow` | Exit 1 with identical stderr. At `9e17c75ee` this aborted with exit 134 in `TypeSubstitution.Apply` during wait analysis. |
+| `LandPlainCall`, `LandRefineWrap` | Exit 1, MIST0736 for `Grow` | Exit 1 with identical stderr |
+| `LandTwoLoops` | Exit 1, MIST0736 for `Next` | Exit 1 with identical stderr |
+
+Hand-built Tier 1 cases cover argument comparison, hashing and naming. Tier 2 cases cover the declaration queue, growth in both modes and wait propagation. The focused ledger passed all 195 cases. At `1f79de57c`, `dotnet build Mist.slnx` had zero warnings and errors, and `dotnet format Mist.slnx --verify-no-changes` exited 0. The full ledger at `TestResults/ledger/20261228-003117-3-OGcT0V/` passed all 29,354 cases across four assemblies with no skips or failures.

@@ -20,9 +20,20 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal readonly record struct CallForm(
     bool Expanded, int Collected, int Omitted, IMistType? Collection,
-    IReadOnlyList<Parameter> Parameters, IReadOnlyList<ArgumentMatch> Arguments, bool HasValuePack = false)
+    IReadOnlyList<Parameter> Parameters, IReadOnlyList<ArgumentMatch> Arguments, bool HasValuePack = false, bool UncheckedElement = false)
 {
     public static CallForm Empty => new(false, 0, 0, null, [], []);
+
+    public bool? TakesCollectionWhole(int index)
+    {
+        if(Collection is null || index >= Arguments.Count || Arguments[index] is not { Parameter.IsFlattened: true } match)
+        {
+            return null;
+        }
+
+        // A ranking target that differs from the conversion target does not settle the supplied value's destination.
+        return ReferenceEquals(match.Target, match.ConversionTarget) ? !Expanded : null;
+    }
 
     public static CallForm Of(IReadOnlyList<Parameter> parameters, IReadOnlyList<Expression> arguments)
     {
@@ -125,7 +136,7 @@ internal readonly record struct CallForm(
             }
         }
 
-        return this;
+        return this with { UncheckedElement = true };
     }
 
     public static int Prefer(CallForm left, CallForm right)

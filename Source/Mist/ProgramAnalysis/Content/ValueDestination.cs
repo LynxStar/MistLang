@@ -12,6 +12,7 @@ internal enum DestinationKind
     SwitchArm,
     CoalesceRight,
     ArrayElement,
+    FlagElement,
     LambdaResult,
     WithBlock,
     Initializer,
@@ -19,7 +20,7 @@ internal enum DestinationKind
     DefaultValue,
 }
 
-internal readonly record struct ValueDestination(Expression Value, IMistType Type, DestinationKind Kind, SyntaxNode? DeclarationSite = null)
+internal readonly record struct ValueDestination(Expression Value, IMistType Type, DestinationKind Kind, SyntaxNode? DeclarationSite = null, bool IsTargetTyped = false)
 {
     public static IEnumerable<ValueDestination> Of(object node)
     {
@@ -27,7 +28,9 @@ internal readonly record struct ValueDestination(Expression Value, IMistType Typ
         {
             SwitchExpression switched => switched.Arms.Select(arm => new ValueDestination(arm.Result, switched.Type, DestinationKind.SwitchArm)),
             CoalesceExpression coalesce => [new(coalesce.Right, coalesce.Type, DestinationKind.CoalesceRight)],
-            ArrayLiteralExpression literal => literal.Elements.Select(element => new ValueDestination(element, literal.ElementType, DestinationKind.ArrayElement)),
+            ArrayLiteralExpression literal => literal.Elements.Select(element =>
+                new ValueDestination(element, literal.ElementType, DestinationKind.ArrayElement, IsTargetTyped: literal.IsTargetTyped)),
+            FlagsLiteralExpression flags => flags.Elements.Select(element => new ValueDestination(element, flags.Type, DestinationKind.FlagElement)),
             LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } type => [new(result, type, DestinationKind.LambdaResult)],
             WithBlockStatement ambient when !ReferenceEquals(ambient.KeyType, ambient.Value.Type) => [Ambient(ambient)],
             _ => [],

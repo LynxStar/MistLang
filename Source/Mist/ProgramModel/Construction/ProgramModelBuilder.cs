@@ -22,7 +22,7 @@ public sealed class ProgramModelBuilder
         IAmbientTypeProvider ambientProvider)
     {
         diagnostics.Stage = PipelineStage.SemanticModelConstruction;
-        var programModel = new Model.ProgramModel();
+        var programModel = new Model.ProgramModel(new TypeInterner(options.EmittedConversions));
 
         RegisterAssemblies(programModel, compilation, options, diagnostics);
 

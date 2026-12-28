@@ -209,9 +209,10 @@ internal static class IndexTarget
 
     private static bool HoldsAPartToMore(Expression index, TypeInterner interner)
     {
-        return BodyWalker.DescendantsAndSelf(index).Any(part =>
-            part is SwitchExpression or ArrayLiteralExpression { IsTargetTyped: true } or LambdaExpression
-            && ValueDestination.Of(part).Any(destination => !ConversionClassifier.IsImplicit(destination.Value.Type, destination.Type, interner)));
+        return BodyWalker.DescendantsAndSelf(index).SelectMany(ValueDestination.Of).Any(destination =>
+            (destination.Kind is DestinationKind.SwitchArm or DestinationKind.LambdaResult
+                || destination is { Kind: DestinationKind.ArrayElement, IsTargetTyped: true })
+            && !ConversionClassifier.IsImplicit(destination.Value.Type, destination.Type, interner));
     }
 
     private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted)

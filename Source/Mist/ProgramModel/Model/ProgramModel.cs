@@ -21,7 +21,11 @@ public sealed class ProgramModel : IProgramModel
     private readonly List<MistAssembly> assemblies;
     private readonly Dictionary<string, MistAssembly> referencesByProjectPath;
 
-    public ProgramModel()
+    public ProgramModel() : this(new TypeInterner())
+    {
+    }
+
+    internal ProgramModel(TypeInterner interner)
     {
         // Neither is declared by a compilation unit, so both are bootstrapped rather than
         // discovered. They are shared instances because nothing distinguishes one
@@ -33,7 +37,7 @@ public sealed class ProgramModel : IProgramModel
         referencesByProjectPath = [];
         ConformancesList = [];
         Clones = new([]);
-        Records = new BindingRecords(new TypeInterner());
+        Records = new BindingRecords(interner);
     }
 
     internal ProgramModel(ProgramModel parent, BindingRecords records)

@@ -164,7 +164,7 @@ internal sealed partial class FlowContent
         var receiver = new RunReceiver(ReceiverKind.Fresh, owners.GetValueOrDefault(entry) ?? entry);
         if(entry.Add is { } add)
         {
-            yield return new MemberRun(entry, RunKind.Call, add, receiver, Bind(add.ParametersList, [entry.Value], entry.AddParameterTypes));
+            yield return new MemberRun(entry, RunKind.Call, add, receiver, Bind(add.ParametersList, [entry.Value], entry.AddParameterTypes, form: entry.AddForm));
         }
         else if(AccessorSlot.Initialized(entry) is { } property)
         {

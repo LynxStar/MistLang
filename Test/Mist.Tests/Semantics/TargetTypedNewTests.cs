@@ -17,7 +17,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Backend;
-using Mist.Tests.Helpers;
 using CompilationUnit = Mist.Driver.Contracts.CompilationUnit;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -349,7 +348,6 @@ public sealed class TargetTypedNewTests : IDisposable
     {
         public void BuildAndRegister(ProgramModelClass programModel)
         {
-            NullAmbientTypeProvider.Instance.BuildAndRegister(programModel);
             AmbientProviderTestHelper.RegisterStandardTypes(programModel);
 
             foreach(var type in programModel.TypesByFQN.Values)

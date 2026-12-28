@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -13,7 +14,7 @@ internal sealed record ArgumentClosing(Expression Value, IMistType Target, Param
     public static IEnumerable<ArgumentClosing> Of(
         TypeInterner interner, IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameterTypes,
         IReadOnlyList<Parameter>? parameters, Expression? receiver, Method? callee,
-        IReadOnlyCollection<SlotCapture>? exact, IEnumerable<IMistType>? stated, IReadOnlyList<ConstructedType>? path)
+        IReadOnlyCollection<SlotCapture>? exact, IEnumerable<IMistType>? stated, IReadOnlyList<ConstructedType>? path, CallForm? form = null)
     {
         if(parameterTypes is null)
         {
@@ -23,7 +24,7 @@ internal sealed record ArgumentClosing(Expression Value, IMistType Target, Param
         var flattened = ArgumentTargets.HasPack(parameters);
         var meeting = new SlotMeeting(exact ?? [], Receiver: receiver) { Inner = SlotMeeting.Inside(exact ?? [], stated), Path = path };
         var targets = flattened
-            ? ArgumentTargets.Of(parameters, parameterTypes, [.. arguments.Select(argument => argument is SpreadExpression ? null : argument.Type)], interner)
+            ? ArgumentTargets.Of(parameters, parameterTypes, [.. arguments.Select(argument => argument is SpreadExpression ? null : argument.Type)], interner, form)
             : parameterTypes;
 
         if(targets is null)

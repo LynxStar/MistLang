@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
@@ -68,7 +67,6 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
     /// <inheritdoc />
     public void BuildAndRegister(ProgramModelType programModel)
     {
-        programModel.TypeInterner.RegisterConversions(new CSharpConversions());
         var wellKnownTypes = ResolveWellKnownTypes(programModel);
         NameIntrinsicRuntimeTypes(programModel);
         NameIntrinsicsByClrName(programModel, wellKnownTypes);

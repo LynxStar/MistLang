@@ -220,7 +220,6 @@ public abstract class ProgramModelProbe : IDisposable
     {
         public void BuildAndRegister(ProgramModelClass programModel)
         {
-            NullAmbientTypeProvider.Instance.BuildAndRegister(programModel);
             AmbientProviderTestHelper.RegisterStandardTypes(programModel);
 
             foreach(var type in programModel.TypesByFQN.Values)

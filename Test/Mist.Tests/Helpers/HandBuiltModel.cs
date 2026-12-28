@@ -28,9 +28,7 @@ internal sealed class HandBuiltModel
 
     public static Model CreateModel()
     {
-        var model = new Model();
-        NullAmbientTypeProvider.Instance.BuildAndRegister(model);
-        return model;
+        return new Model();
     }
 
     public TypeInterner Interner => Model.TypeInterner;

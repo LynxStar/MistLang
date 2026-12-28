@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using Mist.Backends.Contracts;
+using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts;
 
 namespace Mist.Driver.Contracts;
 
@@ -26,6 +28,10 @@ public sealed record CompilerOptions(
     TargetPlatform? Platform = null,
     string? RuntimeIdentifier = null)
 {
+    internal static IEmittedConversions StandardConversions { get; } = new CSharpConversions();
+
+    internal IEmittedConversions EmittedConversions { get; init; } = StandardConversions;
+
     public DiagnosticOperation? DiagnosticOperation { get; init; }
 
     public ProjectConfiguration? Configuration { get; init; }

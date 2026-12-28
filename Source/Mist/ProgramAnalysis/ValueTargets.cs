@@ -58,7 +58,7 @@ internal static class ValueTargets
                 break;
 
             case InvocationExpression call:
-                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner, AbstractSlot(call)))
+                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner, call.Form, AbstractSlot(call)))
                 {
                     yield return pair;
                 }
@@ -75,14 +75,6 @@ internal static class ValueTargets
 
             case IndexExpression { ParameterType: { } parameter } index:
                 yield return ValueTarget.Of(index.Index, parameter);
-                break;
-
-            case FlagsLiteralExpression literal:
-                foreach(var element in literal.Elements)
-                {
-                    yield return ValueTarget.Of(element, literal.Type);
-                }
-
                 break;
 
             case FlagReadExpression read:
@@ -118,10 +110,14 @@ internal static class ValueTargets
 
     private static ValueTarget Conversion(ValueDestination destination)
     {
-        var target = destination.Kind == DestinationKind.ArrayElement
+        return ValueTarget.Of(destination.Value, ConversionType(destination));
+    }
+
+    public static IMistType ConversionType(ValueDestination destination)
+    {
+        return destination.Kind == DestinationKind.ArrayElement
             ? BorrowedElements.EntryTarget(destination.Type, destination.Value)
             : destination.Type;
-        return ValueTarget.Of(destination.Value, target);
     }
 
     public static IEnumerable<ValueTarget> Declared(MistType type, TypeInterner interner)
@@ -206,7 +202,7 @@ internal static class ValueTargets
 
     private static IEnumerable<ValueTarget> Arguments(
         IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call,
-        TypeInterner interner, Method? abstractSlot = null)
+        TypeInterner interner, CallForm? form = null, Method? abstractSlot = null)
     {
         if(parameters is null)
         {
@@ -225,7 +221,7 @@ internal static class ValueTargets
             }
         }
 
-        if(ArgumentTargets.Of(callee?.ParametersList, parameters, passed, interner) is not { } targets)
+        if(ArgumentTargets.Of(callee?.ParametersList, parameters, passed, interner, form) is not { } targets)
         {
             yield break;
         }
@@ -281,7 +277,7 @@ internal static class ValueTargets
 
     private static IEnumerable<ValueTarget> Construction(NewExpression creation, TypeInterner interner)
     {
-        foreach(var pair in Arguments(creation.Arguments, creation.ParameterTypes, creation.Constructor, creation.Node, interner))
+        foreach(var pair in Arguments(creation.Arguments, creation.ParameterTypes, creation.Constructor, creation.Node, interner, creation.Form))
         {
             yield return pair;
         }
@@ -294,7 +290,7 @@ internal static class ValueTargets
             }
             else if(entry.Add is { } add)
             {
-                foreach(var pair in Arguments([entry.Value], entry.AddParameterTypes, add, entry.Node, interner))
+                foreach(var pair in Arguments([entry.Value], entry.AddParameterTypes, add, entry.Node, interner, entry.AddForm))
                 {
                     yield return pair;
                 }

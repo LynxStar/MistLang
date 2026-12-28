@@ -19,7 +19,6 @@ internal sealed class StubAmbientTypeSource : IAmbientTypeSource
 
     public void BuildAndRegister(ProgramModelClass programModel)
     {
-        NullAmbientTypeProvider.Instance.BuildAndRegister(programModel);
         StandardInteropAmbient.Register(programModel);
     }
 

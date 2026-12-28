@@ -20,7 +20,8 @@ internal static class ArgumentTargets
     }
 
     public static IReadOnlyList<IMistType?>? Of(
-        IReadOnlyList<Parameter>? declared, IReadOnlyList<IMistType> closed, IReadOnlyList<IMistType?> arguments, TypeInterner interner)
+        IReadOnlyList<Parameter>? declared, IReadOnlyList<IMistType> closed, IReadOnlyList<IMistType?> arguments, TypeInterner interner,
+        CallForm? form = null)
     {
         if(Absorbed(declared, closed, arguments) is not { } slot)
         {
@@ -40,7 +41,7 @@ internal static class ArgumentTargets
         {
             var parameter = ArgumentInput.Slot(declared, arguments.Count, i);
 
-            targets[i] = parameter == slot.Parameter ? Element(slot, arguments, i, interner) : closed[parameter];
+            targets[i] = parameter == slot.Parameter ? Element(slot, arguments, i, interner, form) : closed[parameter];
         }
 
         return targets;
@@ -63,16 +64,29 @@ internal static class ArgumentTargets
             : new UnpairedSlot(interner.GetOrCreateTupleType(passed!), slot.Type, slot.Parameter, slot.Count);
     }
 
-    private static IMistType? Element(Slot slot, IReadOnlyList<IMistType?> arguments, int index, TypeInterner interner)
+    private static IMistType? Element(Slot slot, IReadOnlyList<IMistType?> arguments, int index, TypeInterner interner, CallForm? form)
     {
         if(ParamsCollection.ElementOf(slot.Type) is { } element)
         {
-            return slot.Count == 1
-                && arguments[index] is { } alone
-                && ParamsCollection.IsHandedWhole(alone)
-                && Assignability.Judge(alone, element, interner) is not null
-                    ? slot.Type
-                    : element;
+            if(slot.Count != 1 || arguments[index] is not { } alone)
+            {
+                return element;
+            }
+
+            if(form is { } selected && selected.TakesCollectionWhole(index) is { } whole)
+            {
+                // A lone candidate can win unchecked. Keep the collection diagnostic if its element cannot take the argument.
+                if(selected.UncheckedElement && Assignability.Judge(alone, element, interner) is not null)
+                {
+                    return ParamsCollection.IsHandedWhole(alone) ? slot.Type : element;
+                }
+
+                return whole ? slot.Type : element;
+            }
+
+            return ParamsCollection.IsHandedWhole(alone) && Assignability.Judge(alone, element, interner) is not null
+                ? slot.Type
+                : element;
         }
 
         return Elements(slot.Type) is { } elements && elements.Count == slot.Count && !elements.Any(each => each is SpreadType)

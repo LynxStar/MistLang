@@ -71,14 +71,14 @@ internal sealed partial class FlowContent
 
     private ImmutableArray<BoundInput> Bind(
         IReadOnlyList<Parameter> parameters, IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? targets,
-        IReadOnlyList<bool>? markers = null, IReadOnlyList<EmptySpread>? empty = null)
+        IReadOnlyList<bool>? markers = null, IReadOnlyList<EmptySpread>? empty = null, CallForm? form = null)
     {
         var result = ImmutableArray.CreateBuilder<BoundInput>();
         var types = (targets ?? parameters.Select(parameter => parameter.Type).ToArray()).Select(Close).ToArray();
         var widths = arguments.Select(argument => argument is SpreadExpression spread && Close(spread.Operand.Type) is ITupleType tuple
             && !tuple.ElementTypes.Any(element => element is SpreadType) ? tuple.ElementTypes.Count : 1).ToArray();
         var expanded = !ArgumentTargets.HasPack(parameters) ? types : ArgumentTargets.Of(parameters, types,
-            [.. arguments.SelectMany((argument, i) => Enumerable.Repeat(Close(argument.Type), widths[i]))], interner);
+            [.. arguments.SelectMany((argument, i) => Enumerable.Repeat(Close(argument.Type), widths[i]))], interner, form);
         var position = 0;
         for(var i = 0; i <= arguments.Count; i++)
         {

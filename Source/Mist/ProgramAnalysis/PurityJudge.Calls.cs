@@ -149,7 +149,7 @@ internal static partial class PurityJudge
             JudgeFrozenReceiver(invocation, method, receiver, promise);
             JudgeComparisons(use.Comparisons(out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
             JudgeArguments(promise, new Slot(receiver, Owned: false, Operands.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
-            JudgeLends(invocation.Arguments, method.ParametersList, method.Name);
+            JudgeLends(invocation.Arguments, method.ParametersList, method.Name, invocation.Form);
             JudgeContexts(invocation.ContextTypes, $"'{method.Name}'", invocation);
         }
 
@@ -214,12 +214,12 @@ internal static partial class PurityJudge
         /// Frozen lends and whole params arrays are reads by the callee, so callers must admit those
         /// reads.
         /// </summary>
-        private void JudgeLends(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, string callee)
+        private void JudgeLends(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, string callee, CallForm? form)
         {
             foreach(var input in ArgumentInput.Bind(arguments, parameters))
             {
                 var argument = input.Source;
-                if(input.Formal is not { } parameter || (input.Modifier.Ownership != OwnershipKind.Frozen && !input.ReadsWholeCollection(Unwrapped(argument).Type))
+                if(input.Formal is not { } parameter || (input.Modifier.Ownership != OwnershipKind.Frozen && !ReadsAsFrozen(input, form))
                     || silenced.Contains(argument) || OwnedTypes.IsValue(argument.Type) || Origins.IsUnchangeable(argument.Type))
                 {
                     continue;
@@ -229,6 +229,14 @@ internal static partial class PurityJudge
                     origins.Of(argument), $"{Spell(argument)}, lent to '{callee}' as '{parameter.Name}', which reads it as frozen,",
                     argument.Node, [argument], argument);
             }
+        }
+
+        private static bool ReadsAsFrozen(ArgumentInput input, CallForm? form)
+        {
+            var supplied = Unwrapped(input.Source).Type;
+            // Purity also protects an enumerable passed as the sole element of a fresh collection.
+            return input.ReadsWholeCollection(form, supplied)
+                || (input.PackSize == 1 && form?.TakesCollectionWhole(input.Index) is false && EnumerableElement.Of(supplied) is not null);
         }
 
         private void JudgeContexts(IReadOnlyList<IMistType> required, string through, Expression at)
@@ -363,7 +371,7 @@ internal static partial class PurityJudge
 
             if(allocation.Constructor is { } declared)
             {
-                JudgeLends(allocation.Arguments, declared.ParametersList, declared.DeclaringType?.Name ?? declared.Name);
+                JudgeLends(allocation.Arguments, declared.ParametersList, declared.DeclaringType?.Name ?? declared.Name, allocation.Form);
                 JudgeContexts(allocation.ContextTypes, $"the constructor of '{TypeDisplay.Mist(allocation.Type)}'", allocation);
             }
         }

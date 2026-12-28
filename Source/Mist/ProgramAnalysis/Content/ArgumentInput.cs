@@ -27,9 +27,9 @@ internal readonly record struct ArgumentInput(
 
     public bool Lends => Modifier.IsRef || Modifier.Ownership is OwnershipKind.Frozen or OwnershipKind.Borrowed;
 
-    public bool ReadsWholeCollection(IMistType unwrapped)
+    public bool ReadsWholeCollection(CallForm? form, IMistType unwrapped)
     {
-        return PackSize == 1 && Formal?.Type is not ITupleType && ParamsCollection.IsHandedWhole(unwrapped);
+        return PackSize == 1 && (form?.TakesCollectionWhole(Index) ?? (Formal?.Type is not ITupleType && ParamsCollection.IsHandedWhole(unwrapped)));
     }
 
     public bool RetainsOrLeases => Modifier.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed or OwnershipKind.Frozen

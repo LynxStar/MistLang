@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -151,15 +152,13 @@ internal sealed class EmittedArgument(Expression value, TypeInterner interner) :
         {
             TupleLiteralExpression tuple => EmittedType.Slots(tuple, target, interner) is { } slots
                 ? tuple.Elements.Zip(slots, (element, slot) => (new EmittedArgument(element, interner), slot)) : [],
-            LambdaExpression { Body: { } body } => LambdaBinder.Returns(body).SelectMany(targets),
-            LambdaExpression or ArrayLiteralExpression or FlagsLiteralExpression or SwitchExpression or CoalesceExpression => targets(value),
-            _ => [],
+            LambdaExpression { Body: { } body } => LambdaBinder.Returns(body).SelectMany(returned => ValueTargets.Of(returned, interner))
+                .Where(pair => pair.Value is not null).Select(pair => (new EmittedArgument(pair.Value!, interner), pair.To)),
+            _ => ValueDestination.Of(value)
+                .Where(part => part.Kind is DestinationKind.LambdaResult or DestinationKind.ArrayElement or DestinationKind.FlagElement
+                    or DestinationKind.SwitchArm or DestinationKind.CoalesceRight)
+                .Select(part => (new EmittedArgument(part.Value, interner), ValueTargets.ConversionType(part))),
         };
-
-        IEnumerable<(EmittedArgument, IMistType)> targets(object node)
-        {
-            return ValueTargets.Of(node, interner).Where(pair => pair.Value is not null).Select(pair => (new EmittedArgument(pair.Value!, interner), pair.To));
-        }
     }
 
     private static bool IsStatement(Expression? result)

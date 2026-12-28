@@ -99,6 +99,25 @@ public sealed class TypePartsTests
         Assert.Same(changed, qualified.ReferentType);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void RewritingAnArrayInADelegateSignatureKeepsBothRuntimeIdentities()
+    {
+        var element = HandBuiltModel.Class("A");
+        var replacement = HandBuiltModel.Class("B");
+        var array = new ConstructedType(HandBuiltModel.Class("Array<,>"), [element, new UnknownValueType(HandBuiltModel.Class("Int32"))], clrNonVectorArrayRank: 2);
+        var nominal = HandBuiltModel.Class("Reader");
+        var signature = new FunctionType([], array, clrDelegateType: nominal);
+
+        var result = TypeParts.Rewrite(signature, TypePart.Structure, new TypeInterner(), part => ReferenceEquals(part, element) ? replacement : part);
+
+        var rewritten = Assert.IsType<FunctionType>(result);
+        Assert.Same(nominal, rewritten.ClrDelegateType);
+        var returned = Assert.IsType<ConstructedType>(rewritten.ReturnType);
+        Assert.Equal(2, returned.ClrNonVectorArrayRank);
+        Assert.Same(replacement, returned.TypeArguments[0]);
+    }
+
     private static SlotCapture Capture(MistType domain, string name)
     {
         return new SlotCapture(name, domain, domain, new LiteralExpression(HandBuiltModel.Node(), 3L, domain), 0);

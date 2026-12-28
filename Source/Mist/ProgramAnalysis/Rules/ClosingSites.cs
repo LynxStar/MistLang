@@ -49,7 +49,7 @@ internal sealed class ClosingSites
 
         foreach(var node in context.Nodes)
         {
-            foreach(var destination in ValueDestination.Of(node))
+            foreach(var destination in ValueDestination.Of(node).Where(destination => destination.Kind != DestinationKind.FlagElement))
             {
                 sites.targets[destination.Value] = destination.Kind == DestinationKind.WithBlock
                     ? new Target(destination.Type, Meeting(destination))
@@ -193,11 +193,11 @@ internal sealed class ClosingSites
             {
                 InvocationExpression call when call.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, call.Arguments, call.ParameterTypes,
                     call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
-                    [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], Stated(call), OwnSlots.Path(call)),
+                    [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], Stated(call), OwnSlots.Path(call), call.Form),
                 NewExpression creation when creation.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, creation.Arguments, creation.ParameterTypes,
-                    creation.Constructor?.ParametersList, null, creation.Constructor, creation.Captures, Stated(creation), null),
+                    creation.Constructor?.ParametersList, null, creation.Constructor, creation.Captures, Stated(creation), null, creation.Form),
                 ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry when HasTuple(entry.Value) =>
-                    ArgumentClosing.Of(interner, [entry.Value], entry.AddParameterTypes, add.ParametersList, null, add, CreatorOf(entry), StatedFor(entry), null),
+                    ArgumentClosing.Of(interner, [entry.Value], entry.AddParameterTypes, add.ParametersList, null, add, CreatorOf(entry), StatedFor(entry), null, entry.AddForm),
                 _ => [],
             };
 

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -26,9 +27,9 @@ internal sealed partial class RefinementAnalyzer
         private Check? Arguments(
             IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<Parameter>? parameters,
             Expression? receiver = null, Method? callee = null, IReadOnlyCollection<SlotCapture>? exact = null,
-            IEnumerable<IMistType>? stated = null, IReadOnlyList<ConstructedType>? path = null, Expression? invoked = null)
+            IEnumerable<IMistType>? stated = null, IReadOnlyList<ConstructedType>? path = null, Expression? invoked = null, CallForm? form = null)
         {
-            var closings = ArgumentClosing.Of(context.Model.TypeInterner, arguments, parameterTypes, parameters, receiver, callee, exact, stated, path)
+            var closings = ArgumentClosing.Of(context.Model.TypeInterner, arguments, parameterTypes, parameters, receiver, callee, exact, stated, path, form)
                 .Where(argument => new ValueProof(argument.Value, argument.Target, argument.Value, argument.Meeting).Owed).ToList();
             if(closings.Count == 0)
             {

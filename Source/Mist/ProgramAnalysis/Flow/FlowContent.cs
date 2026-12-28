@@ -269,7 +269,7 @@ internal sealed partial class FlowContent
         }
 
         yield return new MemberRun(call, method is null ? RunKind.Indirect : RunKind.Call, method, receiver,
-            Bind(parameters, call.Arguments, targets, call.WrittenRef, call.EmptySpreads))
+            Bind(parameters, call.Arguments, targets, call.WrittenRef, call.EmptySpreads, call.Form))
         {
             Query = QueriedLambdas.Of(call).Any(),
             Association = ClrCatch.IsKeyTable(method),
@@ -326,7 +326,7 @@ internal sealed partial class FlowContent
 
         var constructor = selected as Constructor;
         return new MemberRun(creation, RunKind.Construct, selected, new(ReceiverKind.Fresh, creation),
-            Bind(constructor?.ParametersList ?? [], creation.Arguments, creation.ParameterTypes, creation.WrittenRef, creation.EmptySpreads))
+            Bind(constructor?.ParametersList ?? [], creation.Arguments, creation.ParameterTypes, creation.WrittenRef, creation.EmptySpreads, creation.Form))
         {
             Context = [.. creation.ContextTypes.Select(Close)],
             Closing = substitution,

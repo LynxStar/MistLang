@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -62,6 +63,61 @@ public sealed class ArgumentTargetsTests
 
         Assert.NotNull(targets);
         Assert.Equal(expected, string.Join(", ", targets.Select(target => target is null ? "-" : Name(target))));
+    }
+
+    [Fact]
+    public void ASettledWholeCollectionKeepsTheClosedSlotEvenIfTheElementAlsoFits()
+    {
+        var array = built.Interner.GetOrCreateConstructedType(
+            built.Type("Array<,>"), [UnknownType.Instance, built.Interner.GetOrCreateUnknownValue(built.Type("Int32"))]);
+        var parameter = new Parameter("items", array) { IsFlattened = true };
+        var match = new ArgumentMatch(0, parameter, parameter, array, UnknownType.Instance, array);
+        var form = new CallForm(false, 1, 0, array, [parameter], [match]);
+
+        var targets = ArgumentTargets.Of([parameter], [array], [array], built.Interner, form);
+
+        Assert.Same(array, Assert.Single(targets!));
+    }
+
+    [Theory]
+    [InlineData(false, "Int32")]
+    [InlineData(true, "Int32[]")]
+    public void OnlyAnUncheckedElementCanFallBackToTheCollectionForARefusal(bool uncheckedElement, string expected)
+    {
+        var (declared, closed) = Signature("params Int32[]");
+        var item = Type("Int32");
+        var match = new ArgumentMatch(0, declared[0], declared[0], item, closed[0], item);
+        var form = new CallForm(true, 1, 0, closed[0], declared, [match], UncheckedElement: uncheckedElement);
+
+        var targets = ArgumentTargets.Of(declared, closed, [Type("String[]")], built.Interner, form);
+
+        Assert.Same(Type(expected), Assert.Single(targets!));
+    }
+
+    [Fact]
+    public void AConversionToTheElementLeavesTheRankingTargetsCollectionUnsettled()
+    {
+        var (declared, closed) = Signature("params Int32[]");
+        var item = Type("Int32");
+        var match = new ArgumentMatch(0, declared[0], declared[0], closed[0], item, item);
+        var form = new CallForm(false, 1, 0, closed[0], declared, [match]);
+
+        var targets = ArgumentTargets.Of(declared, closed, [Type("Box")], built.Interner, form);
+
+        Assert.Same(item, Assert.Single(targets!));
+    }
+
+    [Fact]
+    public void AnEnumerableElementIsNotTheWholeCollectionUnlessThereIsNoFormToConsult()
+    {
+        var (declared, closed) = Signature("params Int32[][]");
+        var row = Type("Int32[]");
+        var input = new ArgumentInput(HandBuiltModel.Literal(row), 0, declared[0], 0, false, 1);
+        var match = new ArgumentMatch(0, declared[0], declared[0], row, closed[0], row);
+        var form = new CallForm(true, 1, 0, closed[0], declared, [match]);
+
+        Assert.False(input.ReadsWholeCollection(form, row));
+        Assert.True(input.ReadsWholeCollection(null, row));
     }
 
     [Theory]

@@ -151,16 +151,7 @@ internal static class EmittedType
 
     private static bool HoldsUnknown(IMistType type)
     {
-        return type switch
-        {
-            UnknownType => true,
-            ConstructedType constructed => constructed.TypeArguments.Any(HoldsUnknown)
-                || (constructed.Enclosing is { } enclosing && HoldsUnknown(enclosing)),
-            UnionType union => union.Constituents.Any(HoldsUnknown),
-            ITupleType tuple => tuple.ElementTypes.Any(HoldsUnknown),
-            IFunctionType function => function.ParameterTypes.Append(function.ReturnType).Any(HoldsUnknown),
-            _ => false,
-        };
+        return TypeParts.Any(type, TypePart.Structure, static part => part is UnknownType);
     }
 
     private static bool IsNamed(IMistType type, string name)

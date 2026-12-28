@@ -144,9 +144,9 @@ internal sealed class UnionRepresentation : IUnionRepresentation
         return (Spelling(left), Spelling(right)) switch
         {
             var (held, slot) when ReferenceEquals(held, slot) || (Rooted(held) && Rooted(slot)) => true,
-            (ITupleType held, ITupleType slot) => held.ElementTypes.Count == slot.ElementTypes.Count && held.ElementTypes.Zip(slot.ElementTypes, Spelt).All(same => same),
+            (ITupleType held, ITupleType slot) => TypePairs.Tuple(held, slot, Spelt),
             (ConstructedType held, ConstructedType slot) => ConversionRelation.IsIdentity(held.Definition, slot.Definition)
-                && held.TypeArguments.Count == slot.TypeArguments.Count && held.TypeArguments.Zip(slot.TypeArguments, Spelt).All(same => same),
+                && TypePairs.InOrder(held.TypeArguments, slot.TypeArguments, Spelt),
             var (held, slot) => ConversionRelation.IsIdentity(held, slot),
         };
     }

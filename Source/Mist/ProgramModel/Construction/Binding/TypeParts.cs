@@ -138,7 +138,7 @@ internal static class TypeParts
                     var enclosing = construction.Enclosing is { } owner ? (ConstructedType)one(TypePart.Enclosing, owner) : null;
                     return interner is null || (ReferenceEquals(arguments, constructed.TypeArguments) && ReferenceEquals(enclosing, constructed.Enclosing))
                         ? type
-                        : interner.GetOrCreateConstructedType(constructed.Definition, arguments, enclosing);
+                        : interner.GetOrCreateConstructedType(constructed.Definition, arguments, enclosing, constructed.ClrNonVectorArrayRank);
 
                 case UnionType union:
                     var constituents = many(Constituents(union));
@@ -161,7 +161,7 @@ internal static class TypeParts
                     var result = one(signature.Result.Role, signature.Result.Type);
                     return interner is null || (ReferenceEquals(inputs, function.ParameterTypes) && ReferenceEquals(result, function.ReturnType))
                         ? type
-                        : interner.GetOrCreateFunctionType(inputs, result, function.IsPure);
+                        : interner.GetOrCreateFunctionType(inputs, result, function.IsPure, function.ClrDelegateType);
 
                 case IQualifiedType qualified:
                     var referent = one(TypePart.Qualification, qualified.ReferentType);

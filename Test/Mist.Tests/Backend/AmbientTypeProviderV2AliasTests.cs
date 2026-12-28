@@ -31,6 +31,27 @@ public sealed class AmbientTypeProviderV2AliasTests : IDisposable
     }
 
     [Fact]
+    public void QualifiedAliasesResolveToTheRequiredStandardDeclarations()
+    {
+        string[] required =
+        [
+            "System.Boolean", "System.Byte", "System.Char", "System.Decimal", "System.Double", "System.Index",
+            "System.Int16", "System.Int32", "System.Int64", "System.Range", "System.SByte", "System.Single",
+            "System.String", "System.Threading.Tasks.Task", "System.Threading.Tasks.ValueTask",
+            "System.UInt16", "System.UInt32", "System.UInt64", "System.Void",
+        ];
+
+        var aliases = WellKnownTypeMap.Entries.Where(pair => pair.Key.TypeName == pair.Value.Mist.Name)
+            .Select(pair => $"{pair.Key.Namespace}.{pair.Key.TypeName}");
+        Assert.Equal(required, aliases.Order(StringComparer.Ordinal));
+        foreach(var alias in required)
+        {
+            var name = alias[(alias.LastIndexOf('.') + 1)..];
+            Assert.Same(programModel.TypesByFQN[$"Standard.{name}"], programModel.FindQualifiedType(alias));
+        }
+    }
+
+    [Fact]
     public void NonDelegateImportsRoundTripExceptForImportOnlyDeclarations()
     {
         var importOnly = new List<string>();
@@ -51,11 +72,6 @@ public sealed class AmbientTypeProviderV2AliasTests : IDisposable
             else
             {
                 importOnly.Add(metadataName);
-            }
-
-            if(clr.TypeName == entry.Mist.Name)
-            {
-                Assert.Same(projected, programModel.FindQualifiedType(metadataName));
             }
         }
 

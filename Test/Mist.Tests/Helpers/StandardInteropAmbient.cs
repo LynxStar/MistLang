@@ -12,7 +12,7 @@ internal sealed class StandardInteropAmbient(IAmbientTypeProvider? inner = null)
 {
     public void BuildAndRegister(ProgramModelClass programModel)
     {
-        (inner ?? NullAmbientTypeProvider.Instance).BuildAndRegister(programModel);
+        inner?.BuildAndRegister(programModel);
         Register(programModel);
     }
 

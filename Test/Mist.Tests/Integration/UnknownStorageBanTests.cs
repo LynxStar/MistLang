@@ -24,7 +24,6 @@ using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Backend;
-using Mist.Tests.Helpers;
 using CompilationUnit = Mist.Driver.Contracts.CompilationUnit;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -255,7 +254,6 @@ public sealed class UnknownStorageBanTests : IDisposable
     {
         public void BuildAndRegister(ProgramModelClass programModel)
         {
-            NullAmbientTypeProvider.Instance.BuildAndRegister(programModel);
             AmbientProviderTestHelper.RegisterStandardTypes(programModel);
 
             // Attribute the Standard shells to the ambient assembly so the Phase 2a source-type

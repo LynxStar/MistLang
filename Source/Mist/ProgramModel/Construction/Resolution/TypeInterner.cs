@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Mist.Driver.Contracts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
@@ -38,36 +39,30 @@ internal sealed class TypeInterner
 
     private readonly Pool pool;
     private readonly List<SlotCapture>? captures;
-    private IEmittedConversions? emitted;
 
-    public TypeInterner(IEmittedConversions? conversions = null)
+    public TypeInterner() : this(CompilerOptions.StandardConversions)
     {
+    }
+
+    public TypeInterner(IEmittedConversions conversions)
+    {
+        ArgumentNullException.ThrowIfNull(conversions);
         pool = new Pool();
-        emitted = conversions;
+        Emitted = conversions;
     }
 
     private TypeInterner(TypeInterner parent, List<SlotCapture> captures)
     {
         pool = parent.pool;
-        emitted = parent.emitted;
+        Emitted = parent.Emitted;
         this.captures = captures;
     }
 
-    public IEmittedConversions Emitted => emitted ?? throw new InvalidOperationException("The ambient provider has not registered emitted conversions.");
-
-    public void RegisterConversions(IEmittedConversions conversions)
-    {
-        if(emitted is not null)
-        {
-            throw new InvalidOperationException("Emitted conversions are already registered.");
-        }
-
-        emitted = conversions;
-    }
+    public IEmittedConversions Emitted { get; }
 
     public TypeInterner Isolated()
     {
-        return new TypeInterner(emitted);
+        return new TypeInterner(Emitted);
     }
 
     public IEmittedArgument Describe(Expression value)

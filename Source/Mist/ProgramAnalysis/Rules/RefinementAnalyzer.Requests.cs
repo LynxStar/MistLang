@@ -114,16 +114,16 @@ internal sealed partial class RefinementAnalyzer
 
                 case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
                     before += Arguments(call.Arguments, call.ParameterTypes, call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
-                        [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call), OwnSlots.Path(call), call.Receiver);
+                        [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call), OwnSlots.Path(call), call.Receiver, call.Form);
                     break;
 
                 case { Node: NewExpression construction } when step.RunsConstructor(content):
                     before += Arguments(construction.Arguments, construction.ParameterTypes, construction.Constructor?.ParametersList,
-                        callee: construction.Constructor, exact: construction.Captures, stated: ClosingSites.Stated(construction));
+                        callee: construction.Constructor, exact: construction.Captures, stated: ClosingSites.Stated(construction), form: construction.Form);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } element }:
-                    before += Arguments([element.Value], element.AddParameterTypes, add.ParametersList, callee: add, exact: sites.CreatorOf(element), stated: sites.StatedFor(element));
+                    before += Arguments([element.Value], element.AddParameterTypes, add.ParametersList, callee: add, exact: sites.CreatorOf(element), stated: sites.StatedFor(element), form: element.AddForm);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false, TargetType: { } member } entry }:

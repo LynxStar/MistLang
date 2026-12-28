@@ -253,14 +253,15 @@ internal sealed partial class RefinementAnalyzer
                 value => details.GetValueOrDefault(value)?.Matches ?? [], matchLimit) ? new Proven() : null;
         }
 
-        private Proof? ProveRefinement(FactState state, Expression expression, IMistType target, Reading reading, Expression? measured)
+        private Proof? ProveRefinement(FactState state, Expression expression, RefinementCandidate candidate, Reading reading, Expression? measured)
         {
+            var target = candidate.Type;
             if(ProvesStampedRefinement(state, expression, target))
             {
                 return new Proven();
             }
 
-            var contract = RealRequirement.KindOf(expression.Type) is null ? Requirement.OfType(target) : Requirement.OfReal(target);
+            var contract = RealRequirement.KindOf(expression.Type) is null ? candidate.Required : Requirement.OfReal(target);
             return contract is not null ? Proves(state, expression, contract, reading, measured, target) : ProvesMatch(state, expression, target);
         }
 

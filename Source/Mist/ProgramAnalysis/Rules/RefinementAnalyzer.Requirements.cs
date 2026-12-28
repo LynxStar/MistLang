@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -33,18 +32,18 @@ internal sealed partial class RefinementAnalyzer
 
         private void NeedRefinement(
             FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading,
-            PlainEntry plain, object? position = null)
+            PlainEntry plain, object? position = null, bool stored = false)
         {
-            var considered = Considered(target, value.Type, value);
-
-            if(considered.Count == 0)
+            var representation = context.Model.TypeInterner.Emitted.Unions;
+            var destination = RefinementDestination.Bind(value, target, representation);
+            if(destination.Candidates.Count == 0)
             {
                 if(plain != PlainEntry.None && PlainConstituent.Present(value, target) is var (optional, payload))
                 {
                     NeedRefinement(state, new ElementReadExpression(value.Node, payload), target, at, onConstraint, measured, reading, PlainEntry.Factory, optional);
                 }
                 else if(plain == PlainEntry.Conversion
-                    && TupleEntry.Of(TupleEntry.Choices(context.Model.TypeInterner.Emitted.Unions, value, target), (element, slot) => Meets(state, element, slot, reading, measured: null)) is { } entry)
+                    && TupleEntry.Of(TupleEntry.Choices(representation, value, target, destination.Conversion), (element, slot) => Meets(state, element, slot, reading, measured: null)) is { } entry)
                 {
                     if(entry.Constituent is { } entered)
                     {
@@ -60,74 +59,63 @@ internal sealed partial class RefinementAnalyzer
             }
 
             if(onConstraint is not null && Requirement.IsAnonymous(target) && !LiteralPredicates.Applies(target)
-                && Requirement.OfType(target) is { Bounds.Length: > 0 } constrained)
+                && destination.Candidates[0].Required is { Bounds.Length: > 0 } constrained)
             {
                 Need(state, value, constrained, at, onConstraint, measured: measured, reading: reading);
                 return;
             }
 
-            Proof? proof = null;
-            var reported = 0;
-            for(var i = 0; i < considered.Count; i++)
+            var choice = Choose(state, value, destination, reading, measured, plain, stored);
+
+            if(choice.Spelled is { } spelled)
             {
-                var outcome = ProveRefinement(state, value, considered[i], reading, measured);
-                if(outcome is Proven)
-                {
-                    EnterProven(state, value, target, considered, reading, measured, plain, position);
-                    return;
-                }
-
-                if(i == 0 || (outcome is Exhausted && proof is not Exhausted))
-                {
-                    (proof, reported) = (outcome, i);
-                }
-            }
-
-            var known = Known(state, value);
-
-            var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
-
-            var decided = considered.All(constituent => Requirement.OfType(constituent) is not { Bounds.Length: > 0 });
-
-            IMistType? spelled = null;
-            if(decided
-                ? RefinementDecision.Judge(value, target, known.Values, literal, known.Real, onConstraint is not null, matchLimit, plain, out spelled) is null
-                : AnySatisfied(known, considered, value.Type, reading, measured, Length(state, measured), literal, value)
-                    || PlainConstituent.Admits(target, value, plain, out spelled))
-            {
-                if(spelled is not null && value is ElementReadExpression && position is Expression optional)
+                if(value is ElementReadExpression && position is Expression optional)
                 {
                     context.Refinements.EnterPresent(optional, spelled, target);
                 }
-                else if(spelled is not null)
+                else
                 {
                     context.Refinements.Enter(position ?? value, spelled, target);
                 }
-                else
-                {
-                    EnterProven(state, value, target, considered, reading, measured, plain, position);
-                }
+            }
 
+            if(choice.Failure is not { Candidate: var failed } failure)
+            {
                 return;
             }
 
-            if(LiteralPredicates.Applies(considered[reported]))
+            var shown = DiagnosticSnapshot.Type(choice.StoredTarget ?? target);
+            var constraint = Requirement.IsAnonymous(target) ? onConstraint : null;
+            if(LiteralPredicates.Applies(failed.Type))
             {
-                RefinementFindings.ReportLiteral(
-                    context, value, considered[reported], DiagnosticSnapshot.Type(target), at,
-                    Requirement.IsAnonymous(target) ? onConstraint : null, literal, matchLimit, proof);
+                RefinementFindings.ReportLiteral(context, value, failed.Type, shown, at, constraint, failure.Violation, failure.Proof);
             }
-            else if(Requirement.OfType(considered[reported]) is { } required)
+            else if(failed.Required is { } required)
             {
                 RefinementFindings.Report(
-                    context, known.Values, value, Stated(Read(required, proving: false, reading), Length(state, measured)), DiagnosticSnapshot.Type(target), at,
-                    onConstraint: Requirement.IsAnonymous(target) ? onConstraint : null, proof: proof);
+                    context, failure.Known, value, Stated(Read(required, proving: false, reading), Length(state, measured)), shown, at,
+                    onConstraint: constraint, proof: failure.Proof);
             }
             else
             {
-                RefinementFindings.ReportUnreadable(
-                    context, value, considered[0], DiagnosticSnapshot.Type(target), at, Requirement.IsAnonymous(target) ? onConstraint : null);
+                RefinementFindings.ReportUnreadable(context, value, choice.StoredTarget ?? destination.Candidates[0].Type, shown, at, constraint);
             }
+        }
+
+        private RefinementChoice Choose(
+            FactState state, Expression value, RefinementDestination destination, Reading reading, Expression? measured, PlainEntry plain, bool stored)
+        {
+            var known = Known(state, value);
+            var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
+            return RefinementDecision.Choose(destination, known.Values, literal, known.Real, matchLimit, plain,
+                candidate => ProveRefinement(state, value, candidate, reading, measured),
+                required => Satisfied(known, Read(required, proving: true, reading), measured, Length(state, measured)), stored);
+        }
+
+        private bool Meets(FactState state, Expression value, IMistType constituent, Reading reading, Expression? measured)
+        {
+            var slot = RefinementDestination.ForCandidate(value, constituent);
+            return Choose(state, value, slot, reading, measured, PlainEntry.None, stored: false).Failure is null;
         }
     }
 }

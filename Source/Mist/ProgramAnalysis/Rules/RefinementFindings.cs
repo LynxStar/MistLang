@@ -42,7 +42,7 @@ internal static class RefinementFindings
         }
         else if(onConstraint is not null)
         {
-            if(Violating(value, known, required) is { } constant)
+            if(required.Violating(value, known) is { } constant)
             {
                 context.Report(ProgramAnalysisDiagnostics.ConstraintViolated, at.Node, about, new NameValue(constant.ToString(CultureInfo.InvariantCulture)), new NameValue(predicate), new NameValue(onConstraint), shown);
             }
@@ -51,7 +51,7 @@ internal static class RefinementFindings
                 context.Report(ProgramAnalysisDiagnostics.ConstraintUnproven, at.Node, about, new NameValue(Display(value)), new NameValue(predicate), new NameValue(onConstraint), shown);
             }
         }
-        else if(Violating(value, known, required) is { } constant)
+        else if(required.Violating(value, known) is { } constant)
         {
             context.Report(ProgramAnalysisDiagnostics.RefinementViolated, at.Node, about, new NameValue(constant.ToString(CultureInfo.InvariantCulture)), new NameValue(predicate), target, shown);
         }
@@ -107,9 +107,9 @@ internal static class RefinementFindings
 
     public static void ReportLiteral(
         AnalysisContext context, Expression value, IMistType constituent, TypeValue target, Expression at, string? onConstraint,
-        LiteralValue? literal, TimeSpan matchLimit, Proof? proof = null)
+        LiteralValue? violation, Proof? proof = null)
     {
-        if(LiteralPredicates.Decide(constituent, literal, matchLimit) != false)
+        if(violation is null)
         {
             ReportUnreadable(context, value, constituent, target, at, onConstraint, proof);
             return;
@@ -117,7 +117,7 @@ internal static class RefinementFindings
 
         context.Report(
             onConstraint is null ? ProgramAnalysisDiagnostics.RefinementViolated : ProgramAnalysisDiagnostics.ConstraintViolated,
-            at.Node, [value, at], new NameValue(literal!.ToString()), new NameValue(Describe(constituent)),
+            at.Node, [value, at], new NameValue(violation.ToString()), new NameValue(Describe(constituent)),
             onConstraint is null ? target : new NameValue(onConstraint), Case(null));
     }
 
@@ -161,11 +161,6 @@ internal static class RefinementFindings
     private static string Shown(Expression bound)
     {
         return bound is LiteralExpression { Value: string text } ? $"\"{text}\"" : Display(bound);
-    }
-
-    private static long? Violating(Expression value, Admitted known, Requirement required)
-    {
-        return (Requirement.Constant(value) ?? Lengths.Exact(known)) is { } only && !required.Values.Contains(only) ? only : null;
     }
 
     public static string Display(Expression expression)

@@ -13,7 +13,11 @@ internal sealed record TupleChoices(Expression Value, IMistType Target, UnionCon
 {
     public static TupleChoices Bind(IUnionRepresentation? representation, Expression value, IMistType target, UnionType union, Func<Expression, IMistType, bool> satisfies)
     {
-        var conversion = UnionConversion.Bind(representation, value, union);
+        return Bind(UnionConversion.Bind(representation, value, union), value, target, satisfies);
+    }
+
+    public static TupleChoices Bind(UnionConversion conversion, Expression value, IMistType target, Func<Expression, IMistType, bool> satisfies)
+    {
         var fits = conversion.Entries.Where(entry => entry.Slots.All(slot => slot.Free || slot.Reached))
             .Select(entry => new TupleChoice(entry, [.. entry.Slots.Where(slot => !slot.Free && !satisfies(slot.Element, slot.Slot))]));
         return new TupleChoices(value, target, conversion, [.. fits]);

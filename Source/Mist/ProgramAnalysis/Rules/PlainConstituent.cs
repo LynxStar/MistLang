@@ -22,7 +22,7 @@ internal enum PlainEntry
 /// constituent C# cannot declare a conversion for, being abstract or spelled as another is, has a factory, which a
 /// <see cref="PlainEntry.Factory"/> position calls for the one plain constituent the value reaches, and otherwise C#
 /// converts to the most specific of the rest. C# would enter an unproven <c>int</c> into <c>Small | long</c> as the
-/// <c>int</c>-based Small, so there <see cref="Admits"/> names the constituent for emission to spell. An object
+/// <c>int</c>-based Small, so there <see cref="Admits(UnionType, Expression, PlainEntry)"/> names the constituent for emission to spell. An object
 /// stays an instance of its plain class or abstract whichever constituent it entered as. The result of a declared
 /// operator is widened by its own conversion, which calls the factory at every position. C# may give a switch's
 /// arms one type before any enters the union, so an <see cref="PlainEntry.Arm"/> has its constituent spelled even
@@ -32,36 +32,49 @@ internal static class PlainConstituent
 {
     public static bool Takes(IMistType target, Expression value, PlainEntry entry)
     {
-        if(entry is PlainEntry.None or PlainEntry.Arm || target is not UnionType union || value.Type is ErrorType
-            || (entry == PlainEntry.Conversion && Bare(value.Type) is ITupleType && TupleEntry.HoldsRefinedSlot(union)))
-        {
-            return false;
-        }
-
-        var callsFactory = entry == PlainEntry.Factory || value is ImplicitConversionExpression { Operator: not null };
-        if(Entering(value.Type, union, callsFactory) is not { } from)
-        {
-            return false;
-        }
-
-        var reached = union.Constituents.Where(constituent => Reaches(from, constituent) || ConstantConversion.Fits(value, constituent)).ToList();
-        var plain = reached.Where(IsPlain).ToList();
-        if(callsFactory && Claimed(from, plain) is { } claimed && NeedsFactory(union, claimed))
-        {
-            return true;
-        }
-
-        var entered = Preferred(from, [.. reached.Where(constituent => !NeedsFactory(union, constituent))]);
-
-        return entered is not null && (IsPlain(entered) || (!Requirement.IsIntegral(Bare(from)) && plain.Exists(constituent => Definition(constituent) is ClassType or AbstractType)));
+        return entry != PlainEntry.Arm && target is UnionType union && Select(value, union, entry).Taken is not null;
     }
 
-    public static IMistType? Converted(Expression value, UnionType union)
+    public static (IMistType? Taken, IMistType? Converted) Select(Expression value, UnionType union, PlainEntry entry, UnionConversion? conversion = null)
     {
-        return Entering(value.Type, union, callsFactory: false) is { } from
-            ? Preferred(from, [.. union.Constituents.Where(constituent => !NeedsFactory(union, constituent)
-                && (Reaches(from, constituent) || ConstantConversion.Fits(value, constituent)))])
-            : null;
+        if(entry == PlainEntry.None || value.Type is ErrorType)
+        {
+            return default;
+        }
+
+        var callsFactory = entry is PlainEntry.Factory or PlainEntry.Arm || value is ImplicitConversionExpression { Operator: not null };
+        if(Entering(value.Type, union, callsFactory) is not { } from)
+        {
+            return default;
+        }
+
+        var reached = conversion is null
+            ? union.Constituents.Where(constituent => Reaches(from, constituent) || ConstantConversion.Fits(value, constituent)).ToList()
+            : conversion.Entries.Where(reachable).Select(member => member.Constituent).ToList();
+        var plain = reached.Where(IsPlain).ToList();
+        var converted = Preferred(from, [.. reached.Where(constituent => !NeedsFactory(union, constituent))]);
+
+        if(entry == PlainEntry.Conversion && Bare(value.Type) is ITupleType && TupleEntry.HoldsRefinedSlot(union))
+        {
+            return (null, converted);
+        }
+
+        if(callsFactory && Claimed(from, plain) is { } claimed && NeedsFactory(union, claimed))
+        {
+            return (claimed, converted);
+        }
+
+        var taken = converted is not null && (IsPlain(converted) || (!Requirement.IsIntegral(Bare(from))
+            && plain.Exists(constituent => Definition(constituent) is ClassType or AbstractType)));
+
+        return (taken ? converted : null, converted);
+
+        bool reachable(UnionEntry member)
+        {
+            return ReferenceEquals(from, value.Type) && member.Slots is [var slot] && ReferenceEquals(slot.Element, value)
+                ? slot.Reached
+                : Reaches(from, member.Constituent) || ConstantConversion.Fits(value, member.Constituent);
+        }
     }
 
     public static bool EntersAlone(Expression value, UnionType union)
@@ -90,17 +103,21 @@ internal static class PlainConstituent
         return constituents.Find(constituent => Same(from, constituent)) ?? MostSpecific(constituents);
     }
 
-    public static bool Admits(IMistType target, Expression value, PlainEntry entry, out IMistType? spelled)
+    public static (IMistType? Selected, IMistType? Spelled) Admits(UnionType union, Expression value, PlainEntry entry)
     {
-        spelled = null;
-        var taken = Takes(target, value, entry == PlainEntry.Arm ? PlainEntry.Factory : entry);
-        if(value is ImplicitConversionExpression { Operator: not null } || (taken && entry != PlainEntry.Arm))
+        return Admits(union, value, entry, Select(value, union, entry).Taken);
+    }
+
+    public static (IMistType? Selected, IMistType? Spelled) Admits(UnionType union, Expression value, PlainEntry entry, IMistType? taken)
+    {
+        if(entry == PlainEntry.None || value.Type is ErrorType || value is ImplicitConversionExpression { Operator: not null }
+            || (taken is not null && entry != PlainEntry.Arm))
         {
-            return taken;
+            return (taken, null);
         }
 
-        spelled = entry != PlainEntry.None && target is UnionType union && value.Type is not ErrorType ? Spelled(value, union) : null;
-        return spelled is not null || taken;
+        var spelled = Spelled(value, union);
+        return (spelled ?? taken, spelled);
     }
 
     private static IMistType? Spelled(Expression value, UnionType union)

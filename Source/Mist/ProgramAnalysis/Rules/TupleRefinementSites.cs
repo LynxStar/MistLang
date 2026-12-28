@@ -152,7 +152,7 @@ internal sealed record TupleRefinementSites(
     {
         var refined = slot.Constituents.Where(constituent => Requirement.Refined(constituent) is not null && UnionConversion.Reaches(element.Type, constituent)).ToList();
         return refined.Count > 0 && !refined.Exists(constituent => RefinementDecision.Satisfies(element, constituent))
-            && !PlainConstituent.Admits(slot, element, PlainEntry.Conversion, out _);
+            && PlainConstituent.Admits(slot, element, PlainEntry.Conversion).Selected is null;
     }
 
     private static MemberAccessExpression Projected(Expression tuple, Field field)

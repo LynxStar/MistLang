@@ -190,8 +190,8 @@ internal sealed partial class RefinementAnalyzer
             var position = new BinaryExpression(
                 offset.Node, FactReading.Through(receiver, counted.Count), BinaryOperatorKind.Subtract, offset, Requirement.Unrefined(counted.Count.Type));
 
-            return Considered(counted.ParameterType, position.Type, value: null)
-                .Exists(constituent => ProveRefinement(state, position, constituent, Reading.ForReceiver(receiver), measured: null) is Proven);
+            return RefinementDestination.Bind(position.Type, counted.ParameterType).Candidates
+                .Any(candidate => ProveRefinement(state, position, candidate, Reading.ForReceiver(receiver), measured: null) is Proven);
         }
 
         public void NeedArguments(

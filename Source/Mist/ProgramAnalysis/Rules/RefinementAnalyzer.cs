@@ -4,7 +4,6 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -320,7 +319,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         private static bool EntersBounds(IndexExpression index)
         {
             return index.ParameterType is { } bounds
-                ? Accepts(bounds, index.Index.Type) || ConstantConversion.Fits(index.Index, bounds)
+                ? RefinementDestination.Accepts(index.Index.Type, bounds, index.Index)
                 : Requirement.IsIntegral(Requirement.Unrefined(index.Index.Type));
         }
 
@@ -401,20 +400,22 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         private void NeedSlot(Admitted value, IMistType slot, IMistType valueType, string parameter, SyntaxNode at, string shown, IReadOnlyList<Expression> about)
         {
-            var considered = Considered(slot, valueType, value: null);
+            var destination = RefinementDestination.Bind(valueType, slot);
+            var choice = RefinementDecision.Choose(destination, value, null, null, matchLimit, PlainEntry.None,
+                satisfies: required => Satisfied(new Knowledge(value, ImmutableHashSet<Bound>.Empty), Read(required, proving: true, Reading.None), null));
 
-            if(considered.Count == 0 || AnySatisfied(new Knowledge(value, ImmutableHashSet<Bound>.Empty), considered, valueType, Reading.None))
+            if(choice.Failure is not { } failure)
             {
                 return;
             }
 
-            if(Requirement.OfType(considered[0]) is { } required)
+            if(failure.Candidate.Required is { } required)
             {
-                RefinementFindings.ReportPosition(context, value, Read(required, proving: false, Reading.None), at, shown, parameter, about);
+                RefinementFindings.ReportPosition(context, failure.Known, Read(required, proving: false, Reading.None), at, shown, parameter, about);
             }
             else
             {
-                RefinementFindings.ReportPositionUnreadable(context, considered[0], at, shown, parameter, about);
+                RefinementFindings.ReportPositionUnreadable(context, failure.Candidate.Type, at, shown, parameter, about);
             }
         }
 
@@ -426,28 +427,6 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         private Admitted Counted(Property count)
         {
             return (Requirement.ValuesOf(count.Type) ?? Admitted.Everything).And(lifted.Of(count) ?? Admitted.Everything);
-        }
-
-        private static List<IMistType> Considered(IMistType target, IMistType valueType, Expression? value)
-        {
-            var constituents = target is UnionType union ? union.Constituents : [target];
-
-            return constituents
-                .Where(constituent => Requirement.Refined(constituent) is not null
-                    && (Accepts(constituent, valueType) || (value is not null && ConstantConversion.Fits(value, constituent))))
-                .ToList();
-        }
-
-        private bool AnySatisfied(
-            Knowledge known, List<IMistType> considered, IMistType valueType, Reading reading, Expression? measured = null, Admitted? length = null,
-            LiteralValue? literal = null, Expression? expression = null)
-        {
-            return considered.Any(constituent => LiteralPredicates.Applies(constituent)
-                ? LiteralPredicates.Satisfied(constituent, valueType, literal, expression, matchLimit)
-                    || (LiteralPredicates.Decide(constituent, literal, matchLimit) is null && RealKnowledge.Satisfied(known.Real, constituent))
-                : Requirement.OfType(constituent) is { } required
-                ? Satisfied(known, Read(required, proving: true, reading), measured, length)
-                : !Requirement.IsUnreadable(constituent) || ReferenceEquals(Requirement.Refined(valueType), Requirement.Refined(constituent)));
         }
 
         // A bound naming a member is read through that member's type or lift, which every instance shares:
@@ -592,11 +571,5 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
             return true;
         }
-
-        private static bool Accepts(IMistType constituent, IMistType valueType)
-        {
-            return ConversionClassifier.Classify(Requirement.Unrefined(valueType), Requirement.Unrefined(constituent)) is ConversionKind.Identity or ConversionKind.Implicit;
-        }
-
     }
 }

@@ -7,6 +7,14 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Refinements;
 
+internal enum RefinementStatus
+{
+    Unproven,
+    Proven,
+    RefusedDeclaration,
+    Violated,
+}
+
 internal static class LiteralPredicates
 {
     internal static readonly TimeSpan MatchLimit = TimeSpan.FromMilliseconds(100);
@@ -36,8 +44,23 @@ internal static class LiteralPredicates
 
     internal static bool Satisfied(IMistType target, IMistType source, LiteralValue? value, Expression? expression, TimeSpan matchLimit)
     {
-        return IsRefused(target) || (Decide(target, value, matchLimit)
-            ?? (Requirement.TrustsResultType(expression) && ReferenceEquals(Requirement.Refined(source), Requirement.Refined(target))));
+        return Judge(target, source, value, expression, matchLimit) is RefinementStatus.RefusedDeclaration or RefinementStatus.Proven;
+    }
+
+    internal static RefinementStatus Judge(IMistType target, IMistType source, LiteralValue? value, Expression? expression, TimeSpan matchLimit)
+    {
+        if(IsRefused(target))
+        {
+            return RefinementStatus.RefusedDeclaration;
+        }
+
+        return Decide(target, value, matchLimit) switch
+        {
+            true => RefinementStatus.Proven,
+            false => RefinementStatus.Violated,
+            null when Requirement.TrustsResultType(expression) && ReferenceEquals(Requirement.Refined(source), Requirement.Refined(target)) => RefinementStatus.Proven,
+            _ => RefinementStatus.Unproven,
+        };
     }
 
     public static bool? Decide(IMistType target, LiteralValue? value)

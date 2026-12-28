@@ -147,11 +147,7 @@ internal sealed partial class RefinementAnalyzer
         // C# converts a stored tuple's element by its type alone, so a proof of another constituent does not place it there.
         private void NeedStored(FactState state, Expression element, UnionType slot, Expression at)
         {
-            var selected = PlainConstituent.Converted(element, slot);
-            var target = selected is not null && Considered(slot, element.Type, element).Exists(constituent => Meets(state, element, constituent, Reading.None, measured: null))
-                ? selected : slot;
-
-            NeedRefinement(state, element, target, at, onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion);
+            NeedRefinement(state, element, slot, at, onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion, stored: true);
         }
 
         private static bool OwesElement(ElementRead read)
@@ -267,40 +263,6 @@ internal sealed partial class RefinementAnalyzer
             Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable)
         {
             public Expression Value => (Expression?)Conversion ?? new ElementReadExpression(Source.Node, Element);
-        }
-
-        // Where C# converts the value by itself it can select a refined constituent other than the one proven.
-        private void EnterProven(
-            FactState state, Expression value, IMistType target, List<IMistType> considered, Reading reading, Expression? measured, PlainEntry plain, object? position)
-        {
-            if(plain != PlainEntry.Conversion || target is not UnionType union || value is ImplicitConversionExpression { Operator: not null })
-            {
-                return;
-            }
-
-            var converted = PlainConstituent.Converted(value, union);
-            if(converted is not null && (Requirement.Refined(converted) is null || meets(converted)))
-            {
-                return;
-            }
-
-            var proven = considered.Where(meets).ToList();
-            if((PlainConstituent.Preferred(value.Type, proven) ?? proven.FirstOrDefault()) is { } entered)
-            {
-                context.Refinements.Enter(position ?? value, entered, target);
-            }
-
-            bool meets(IMistType constituent)
-            {
-                return Meets(state, value, constituent, reading, measured);
-            }
-        }
-
-        private bool Meets(FactState state, Expression value, IMistType constituent, Reading reading, Expression? measured)
-        {
-            var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
-            return ProveRefinement(state, value, constituent, reading, measured) is Proven
-                || AnySatisfied(Known(state, value), [constituent], value.Type, reading, measured, Length(state, measured), literal, value);
         }
     }
 }

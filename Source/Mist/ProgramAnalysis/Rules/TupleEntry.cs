@@ -9,10 +9,10 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
 {
-    public static TupleChoices? Choices(IUnionRepresentation? representation, Expression value, IMistType target)
+    public static TupleChoices? Choices(IUnionRepresentation? representation, Expression value, IMistType target, UnionConversion? conversion = null)
     {
         return Normalized(value.Type) is ITupleType && value is not TupleLiteralExpression { UnionEntry: not null } && Normalized(target) is UnionType union
-            ? TupleChoices.Bind(representation, value, target, union, Satisfies)
+            ? TupleChoices.Bind(conversion ?? UnionConversion.Bind(representation, value, union), value, target, Satisfies)
             : null;
     }
 
@@ -23,15 +23,22 @@ internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
             return null;
         }
 
-        var held = choices.Tuples().Where(choice => choice.Required.All(pair => proves(pair.Element, pair.Slot)))
-            .Select(choice => choice.Entry.Constituent).ToList();
-        if(held.Count == 0 || held.Contains(selected.Entry.Constituent))
+        var held = new List<IMistType>();
+        IMistType? refused = null;
+        foreach(var choice in choices.Tuples())
         {
-            return null;
+            var failure = choice.Required.FirstOrDefault(pair => !proves(pair.Element, pair.Slot));
+            if(failure is null)
+            {
+                held.Add(choice.Entry.Constituent);
+            }
+            else if(ReferenceEquals(choice, selected))
+            {
+                refused = failure.Slot;
+            }
         }
 
-        var refused = selected.Required.First(pair => !proves(pair.Element, pair.Slot));
-        return new TupleEntry(TupleChoices.MostSpecific(held), refused.Slot);
+        return held.Count == 0 || refused is null ? null : new TupleEntry(TupleChoices.MostSpecific(held), refused);
     }
 
     public static IEnumerable<(Expression Element, IMistType Slot)> Unproven(TupleChoices choices)

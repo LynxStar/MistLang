@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -137,6 +138,236 @@ public sealed class StampableClosingTests
             Assert.Same(need, Assert.IsType<InvocationExpression>(f.Bind(call)).Method);
             Check(parameter, argument, call);
         }
+    }
+
+    [Theory]
+    [InlineData("Int32")]
+    [InlineData("Good")]
+    [InlineData("Box", "Int32")]
+    [InlineData("String")]
+    [InlineData("Bad")]
+    [InlineData("Box", "String")]
+    public void ConcreteReferencesRecordTheArgumentOnGate(string name, string? item = null)
+    {
+        var (gate, parameter) = Constrained("Gate");
+        IMistType expected;
+        TypeArgumentNode argument;
+        if(item is not null)
+        {
+            var box = HandBuiltModel.Struct("Box<>");
+            _ = DeclarationFragments.Parameter(box, box.Scope, "T");
+            f.Register(box);
+            var nested = At<NamedSingleTypeRefSingleTypeRefNode>(40);
+            nested.Name = Name(name);
+            nested.TypeArgs = new TypeArgumentListNode { TypeArgument = Primitive(item) };
+            argument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = nested } };
+            expected = f.Built.Interner.GetOrCreateConstructedType(box, [f.Built.Type(item)]);
+        }
+        else if(name is "Good" or "Bad")
+        {
+            expected = HandBuiltModel.Struct(name);
+            f.Register(expected);
+            argument = TypeArguments(name).TypeArgument;
+        }
+        else
+        {
+            expected = f.Built.Type(name);
+            argument = Primitive(name);
+        }
+
+        var closing = ResolveGate(gate, parameter, new TypeArgumentListNode { TypeArgument = argument });
+
+        Assert.Same(expected, closing.Argument);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(TypeParameterConstraintKind.Struct)]
+    [InlineData(TypeParameterConstraintKind.Default)]
+    [InlineData(TypeParameterConstraintKind.Stampable)]
+    public void OpenReferencesRecordTheParameterWithItsWrittenGuarantee(TypeParameterConstraintKind? kind)
+    {
+        var (_, parameter) = Constrained("Gate");
+        var forward = new ClassType("Forward<>", "Probe", f.Types, null, null);
+        var source = DeclarationFragments.Parameter(forward, forward.Scope, "T");
+        if(kind is { } guarantee)
+        {
+            ConstraintNode keyword = guarantee switch
+            {
+                TypeParameterConstraintKind.Struct => new StructConstraintConstraintNode(),
+                TypeParameterConstraintKind.Default => new DefaultConstraintConstraintNode(),
+                _ => new StampableConstraintConstraintNode(),
+            };
+            ResolveConstraints(forward, source, new ConstraintListNode { Constraint = keyword });
+            Assert.Equal(guarantee, Assert.Single(source.ConstraintsList).Kind);
+        }
+
+        var reference = At<NamedSingleTypeRefSingleTypeRefNode>();
+        reference.Name = Name("Gate");
+        reference.TypeArgs = TypeArguments("T");
+        _ = f.Builder.Resolver.Resolve(reference, new MethodScope(forward.Scope) { IsStatic = true });
+
+        Check(parameter, source, reference);
+    }
+
+    [Theory]
+    [InlineData("Int32")]
+    [InlineData("String")]
+    [InlineData("empty")]
+    public void ClosedPacksRecordTheWrittenElements(string last)
+    {
+        var (gate, parameter) = Constrained("Gate");
+        MakePack(parameter);
+        var arguments = last == "empty"
+            ? new TypeArgumentListNode { TypeArgument = new BracketedPackTypeArgumentTypeArgumentNode() }
+            : new TypeArgumentListNode { TypeArgument = Primitive("Int32"), TypeArguments = [Primitive(last)] };
+
+        var closing = ResolveGate(gate, parameter, arguments);
+
+        var elements = PackElements(closing);
+        if(last == "empty")
+        {
+            Assert.Empty(elements);
+        }
+        else
+        {
+            Assert.Collection(elements,
+                first => Assert.Same(f.Built.Type("Int32"), first),
+                second => Assert.Same(f.Built.Type(last), second));
+        }
+    }
+
+    [Theory]
+    [InlineData("open")]
+    [InlineData("struct")]
+    [InlineData("stampable")]
+    public void ForwardedPacksRecordTheSpreadParameter(string constraint)
+    {
+        var (gate, parameter) = Constrained("Gate");
+        MakePack(parameter);
+        var forward = new ClassType("Forward<>", "Probe", f.Types, null, null);
+        var source = DeclarationFragments.Parameter(forward, forward.Scope, "TArgs");
+        source.PackKind = TypePackKind.Unbracketed;
+        source.Domain = parameter.Domain;
+        if(constraint != "open")
+        {
+            source.ConstraintsList.Add(new KeywordConstraint(constraint == "struct" ? TypeParameterConstraintKind.Struct : TypeParameterConstraintKind.Stampable));
+        }
+
+        var spread = At<SpreadSingleTypeRefSingleTypeRefNode>(40);
+        spread.Name = Name(source.Name);
+        var arguments = new TypeArgumentListNode
+        {
+            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = spread } },
+        };
+
+        var closing = ResolveGate(gate, parameter, arguments, forward.Scope);
+
+        Assert.Same(source, Assert.IsType<SpreadType>(Assert.Single(PackElements(closing))).Operand);
+    }
+
+    [Theory]
+    [InlineData("Int32", false)]
+    [InlineData("String", false)]
+    [InlineData("Int32", true)]
+    [InlineData("String", true)]
+    public void SiblingConstraintsRecordTheKeyAlongsideTheValue(string key, bool pack)
+    {
+        var keyed = new AbstractType("IKeyed<>", "Probe", f.Types, null, null);
+        _ = DeclarationFragments.Parameter(keyed, keyed.Scope, "K");
+        var value = HandBuiltModel.Struct("Value");
+        value.BaseAbstractTypes.Add(f.Built.Interner.GetOrCreateConstructedType(keyed, [f.Built.Type("Int32")]));
+        f.Register(value);
+        f.Register(keyed);
+        var gate = new ClassType("Gate<,>", "Probe", f.Types, null, null);
+        f.Register(gate);
+        var k = DeclarationFragments.Parameter(gate, gate.Scope, "K");
+        var v = DeclarationFragments.Parameter(gate, gate.Scope, "V");
+        if(pack)
+        {
+            MakePack(v);
+        }
+
+        var bound = At<NamedSingleTypeRefSingleTypeRefNode>(60);
+        bound.Name = Name("IKeyed");
+        bound.TypeArgs = TypeArguments("K");
+        ResolveConstraints(gate, v, new ConstraintListNode
+        {
+            Constraint = new StampableConstraintConstraintNode(),
+            Constraints = [new TypeConstraintConstraintNode { Type = new TypeReferenceNode { First = bound } }],
+        });
+        Assert.Collection(v.ConstraintsList,
+            first => Assert.Equal(TypeParameterConstraintKind.Stampable, first.Kind),
+            second => Assert.Same(f.Built.Interner.GetOrCreateConstructedType(keyed, [k]), Assert.IsType<TypeConstraint>(second).ConstraintType));
+        var arguments = new TypeArgumentListNode
+        {
+            TypeArgument = Primitive(key),
+            TypeArguments = pack ? [ValueTypeArgument(), ValueTypeArgument()] : [ValueTypeArgument()],
+        };
+
+        var closing = ResolveGate(gate, v, arguments);
+
+        Assert.Same(f.Built.Type(key), closing.Closing.Bindings[k]);
+        if(pack)
+        {
+            Assert.Collection(PackElements(closing), first => Assert.Same(value, first), second => Assert.Same(value, second));
+        }
+        else
+        {
+            Assert.Same(value, closing.Argument);
+        }
+    }
+
+    private void ResolveConstraints(ClassType owner, TypeParameter parameter, ConstraintListNode constraints)
+    {
+        var clause = At<GenericConstraintClauseWhereClauseNode>(50);
+        clause.Name = Token(parameter.Name);
+        clause.Constraints = constraints;
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).ResolveGeneric([clause], owner.TypeParametersList, owner.Scope);
+    }
+
+    private void MakePack(TypeParameter parameter)
+    {
+        var array = f.Built.Type("Array<,>");
+        f.Register(array);
+        var length = f.Built.Interner.GetOrCreateUnknownValue(f.Built.Type("Int32"));
+        parameter.PackKind = TypePackKind.Unbracketed;
+        parameter.Domain = f.Built.Interner.GetOrCreateConstructedType(array, [f.Built.Type("Type"), length]);
+    }
+
+    private static TypeArgumentNode Primitive(string name)
+    {
+        var primitive = new PrimitiveSingleTypeRefSingleTypeRefNode
+        {
+            PrimitiveType = name == "Int32" ? new IntTypePrimitiveTypeNode() : new StringTypePrimitiveTypeNode(),
+        };
+        return new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = primitive } };
+    }
+
+    private static TypeArgumentNode ValueTypeArgument()
+    {
+        return new TypeReferenceTypeArgumentTypeArgumentNode { Type = TypeName("Value") };
+    }
+
+    private static IReadOnlyList<IMistType> PackElements(TypeArgumentClosing closing)
+    {
+        return Assert.IsType<TypePackValue>(Assert.IsType<LiftedType>(closing.Argument).Value).Elements;
+    }
+
+    private TypeArgumentClosing ResolveGate(MemberType gate, TypeParameter parameter, TypeArgumentListNode arguments, Scope? scope = null)
+    {
+        var reference = At<NamedSingleTypeRefSingleTypeRefNode>();
+        reference.Name = Name("Gate");
+        reference.TypeArgs = arguments;
+        var resolved = Assert.IsType<ConstructedType>(f.Builder.Resolver.Resolve(reference, scope ?? f.Scope));
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.Same(gate, resolved.Definition);
+        var closing = Assert.Single(f.Built.Model.ConstructorConstraintClosures.Closings, entry => entry.Parameter == parameter);
+        Assert.Same(reference, closing.Node);
+        Assert.Same(resolved.TypeArguments[parameter.Ordinal], closing.Argument);
+        Assert.Same(closing.Argument, closing.Closing.Bindings[parameter]);
+        return closing;
     }
 
     private (MemberType Owner, TypeParameter Required) Constrained(string name)

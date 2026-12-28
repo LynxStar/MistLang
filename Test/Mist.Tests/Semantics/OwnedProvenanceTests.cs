@@ -117,8 +117,7 @@ public sealed class OwnedProvenanceTests
             f.Register(sink);
 
             var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("Sink"),
-                new MemberAccessSuffixPostfixSuffixNode { Name = Token(name) },
-                new InvocationSuffixPostfixSuffixNode { Arguments = arguments }));
+                new MethodCallSuffixPostfixSuffixNode { Name = Token(name), Arguments = arguments }));
             Assert.Same(method, call.Method);
             argument = Assert.Single(call.Arguments);
         }

@@ -12,6 +12,8 @@ the record of which samples run.
 
 | Sample or section | Reason for v2 provenance |
 |---|---|
+| `CollectionInitializers` | V2-ONLY: written 2026-12-28 for MIST-4735. A custom `Add` builds a number and its letter sequence in initializer order. The standard pipeline matched the output worked out by hand. |
+| `EvaluationOrder` | V2-ONLY: written 2026-12-28 for MIST-4735. Reads before and after a mutation expose argument order, short circuits, loop tests, eager tuple inputs, exceptions, conversions, formatting and the distinction between struct copies and writable locations. The standard pipeline matched the output worked out by hand. |
 | `NestedBlockNamespaces` | Classic could not resolve the nested namespace paths. |
 | `QualifiedArrayStorage` | The standard pipeline supplies projected storage, retained loans, dependent growth and ownership-aware exchange. |
 | `SourceList` | V2-ONLY: written 2026-12-24 for MIST-4406, after classic was retired; banks a List written in Mist over `(T \| void)[]`: reads and writes proven by a `Count` guard, an alias keeping the guard, the collection operations over ordinary, optional, sized and copyable owned elements, and growth and removal over linear pages and borrowed leases. The enumeration cases cover `Current` before and after iteration, removal during `foreach` and a stored optional `void`. A comparison that clears the list also exercises reentrant sorting, and a comparison that throws surfaces as `InvalidOperationException`. A `Drop` that throws leaves every other element owned and dropped once. Its method bodies are those of `Source/Standard/Experimental/List.mist`. Captured from v2 and checked against the program by hand. |

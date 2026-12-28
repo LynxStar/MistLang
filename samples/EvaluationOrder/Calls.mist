@@ -1,0 +1,117 @@
+using Standard;
+using System;
+
+namespace EvaluationOrder;
+
+public class Failing
+{
+    public string Text = "abc".Substring(9);
+}
+
+public owned class Box
+{
+    public int Value = 0;
+}
+
+public class Calls
+{
+    string trace = "";
+
+    int Mark(int value)
+    {
+        trace += $"{value}";
+        return value;
+    }
+
+    string Match(int first)
+    {
+        trace = "";
+        var result = (Mark(first), Mark(6)) switch
+        {
+            (5, 6) => "both",
+            _ => "neither",
+        };
+        return $"{trace} {result}";
+    }
+
+    int Cut(int first, int start)
+    {
+        return (Mark(first), "abc".Substring(start)) switch
+        {
+            (5, "c") => 1,
+            _ => 2,
+        };
+    }
+
+    int Join<T>(int a, T middle, int b)
+    {
+        trace += $" join({a},{middle},{b})";
+        return a + b;
+    }
+
+    int Middle(int start)
+    {
+        return Join(Mark(1), "abc".Substring(start), Mark(2));
+    }
+
+    bool Seen(string text)
+    {
+        trace += text;
+        return true;
+    }
+
+    int Guarded(bool go, int start)
+    {
+        return Join(Mark(1), go && Seen("abc".Substring(start)), Mark(2));
+    }
+
+    int Keep(Failing first, owned Box box, int last)
+    {
+        return first.Text.Length + box.Value + last;
+    }
+
+    int Construct(borrowed Box box, bool useDefault)
+    {
+        if (useDefault)
+        {
+            return Keep(default(Failing), box, Mark(3));
+        }
+
+        return Keep(new Failing(), box, Mark(3));
+    }
+
+    int Create(bool useDefault)
+    {
+        owned var box = new Box();
+        return Construct(box, useDefault);
+    }
+
+    void Show(string label, func<int> operation)
+    {
+        trace = "";
+        var result = Exception.Catch(operation) switch
+        {
+            int value => $"{value}",
+            Exception error => error.GetType().Name,
+        };
+        Console.WriteLine($"{label}: [{trace}] -> {result}");
+    }
+
+    void Compare()
+    {
+        Console.WriteLine($"tuple: {Match(5)}, {Match(4)}");
+        Show("tuple match", () => Cut(5, 2));
+        Show("tuple mismatch", () => Cut(3, 9));
+        Show("middle", () => Middle(1));
+        Show("middle throws", () => Middle(9));
+        Show("guard taken", () => Guarded(true, 9));
+        Show("guard skipped", () => Guarded(false, 9));
+        Show("new initializer", () => Create(false));
+        Show("default initializer", () => Create(true));
+    }
+
+    public static void Run()
+    {
+        new Calls().Compare();
+    }
+}

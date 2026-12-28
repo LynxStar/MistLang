@@ -1,0 +1,32 @@
+using Standard;
+
+namespace CollectionInitializers;
+
+type Digit = int >= 1 and <= 3;
+
+public class Digits
+{
+    public int Number;
+    public string Letters = "";
+
+    public void Add(Digit digit)
+    {
+        Number = Number * 10 + digit;
+        Letters += "abc"[digit - 1];
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        RunDemo();
+    }
+
+    public static void RunDemo()
+    {
+        var digits = new Digits { 1, 2, 3 };
+        var labels = System.Text.Json.JsonEncodedText.Encode(digits.Letters);
+        Console.WriteLine($"custom Add: {digits.Number} ({labels}), middle label {digits.Letters[1]}");
+    }
+}

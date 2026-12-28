@@ -1,0 +1,93 @@
+using Standard;
+
+namespace EvaluationOrder;
+
+public class Program
+{
+    public static void Main()
+    {
+        RunDemo();
+    }
+
+    public static void RunDemo()
+    {
+        Arguments();
+        Conditions(true);
+        Conditions(false);
+        RefConditions(1);
+        Loops.Run();
+        Calls.Run();
+        Probe.Run();
+        Locations.Run();
+    }
+
+    public static string Observe<T>(int before, T operand, int after)
+    {
+        return $"{before}/{operand}/{after}";
+    }
+
+    static int Change(ref int value)
+    {
+        value = 2;
+        return 3;
+    }
+
+    static void Arguments()
+    {
+        var x = 1;
+        Console.WriteLine($"assignment: {Observe(x, x = 2, x)}");
+
+        x = 1;
+        var direct = Observe(x, Change(ref x), x);
+        x = 1;
+        var saved = 0;
+        var stored = Observe(x, saved = Change(ref x), x);
+        Console.WriteLine($"ref call: {direct}, stored: {stored}, saved {saved}");
+
+        var y = 1;
+        func<int> change = () => { y = 2; return 4; };
+        direct = Observe(y, change(), y);
+        y = 1;
+        stored = Observe(y, saved = change(), y);
+        Console.WriteLine($"closure: {direct}, stored: {stored}, saved {saved}");
+    }
+
+    static void Conditions(bool first)
+    {
+        var x = 1;
+        func<bool> change = () => { x = 2; return true; };
+        var both = Observe(x, first && change(), x);
+        x = 1;
+        var either = Observe(x, first || change(), x);
+        x = 1;
+        func<int> pick = () => { x = 2; return 7; };
+        var arm = Observe(x, first switch
+        {
+            true => 4,
+            _ => pick(),
+        }, x);
+        Console.WriteLine($"first {first}: && {both}, || {either}, switch {arm}");
+    }
+
+    static bool Note(ref int x, bool answer)
+    {
+        x++;
+        return answer;
+    }
+
+    static void RefConditions(int start)
+    {
+        var x = start;
+        var taken = Observe(x, x > 5 || Note(ref x, true), x);
+        x = start;
+        var skipped = Observe(x, x > 0 || Note(ref x, true), x);
+        Console.WriteLine($"ref ||: taken {taken}, skipped {skipped}");
+        x = start;
+        taken = Observe(x, x > 0 && Note(ref x, false), x);
+        x = start;
+        skipped = Observe(x, x > 5 && Note(ref x, false), x);
+        Console.WriteLine($"ref &&: taken {taken}, skipped {skipped}");
+        x = start;
+        Console.WriteLine($"ref nested: {Observe(x, (x > 0 && Note(ref x, false)) || x == 2, x)}");
+    }
+}

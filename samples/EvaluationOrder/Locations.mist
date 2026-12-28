@@ -1,0 +1,176 @@
+using Standard;
+
+namespace EvaluationOrder;
+
+type Slot = int >= 0 and <= 1;
+
+public struct Tally
+{
+    public int Count;
+    public string Seen = "";
+
+    public Tally(int count)
+    {
+        Count = count;
+    }
+
+    public Tally(int count, bool advance)
+    {
+        Count = count;
+        if (advance)
+        {
+            Seen = Pair(this, Bump());
+        }
+    }
+
+    public void Add(int amount)
+    {
+        Count += amount;
+    }
+
+    public int Bump()
+    {
+        Count++;
+        return Count;
+    }
+
+    public static string Pair(Tally before, int after)
+    {
+        return $"{before.Count}/{after}";
+    }
+
+    public static string Observe(Tally before, int operand, Tally after)
+    {
+        return Program.Observe(before.Count, operand, after.Count);
+    }
+
+    public static Tally Copy(Tally value)
+    {
+        return value;
+    }
+
+    public string Direct()
+    {
+        return Pair(this, Bump());
+    }
+
+    public string Saved()
+    {
+        var before = this;
+        return Pair(before, Bump());
+    }
+
+    public string Element()
+    {
+        var pair = (this, Bump());
+        return Pair(pair.Item1, pair.Item2);
+    }
+
+    public string Twice()
+    {
+        return Observe(this, Bump(), this);
+    }
+
+    public string Receiver()
+    {
+        return $"{Copy(this).Bump()}/{Count}";
+    }
+
+    int Reset(Tally other)
+    {
+        this = other;
+        return Count;
+    }
+
+    public string Replace(Tally other)
+    {
+        return Pair(this, Reset(other));
+    }
+
+    public string Written()
+    {
+        return $"{this.Count}/{Bump()}/{this.Count}";
+    }
+}
+
+public class Locations
+{
+    public Tally Field = new Tally(0);
+
+    static int Move(ref Slot index)
+    {
+        index = 0;
+        return 3;
+    }
+
+    static void Elements()
+    {
+        var cells = [new Tally(0), new Tally(0)];
+        Slot i = 0;
+        cells[i].Add(i = 1);
+        Console.WriteLine($"index assigned: {cells[0].Count} {cells[1].Count}");
+        cells[i].Add(Move(ref i));
+        Console.WriteLine($"index moved: {cells[0].Count} {cells[1].Count}");
+        Console.WriteLine($"element: {Tally.Observe(cells[i], cells[i].Bump(), cells[i])}");
+    }
+
+    static void Fields()
+    {
+        var first = new Locations();
+        var second = new Locations();
+        var holder = first;
+        func<int> swap = () => { holder = second; return 5; };
+        holder.Field.Add(swap());
+        Console.WriteLine($"holder changed: {first.Field.Count} {second.Field.Count}");
+        Console.WriteLine($"field: {Tally.Observe(holder.Field, holder.Field.Bump(), holder.Field)}");
+        func<int> restore = () => { holder = first; return 7; };
+        Console.WriteLine($"holder restored: {Tally.Observe(holder.Field, restore(), holder.Field)}");
+    }
+
+    static string Bound(Tally? held)
+    {
+        if (held is Tally found)
+        {
+            return Tally.Pair(found, found.Bump());
+        }
+
+        return "absent";
+    }
+
+    static void Copies()
+    {
+        var tally = new Tally(4);
+        var direct = Tally.Observe(tally, tally.Bump(), tally);
+        var saved = 0;
+        var stored = Tally.Observe(tally, saved = tally.Bump(), tally);
+        Console.WriteLine($"struct local: {direct}, stored: {stored}, saved {saved}");
+
+        var other = new Tally(1);
+        var assigned = (tally = other).Bump();
+        Console.WriteLine($"assignment receiver: {assigned}, local {tally.Count}, source {other.Count}");
+        var returned = Tally.Copy(other).Bump();
+        Console.WriteLine($"return receiver: {returned}, source {other.Count}");
+
+        var captured = new Tally(4);
+        func<string> inner = () => Tally.Pair(captured, captured.Bump());
+        Console.WriteLine($"captured: {inner()} then {Tally.Pair(captured, captured.Bump())}, bound: {Bound(new Tally(4))}");
+    }
+
+    static void Self()
+    {
+        var value = new Tally(4);
+        Console.WriteLine($"this: direct {value.Direct()}, saved {value.Saved()}");
+        var made = new Tally(4, true);
+        Console.WriteLine($"constructor: {made.Seen}, count {made.Count}");
+        Console.WriteLine($"this: argument {made.Direct()}, tuple {made.Element()}, twice {made.Twice()}");
+        Console.WriteLine($"this: copy {made.Receiver()}, replace {made.Replace(new Tally(2))}, text {made.Written()}");
+    }
+
+    public static void Run()
+    {
+        Elements();
+        Fields();
+        Copies();
+        Self();
+    }
+}

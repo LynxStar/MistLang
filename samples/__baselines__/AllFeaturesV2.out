@@ -267,6 +267,7 @@ explicit=explicit
 --- Mixed init/set properties ---
   MixedProps: MixedProps(ReadOnlyName=immutable, MutableCount=99)
 Done!
+custom Add: 123 (abc), middle label b
 circle=Circle(radius=5) area=25
 rect=Rectangle(width=3, height=4) area=12
 shape1=Circle(radius=5) area=25
@@ -2883,6 +2884,43 @@ property Total = 14, field Calls = 0
 double 4.5, long 9
 byte 255++ -> 0, sbyte -128-- -> 127, ++ushort 7 -> 8
 === CompoundAssignment Done ===
+assignment: 1/2/2
+ref call: 1/3/2, stored: 1/3/2, saved 3
+closure: 1/4/2, stored: 1/4/2, saved 4
+first True: && 1/True/2, || 1/True/1, switch 1/4/1
+first False: && 1/False/1, || 1/True/2, switch 1/7/2
+ref ||: taken 1/True/2, skipped 1/True/1
+ref &&: taken 1/False/2, skipped 1/False/1
+ref nested: 1/True/2
+for sentinel: tests 120, body 12
+for length: tests 45, body 45
+while: 1/True/2 body 2, 2/True/3 body 3, 3/False/4 exit 4
+for counter: 0/1/1, sized: 3/1 then 3/2/3
+tuple: 56 both, 46 neither
+tuple match: [5] -> 1
+tuple mismatch: [3] -> ArgumentOutOfRangeException
+middle: [12 join(1,bc,2)] -> 3
+middle throws: [1] -> ArgumentOutOfRangeException
+guard taken: [1] -> ArgumentOutOfRangeException
+guard skipped: [12 join(1,False,2)] -> 3
+new initializer: [] -> ArgumentOutOfRangeException
+default initializer: [] -> ArgumentOutOfRangeException
+tuple read: call 1/5/2, cast 1/5/2
+tuple read: ToString 1/p5/2, interpolation 1/p5/2, concatenation 1/p5/2
+index assigned: 1 0
+index moved: 1 3
+element: 1/2/2
+holder changed: 5 0
+field: 0/1/1
+holder restored: 1/7/5
+struct local: 4/5/5, stored: 5/6/6, saved 6
+assignment receiver: 2, local 1, source 1
+return receiver: 2, source 1
+captured: 4/5 then 5/6, bound: 4/5
+this: direct 4/5, saved 5/6
+constructor: 4/5, count 5
+this: argument 5/6, tuple 6/7, twice 7/8/8
+this: copy 9/8, replace 8/2, text 2/3/3
 === FlowFacts Sample ===
 reserve: 3 <= 8
 show: 20

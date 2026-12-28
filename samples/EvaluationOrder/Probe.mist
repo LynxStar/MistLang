@@ -1,0 +1,64 @@
+using Standard;
+
+namespace EvaluationOrder;
+
+public class Probe : System.EventArgs
+{
+    public int Value;
+    // A callback specific to Probe keeps unrelated waits in AllFeaturesV2 from turning ToString into a Task<string> override, as happens with func<int> read = () => 5.
+    func<Probe, int> read;
+
+    public Probe(int value, func<Probe, int> read)
+    {
+        Value = value;
+        this.read = read;
+    }
+
+    public int Read()
+    {
+        return read(this);
+    }
+
+    public static explicit operator int(Probe probe)
+    {
+        return probe.Read();
+    }
+
+    public string ToString()
+    {
+        return $"p{Read()}";
+    }
+
+    public static void Run()
+    {
+        var x = 1;
+        var probe = new Probe(5, (Probe source) => { x++; return source.Value; });
+        var call = (x, probe.Read()) switch
+        {
+            (var before, var operand) => Program.Observe(before, operand, x),
+        };
+        x = 1;
+        var cast = (x, (int)probe) switch
+        {
+            (var before, var operand) => Program.Observe(before, operand, x),
+        };
+        Console.WriteLine($"tuple read: call {call}, cast {cast}");
+
+        x = 1;
+        var text = (x, probe.ToString()) switch
+        {
+            (var before, var operand) => Program.Observe(before, operand, x),
+        };
+        x = 1;
+        var hole = (x, $"{probe}") switch
+        {
+            (var before, var operand) => Program.Observe(before, operand, x),
+        };
+        x = 1;
+        var sum = (x, "" + probe) switch
+        {
+            (var before, var operand) => Program.Observe(before, operand, x),
+        };
+        Console.WriteLine($"tuple read: ToString {text}, interpolation {hole}, concatenation {sum}");
+    }
+}

@@ -31,6 +31,8 @@ public sealed class LocalTiersResultsTests
             Run(UsesFragments.Call(look, null, UsesFragments.Ref(original))));
 
         var graphs = new FlowGraphs(u.F.Model.Model);
+        var declared = graphs.WithOwnership(OwnershipReading.Declared);
+        var provisional = PurityJudge.ExitDrops(declared, outer.Body!, outer);
         var results = c.Results(_ => Promise.None, graphs);
         var plan = LocalLifetimes.Plan(graphs, outer.Body!);
 
@@ -38,6 +40,8 @@ public sealed class LocalTiersResultsTests
         Assert.Same(results.Locals, plan.Tiers);
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(alias));
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(original));
+        Assert.Equal(["alias"], provisional.Select(exit => exit.Name));
+        Assert.Equal(["original"], PurityJudge.ExitDrops(graphs, outer.Body!, outer).Select(exit => exit.Name));
     }
 
     [Fact]
@@ -65,17 +69,20 @@ public sealed class LocalTiersResultsTests
     }
 
     [Fact]
-    public void AnAskTheCheckMakesOfItselfIsAnsweredWithNothingAndALaterAskReusesTheCheck()
+    public void DeclaredReadsStayDeclaredBeforeDuringAndAfterTheCheck()
     {
         _ = c.On("Tune");
         var asked = 0;
         var within = 0;
         var graphs = new FlowGraphs(c.U.F.Model.Model);
+        var declared = graphs.WithOwnership(OwnershipReading.Declared);
+        Assert.Null(declared.Check());
+        Assert.Same(LocalTiers.Declared, declared.Tiers);
 
         Promise promised(object member)
         {
             asked++;
-            within += graphs.Check() is null && ReferenceEquals(graphs.Tiers, LocalTiers.Declared) ? 1 : 0;
+            within += declared.Check() is null && ReferenceEquals(declared.Tiers, LocalTiers.Declared) ? 1 : 0;
 
             return Promise.None;
         }
@@ -86,7 +93,20 @@ public sealed class LocalTiersResultsTests
         Assert.Equal(asked, within);
         Assert.Same(results, graphs.Check());
         Assert.Same(results.Locals, graphs.Tiers);
+        Assert.Null(declared.Check());
+        Assert.Same(LocalTiers.Declared, declared.Tiers);
 
         Assert.Same(LocalTiers.Declared, new FlowGraphs().Tiers);
+    }
+
+    [Fact]
+    public void ARecursiveCheckedReadCannotStartAnotherCheckOrPublishAProvisionalAnswer()
+    {
+        var graphs = new FlowGraphs(c.U.F.Model.Model);
+
+        _ = Assert.Throws<InvalidOperationException>(() => graphs.Checked(() => graphs.Check()!));
+
+        var results = c.Results(_ => Promise.None, graphs);
+        Assert.Same(results, graphs.Check());
     }
 }

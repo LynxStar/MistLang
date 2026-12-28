@@ -80,7 +80,7 @@ internal static class ProgramAnalysisRunner
     {
         timings ??= new AnalysisTimings();
         refinements ??= new SlotRefinements();
-        var flowGraphs = new FlowGraphs(model);
+        var flowGraphs = new FlowGraphs(model, ownership: OwnershipReading.Checked);
         var sourcePaths = SourceTypes.UnitsOf(model).Select(source => source.Unit.SourcePath).ToHashSet(StringComparer.Ordinal);
         var projectStarted = Stopwatch.GetTimestamp();
         ProjectAnalyzer.Analyze(new AnalysisContext(model, new AnalysisScope([], [], [], []), [],

@@ -36,17 +36,20 @@ public sealed class FlowGraphReadingsTests
     {
         var body = HandBuiltModel.Block();
         var graphs = new FlowGraphs(c.U.F.Model.Model);
+        var declared = graphs.WithOwnership(OwnershipReading.Declared);
         List<string> during = [];
 
         _ = graphs.Checked(() =>
         {
-            during = [.. Names(graphs, body, null, "during"), .. Names(graphs, body, null, "again")];
+            during = [.. Names(declared, body, null, "during"), .. Names(declared, body, null, "again")];
             return c.Results(_ => Promise.None);
         });
 
         Assert.Equal(["during", "during"], during);
         Assert.Equal(["after"], Names(graphs, body, null, "after"));
         Assert.Equal(["after"], Names(graphs, body, null, "later"));
+        Assert.Equal(["during"], Names(graphs.WithOwnership(OwnershipReading.Declared), body, null, "later"));
+        Assert.Same(graphs.GraphOf(body), declared.GraphOf(body));
     }
 
     [Fact]
@@ -110,6 +113,6 @@ public sealed class FlowGraphReadingsTests
     private static IEnumerable<string> Names(FlowGraphs graphs, object body, object? member, string name)
     {
         var drop = new Method("Drop", new HandBuiltModel().Type("Void"), [], default);
-        return graphs.ExitsOf(body, member, [new ExitDrop(name, drop, HandBuiltModel.Node(), IsAwait: false)]).Select(found => found.Name).ToList();
+        return graphs.ExitsOf(body, member, _ => [new ExitDrop(name, drop, HandBuiltModel.Node(), IsAwait: false)]).Select(found => found.Name).ToList();
     }
 }

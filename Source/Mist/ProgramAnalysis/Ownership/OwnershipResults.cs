@@ -115,7 +115,12 @@ internal sealed class OwnershipResults
 
     public static OwnershipResults Of(FlowGraphs flowGraphs, AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise>? promises = null)
     {
-        return flowGraphs.Checked(() => new OwnershipResults(SignaturePass.Solve(flowGraphs, program, interner, clones, promises ?? new PurityInference(flowGraphs, program, interner).Of), clones));
+        return flowGraphs.Checked(() =>
+        {
+            var declared = flowGraphs.WithOwnership(OwnershipReading.Declared);
+            var purity = promises ?? new PurityInference(declared, program, interner).Of;
+            return new OwnershipResults(SignaturePass.Solve(declared, program, interner, clones, purity), clones);
+        });
     }
 
     public Holder? TierOf(LocalVariable local)

@@ -62,7 +62,7 @@ internal static partial class PurityJudge
         }
 
         return tiers is null
-            ? flowGraphs.ExitsOf(root, member, ExitDrops(flowGraphs, root, start, member, nodes, flowGraphs.Tiers))
+            ? flowGraphs.ExitsOf(root, member, held => ExitDrops(flowGraphs, root, start, member, nodes, held))
             : ExitDrops(flowGraphs, root, start, member, nodes, tiers);
     }
 

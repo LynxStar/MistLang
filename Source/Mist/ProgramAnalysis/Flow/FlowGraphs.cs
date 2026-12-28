@@ -13,68 +13,74 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-internal sealed class FlowGraphs(
-    ProgramModelClass? model = null,
-    Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build = null,
-    bool weakRoots = false)
+internal enum OwnershipReading
 {
-    private readonly ConditionalWeakTable<object, Body>? loose = weakRoots ? new() : null;
+    Declared,
+    Checked,
+}
 
-    private readonly ConcurrentDictionary<object, Body> held = new(ReferenceEqualityComparer.Instance);
+internal sealed class FlowGraphs
+{
+    private readonly Cache cache;
+    private readonly OwnershipReading ownership;
 
-    private readonly ConcurrentDictionary<object, Readings> readings = new(ReferenceEqualityComparer.Instance);
+    public FlowGraphs(ProgramModelClass? model = null, Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build = null,
+        bool weakRoots = false, OwnershipReading ownership = OwnershipReading.Checked)
+        : this(new Cache(model, build, weakRoots), ownership)
+    {
+    }
 
-    private readonly ConditionalWeakTable<MistType, TypeInitializer> initializers = [];
+    private FlowGraphs(Cache cache, OwnershipReading ownership)
+    {
+        this.cache = cache;
+        this.ownership = ownership;
+    }
 
-    private readonly ConcurrentDictionary<ConcreteType, bool> synthesized = new(ReferenceEqualityComparer.Instance);
+    public FlowGraphs WithOwnership(OwnershipReading reading)
+    {
+        return ownership == reading ? this : new FlowGraphs(cache, reading);
+    }
 
-    private OwnershipResults? check;
+    public IEnumerable<SourceRoot> Bodies => cache.Bodies;
+    public HandoverJudgments Handovers => cache.Handovers;
+    public FactValues FactValues => cache.FactValues;
+    public CompoundAssignments Compounds => cache.Compounds;
+    public Method UnknownDrop => cache.UnknownDrop;
+    public ThisEscapes ReceiverEscapes => cache.ReceiverEscapes;
+    public CloneDerivation Clones => cache.Clones;
+    public ConstructorSignatures Constructors => cache.Constructors;
+    public InstanceArrays InstanceArrays => cache.InstanceArrays;
+    public LocalTiers Tiers => cache.Tiers(ownership);
 
-    private object? checking;
+    public OwnershipResults? Check()
+    {
+        return cache.Check(ownership);
+    }
 
-    private Dictionary<object, object>? members;
+    public OwnershipResults Checked(Func<OwnershipResults> check)
+    {
+        return cache.Checked(check);
+    }
 
-    private ConstructorSignatures? constructors;
-
-    private TaskElements? taskElements;
-
-    private int making;
-
-    public IEnumerable<SourceRoot> Bodies => model is null ? [] : SourceBodies.Of(model);
-
-    public HandoverJudgments Handovers => model is null ? new HandoverJudgments() : LazyInitializer.EnsureInitialized(ref field, () => new HandoverJudgments());
-
-    public FactValues FactValues { get; } = new();
-
-    public CompoundAssignments Compounds { get; } = new();
-
-    public Method UnknownDrop => LazyInitializer.EnsureInitialized(ref field, ReleaseCalls.NewUnknownDrop);
-
-    public ThisEscapes ReceiverEscapes { get; } = new();
-
-    public CloneDerivation Clones => model?.Clones ?? CloneDerivation.Empty;
-
-    public LocalTiers Tiers => Check()?.Locals ?? LocalTiers.Declared;
-
-    public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
-    public InstanceArrays InstanceArrays => LazyInitializer.EnsureInitialized(ref field, () => new InstanceArrays(Bodies, model is null ? [] : SourceTypes.Of(model)));
+    public IEnumerable<ExitDrop> ExitsOf(object root, object? member, Func<LocalTiers, IEnumerable<ExitDrop>> drops)
+    {
+        var exits = drops(cache.Tiers(ownership));
+        return cache.Model is null ? exits : ReadingsOf(root).Exits(member, ownership, exits);
+    }
 
     public bool MayBeTask(Parameter parameter)
     {
-        return model is null || LazyInitializer.EnsureInitialized(ref taskElements, () => new TaskElements(Bodies)).MayBeTask(parameter);
+        return cache.MayBeTask(parameter);
     }
 
     public void PublishConstructors(IReadOnlyList<MistType>? types = null, IEnumerable<object>? roots = null)
     {
-        var program = model ?? throw new InvalidOperationException("Publishing constructor signatures requires a program.");
-        _ = LazyInitializer.EnsureInitialized(ref constructors, () =>
-            ConstructorSignatures.Publish(this, types ?? [.. SourceTypes.Of(program)], roots ?? SourceBodies.Of(program).Select(body => body.Root),
-                program.Clones, program.TypeInterner, [.. SourceTypes.ExtensionsOf(program)]));
+        cache.PublishConstructors(this, types, roots);
     }
 
     public TypeInitializer InitializerOf(MistType type)
     {
-        return initializers.GetValue(type, static declared => new TypeInitializer(declared));
+        return cache.Initializers.GetValue(type, static declared => new TypeInitializer(declared));
     }
 
     public FlowGraph GraphOf(object root)
@@ -84,67 +90,29 @@ internal sealed class FlowGraphs(
 
     public OriginSurvey SurveyOf(object root, bool isClosure)
     {
-        return model is null ? new OriginSurvey(ReceiverEscapes, root, isClosure) : ReadingsOf(root).Survey(ReceiverEscapes, root, isClosure);
-    }
-
-    public IEnumerable<ExitDrop> ExitsOf(object root, object? member, IEnumerable<ExitDrop> drops)
-    {
-        return model is null ? drops : ReadingsOf(root).Exits(member, Check() is not null, drops);
+        return cache.Model is null ? new OriginSurvey(ReceiverEscapes, root, isClosure) : ReadingsOf(root).Survey(ReceiverEscapes, root, isClosure);
     }
 
     public bool SynthesizesDrop(ConcreteType type)
     {
-        return model is null
+        return cache.Model is null
             ? DropSynthesis.SynthesizesInChain(Clones, type)
-            : synthesized.GetOrAdd(type, static (declared, clones) => DropSynthesis.SynthesizesInChain(clones, declared), Clones);
-    }
-
-    private Readings ReadingsOf(object root)
-    {
-        return readings.GetOrAdd(root, static _ => new Readings());
-    }
-
-    public OwnershipResults Checked(Func<OwnershipResults> check)
-    {
-        return model is null ? check() : LazyInitializer.EnsureInitialized(ref this.check, ref checking, () => Made(check));
-    }
-
-    // The check reads purity's promises, purity counts the drops a scope's exit runs, and the lifetime plan behind those asks
-    // here for a local's Tier. So an ask the check makes of itself, on the thread that is making it, is answered with nothing.
-    public OwnershipResults? Check()
-    {
-        return model is null || making == Environment.CurrentManagedThreadId ? null : check ?? OwnershipResults.Of(this, model);
-    }
-
-    private OwnershipResults Made(Func<OwnershipResults> check)
-    {
-        making = Environment.CurrentManagedThreadId;
-
-        try
-        {
-            return check();
-        }
-        finally
-        {
-            making = 0;
-        }
+            : cache.Synthesized.GetOrAdd(type, static (declared, clones) => DropSynthesis.SynthesizesInChain(clones, declared), Clones);
     }
 
     public object? MemberOf(object root)
     {
-        if(model is null)
-        {
-            return null;
-        }
-
-        members ??= SourceBodies.Of(model).Where(body => body.Member is not null)
-            .GroupBy(body => body.Root, ReferenceEqualityComparer.Instance).ToDictionary(group => group.Key!, group => group.First().Member!, ReferenceEqualityComparer.Instance);
-        return members.GetValueOrDefault(root);
+        return cache.MemberOf(root);
     }
 
     public void Register(object root)
     {
         _ = Of(root);
+    }
+
+    private Readings ReadingsOf(object root)
+    {
+        return cache.Readings.GetOrAdd(root, static _ => new Readings());
     }
 
     private Body Of(object root)
@@ -180,11 +148,11 @@ internal sealed class FlowGraphs(
             return known;
         }
 
-        var body = new Body(build is not null
+        var body = new Body(cache.Build is { } build
             ? build(root, introducer, introduced)
             : FlowGraphBuilder.Build(root, introducer, introduced, Nested));
 
-        return loose is null ? held.GetOrAdd(root, body) : loose.GetOrAdd(root, body);
+        return cache.Loose is null ? cache.Held.GetOrAdd(root, body) : cache.Loose.GetOrAdd(root, body);
     }
 
     private FlowGraph Nested(object root, object? introducer, IReadOnlyList<LocalVariable> introduced)
@@ -194,12 +162,12 @@ internal sealed class FlowGraphs(
 
     private Body? Known(object root)
     {
-        if(loose is null)
+        if(cache.Loose is null)
         {
-            return held.GetValueOrDefault(root);
+            return cache.Held.GetValueOrDefault(root);
         }
 
-        return loose.TryGetValue(root, out var body) ? body : null;
+        return cache.Loose.TryGetValue(root, out var body) ? body : null;
     }
 
     private sealed class Body(FlowGraph graph)
@@ -207,11 +175,96 @@ internal sealed class FlowGraphs(
         public FlowGraph Graph { get; } = graph;
     }
 
-    // What a scope's exit drops depends on the ownership check, which answers nothing while it is being made, so a drop found
-    // then is kept apart from one found with the check's answers.
+    private sealed class Cache(ProgramModelClass? model, Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build, bool weakRoots)
+    {
+        private OwnershipResults? check;
+
+        private object? checking;
+
+        private Dictionary<object, object>? members;
+
+        private ConstructorSignatures? constructors;
+
+        private TaskElements? taskElements;
+
+        public ProgramModelClass? Model { get; } = model;
+        public Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? Build { get; } = build;
+        public ConditionalWeakTable<object, Body>? Loose { get; } = weakRoots ? new() : null;
+
+        public ConcurrentDictionary<object, Body> Held { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public ConcurrentDictionary<object, Readings> Readings { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public ConditionalWeakTable<MistType, TypeInitializer> Initializers { get; } = [];
+
+        public ConcurrentDictionary<ConcreteType, bool> Synthesized { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public IEnumerable<SourceRoot> Bodies => Model is null ? [] : SourceBodies.Of(Model);
+
+        public HandoverJudgments Handovers => Model is null ? new HandoverJudgments() : LazyInitializer.EnsureInitialized(ref field, () => new HandoverJudgments());
+
+        public FactValues FactValues { get; } = new();
+
+        public CompoundAssignments Compounds { get; } = new();
+
+        public Method UnknownDrop => LazyInitializer.EnsureInitialized(ref field, ReleaseCalls.NewUnknownDrop);
+
+        public ThisEscapes ReceiverEscapes { get; } = new();
+
+        public CloneDerivation Clones => Model?.Clones ?? CloneDerivation.Empty;
+
+        public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
+        public InstanceArrays InstanceArrays => LazyInitializer.EnsureInitialized(ref field, () => new InstanceArrays(Bodies, Model is null ? [] : SourceTypes.Of(Model)));
+
+        public bool MayBeTask(Parameter parameter)
+        {
+            return Model is null || LazyInitializer.EnsureInitialized(ref taskElements, () => new TaskElements(Bodies)).MayBeTask(parameter);
+        }
+
+        public void PublishConstructors(FlowGraphs graphs, IReadOnlyList<MistType>? types, IEnumerable<object>? roots)
+        {
+            var program = Model ?? throw new InvalidOperationException("Publishing constructor signatures requires a program.");
+            _ = LazyInitializer.EnsureInitialized(ref constructors, () =>
+                ConstructorSignatures.Publish(graphs, types ?? [.. SourceTypes.Of(program)], roots ?? SourceBodies.Of(program).Select(body => body.Root),
+                    program.Clones, program.TypeInterner, [.. SourceTypes.ExtensionsOf(program)]));
+        }
+
+        public LocalTiers Tiers(OwnershipReading ownership)
+        {
+            return Check(ownership)?.Locals ?? LocalTiers.Declared;
+        }
+
+        public OwnershipResults? Check(OwnershipReading ownership)
+        {
+            return Model is null || ownership == OwnershipReading.Declared ? null : check ?? OwnershipResults.Of(new FlowGraphs(this, ownership), Model);
+        }
+
+        public OwnershipResults Checked(Func<OwnershipResults> make)
+        {
+            if(checking is { } gate && Monitor.IsEntered(gate))
+            {
+                throw new InvalidOperationException("The ownership check must read declared ownership.");
+            }
+
+            return Model is null ? make() : LazyInitializer.EnsureInitialized(ref check, ref checking, make);
+        }
+
+        public object? MemberOf(object root)
+        {
+            if(Model is null)
+            {
+                return null;
+            }
+
+            members ??= SourceBodies.Of(Model).Where(body => body.Member is not null)
+                .GroupBy(body => body.Root, ReferenceEqualityComparer.Instance).ToDictionary(group => group.Key!, group => group.First().Member!, ReferenceEqualityComparer.Instance);
+            return members.GetValueOrDefault(root);
+        }
+    }
+
     private sealed class Readings
     {
-        private readonly List<(object? Member, bool Checked, Replayed<ExitDrop> Drops)> exits = [];
+        private readonly List<(object? Member, OwnershipReading Ownership, Replayed<ExitDrop> Drops)> exits = [];
 
         private OriginSurvey? whole;
 
@@ -222,15 +275,15 @@ internal sealed class FlowGraphs(
             return LazyInitializer.EnsureInitialized(ref isClosure ? ref closure : ref whole, () => new OriginSurvey(escapes, root, isClosure));
         }
 
-        public Replayed<ExitDrop> Exits(object? member, bool isChecked, IEnumerable<ExitDrop> drops)
+        public Replayed<ExitDrop> Exits(object? member, OwnershipReading ownership, IEnumerable<ExitDrop> drops)
         {
             lock(exits)
             {
-                var known = exits.FindIndex(kept => ReferenceEquals(kept.Member, member) && kept.Checked == isChecked);
+                var known = exits.FindIndex(kept => ReferenceEquals(kept.Member, member) && kept.Ownership == ownership);
                 if(known < 0)
                 {
                     known = exits.Count;
-                    exits.Add((member, isChecked, new Replayed<ExitDrop>(drops)));
+                    exits.Add((member, ownership, new Replayed<ExitDrop>(drops)));
                 }
 
                 return exits[known].Drops;

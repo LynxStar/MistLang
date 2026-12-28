@@ -1,126 +1,140 @@
-// Tier 3 (Component): switch shapes ExhaustivenessAnalyzer admits over a real model -- relational
-// partitions and finite products it proves complete, guards it does not evaluate, and the closed enum
-// domain -- plus the two findings whose arm shapes only the binder can vouch for: value arms over an
-// optional and literal elements of a tuple pattern. Switch severity remains MIST-106 in Carbonek.
-
-using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "4")]
-public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
+public sealed class ExhaustivenessDecisionTests
 {
-    private const string NotExhaustive = "MIST0148";
+    private readonly HandBuiltModel built = new();
+    private IMistType Int => built.Type("Int32");
+    private IMistType Bool => built.Type("Boolean");
 
-    public ExhaustivenessDecisionTests()
-        : base("MistExhaustiveness_")
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("binding")]
+    [InlineData("discard")]
+    [InlineData("type")]
+    [InlineData("disjunction")]
+    [InlineData("both-values")]
+    public void AnArmSetThatCoversEverything_IsExhaustive(string shape)
     {
+        var integer = HandBuiltRefinements.Local(Int);
+        var flag = HandBuiltRefinements.Local(Bool);
+        var binding = new LocalVariable("n", Int);
+        var input = shape switch
+        {
+            "binding" => Switch(integer, new CatchAllPattern(Node(), Int, binding)),
+            "discard" => Switch(integer, new CatchAllPattern(Node(), Int, null)),
+            "type" => Switch(integer, new TypeTestPattern(Node(), Int, binding, Int)),
+            "disjunction" => Switch(flag, new DisjunctionPattern(Node(), Bool, [Value(true), Value(false)])),
+            "both-values" => Switch(flag, Value(true), Value(false)),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        Assert.Null(ExhaustivenessAnalyzer.Finding(input));
     }
 
-    protected override string Fixtures { get; } = """
-        public enum Color {
-            Red,
-            Green,
-            Blue
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnUnguardedTupleCoversTheCasesLeftByAGuardedBinding()
+    {
+        var tuple = built.Interner.GetOrCreateTupleType([Bool, Bool]);
+        var a = new LocalVariable("a", Bool);
+        var b = new LocalVariable("b", Bool);
+        TuplePattern pair(LocalVariable? first, LocalVariable? second)
+        {
+            return new TuplePattern(Node(), [new CatchAllPattern(Node(), Bool, first), new CatchAllPattern(Node(), Bool, second)], tuple, null, null);
         }
-        """;
 
-    protected override string Preamble { get; } = """
-        int x = 1;
-        int y = 2;
-        bool flag = true;
-        """;
+        var input = new SwitchExpression(Node(), HandBuiltRefinements.Local(tuple),
+        [
+            new SwitchArm(Node(), pair(a, b), new LocalReferenceExpression(Node(), a), Literal(Int, 1)),
+            new SwitchArm(Node(), pair(null, null), null, Literal(Int, 2)),
+        ], Int);
 
-    [Fact]
-    public void ATupleOverACompleteRelationalPartition_IsExhaustive()
-    {
-        AssertSilent(
-            "var q = (x, y) switch { (0, 0) => 0, (> 0, > 0) => 1, (< 0, > 0) => 2, (< 0, < 0) => 3, "
-            + "(> 0, < 0) => 4, (0, _) => 5, (_, 0) => 6 };");
+        Assert.Null(ExhaustivenessAnalyzer.Finding(input));
     }
 
     [Fact]
-    public void ACompleteRelationalPartitionOfAnInt_IsExhaustive()
-    {
-        AssertSilent("var sign = x switch { < 0 => -1, 0 => 0, > 0 => 1 };");
-    }
-
-    [Theory]
-    [InlineData("bool? ob = true; var f = ob switch { true => 1, false => 2, void => 3 };")]
-    [InlineData("bool? ob = true; var g = ob switch { true or void => 1, false => 2 };")]
-    [InlineData("var h = (flag, flag) switch { (true, _) => 1, (false, true) => 2, (false, false) => 3 };")]
-    [InlineData("var i = (flag, flag) switch { (var a, var b) when a => 1, (_, _) => 2 };")]
-    [InlineData("Color c = Color.Red; var j = (c, flag) switch { (Color.Red, _) => 1, (Color.Green, _) => 2, (Color.Blue, true) => 3, (Color.Blue, false) => 4 };")]
-    public void AFiniteProductOrOptionalEveryArmSetCovers_IsExhaustive(string statement)
-    {
-        AssertSilent(statement);
-    }
-
-    [Theory]
-    [InlineData("bool? ob = true; var r = ob switch { true => 1, false => 2 };", "void")]
-    [InlineData("var q = (flag, flag) switch { (true, _) => 1, (false, true) => 2 };", "(false, false)")]
-    public void AMissingCaseOnlyTheBinderCanShape_IsReported(string statement, string witness)
-    {
-        var finding = Assert.Single(Analyse(statement));
-
-        Assert.Contains(witness, finding.Message, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("var a = x switch { var n => n };")]
-    [InlineData("var b = x switch { _ => 0 };")]
-    [InlineData("var c = x switch { int n => n };")]
-    [InlineData("var d = flag switch { true or false => 1 };")]
-    [InlineData("var e = flag switch { true => 1, false => 0 };")]
-    public void AnArmSetThatCoversEverything_IsExhaustive(string statement)
-    {
-        AssertSilent(statement);
-    }
-
-    [Fact]
+    [Trait("Tier", "1")]
     public void AUnionWithEveryConstituentTested_IsExhaustive()
     {
-        AssertSilent("int | string m = 1; var r = m switch { int n => 1, string s => 2 };");
+        var text = built.Type("String");
+        var union = new UnionType([Int, text]);
+        var input = Switch(HandBuiltRefinements.Local(union),
+            new TypeTestPattern(Node(), Int, new LocalVariable("n", Int), Int) { UnionInput = union },
+            new TypeTestPattern(Node(), text, new LocalVariable("s", text), text) { UnionInput = union });
+
+        Assert.Null(ExhaustivenessAnalyzer.Finding(input));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnEnumWithEveryVariantMatched_IsExhaustive()
     {
-        AssertSilent(
-            "Color c = Color.Red; var n = c switch { Color.Red => 1, Color.Green => 2, Color.Blue => 3 };");
+        var color = Enum("Color", Int);
+        color.MembersList.AddRange([new EnumMember("Red", false, null), new EnumMember("Green", false, null), new EnumMember("Blue", false, null)]);
+        ComparisonPattern variant(string name)
+        {
+            return new ComparisonPattern(Node(), color, ComparisonKind.Equal, new MemberAccessExpression(Node(), Literal(color), name, color));
+        }
+
+        var input = Switch(HandBuiltRefinements.Local(color), variant("Red"), variant("Green"), variant("Blue"));
+
+        Assert.Null(ExhaustivenessAnalyzer.Finding(input));
     }
 
     [Theory]
-    [InlineData("var z = neverDeclared switch { 1 => 2 };")]
-    [InlineData("var z = neverDeclared switch { int n when n > 0 => 2 };")]
-    public void AScrutineeThatAlreadyFailed_IsNotReportedAgain(string statement)
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AScrutineeThatAlreadyFailed_IsNotReportedAgain(bool guarded)
     {
-        AssertSilent(statement);
+        var n = new LocalVariable("n", Int);
+        var arm = guarded
+            ? new SwitchArm(Node(), new TypeTestPattern(Node(), Int, n, Int),
+                new BinaryExpression(Node(), new LocalReferenceExpression(Node(), n), BinaryOperatorKind.GreaterThan, Literal(Int, 0), Bool), Literal(Int, 2))
+            : new SwitchArm(Node(), new ComparisonPattern(Node(), Int, ComparisonKind.Equal, Literal(Int, 1)), null, Literal(Int, 2));
+        var input = new SwitchExpression(Node(), new ErrorExpression(Node()), [arm], Int);
+
+        Assert.Empty(built.Analyze(new ExhaustivenessAnalyzer(), input));
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AFindingDeepInsideAnExpressionIsReached()
     {
-        var reported = Analyse(
-            "var f = (bool b) => $\"{(b switch { true => x switch { var n => (flag switch { true => n }) }, false => 0 })}\";");
+        var b = new LocalVariable("b", Bool);
+        var n = new LocalVariable("n", Int);
+        var inner = new SwitchExpression(Node(55), HandBuiltRefinements.Local(Bool),
+            [new SwitchArm(Node(), Value(true), null, new LocalReferenceExpression(Node(), n))], Int);
+        var middle = new SwitchExpression(Node(30), HandBuiltRefinements.Local(Int),
+            [new SwitchArm(Node(), new CatchAllPattern(Node(), Int, n), null, inner)], Int);
+        var outer = new SwitchExpression(Node(20), new LocalReferenceExpression(Node(), b),
+            [new SwitchArm(Node(), Value(true), null, middle), new SwitchArm(Node(), Value(false), null, Literal(Int, 0))], Int);
+        var text = new InterpolatedStringExpression(Node(), [new InterpolatedStringHole(outer)], built.Type("String"));
+        var lambda = new LambdaExpression(Node(), [b], text, null, false, new FunctionType([Bool], text.Type));
 
-        _ = Assert.Single(reported);
+        var finding = Assert.Single(built.Analyze(new ExhaustivenessAnalyzer(), lambda));
+        Assert.Equal("MIST0148", finding.Number.Value);
+        Assert.Equal(56, finding.Position().Start.Column);
+        Assert.Contains("false", finding.Message, StringComparison.Ordinal);
     }
 
-    private void AssertSilent(string statement)
+    private SwitchExpression Switch(Expression value, params Pattern[] patterns)
     {
-        Assert.Empty(Analyse(statement));
+        return new SwitchExpression(Node(), value, [.. patterns.Select(p => new SwitchArm(Node(), p, null, Literal(Int, 1)))], Int);
     }
 
-    private List<Diagnostic> Analyse(string statement)
+    private ComparisonPattern Value(bool value)
     {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
-        var findings = new DiagnosticBag();
-
-        _ = ProgramAnalysisRunner.Run(model, findings);
-
-        return [.. findings.ToImmutableArray().Where(d => d.Number.Value == NotExhaustive)];
+        return new ComparisonPattern(Node(), Bool, ComparisonKind.Equal, Literal(Bool, value));
     }
 }

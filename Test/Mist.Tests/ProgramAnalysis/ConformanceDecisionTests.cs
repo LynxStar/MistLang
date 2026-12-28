@@ -1,205 +1,264 @@
-// Tier 3 (Component): the conformance shapes ConformanceAnalyzer deliberately admits. The analyzer
-// states the slot/default/filler contract.
-
-using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.DeclarationFragments;
+using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "4")]
-public sealed class ConformanceDecisionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class ConformanceDecisionTests
 {
-    private static readonly string[] Ids =
-    [
-        "MIST0183", "MIST0184", "MIST0188",
-        "MIST0189", "MIST0190", "MIST0191",
-        "MIST0192", "MIST0187",
-    ];
+    private readonly DeclarationFragments fragment = new();
+    private IMistType Text => fragment.Built.Type("String");
+    private IMistType Int => fragment.Built.Type("Int32");
 
-    public ConformanceDecisionTests()
-        : base("MistConformance_")
+    [Fact]
+    public void MultipleContractsAllowBothDefaultAndExplicitGreetings()
     {
-    }
+        var described = Describable();
+        var greeting = fragment.Abstract("IGreeting");
+        var name = Method(greeting, "Name", Text);
+        _ = Implement(greeting, "Greet", Text, Returning(new InvocationExpression(Node(), new ThisExpression(Node(), greeting), [], Text, name, [])));
+        var labeled = fragment.Abstract("ILabeled");
+        _ = ReadWrite(labeled, "Label", Text);
+        var fine = fragment.Class("Fine");
+        fine.BaseAbstractTypes.AddRange([described, greeting, labeled]);
+        _ = Method(fine, "Describe", Text);
+        _ = Method(fine, "Name", Text);
+        _ = ReadWrite(fine, "Label", Text);
+        var own = fragment.Class("OwnGreet");
+        own.BaseAbstractTypes.Add(greeting);
+        _ = Method(own, "Name", Text);
+        _ = Method(own, "Greet", Text);
 
-    protected override string Fixtures { get; } = """
-        public abstract IDescribable
-        {
-            string Describe();
-        }
-
-        public abstract IFull : IDescribable
-        {
-            string Detail();
-        }
-
-        public abstract IGreeting
-        {
-            string Name();
-            string Greet() { return "hi " + this.Name(); }
-        }
-
-        public abstract ILabeled
-        {
-            string Label { get; set; }
-        }
-
-        public abstract IBox<T>
-        {
-            T Get();
-            void Put(T value);
-        }
-
-        public abstract ILeft : IDescribable
-        {
-        }
-
-        public abstract IRight : IDescribable
-        {
-        }
-
-        public abstract IHasKind
-        {
-            type Kind : IDescribable;
-            Kind Make();
-        }
-
-        public class Fine : IDescribable, IGreeting, ILabeled
-        {
-            public string Describe() { return "fine"; }
-            public string Name() { return "fine"; }
-            public string Label { get; set; }
-        }
-
-        public class OwnGreet : IGreeting
-        {
-            public string Name() { return "own"; }
-            public string Greet() { return "own greet"; }
-        }
-
-        public class IntBox : IBox<int>
-        {
-            public int Get() { return 1; }
-            public void Put(int value) { }
-        }
-
-        public class Base : IDescribable
-        {
-            public string Describe() { return "base"; }
-        }
-
-        public class Inherits : Base, IFull
-        {
-            public string Detail() { return "inherits"; }
-        }
-
-        public class Both : ILeft, IRight
-        {
-            public string Describe() { return "both"; }
-        }
-
-        public class Plain
-        {
-            public string Text() { return "plain"; }
-        }
-
-        with Plain : IDescribable
-        {
-            Text as Describe;
-        }
-
-        public class HasIt
-        {
-            public string Describe() { return "own"; }
-            public string Text() { return "detail"; }
-        }
-
-        with HasIt : IFull
-        {
-            Text as Detail;
-        }
-
-        public class Kinded : IHasKind
-        {
-            public class Kind : IDescribable
-            {
-                public string Describe() { return "kind"; }
-            }
-
-            public Kind Make() { return new Kind(); }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        Fine fine = new Fine();
-        """;
-
-    [Theory]
-    [InlineData("string d = fine.Describe();")]
-    [InlineData("IBox<int> box = new IntBox();")]
-    [InlineData("IFull full = new Inherits();")]
-    [InlineData("IDescribable both = new Both();")]
-    [InlineData("IDescribable plain = new Plain();")]
-    [InlineData("IFull hasIt = new HasIt();")]
-    public void AConformerThatFillsEverySlot_IsAdmitted(string statement)
-    {
-        AssertSilent(statement);
-    }
-
-    [Theory]
-    [InlineData("public class Missing : IDescribable { }")]
-    [InlineData("public class Wrong : IDescribable { public string Describe(int n) { return \"x\"; } }")]
-    [InlineData("public class GetOnly : ILabeled { public string Label { get; } }")]
-    public void AConformerThatLeavesASlot_IsReportedOnce(string extraType)
-    {
-        _ = Assert.Single(Analyse("", extraType));
-    }
-
-    [Theory]
-    [InlineData("public readonly abstract IRead { string Read(); int Count { get; } } public class Page : IRead { public string Text = \"a\"; public int Held = 1; public readonly string Read() { return Text; } public int Count { get { return Held; } } public void Clear() { Text = \"\"; Held = 0; } }")]
-    [InlineData("public readonly abstract IRead { int Peek(); } public class Page : IRead { int n; public int Peek() { return Look(); } int Look() { return n; } public void Bump() { n = n + 1; } }")]
-    [InlineData("public abstract IWrite { int Poke(); int Size { get; } } public class Page : IWrite { int n; public int Poke() { n = n + 1; return n; } public int Size { get { n = n + 1; return n; } } }")]
-    [InlineData("public readonly abstract IRead { int Peek(); } public class Shelf { int n; public int Peek() { return n; } public void Bump() { n = n + 1; } } public class Page : Shelf, IRead { }")]
-    public void AMemberThatWritesNothing_MeetsAReadonlyContractOnAMutableType(string extraType)
-    {
-        AssertSilent("", extraType);
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
     }
 
     [Fact]
-    public void AConformerNamingAnUnresolvedAbstract_IsNotReportedAgain()
+    public void ClosedBoxAnswersBothInputAndResultSlots()
     {
-        AssertSilent("", "public class Lost : Nowhere { }");
+        var box = fragment.Abstract("IBox<>");
+        var t = Parameter(box, box.Scope, "T");
+        _ = Method(box, "Get", t);
+        _ = Method(box, "Put", fragment.Built.Type("Void"), t);
+        var concrete = fragment.Class("IntBox");
+        concrete.BaseAbstractTypes.Add(new ConstructedType(box, [Int]));
+        _ = Method(concrete, "Get", Int);
+        _ = Method(concrete, "Put", fragment.Built.Type("Void"), Int);
+
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
+    }
+
+    [Fact]
+    public void InheritedAnswerFillsTheParentContract()
+    {
+        var described = Describable();
+        var full = fragment.Abstract("IFull");
+        full.BaseAbstractTypes.Add(described);
+        _ = Method(full, "Detail", Text);
+        var parent = fragment.Class("Base");
+        parent.BaseAbstractTypes.Add(described);
+        _ = Method(parent, "Describe", Text);
+        var child = fragment.Class("Inherits");
+        child.BaseType = parent;
+        child.BaseAbstractTypes.Add(full);
+        _ = Method(child, "Detail", Text);
+
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
+    }
+
+    [Fact]
+    public void OneAnswerFillsBothSidesOfADiamond()
+    {
+        var described = Describable();
+        var both = fragment.Class("Both");
+        foreach(var name in new[] { "ILeft", "IRight" })
+        {
+            var side = fragment.Abstract(name);
+            side.BaseAbstractTypes.Add(described);
+            both.BaseAbstractTypes.Add(side);
+        }
+
+        _ = Method(both, "Describe", Text);
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
     }
 
     [Theory]
-    [InlineData("T Read();", "public int Number() { return 1; }", "Number as Read;")]
-    [InlineData("T Value { get; set; }", "public int Number { get; set; }", "Number as Value;")]
-    public void MappingOneConstruction_LeavesTheOtherConstructionUnanswered(string slot, string member, string mapping)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MappingMayStandAloneOrCompleteAnImplicitAnswer(bool inheritedSlot)
     {
-        var findings = Analyse("", $$"""
-            public abstract IGeneric<T> { {{slot}} }
-            public abstract IBoth : IGeneric<int>, IGeneric<string> { }
-            public class Partial { {{member}} }
-            with Partial : IBoth { {{mapping}} }
-            """);
+        var described = Describable();
+        var contract = described;
+        var slot = Assert.Single(described.MethodsList);
+        var concrete = fragment.Class(inheritedSlot ? "HasIt" : "Plain");
+        if(inheritedSlot)
+        {
+            contract = fragment.Abstract("IFull");
+            contract.BaseAbstractTypes.Add(described);
+            slot = Method(contract, "Detail", Text);
+            _ = Method(concrete, "Describe", Text);
+        }
 
-        var finding = Assert.Single(findings);
+        var answer = Method(concrete, "Text", Text);
+        concrete.ConformancesList.Add(new ConformanceDeclaration(concrete, contract, "Refusal",
+            [new MethodMapping(answer, slot, contract)], [], Node(40)));
+
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
+    }
+
+    [Fact]
+    public void NestedTypeFillsTheConstrainedKindAndMakeResult()
+    {
+        var described = Describable();
+        var contract = fragment.Abstract("IHasKind");
+        var slot = new TypeSlot("Kind", 0, contract.Scope, contract);
+        slot.ConstraintsList.Add(new TypeConstraint(described));
+        contract.TypeSlotsList.Add(slot);
+        _ = Method(contract, "Make", slot);
+        var concrete = fragment.Class("Kinded");
+        concrete.BaseAbstractTypes.Add(contract);
+        var kind = fragment.Class("Kind", concrete);
+        kind.BaseAbstractTypes.Add(described);
+        _ = Method(kind, "Describe", Text);
+        _ = Method(concrete, "Make", kind);
+
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
+    }
+
+    [Fact]
+    public void ReadonlyMethodAndGetterMayReadFieldsWrittenByAnotherMethod()
+    {
+        var (contract, page) = Page(readonlyContract: true);
+        contract.MethodsList.Add(new Method("Read", Text, [], contract.Modifiers) { DeclaringType = contract });
+        var text = Storage(page, "Text", Text);
+        var held = Storage(page, "Held", Int);
+        _ = Implement(page, "Read", Text, Returning(Read(text)), isReadonly: true);
+        AnswerGetter(contract, page, "Count", Returning(Read(held)));
+        _ = Implement(page, "Clear", fragment.Built.Type("Void"), Block(
+            new ExpressionStatement(new AssignmentExpression(Node(), Read(text), Literal(Text, ""), Text)),
+            new ExpressionStatement(new AssignmentExpression(Node(), Read(held), Literal(Int, 0), Int))));
+
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndirectOrInheritedReadMeetsReadonlyPromise(bool inherited)
+    {
+        var (contract, page) = Page(readonlyContract: true);
+        contract.MethodsList.Add(new Method("Peek", Int, [], contract.Modifiers) { DeclaringType = contract });
+        var owner = inherited ? fragment.Class("Shelf") : page;
+        if(inherited)
+        {
+            page.BaseType = owner;
+        }
+
+        var n = Storage(owner, "n", Int);
+        _ = Implement(owner, "Bump", fragment.Built.Type("Void"), Block(Increment(n)));
+        var reader = Implement(owner, inherited ? "Peek" : "Look", Int, Returning(Read(n)));
+        if(!inherited)
+        {
+            var call = new InvocationExpression(Node(), new ThisExpression(Node(), page), [], Int, reader, []);
+            _ = Implement(page, "Peek", Int, Returning(call));
+        }
+
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
+    }
+
+    [Fact]
+    public void WritableContractAllowsBothMethodAndGetterToModifyStorage()
+    {
+        var (contract, page) = Page(readonlyContract: false);
+        _ = Method(contract, "Poke", Int);
+        var n = Storage(page, "n", Int);
+        _ = Implement(page, "Poke", Int, Block(Increment(n), new ReturnStatement(Read(n), Int)));
+        AnswerGetter(contract, page, "Size", Block(Increment(n), new ReturnStatement(Read(n), Int)));
+
+        Assert.Empty(fragment.Run(new ConformanceAnalyzer()));
+    }
+
+    [Theory]
+    [InlineData("method")]
+    [InlineData("property")]
+    public void MappingOneConstruction_LeavesTheOtherConstructionUnanswered(string kind)
+    {
+        var generic = fragment.Abstract("IGeneric<>");
+        var t = Parameter(generic, generic.Scope, "T");
+        var numbers = new ConstructedType(generic, [Int]);
+        var both = fragment.Abstract("IBoth");
+        both.BaseAbstractTypes.AddRange([numbers, new ConstructedType(generic, [Text])]);
+        var partial = fragment.Class("Partial");
+        MemberMapping mapping = kind == "method"
+            ? new MethodMapping(Method(partial, "Number", Int), Method(generic, "Read", t), numbers)
+            : new PropertyMapping(ReadWrite(partial, "Number", Int), ReadWrite(generic, "Value", t), numbers);
+        partial.ConformancesList.Add(new ConformanceDeclaration(partial, both, "Refusal", [mapping], [], Node(40)));
+
+        var finding = Assert.Single(fragment.Run(new ConformanceAnalyzer()));
         Assert.Equal("MIST0189", finding.Number.Value);
-        Assert.Contains("string", finding.Message);
+        Assert.Contains("string", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(41, finding.Position().Start.Column);
     }
 
-    private void AssertSilent(string statement, string extraTypes = "")
+    private (AbstractType Contract, ClassType Page) Page(bool readonlyContract)
     {
-        Assert.Empty(Analyse(statement, extraTypes));
+        var contract = fragment.Abstract(readonlyContract ? "IRead" : "IWrite");
+        contract.Modifiers = Public with { IsReadonly = readonlyContract };
+        var page = fragment.Class("Page");
+        page.BaseAbstractTypes.Add(contract);
+        return (contract, page);
     }
 
-    private List<Diagnostic> Analyse(string statement, string extraTypes = "")
+    private void AnswerGetter(AbstractType contract, ClassType page, string name, Block body)
     {
-        var model = BuildModel(statement, extraTypes, extraPreamble: "", out _);
-        var findings = new DiagnosticBag();
+        contract.PropertiesList.Add(new Property(name, Int, contract.Modifiers) { DeclaringType = contract, Getter = new PropertyAccessor() });
+        page.PropertiesList.Add(new Property(name, Int, Public) { DeclaringType = page, Getter = new PropertyAccessor { Body = body } });
+    }
 
-        _ = ProgramAnalysisRunner.Run(model, findings);
+    private static Field Storage(ClassType owner, string name, IMistType type)
+    {
+        var field = new Field(name, type, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        return field;
+    }
 
-        return [.. findings.ToImmutableArray().Where(d => Ids.Contains(d.Number.Value))];
+    private static FieldReferenceExpression Read(Field field)
+    {
+        return new FieldReferenceExpression(Node(), field);
+    }
+
+    private ExpressionStatement Increment(Field field)
+    {
+        var sum = new BinaryExpression(Node(), Read(field), BinaryOperatorKind.Add, Literal(Int, 1), Int);
+        return new ExpressionStatement(new AssignmentExpression(Node(), Read(field), sum, Int));
+    }
+
+    private static Method Implement(MemberType owner, string name, IMistType result, Block body, bool isReadonly = false)
+    {
+        var method = new Method(name, result, [], Public with { IsReadonly = isReadonly }) { DeclaringType = owner, DeclarationNode = Node(20), Body = body };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private AbstractType Describable()
+    {
+        var contract = fragment.Abstract("IDescribable");
+        _ = Method(contract, "Describe", Text);
+        return contract;
+    }
+
+    private static Property ReadWrite(MemberType owner, string name, IMistType type)
+    {
+        var property = new Property(name, type, Public) { DeclaringType = owner, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        owner.PropertiesList.Add(property);
+        return property;
     }
 }

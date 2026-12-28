@@ -46,7 +46,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
     private void Block(LoweredBlock block)
     {
-        StepWalk.Visit(block, new Scope(block, 0, false), Step, static (outer, parent, inner) => parent switch
+        StepWalk.Visit(block, new Scope(block, 0, false), Step, static (outer, parent, inner, _) => parent switch
         {
             Loop => new Scope(inner, outer.Loops + 1, outer.Cleanup),
             Release => new Scope(inner, 0, true),

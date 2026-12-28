@@ -65,14 +65,16 @@ internal sealed class StagedCensus
 
     public void Attempt(string owner, string member, string origin, Action work)
     {
-        Attempt(owner, member, origin, work, static action => action());
+        Attempt(owner, member, origin, ref work, static (ref Action action) => action());
     }
 
-    public void Attempt<T>(string owner, string member, string origin, T input, Action<T> work)
+    public delegate void Discovery<TResult>(ref TResult result);
+
+    public void Attempt<TResult>(string owner, string member, string origin, ref TResult result, Discovery<TResult> work)
     {
         try
         {
-            work(input);
+            work(ref result);
         }
         catch(UnsupportedConstructException exception)
         {

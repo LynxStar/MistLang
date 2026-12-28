@@ -72,13 +72,15 @@ public sealed class ClosingPathTests
         Assert.Equal("Host.Grow", Assert.IsType<SymbolValue>(refusal.Arguments[0]).Spelling);
     }
 
-    [Fact]
-    public void IndependentExpansionsStopAtTheirOwnLimitsAndReportTheLastInQueueOrder()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndependentExpansionsStopAtTheirOwnLimitsAndReportTheLastInQueueOrder(bool census)
     {
         var next = Generic("Next");
         var closure = Queue(key => key.Declaration == main
             ? [new(grow, host, [host]), new(next, host, [host])]
-            : [new(key.Declaration, host, [Box(key.Arguments[0])])]);
+            : [new(key.Declaration, host, [Box(key.Arguments[0])])], census ? new StagedCensus() : null);
 
         var refusal = Refusal(() => closure.From(main, [host, box]));
 

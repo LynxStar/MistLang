@@ -92,18 +92,16 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         return waits;
     }
 
-    private sealed record Scope(HashSet<LoweredLocal> Locals, IReadOnlyList<Operand>[] Following)
-    {
-        public IReadOnlyList<Operand> After { get; set; } = [];
-    }
+    private sealed record Scope(HashSet<LoweredLocal> Locals, IReadOnlyList<Operand>[] Following);
 
-    private static Scope Enter(Scope outer, LoweredStatement parent, LoweredBlock block)
+    private static Scope Enter(Scope outer, LoweredStatement parent, LoweredBlock block, int? index)
     {
+        var after = index is { } position ? outer.Following[position + 1] : [];
         var later = parent switch
         {
-            Loop loop => [.. Uses(loop), .. outer.After],
-            OnExit held when block == held.During => [.. Uses(held.Cleanup), .. outer.After],
-            _ => outer.After,
+            Loop loop => [.. Uses(loop), .. after],
+            OnExit held when block == held.During => [.. Uses(held.Cleanup), .. after],
+            _ => after,
         };
         var steps = block.Statements;
         var following = new IReadOnlyList<Operand>[steps.Count + 1];
@@ -118,10 +116,9 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
 
     private void Visit(LoweredStatement step, Scope scope, int i)
     {
-        scope.After = scope.Following[i + 1];
         if(step is Suspend wait)
         {
-            waits[wait] = Judge(scope.Locals, scope.After);
+            waits[wait] = Judge(scope.Locals, scope.Following[i + 1]);
         }
 
         if(StepWalk.Declared(step) is { } declared)

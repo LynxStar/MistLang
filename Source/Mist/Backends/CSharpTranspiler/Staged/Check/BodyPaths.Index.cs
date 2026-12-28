@@ -57,7 +57,7 @@ internal sealed partial class BodyPaths
         StepWalk.Visit(block, new IndexScope(null, ending, null, []), IndexStep, Enter, Leave);
     }
 
-    private IndexScope Enter(IndexScope outer, LoweredStatement parent, LoweredBlock block)
+    private IndexScope Enter(IndexScope outer, LoweredStatement parent, LoweredBlock block, int? index)
     {
         var locals = new List<LoweredLocal>();
         declared[block] = locals;

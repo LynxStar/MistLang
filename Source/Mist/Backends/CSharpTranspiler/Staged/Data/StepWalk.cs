@@ -23,7 +23,7 @@ internal static class StepWalk
     }
 
     public static void Visit<T>(LoweredBlock block, T scope, Action<LoweredStatement, T, int> visit,
-        Func<T, LoweredStatement, LoweredBlock, T>? enter = null, Action<T, LoweredStatement, T>? leave = null)
+        Func<T, LoweredStatement, LoweredBlock, int?, T>? enter = null, Action<T, LoweredStatement, T>? leave = null)
     {
         _ = Walk(block, scope, (step, current, index) =>
         {
@@ -36,13 +36,13 @@ internal static class StepWalk
 
     private static LoweredStatement Walk<T>(LoweredStatement root, T scope,
         Action<LoweredStatement, T, int?>? visit = null,
-        Func<T, LoweredStatement, LoweredBlock, T>? enter = null,
+        Func<T, LoweredStatement, LoweredBlock, int?, T>? enter = null,
         Action<T, LoweredStatement, T>? leave = null,
         Func<LoweredStatement, LoweredStatement>? rewrite = null)
     {
-        LoweredBlock nested(T outer, LoweredStatement parent, LoweredBlock block)
+        LoweredBlock nested(T outer, LoweredStatement parent, LoweredBlock block, int? index)
         {
-            var inner = enter is null ? outer : enter(outer, parent, block);
+            var inner = enter is null ? outer : enter(outer, parent, block, index);
             if(parent != block)
             {
                 visit?.Invoke(block, inner, null);
@@ -64,7 +64,7 @@ internal static class StepWalk
             visit?.Invoke(step, current, index);
             LoweredBlock child(LoweredBlock block)
             {
-                return nested(current, step, block);
+                return nested(current, step, block, index);
             }
 
             switch(step)

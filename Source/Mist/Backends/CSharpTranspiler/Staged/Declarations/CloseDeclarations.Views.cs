@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Members;
 
@@ -21,7 +22,7 @@ internal sealed partial class CloseDeclarations
         }
     }
 
-    private void ReachViewSlot(ClosedType view, ClosedSignature signature, ClosingPath? path)
+    private void ReachViewSlot(ref Admission? refusal, ClosedType view, ClosedSignature signature, ClosingPath? path)
     {
         var key = signature.Key;
         if(key.Declaration is Constructor)
@@ -39,7 +40,7 @@ internal sealed partial class CloseDeclarations
                 {
                     if(field.Initializer is { } initializer)
                     {
-                        Reach(initializer, path);
+                        Reach(ref refusal, initializer, path);
                     }
                 }
             }
@@ -63,7 +64,7 @@ internal sealed partial class CloseDeclarations
         foreach(var concrete in declarations.Values.Where(type =>
             !type.IsView && ConversionFacts.ImplementsView(type.Type, view.Type)).ToArray())
         {
-            Reach(key with { Owner = concrete.Type }, path);
+            Reach(ref refusal, key with { Owner = concrete.Type }, path);
         }
     }
 }

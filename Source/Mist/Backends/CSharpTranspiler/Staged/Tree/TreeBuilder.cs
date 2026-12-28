@@ -342,7 +342,6 @@ internal sealed partial class TreeBuilder(Representation representation)
             Copy copy => Value(copy.Value),
             Read { Place: PayloadPlace payload } => Optional(payload.Optional).Unwrap(Value(payload.Optional)),
             Read read => Value(read.Place),
-            Construct { Uninitialized: true } copy => Uninitialized(InstanceType(copy.Type)),
             Construct { StorageFields: { } fields } creation => StorageInstance(creation, fields),
             Construct { Arguments: [var pattern] } creation when TypeClasses.Is(creation.Type, WellKnownTypes.Regex) =>
                 CompiledRegex(representation.Types[creation.Type], Value(pattern.Value)),
@@ -426,12 +425,6 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         return new CsNewArray(Representation.Stored(representation.Types[array.Element]), size, array.OnStack);
-    }
-
-    private static CsExpression Uninitialized(CsType type)
-    {
-        var runtime = new CsTypeName(new CsNamed("System.Runtime.CompilerServices", "RuntimeHelpers"));
-        return new CsCast(type, new CsCall(new CsMember(runtime, "GetUninitializedObject"), [new CsTypeOf(type)]));
     }
 
     private CsExpression Binary(BinaryOperation operation)

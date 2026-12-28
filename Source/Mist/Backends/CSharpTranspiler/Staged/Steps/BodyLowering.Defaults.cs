@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -41,9 +42,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException($"default storage of {type.Name}");
         }
 
-        Operation instance = plan.BypassConstructor && TypeClasses.Declaration(type) is StructType
-            ? new StorageDefault(origin, type)
-            : new Construct(origin, type, null, []) { Uninitialized = plan.BypassConstructor };
+        var instance = DefaultInstance(origin, type, plan.BypassConstructor);
         if(plan.Fills.IsEmpty)
         {
             return instance;
@@ -85,5 +84,12 @@ internal sealed partial class BodyLowering
         {
             StorageFields = [.. plan.Fills.Select(fill => fill.Member is Field field ? field.Name : ((Property)fill.Member).Name)],
         } : new Copy(origin, result);
+    }
+
+    internal static Operation DefaultInstance(object origin, IMistType type, bool bypassConstructor)
+    {
+        return bypassConstructor && TypeClasses.Declaration(type) is StructType
+            ? new StorageDefault(origin, type)
+            : new Construct(origin, type, null, []) { StorageFields = bypassConstructor ? [] : null };
     }
 }

@@ -23,9 +23,10 @@ internal sealed partial class LocalLifetimes
             yield return new(previous, false, expression);
         }
 
-        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.TryGetValue(leaf, out var selection) && Chosen(leaf, state) is { } chosen)
+        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.TryGetValue(leaf, out var selection)
+            && selection.Deferred is null && Chosen(leaf, state) is { } chosen)
         {
-            yield return new(chosen, false, leaf, Deferred: selection.Deferred);
+            yield return new(chosen, false, leaf);
         }
 
         foreach(var change in step.Kind == FlowStepKind.Evaluate ? AliasableChanges(step.Node, state) : [])
@@ -57,6 +58,17 @@ internal sealed partial class LocalLifetimes
 
     private IEnumerable<Change> HandedOn(ValueHandoff handoff, Holdings state)
     {
+        if(pending.TryGetValue(handoff, out var leaves))
+        {
+            foreach(var leaf in leaves)
+            {
+                if(Chosen(leaf, state) is { } chosen)
+                {
+                    yield return new(chosen, false, leaf, Deferred: selected[leaf].Deferred);
+                }
+            }
+        }
+
         var value = handoff.Value;
         var held = handoff.Held(flowGraphs).Where(state.ContainsKey);
         switch(handoff.Role)

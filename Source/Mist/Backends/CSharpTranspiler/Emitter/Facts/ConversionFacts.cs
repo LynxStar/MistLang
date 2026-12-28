@@ -14,22 +14,6 @@ internal static class ConversionFacts
         return ValueConversions.DifferentDelegates(from, to);
     }
 
-    public static List<(ValueConversion Kind, IMistType To)> Route(CloneDerivation clones, IMistType from, IMistType to,
-        object? origin, bool explicitCast)
-    {
-        var route = ValueConversions.Route(from, to, origin, explicitCast)
-            ?? throw new UnsupportedConstructException("conversion: analysis gives no route");
-        foreach(var step in route)
-        {
-            if(TypeClasses.Of(step.To, clones, owned: true).Refusal is { } refusal)
-            {
-                throw new UnsupportedConstructException($"conversion: {step.Kind} with unsupported storage ({refusal})");
-            }
-        }
-
-        return route;
-    }
-
     public static IMistType? GuardedPayload(IMistType type)
     {
         return ValueConversions.GuardedPayload(type);

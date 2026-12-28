@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
@@ -28,6 +29,25 @@ public sealed class LifetimeExitTests
         Assert.Equal(Holding.Unowned, exits.Failure(send)![item]);
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(item));
         Assert.Equal(LocalLifetimes.Plan(new FlowGraphs(), body).ReleaseOf(item), plan.ReleaseOf(item));
+    }
+
+    [Fact]
+    public void BothPossibleOwnersSurviveAFailureBeforeTheSelectedArgumentIsHandedOn()
+    {
+        var first = f.Local("optional", f.Optional(f.Token));
+        var second = f.Local("fallback");
+        var choice = new CoalesceExpression(Node(), Ref(first), Ref(second), f.Token);
+        var later = f.Call(f.Risky);
+        var send = f.Call(f.Pair, choice, later);
+        var exits = new LifetimeExits();
+
+        _ = LocalLifetimes.Plan(new FlowGraphs(), Block(Declare(first, f.New(1)), Declare(second, f.New(2)), Run(send)), exits: exits);
+
+        foreach(var owner in new[] { first, second })
+        {
+            Assert.Equal(Holding.Owned, exits.Failure(later)![owner]);
+            Assert.Equal(Holding.Owned | Holding.Unowned, exits.Failure(send)![owner]);
+        }
     }
 
     [Fact]

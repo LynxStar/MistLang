@@ -12,7 +12,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter.Facts;
 
-internal readonly record struct OwnershipMark(object Owner, bool Owned, InvocationExpression? Gate, bool Conditional);
+internal readonly record struct OwnershipMark(object Owner, bool Owned, InvocationExpression? Gate, ArgumentChoice? Choice);
 
 internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
@@ -151,9 +151,19 @@ internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
         return lifetimes.Binding(site);
     }
 
+    public ArgumentSelection? SelectionOf(Expression value)
+    {
+        return plan.SelectionOf(value);
+    }
+
+    public ArgumentChoice? ChoiceAt(Expression leaf)
+    {
+        return plan.ArgumentSelectionAt(leaf) is { } selection ? new(selection, selection.ChoiceAt(leaf)) : null;
+    }
+
     public IReadOnlyList<OwnershipMark> MarksAfter(Expression expression, bool atArgument = false)
     {
-        return [.. plan.MarksAfter(expression, atArgument).Select(mark => new OwnershipMark(mark.Owner, mark.Owned, mark.Gate, mark.Choice is not null))];
+        return [.. plan.MarksAfter(expression, atArgument).Select(mark => new OwnershipMark(mark.Owner, mark.Owned, mark.Gate, mark.Choice))];
     }
 
     public bool Marks(object? at, object owner, bool owned)
@@ -174,7 +184,8 @@ internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
 
     public bool Fills(object? at, object owner)
     {
-        return at is LocalDeclarationStatement declaration && ReferenceEquals(declaration.Local, owner) && lifetimes.Local(declaration).BeforeInitializer;
+        return at is LocalDeclarationStatement declaration ? ReferenceEquals(declaration.Local, owner) && Local(declaration).BeforeInitializer
+            : at is Expression leaf && ReferenceEquals(leaf, owner) && ChoiceAt(leaf) is not null && OfHeld(leaf).IsGuarded;
     }
 
     public IReadOnlyList<SwappedHolding> SwappedAt(SwapExpression swap)

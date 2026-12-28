@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using Mist.Backends.CSharpTranspiler.Emitter.Check;
 using Mist.Backends.CSharpTranspiler.Emitter.Data;
 using Mist.Backends.CSharpTranspiler.Emitter.Steps;
 using Mist.ProgramAnalysis.Flow;
@@ -6,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
@@ -134,6 +137,80 @@ public sealed class ReleaseTests
         Assert.Same(closed, Assert.IsType<Declare>(steps[0]).Local.Type);
         Assert.Equal(linear, steps is [Declare, OnExit { Cleanup.Statements: [Release] }]);
         Assert.Equal(linear ? 2 : 1, steps.Count);
+    }
+
+    [Fact]
+    public void ASelectedArgumentDisarmsOnlyItsChosenOwnerAfterTheLastInput()
+    {
+        var first = LifetimeFragments.Declare(f.Local("first"), f.New(1));
+        var second = LifetimeFragments.Declare(f.Local("second"), f.New(2));
+        var left = LifetimeFragments.Ref(first.Local);
+        var right = LifetimeFragments.Ref(second.Local);
+        var selected = new SwitchExpression(Node(), f.Condition(),
+            [new SwitchArm(Node(), new CatchAllPattern(Node(), f.Boolean, null), f.Condition(), left),
+                new SwitchArm(Node(), new CatchAllPattern(Node(), f.Boolean, null), null, right)], f.Token);
+        var later = f.Call(f.Risky);
+        var call = f.Call(f.Pair, selected, later);
+        var plan = Plan(first, second);
+        var choice = new ArgumentSelection(selected, later, [left, right]);
+        plan.DeferSelection(choice, right, second.Local, null);
+        plan.DeferSelection(choice, left, first.Local, null);
+        var body = Block(LifetimeFragments.Declare(f.Flag, Literal(f.Boolean, true)), first, second, LifetimeFragments.Run(call));
+
+        var outer = Assert.Single(Lower(f.Function("Send", body), plan).OfType<OnExit>());
+        var steps = Assert.Single(outer.During.Statements.OfType<OnExit>()).During.Statements;
+        var split = Assert.Single(steps.OfType<Branch>(), branch => branch.Origin == selected.Arms[0]);
+        var saved = Assert.Single(split.Then.Statements.OfType<Store>(), store => store.Origin == left);
+        Assert.Equal(choice.ChoiceAt(left), Assert.IsType<Constant>(saved.Value).Value);
+        var fallback = Assert.Single(split.Otherwise!.Statements.OfType<Store>(), store => store.Origin == right);
+        Assert.Equal(choice.ChoiceAt(right), Assert.IsType<Constant>(fallback.Value).Value);
+        Assert.Same(saved.Target.Root, fallback.Target.Root);
+        var last = steps.FindIndex(step => step is Declare { Initial: Call } && step.Origin == later);
+        Assert.True(last > steps.IndexOf(split));
+        foreach(var (leaf, owner) in new[] { (right, second.Local), (left, first.Local) })
+        {
+            var test = Assert.IsType<Declare>(steps[++last]);
+            var equality = Assert.IsType<BinaryOperation>(test.Initial);
+            Assert.Equal(BinaryOperatorKind.Equal, equality.Kind);
+            Assert.Same(saved.Target.Root, Assert.IsType<LocalValue>(equality.Left).Local);
+            Assert.Equal(choice.ChoiceAt(leaf), Assert.IsType<Constant>(equality.Right).Value);
+            var handoff = Assert.IsType<Branch>(steps[++last]);
+            Assert.Same(test.Local, Assert.IsType<LocalValue>(handoff.Condition).Local);
+            var update = Assert.IsType<Store>(Assert.Single(handoff.Then.Statements));
+            Assert.Same(owner, Assert.IsType<LocalPlace>(update.Target).Local.Origin);
+            Assert.False(Assert.IsType<bool>(Assert.IsType<Constant>(update.Value).Value));
+        }
+
+        Assert.Same(call, steps[last + 1].Origin);
+    }
+
+    [Fact]
+    public void ASelectedTemporaryIsProtectedThroughTheNextInputOnlyWhenProduced()
+    {
+        var held = LifetimeFragments.Declare(f.Local("held"), f.New(1));
+        var named = LifetimeFragments.Ref(held.Local);
+        var fresh = f.New(2);
+        var selected = f.Selected("switch", named, fresh);
+        var later = f.Call(f.Risky);
+        var call = f.Call(f.Pair, selected, later);
+        var body = Block(LifetimeFragments.Declare(f.Flag, Literal(f.Boolean, true)), held, LifetimeFragments.Run(call));
+        var method = f.Function("Send", body);
+        var exits = new LifetimeExits();
+        exits.Fail(later, ImmutableDictionary<object, Holding>.Empty.Add(fresh, Holding.Owned), null);
+        exits.Fail(call, ImmutableDictionary<object, Holding>.Empty.Add(fresh, Holding.Unowned), null);
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement> { [held.Local] = held }) { Exits = exits };
+        plan.Cover(fresh);
+        plan.HoldOperand(fresh);
+        plan.Owe(fresh);
+        plan.Mark(later, fresh, false, atArgument: true);
+        plan.DeferSelection(new ArgumentSelection(selected, later, [named, fresh]), named, held.Local, null);
+        var request = TestRequests.Create(method, body, TypeSubstitution.Empty, plan, new([]), f.Boolean, f.Int32);
+
+        var outer = Assert.Single(BodyCheck.Lower(request).Block.Statements.OfType<OnExit>());
+        var guard = Assert.Single(outer.During.Statements.OfType<OnExit>());
+        Assert.Same(fresh, guard.Origin);
+        Assert.Contains(guard.During.Statements, step => step.Origin == later);
+        Assert.True(guard.Cleanup.Statements is [Branch { Then.Statements: [Release] }]);
     }
 
     [Fact]

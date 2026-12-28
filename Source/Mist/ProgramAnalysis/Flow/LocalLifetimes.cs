@@ -38,6 +38,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     private readonly LifetimePlan plan;
     private readonly HashSet<object> callees;
     private readonly Dictionary<object, List<WithBlockStatement>> enclosing = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ValueHandoff, List<Expression>> pending = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, (InvocationExpression? Call, ArgumentSelection? Deferred)> selected = new(ReferenceEqualityComparer.Instance);
 
     private LocalLifetimes(FlowGraphs flowGraphs, LifetimeOwners owners, object root, LifetimePlan plan)
@@ -65,13 +66,21 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             }
 
             var leaves = selection.Leaves.ToList();
-            var deferred = handoff.DeferredUntil is { } at ? new ArgumentSelection(at, leaves) : null;
+            var deferred = handoff.DeferredUntil is { } at ? new ArgumentSelection(selection.Value, at, leaves) : null;
             var inside = deferred is null ? null : BodyWalker.DescendantsAndSelf(handoff.Value).ToHashSet(ReferenceEqualityComparer.Instance);
             foreach(var leaf in leaves.Where(leaf => deferred is null || !IsHeldThrough(leaf)))
             {
                 var delayed = inside is not null && owners.OwnerOf(leaf) is (LocalVariable or Parameter or Field) and var owner
                     && !owners.HasHomeIn(owner, inside);
-                _ = selected.TryAdd(leaf, (handoff.Call, delayed ? deferred : null));
+                if(selected.TryAdd(leaf, (handoff.Call, delayed ? deferred : null)) && delayed)
+                {
+                    if(!pending.TryGetValue(handoff, out var inputs))
+                    {
+                        pending.Add(handoff, inputs = []);
+                    }
+
+                    inputs.Add(leaf);
+                }
             }
         }
 
@@ -334,7 +343,13 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
         foreach(var change in Changes(state, step))
         {
-            state = state.SetItem(change.Owner, change.Owned ? Holding.Owned : Holding.Unowned);
+            var next = change.Owned ? Holding.Owned : Holding.Unowned;
+            if(change.Deferred is not null)
+            {
+                next |= state[change.Owner];
+            }
+
+            state = state.SetItem(change.Owner, next);
         }
 
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression } && owners.Owns(expression))
@@ -475,7 +490,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         Holdings? gated = null;
         foreach(var (owner, owned, at, atArgument, deferred) in Changes(state, step))
         {
-            var call = ReferenceEquals(at, step.Node) && selected.TryGetValue(at, out var selection) ? selection.Call : CallOf(step);
+            var call = (deferred is not null || ReferenceEquals(at, step.Node)) && selected.TryGetValue(at, out var selection) ? selection.Call : CallOf(step);
             var entry = call is null ? CallEntry.Certain : CallEntries.Of(call, receiver => owners.OwnerOf(receiver) is not null);
             var passed = !owned && entry is not CallEntry.Certain && !(call?.Receiver is MemberAccessExpression { Receiver: var receiver } && ReferenceEquals(receiver, at));
             var gate = passed && entry is CallEntry.Absentable ? call : null;

@@ -11,7 +11,7 @@ internal sealed partial class BodyLowering
 {
     private readonly Dictionary<object, LoweredLocal> flags = new(ReferenceEqualityComparer.Instance);
 
-    private readonly Dictionary<InvocationExpression, List<Store>> gated = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<InvocationExpression, List<LoweredStatement>> gated = new(ReferenceEqualityComparer.Instance);
 
     private readonly List<LoweredLocal> filled = [];
 
@@ -155,7 +155,13 @@ internal sealed partial class BodyLowering
             operation = new Copy(expression, new LocalValue(expression, loan));
         }
 
-        var held = duties.OfHeld(expression);
+        if(duties.ChoiceAt(expression) is { } choice)
+        {
+            operation = new Copy(expression, Capture(operation));
+            Emit(new Store(expression, new LocalPlace(expression, locals[choice.Selection]), new Constant(expression, choice.OwnerIndex, facts.Integer)));
+        }
+
+        var held = loan is null ? duties.OfHeld(expression) : default;
         var marks = duties.MarksAfter(expression);
         if(!held.IsOwed && marks.Count == 0)
         {
@@ -228,12 +234,16 @@ internal sealed partial class BodyLowering
                 continue;
             }
 
-            var update = new Store(expression, new LocalPlace(expression, flag), Answer(expression, mark.Owned));
-            if(mark.Conditional)
+            var store = new Store(expression, new LocalPlace(expression, flag), Answer(expression, mark.Owned));
+            LoweredStatement update = store;
+            if(mark.Choice is { } choice)
             {
-                throw new UnsupportedConstructException("release: handoff depends on a selected argument");
+                var index = new LocalValue(expression, locals[choice.Selection]);
+                var selected = Hold(new BinaryOperation(expression, BinaryOperatorKind.Equal, index, new Constant(expression, choice.OwnerIndex, facts.Integer), Truth));
+                update = new Branch(expression, selected, Scope(expression, () => Emit(store)), null);
             }
-            else if(mark.Gate is { } call)
+
+            if(mark.Gate is { } call)
             {
                 if(!gated.TryGetValue(call, out var pending))
                 {

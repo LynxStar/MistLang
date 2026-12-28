@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -103,7 +104,7 @@ internal static class ValueConversions
     }
 
     public static List<(ValueConversion Kind, IMistType To)>? Route(IMistType from, IMistType to,
-        object? origin = null, bool explicitCast = false)
+        object? origin = null, bool explicitCast = false, IUnionRepresentation? representation = null)
     {
         var source = Requirement.Unrefined(from);
         var target = Requirement.Unrefined(to);
@@ -150,7 +151,7 @@ internal static class ValueConversions
 
         if(ConversionRelation.CloneSourceOf(from) is { } parent && CloneConversions.Backing(from) is { } field
             && (OperatorAdmissibility.IsNumeric(target) || TypeIdentity.Same(field.Type, target))
-            && CloneConversions.ToSource(from, parent) is not null && Route(parent, to, explicitCast: explicitCast) is { } underlying)
+            && CloneConversions.ToSource(from, parent) is not null && Route(parent, to, explicitCast: explicitCast, representation: representation) is { } underlying)
         {
             return [(ValueConversion.Clone, parent), .. underlying];
         }
@@ -170,13 +171,13 @@ internal static class ValueConversions
         if(Requirement.Unrefined(from) is EnumType enumeration && EnumClosings.Underlying(enumeration) is { } backing
             && !TypeIdentity.Same(enumeration, backing)
             && (to is not UnionType alternatives || !alternatives.Constituents.Any(part => TypeIdentity.Same(part, enumeration)))
-            && Route(backing, to, explicitCast: explicitCast) is { } rest)
+            && Route(backing, to, explicitCast: explicitCast, representation: representation) is { } rest)
         {
             return [(ValueConversion.EnumValue, backing), .. rest];
         }
 
         if(source is ITupleType input && target is ITupleType output && input.ElementTypes.Count == output.ElementTypes.Count
-            && input.ElementTypes.Zip(output.ElementTypes).All(pair => Route(pair.First, pair.Second) is not null))
+            && input.ElementTypes.Zip(output.ElementTypes).All(pair => Route(pair.First, pair.Second, representation: representation) is not null))
         {
             return [(ValueConversion.Tuple, to)];
         }
@@ -194,12 +195,12 @@ internal static class ValueConversions
                 return [(ValueConversion.Spread, to)];
             }
 
-            if(PresentSource(from, to) is not null)
+            if(PresentSource(from, to, representation) is not null)
             {
                 return [(ValueConversion.MapPresent, to)];
             }
 
-            return OptionalUnion.InnerType(parts) is null && parts.Constituents.All(part => Route(part, to) is not null)
+            return OptionalUnion.InnerType(parts) is null && parts.Constituents.All(part => Route(part, to, representation: representation) is not null)
                 ? [(ValueConversion.MapUnion, to)] : null;
         }
 
@@ -214,7 +215,7 @@ internal static class ValueConversions
         }
 
         var into = payload is null ? ValueConversion.Enter : ValueConversion.Present;
-        if((payload ?? Entered(from, union)) is not { } destination)
+        if((payload ?? Entered(UnionConversion.Bind(representation, from, union, origin as Expression), representation)) is not { } destination)
         {
             return null;
         }
@@ -224,7 +225,7 @@ internal static class ValueConversions
             return [(into, to)];
         }
 
-        return Route(from, destination) is { } first ? [.. first, (into, to)] : null;
+        return Route(from, destination, representation: representation) is { } first ? [.. first, (into, to)] : null;
     }
 
     public static IMistType? GuardedPayload(IMistType type)
@@ -233,21 +234,27 @@ internal static class ValueConversions
         return OptionalUnion.InnerType(source) ?? (Reference(source) ? type : null);
     }
 
-    public static IMistType? PresentSource(IMistType from, IMistType to)
+    public static IMistType? PresentSource(IMistType from, IMistType to, IUnionRepresentation? representation = null)
     {
         return OptionalUnion.InnerType(Requirement.Unrefined(from)) is { } payload
             && Requirement.Unrefined(to) is UnionType union && OptionalUnion.ContainsVoid(union)
-            && Route(payload, to) is not null ? payload : null;
+            && Route(payload, to, representation: representation) is not null ? payload : null;
     }
 
-    public static IMistType? Entered(IMistType from, UnionType union)
+    public static IMistType? Entered(UnionConversion conversion, IUnionRepresentation? representation = null)
     {
+        var (from, union, entries) = conversion;
+        if(!ContractImplication.HasRefinement(union) && entries.FirstOrDefault(entry => entry.Outcome == EntryOutcome.Selected) is { } selected)
+        {
+            return selected.Constituent;
+        }
+
         if(union.Constituents.FirstOrDefault(part => TypeIdentity.Same(from, part)) is { } exact)
         {
             return exact;
         }
 
-        var admitting = union.Constituents.Where(part => !OptionalUnion.IsVoid(Requirement.Unrefined(part)) && Route(from, part) is not null);
+        var admitting = union.Constituents.Where(part => !OptionalUnion.IsVoid(Requirement.Unrefined(part)) && Route(from, part, representation: representation) is not null);
         return admitting.Take(2).ToArray() is [var only] ? only : null;
     }
 

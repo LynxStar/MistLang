@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -139,9 +140,24 @@ public sealed class ValueConversionsTests
         var exact = new UnionType([wide, number]);
         var ambiguous = new UnionType([wide, model.Type("Double")]);
 
-        Assert.Same(number, ValueConversions.Entered(number, exact));
+        Assert.Same(number, ValueConversions.Entered(new UnionConversion(number, exact, [])));
         Assert.Equal((ValueConversion.Enter, exact), Assert.Single(ValueConversions.Route(number, exact)!));
         Assert.Null(ValueConversions.Route(number, ambiguous));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASelectedEntrySettlesTwoTupleRoutesOnlyWithoutARefinement(bool refined)
+    {
+        var source = new TupleType([number, number]);
+        var narrow = new TupleType([number, refined ? Refined(number) : wide]);
+        var broad = new TupleType([wide, wide]);
+        var target = new UnionType([broad, narrow]);
+        var conversion = new UnionConversion(source, target,
+            [new(broad, broad, EntryOutcome.RuledOut, []), new(narrow, narrow, EntryOutcome.Selected, [])]);
+
+        Assert.Same(refined ? null : narrow, ValueConversions.Entered(conversion));
     }
 
     [Fact]

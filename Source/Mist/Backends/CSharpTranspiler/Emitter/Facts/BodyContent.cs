@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter.Data;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -15,6 +16,22 @@ namespace Mist.Backends.CSharpTranspiler.Emitter.Facts;
 
 internal sealed partial class BodyContent(FlowContent content, CompoundAssignments compounds, IEmittedConversions emitted, SlotRefinements? refinements = null)
 {
+    public List<(ValueConversion Kind, IMistType To)> Route(CloneDerivation clones, IMistType from, IMistType to,
+        object? origin, bool explicitCast)
+    {
+        var route = ValueConversions.Route(from, to, origin, explicitCast, emitted.Unions)
+            ?? throw new UnsupportedConstructException("conversion: analysis gives no route");
+        foreach(var step in route)
+        {
+            if(TypeClasses.Of(step.To, clones, owned: true).Refusal is { } refusal)
+            {
+                throw new UnsupportedConstructException($"conversion: {step.Kind} with unsupported storage ({refusal})");
+            }
+        }
+
+        return route;
+    }
+
     public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, PatternSuccess match)
     {
         return content.SlotTests(subject, match, refinements);

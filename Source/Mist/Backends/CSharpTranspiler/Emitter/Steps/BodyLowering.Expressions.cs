@@ -38,7 +38,7 @@ internal sealed partial class BodyLowering
             return operation;
         }
 
-        foreach(var (kind, target) in ConversionFacts.Route(facts.Clones, from, to, operation.Origin, explicitCast))
+        foreach(var (kind, target) in facts.Content.Route(facts.Clones, from, to, operation.Origin, explicitCast))
         {
             var value = Hold(operation);
             operation = kind switch
@@ -115,6 +115,14 @@ internal sealed partial class BodyLowering
         if(!OptionalUnionIsUnit(type))
         {
             _ = Supported(type, "value");
+        }
+
+        if(duties.SelectionOf(expression) is { } selection)
+        {
+            var index = Temporary(facts.Integer, expression);
+            locals[selection] = index;
+            Emit(new Declare(expression, index, null));
+            Reserve(frame, selection.Leaves.Where(leaf => duties.OfHeld(leaf).IsGuarded));
         }
 
         var operation = LowerOperation(frame, expression, type);

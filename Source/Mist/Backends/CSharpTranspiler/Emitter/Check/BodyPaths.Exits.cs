@@ -28,7 +28,9 @@ internal sealed partial class BodyPaths
             }
 
             var value = cells[slots[flag]];
-            if((value == Yes && state.IsUnowned) || (value == No && state.IsOwned))
+            // An exit describes a temporary if produced. Its reserved slot stays empty on the other paths.
+            var empty = duty.Key is LoweredLocal { Kind: LoweredLocalKind.Temporary } local && cells[slots[local]] == Unset && duties.Fills(owner, owner);
+            if(empty ? value == Yes : (value == Yes && state.IsUnowned) || (value == No && state.IsOwned))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"ownership of {duty.Name} disagrees with the source at an exit");
             }

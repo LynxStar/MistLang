@@ -4,10 +4,12 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal readonly record struct ArgumentChoice(ArgumentSelection Selection, int OwnerIndex);
 
-internal sealed class ArgumentSelection(Expression settlesAt, IReadOnlyList<Expression> leaves)
+internal sealed class ArgumentSelection(Expression value, Expression settlesAt, IReadOnlyList<Expression> leaves)
 {
     private readonly Dictionary<object, int> ownerIndices = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, int> leafIndices = new(ReferenceEqualityComparer.Instance);
+
+    public Expression Value { get; } = value;
 
     public Expression SettlesAt { get; } = settlesAt;
 
@@ -33,8 +35,14 @@ internal sealed class ArgumentSelection(Expression settlesAt, IReadOnlyList<Expr
 
 internal sealed partial class LifetimePlan
 {
+    private readonly Dictionary<Expression, ArgumentSelection> arguments = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, ArgumentSelection> argumentLeaves = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<ArgumentSelection>> argumentSelections = new(ReferenceEqualityComparer.Instance);
+
+    public ArgumentSelection? SelectionOf(Expression value)
+    {
+        return arguments.GetValueOrDefault(value);
+    }
 
     public ArgumentSelection? ArgumentSelectionAt(Expression leaf)
     {
@@ -58,6 +66,10 @@ internal sealed partial class LifetimePlan
         if(!selections.Contains(selection))
         {
             selections.Add(selection);
+        }
+
+        if(arguments.TryAdd(selection.Value, selection))
+        {
             foreach(var alternative in selection.Leaves)
             {
                 _ = argumentLeaves.TryAdd(alternative, selection);

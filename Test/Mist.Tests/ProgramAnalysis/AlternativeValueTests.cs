@@ -59,7 +59,7 @@ public sealed class AlternativeValueTests
         var borrowed = new QualifiedType(owner, OwnershipKind.Borrowed);
         var union = new UnionType([borrowed, model.Type("Int32")]);
 
-        Assert.Same(borrowed, ValueConversions.Entered(owner, union));
+        Assert.Same(borrowed, ValueConversions.Entered(new UnionConversion(owner, union, [])));
     }
 
     [Fact]

@@ -251,6 +251,18 @@ using Standard;
 
 namespace RangesAndIndices;
 
+public ref struct Window
+{
+    private Span<int> data;
+
+    public Window(Span<int> data) { this.data = data; }
+
+    public void Change()
+    {
+        if (data.Length > 0) { data[0] = 77; }
+    }
+}
+
 public class Program
 {
     public static void RunDemo()
@@ -303,6 +315,15 @@ public class Program
             Console.WriteLine("startsWith10=true");
         }
 
+        var span = new Span<int>(numbers);
+        var live = new Window(span[1..^1]);
+        live.Change();
+        numbers[^1] += 2;
+        var read = new ReadOnlySpan<int>(numbers);
+        Console.Write("after window write");
+        foreach (var item in read) { Console.Write($" {item}"); }
+        Console.WriteLine($" | earlier copy {trimmed[0]}");
+
         Console.WriteLine("--- Ranges and Indices Done ---");
     }
 
@@ -330,6 +351,7 @@ stored=3:20,40
 first=10,last=50
 middle=3:20
 startsWith10=true
+after window write 10 77 30 40 52 | earlier copy 20
 --- Ranges and Indices Done ---
 ```
 

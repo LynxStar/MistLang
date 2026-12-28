@@ -14,6 +14,32 @@ namespace SizedSequencePatterns;
 type Three = int[3];
 type Pair = (int[3], string);
 
+public class Row
+{
+    private int[] items = [1, 2, 3, 4];
+    public string Reads = "";
+
+    public int Length
+    {
+        get { Reads += " length"; return items.Length; }
+    }
+
+    public int this[int index]
+    {
+        get { Reads += $" item{index}"; return index + 1; }
+    }
+
+    public int[] this[Range range]
+    {
+        get
+        {
+            Reads += " slice";
+            range.GetOffsetAndLength(items.Length);
+            return items[range];
+        }
+    }
+}
+
 public class Holder
 {
     public int[] Data { get; set; }
@@ -147,6 +173,33 @@ public class Program
         var pairHit = Produce(3) as Pair;
         var pairMiss = Produce(5) as (int[3], string);
         Console.WriteLine($"[as] pair of three: {pairHit is void}, pair of five: {pairMiss is void}, produced {produced}");
+        ShowReads();
+    }
+
+    private static void ShowReads()
+    {
+        var row = new Row();
+        if (row is [1, .. var middle, 4])
+        {
+            Console.WriteLine($"[match]{row.Reads} -> {middle.Length}");
+        }
+
+        row.Reads = "";
+        if (row is [0, .. var skipped, 4])
+        {
+            Console.WriteLine(skipped.Length);
+        }
+        Console.WriteLine($"[miss]{row.Reads}");
+
+        row.Reads = "";
+        var pair = (row, 3);
+        var result = pair switch
+        {
+            ({ Length: 2 }, _) => 2,
+            ({ Length: 4 }, var n) => n,
+            _ => 0
+        };
+        Console.WriteLine($"[shared]{row.Reads} -> {result}");
     }
 
     public static void Main(string[] args)

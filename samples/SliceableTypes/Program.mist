@@ -209,6 +209,9 @@ public class Program
         var segment = new ArraySegment<int>(numbers);
         Console.WriteLine($"memory={memory[1..3].Length} segment={segment[1..].Count}");
 
+        Range interior = 1..^1;
+        Console.WriteLine($"memory lengths: literal={memory[1..2].Length} stored={memory[interior].Length} open={memory[1..].Length}");
+
         Console.WriteLine("=== Sliceable Types Done ===");
     }
 

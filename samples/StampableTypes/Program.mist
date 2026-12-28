@@ -4,6 +4,11 @@ namespace StampableTypes;
 
 type IntBox = Box<int>;
 
+public struct SizedCell<N:ZeroOrPositiveInt>
+{
+    public int Size() { return N; }
+}
+
 public struct Box<T>
 {
     public T Item;
@@ -88,7 +93,34 @@ public class Program
         Console.WriteLine($"computedLengths={sized.Length},{stack.Length}");
         Console.WriteLine($"sizeCalls={sizeCalls}");
         ShowDefaults();
+        ShowStorage(4);
+        ShowStorage(6);
+        ShowStackUpdate();
         Console.WriteLine("=== Stampable Types Done ===");
+    }
+
+    private static void ShowStorage(ZeroOrPositiveInt n)
+    {
+        var heap = new SizedCell<n>[2];
+        var stack = stackalloc SizedCell<n>[2];
+        ReadOnlySpan<SizedCell<n>> view = stackalloc SizedCell<n>[2];
+        Console.WriteLine($"stamped sizes: heap={heap[1].Size()} stack={stack[0].Size()} readonly={view[0].Size()}");
+    }
+
+    private static void ShowStackUpdate()
+    {
+        sizeCalls = 0;
+        var boxes = stackalloc Box<int>[NextSize()];
+        if (boxes.Length > 0)
+        {
+            boxes[0] = new Box<int>(7);
+            boxes[0].Item += 2;
+            Console.Write($"stack length={boxes.Length} calls={sizeCalls} updated={boxes[0].Item} blank");
+        }
+
+        ReadOnlySpan<Box<int>> blank = stackalloc Box<int>[2];
+        foreach (var box in blank) { Console.Write($" {box.Item}"); }
+        Console.WriteLine();
     }
 
     private static void ShowDefaults()

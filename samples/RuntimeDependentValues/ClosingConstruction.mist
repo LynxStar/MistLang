@@ -1,0 +1,76 @@
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public class Batch<N:ZeroOrPositiveInt>
+{
+    public int[N] Items = new int[N];
+    public int Total;
+    public static int Last;
+
+    public Batch(int value) with int extra { Total = N + extra + value; }
+    public static int Add(int value) { return N + value; }
+}
+
+public struct SizeTag<N:ZeroOrPositiveInt>
+{
+    public int Value = N;
+    public int Size() { return N; }
+}
+
+public struct NextTag<M:ZeroOrPositiveInt> : SizeTag<M>
+{
+    public int Next = M + 1;
+}
+
+public class Bucket<P:SlotPoint, N:ZeroOrPositiveInt>
+{
+    public static int Hits;
+    public static int Total { get { return P.X + N + Hits; } }
+}
+
+class Dimensions
+{
+    private class N { }
+}
+
+class Measurements
+{
+    public int N = 2;
+}
+
+public class ClosingConstruction
+{
+    private static Measurements Dimensions = new Measurements();
+
+    private static int Pick<N:int>(int value) { return N + value; }
+    private static int Pick<T>(string text) { return text.Length; }
+
+    public static void Show(ZeroOrPositiveInt n)
+    {
+        Console.WriteLine($"value slot plus argument: {Pick<Dimensions.N>(1)}");
+        with 3;
+        var batch = new Batch<n>(4);
+        var tag = new NextTag<n>();
+        var tags = new SizeTag<n>[2];
+        Console.WriteLine($"batch: {batch.Total} length={batch.Items.Length} inherited={tag.Value}/{tag.Next}/{tag.Size()} stamped={tags[1].Value}/{tags[1].Size()}");
+
+        Console.WriteLine($"bucket totals: {Bump(new SlotPoint(10), 3)} {Bump(new SlotPoint(10), 4)} {Bump(new SlotPoint(20), 3)} {Bump(new SlotPoint(10), 3)}");
+
+        var source = new CaptureSource();
+        Batch<source.Size>.Last = source.Replacement();
+        Console.WriteLine($"static write:{source.Trace} -> {Batch<15>.Last}");
+        source.Trace = "";
+        var answer = Batch<source.Size>.Add(source.Replacement());
+        Console.WriteLine($"static call:{source.Trace} -> {answer}");
+        source.Trace = "";
+        with Batch<source.Size> installed = new Batch<source.Size>(source.Replacement());
+        Console.WriteLine($"typed context:{source.Trace} -> {installed.Total}");
+    }
+
+    private static int Bump(SlotPoint point, ZeroOrPositiveInt size)
+    {
+        Bucket<point, size>.Hits = Bucket<point, size>.Hits + 1;
+        return Bucket<point, size>.Total;
+    }
+}

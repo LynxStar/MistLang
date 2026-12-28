@@ -56,6 +56,9 @@ closing brace: 42} and }}
   [hello, world]
 --- Boolean array ---
   [True, False, True]
+factory 0 1 2 | second row 10 99 12
+labels entry0 entry1 entry2 e n d
+foreach convert 10 -> 20 convert 99 -> 109
 Done!
 --- Method Overloading ---
 >>> int=42
@@ -676,6 +679,7 @@ stored=3:20,40
 first=10,last=50
 middle=3:20
 startsWith10=true
+after window write 10 77 30 40 52 | earlier copy 20
 --- Ranges and Indices Done ---
 === Enums Sample ===
 --- Explicit type annotation ---
@@ -1574,6 +1578,9 @@ newtype.Items=0,80
 struct.Items=Idle,0,0
 generic.Items=Idle,0,0
 genericStack.Enum=Active
+stamped sizes: heap=4 stack=4 readonly=4
+stamped sizes: heap=6 stack=6 readonly=6
+stack length=2 calls=1 updated=9 blank 0 0
 === Stampable Types Done ===
 === Drop Semantics Sample ===
 --- 1. Linear: auto-drop at scope exit ---
@@ -2442,6 +2449,9 @@ eight levels: 8
 [member] holder of 3 | holder of another length
 [as] five: True, three: False
 [as] pair of three: False, pair of five: True, produced 2
+[match] length item0 slice item3 -> 2
+[miss] length item0
+[shared] length -> 3
 === Resource Transfer Sample ===
 --- 1. Owned parameter released where it was not dropped ---
   DropWhen(early=False) leaving
@@ -2648,6 +2658,7 @@ after=tape[2+4]
 bare slice, no Slice call
 --- CLR sequences slice through their own Slice ---
 memory=2 segment=3
+memory lengths: literal=1 stored=2 open=3
 === Sliceable Types Done ===
 === Generic Self Receivers ===
 Me=7 Typed=7 Itself=7 Via=7
@@ -3518,6 +3529,25 @@ specialized method with a dependent parameter: 15
 specialized closing: 15, 15, 16, 16
 specialized union closings: 5, 7, False, False
 specialized static local function: 5, 16
+struct snapshots: 4/7 optional 4/9 source 11
+optional private field: 12
+literal and unknown aliases: 6 42
+local function alias: 7 size 5
+id-5 before=7 narrowed=50 through view=51 after=51
+id-8 before=10 after=10
+boxed captured: range=True exact=True any=True
+boxed literal: range=True exact=True any=True
+boxed in range: range=True exact=False any=True
+boxed outside: range=False exact=False any=True
+boxed unrelated: range=False exact=False any=False
+value slot plus argument: 3
+batch: 12 length=5 inherited=5/6/5 stamped=5/5
+bucket totals: 14 15 24 15
+static write: slot replacement -> 21
+static call: slot replacement -> 36
+typed context: slot slot replacement -> 39
+later argument: local 15/15 -> 2 field 15/15 -> 2 ref 15/15 -> 3
+between writes: field 16 -> 16/16 -> 17 ref 3 -> 3/3 -> 5
 === CLR Flags ===
 --- building ---
 two members: ReadOnly, Hidden
@@ -3741,6 +3771,8 @@ Packed flags: True AllExceptDelete High True
 Group flags: True Execute Low
 Wide flags: True Both True None
 Reserved flags: 8096 Low, High True True High True
+Reading: 2653 True -2 165 True
+Absent reading: delta=True width=True
 === Source List ===
 local 4 7
 captured 6

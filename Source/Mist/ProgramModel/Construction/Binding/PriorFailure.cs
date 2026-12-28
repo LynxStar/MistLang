@@ -1,4 +1,3 @@
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -50,46 +49,27 @@ internal static class PriorFailure
 
     public static bool Of(Expression value)
     {
-        if(RejectedNewtype(value.Type))
+        var operation = OperationFailure.Of(value);
+        if(operation.Reported)
         {
             return true;
         }
 
-        return value switch
+        foreach(var input in operation.Inputs)
         {
-            ErrorExpression error => error.IsReported,
-            LocalReferenceExpression reference => reference.Local.IsFailed,
-            LambdaExpression lambda => lambda.Parameters.Any(parameter => parameter.TypeIsFailed),
-            InvocationExpression call => InTypeSlot(call.Type, (call.Signature?.SourceDeclaration ?? call.Signature)?.ReturnTypeIsFailed == true)
-                || Of(call.Receiver) || EmptySpread.InOrder(call.Arguments, call.EmptySpreads).Any(Of),
-            MethodGroupExpression group => (group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
-                || (group.Receiver is { } receiver && Of(receiver)),
-            MethodReferenceExpression reference => LocalFunctionBinder.IsRejected(reference.Method),
-            FunctionReferenceExpression reference => LocalFunctionBinder.IsRejected(reference.Method) || (reference.Receiver is { } receiver && Of(receiver)),
-            MemberAccessExpression access => access.IsFailed || StorageTypeIsFailed(access) || Of(access.Receiver),
-            IndexExpression index => StorageTypeIsFailed(index) || Of(index.Receiver) || Of(index.Index),
-            AssignmentExpression assignment => Of(assignment.Target) || Of(assignment.Value),
-            CompoundAssignmentExpression compound => Of(compound.Target) || Of(compound.Value),
-            ReplaceExpression replace => Of(replace.Slot),
-            NewExpression creation => EmptySpread.InOrder(creation.Arguments, creation.EmptySpreads).Any(Of) || creation.Initializer.Any(entry => entry.IsTargetFailed || Of(entry.Value)),
-            ImplicitConversionExpression conversion => Of(conversion.Operand),
-            SpreadSourceExpression source => Of(source.Operand),
-            SpreadSourceReadExpression read => Of(read.Source),
-            ArrayLiteralExpression array => array.Elements.Any(Of),
-            FlagsLiteralExpression flags => flags.Elements.Any(Of),
-            FlagReadExpression read => Of(read.Receiver) || Of(read.Flags),
-            FlagChangeExpression change => Of(change.Flags) || Of(change.On),
-            SwitchExpression selection => Of(selection.Scrutinee)
-                || selection.Arms.Any(arm => Of(arm.Result) || (arm.Guard is { } guard && Of(guard))),
-            CoalesceExpression coalesce => InTypeSlot(coalesce.Type, coalesce.Left),
-            UnaryExpression unary => Of(unary.Operand),
-            BinaryExpression binary => Of(binary.Left) || Of(binary.Right),
-            _ => StorageTypeIsFailed(value),
-        };
-    }
+            var failed = input.Role switch
+            {
+                FailureRole.PriorAndAnalysis or FailureRole.PriorOnly => Of(input.Value),
+                FailureRole.ThroughResultSlot => InTypeSlot(value.Type, input.Value),
+                _ => false,
+            };
 
-    private static bool StorageTypeIsFailed(Expression value)
-    {
-        return AssignmentTargets.HasFailedType(value) && ContainsErrorSlot(value.Type);
+            if(failed)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

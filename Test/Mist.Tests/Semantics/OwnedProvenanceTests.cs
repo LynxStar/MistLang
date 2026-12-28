@@ -2,6 +2,7 @@
 // again runs a second Clone and allocates twice; a newtype's field-by-field copy shares the operand's
 // fields and still needs one.
 
+using Mist.Generated;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -14,6 +15,8 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+
+using static Mist.Tests.Helpers.BindingFragments;
 
 namespace Mist.Tests.Semantics;
 
@@ -59,22 +62,47 @@ public sealed class OwnedProvenanceTests
     }
 
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     [InlineData("TakesOwned", true)]
     [InlineData("Vault", true)]
     [InlineData("TakesPlain", false)]
     public void OnlyOwnedParametersCloneSharedArguments(string name, bool owned)
     {
+        var f = new BindingFragments();
         var type = Config(false);
-        var shared = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("shared", type));
+        var shared = new LocalVariable("shared", type);
+        f.Scope.DeclareLocal(shared, HandBuiltModel.Node(), f.Diagnostics);
         var parameter = new Parameter("c", type, new ParameterModifier(false, false, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted));
-        var target = name == "Vault"
-            ? new Constructor(name, HandBuiltModel.Class(name), [parameter], DeclarationFragments.Public)
-            : new Method(name, HandBuiltModel.Struct("Void"), [parameter], DeclarationFragments.Public with { IsStatic = true });
+        var arguments = Arguments(Expression(Identifier("shared")));
+        Expression argument;
+        if(name == "Vault")
+        {
+            var vault = HandBuiltModel.Class(name);
+            var constructor = new Constructor(name, vault, [parameter], DeclarationFragments.Public) { DeclaringType = vault };
+            vault.ConstructorsList.Add(constructor);
+            f.Register(vault);
 
-        var argument = Assert.Single(OwnedProvenance.AtParameters(NoClones, [shared], target.ParametersList));
+            var creation = Assert.IsType<NewExpression>(f.Bind(new ObjectCreationExpressionPrimaryNode { Type = Name(name), Arguments = arguments }));
+            Assert.Same(constructor, creation.Constructor);
+            argument = Assert.Single(creation.Arguments);
+        }
+        else
+        {
+            var sink = HandBuiltModel.Class("Sink");
+            var method = new Method(name, f.Built.Type("Void"), [parameter], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = sink };
+            sink.MethodsList.Add(method);
+            f.Register(sink);
 
-        Assert.Same(shared, owned ? Assert.IsType<CloneExpression>(argument).Source : argument);
+            var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("Sink"),
+                new MemberAccessSuffixPostfixSuffixNode { Name = Token(name) },
+                new InvocationSuffixPostfixSuffixNode { Arguments = arguments }));
+            Assert.Same(method, call.Method);
+            argument = Assert.Single(call.Arguments);
+        }
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        var source = owned ? Assert.IsType<CloneExpression>(argument).Source : argument;
+        Assert.Same(shared, Assert.IsType<LocalReferenceExpression>(source).Local);
     }
 
     private static ClassType Config(bool bare)

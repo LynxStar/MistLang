@@ -1,6 +1,6 @@
+using System.Globalization;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
@@ -243,22 +243,27 @@ public sealed class AllocationBindingTests
     [InlineData("Span", "2", 2, true)]
     public void LiteralSizesSelectTheInternedSpan(string target, string size, int length, bool userStruct = false)
     {
-        var family = target == "ReadOnlySpan" ? WellKnownTypes.ReadOnlySpan : WellKnownTypes.Span;
+        var family = target == "var" ? "Standard.Span" : $"Standard.{target}";
+        var definition = f.Built.Model.TypesByFQN[$"{family}<,>"];
         f.Register(point);
         IMistType element = userStruct ? point : Integer;
         if(target != "var")
         {
-            f.Binding.TargetType = new ConstructedType(f.Built.Model.TypesByFQN[family.FullyQualifiedName], [element, UnknownType.Instance]);
+            f.Binding.TargetType = new ConstructedType(definition, [element, UnknownType.Instance]);
         }
 
-        var expected = f.Builder.Resolver.ConstructLengthIndexed(family, element, f.Builder.Resolver.LiftInt(length));
+        var args = TypeArguments(userStruct ? "Point" : "Int32");
+        args.TypeArguments = [new IntegerLiteralTypeArgumentTypeArgumentNode { Literal = Token(length.ToString(CultureInfo.InvariantCulture)) }];
+        var written = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(family), TypeArgs = args };
+        var expected = f.Builder.Resolver.Resolve(written, f.Scope);
         var allocation = Assert.IsType<StackallocExpression>(Bind("stackalloc", userStruct ? Named("Point") : IntElement(), size));
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.Same(element, allocation.ElementType);
         var result = Assert.IsType<ConstructedType>(allocation.Type);
         Assert.Same(expected, result);
-        Assert.Equal(family.FullyQualifiedName, result.Definition.FullyQualifiedName);
+        Assert.Same(definition, result.Definition);
+        Assert.Same(element, result.TypeArguments[0]);
         var lifted = Assert.IsType<LiftedType>(result.TypeArguments[1]);
         Assert.Same(Integer, lifted.Type);
         Assert.Equal((long)length, lifted.Value);

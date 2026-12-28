@@ -25,7 +25,7 @@ internal sealed partial class PurityInference
                 register();
             }
 
-            readonlyInference = new ReadonlyInference(flowGraphs, Answer, Formatting, Clones, KeepsAllocation, ConstructorIsReadonly);
+            readonlyInference = new ReadonlyInference(flowGraphs, publishedConstructors, Answer, Formatting, Clones, KeepsAllocation, ConstructorIsReadonly);
 
             foreach(var member in inferred.Keys.ToList())
             {

@@ -116,6 +116,23 @@ public sealed class AnalysisContextGraphTests
     }
 
     [Fact]
+    public void AStandaloneExpressionGraphCannotReplaceALambdasParameterIntroductions()
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var parameter = new LocalVariable("n", integer);
+        var result = new LocalReferenceExpression(HandBuiltModel.Node(), parameter);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], result, null, false, integer);
+        var graphs = new FlowGraphs();
+        var standalone = graphs.GraphOf(result);
+
+        var nested = graphs.GraphOf(lambda).Nested[lambda];
+
+        Assert.NotSame(standalone, nested);
+        Assert.Same(nested, graphs.GraphOf(result));
+        Assert.Contains(nested.Entry.Steps, step => step.Kind == FlowStepKind.Introduce && ReferenceEquals(step.Variable, parameter));
+    }
+
+    [Fact]
     public void NestedBodiesShareTheGraphsThatIntroduceTheirParametersEvenWhenRequestedFirst()
     {
         var model = new HandBuiltModel();
@@ -129,14 +146,17 @@ public sealed class AnalysisContextGraphTests
         var asyncBody = HandBuiltModel.Block();
         var asyncBlock = new AsyncBlockExpression(HandBuiltModel.Node(), asyncBody, integer, false);
         var body = HandBuiltModel.Block(function, new ExpressionStatement(lambda), new ExpressionStatement(asyncBlock));
-        var graphs = new FlowGraphs();
-        graphs.Register(body);
+        var assembly = model.Model.AddSelfAssembly("Probe", isLibrary: false);
+        var main = new Method("Main", integer, [], default) { Body = body };
+        assembly.CompilationUnits.Add(new CompilationUnit { SourcePath = "probe.mist", HasTopLevelStatements = true, TopLevelMethod = main });
+        var graphs = new FlowGraphs(model.Model);
 
         var nested = graphs.GraphOf(functionBody);
+        var lambdaGraph = graphs.GraphOf(lambdaBody);
         var graph = graphs.GraphOf(body);
 
         Assert.Same(nested, graph.Nested[function]);
-        Assert.Same(graphs.GraphOf(lambdaBody), graph.Nested[lambda]);
+        Assert.Same(lambdaGraph, graph.Nested[lambda]);
         Assert.Same(graphs.GraphOf(asyncBody), graph.Nested[asyncBlock]);
         Assert.Contains(nested.Entry.Steps, step => step.Kind == FlowStepKind.Introduce && ReferenceEquals(step.Variable, local));
         Assert.Contains(graph.Nested[lambda].Entry.Steps, step => step.Kind == FlowStepKind.Introduce && ReferenceEquals(step.Variable, lambdaLocal));

@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -43,6 +44,32 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
         else
         {
             Assert.Null(finding);
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, "op_Addition")]
+    [InlineData(true, "op_Explicit_Ticket")]
+    public void StaticOperatorFillReportsTheReadAtItsDeclaration(bool conversion, string name)
+    {
+        var node = HandBuiltModel.Node();
+        var method = operation(node);
+        var slot = operation(HandBuiltModel.Node());
+        var fill = new SlotFill(new(slot), new(method), TypeSubstitution.Empty, TypeSubstitution.Empty, SlotDispatch.StaticInterface);
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [method] = ReadingSignature() },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+
+        AssertRead(ContextAnalyzer.NativeFillFinding(fill, signatures), node, name, name);
+
+        Method operation(SyntaxNode at)
+        {
+            var modifiers = new MemberModifiers { IsStatic = true };
+            var parameter = new Parameter("value", contextType);
+            return conversion
+                ? new CastOperator(contextType, parameter, false, modifiers) { DeclarationNode = at }
+                : new Operator(OperatorKind.Plus, contextType, [parameter], modifiers) { DeclarationNode = at };
         }
     }
 

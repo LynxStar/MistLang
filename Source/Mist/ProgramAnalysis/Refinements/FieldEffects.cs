@@ -16,7 +16,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// </summary>
 internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures? constructors = null)
 {
-    private readonly ReadonlyInference inference = new(flowGraphs, constructors: constructors);
+    private readonly ReadonlyInference inference = new(flowGraphs, constructors: constructors ?? flowGraphs.Constructors);
 
     public bool MayWrite(object node)
     {

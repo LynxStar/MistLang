@@ -46,13 +46,17 @@ internal sealed record SlotFill(SlotMember Slot, SlotMember Filler, TypeSubstitu
     }
 }
 
+internal readonly record struct OrdinaryChoice<T>(T? Selected, T? First, bool Ambiguous = false) where T : class;
+
 // A declaration binds its own mappings and retained overload. Possible calls see mappings across
 // the declaring abstract and the first compatible overload, even when the contract rejects it.
 internal sealed class SlotChoice<T>(T? qualified, IEnumerable<MemberMapping> mappings, Func<MemberMapping, T?> match,
-    Func<(T? Selected, T? First)> ordinary) where T : class
+    Func<OrdinaryChoice<T>> ordinary) where T : class
 {
-    private readonly Lazy<(T? Selected, T? First)> fallback = new(ordinary);
+    private readonly Lazy<OrdinaryChoice<T>> fallback = new(ordinary);
     private readonly Lazy<ConcurrentDictionary<MemberMapping, T?>> candidates = new(() => new(1, 1));
+
+    public bool Ambiguous => fallback.Value.Ambiguous;
 
     public T? Selected(ConformanceDeclaration? declaration)
     {

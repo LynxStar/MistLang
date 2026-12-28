@@ -148,7 +148,7 @@ public sealed class PurityOwnedTypeTests
         }, new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
         var inference = new PurityInference(new FlowGraphs(), new AnalysisScope([hoard],
             [new SourceRoot(peek.Body, hoard, MistAssembly.Synthetic, peek), new SourceRoot(twice.Body, hoard, MistAssembly.Synthetic, twice)], [], []),
-            model.Interner, signatures: signatures);
+            model.Interner, ConstructorSignatures.Empty, signatures: signatures);
         var borrowed = Input("borrowed", hoard, OwnershipKind.Borrowed);
         var access = new MemberAccessExpression(HandBuiltModel.Node(), Ref(borrowed), twice.Name, integer);
         var call = new InvocationExpression(HandBuiltModel.Node(), access, [], integer, twice, []);

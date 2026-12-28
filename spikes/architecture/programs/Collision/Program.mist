@@ -1,0 +1,6 @@
+public class C
+{
+    public static pure int Get<T>() with T x { return 1; }
+    public static pure int Read<T>() with T y { return Get<int>(); }
+    public static void Main() { }
+}

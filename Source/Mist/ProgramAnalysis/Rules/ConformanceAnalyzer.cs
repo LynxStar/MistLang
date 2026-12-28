@@ -76,11 +76,10 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     private static void CheckConformances(AnalysisContext context, PurityInference inference, Lazy<Signatures> signatures, AbstractSlotViews slotViews, ConformanceFills fills)
     {
         var concrete = fills.Receiver;
-        var reached = concrete.BaseAbstractTypes.Select(Name).ToHashSet(StringComparer.Ordinal);
 
-        foreach(var (conformance, conformed) in fills.Conformances)
+        foreach(var (conformance, conformed, redundant) in fills.Conformances)
         {
-            if(!reached.Add(Name(conformance.AbstractType)))
+            if(redundant)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.RedundantConformance, conformance.DeclarationNode, [],
@@ -178,7 +177,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(slot.Body is not null && !ConformanceAnswers.IsAmbiguous(context.Graphs.Clones, slot, substitution, fillers, interner))
+            if(slot.Body is not null && !slots.IsAmbiguous(slot))
             {
                 continue;
             }
@@ -587,11 +586,6 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     private static bool IsPublicInstance(MemberModifiers modifiers)
     {
         return modifiers is { Accessibility: Accessibility.Public, IsStatic: false };
-    }
-
-    private static string Name(IMistType type)
-    {
-        return type.FullyQualifiedName;
     }
 
     internal sealed record Filler(Method? Method, Property? Property, Indexer? Indexer, TypeSubstitution Substitution)

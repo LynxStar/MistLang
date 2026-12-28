@@ -142,7 +142,7 @@ public sealed class FieldEffectConstructorTests
 
         Assert.Equal(!helperWrites, contracts.IsReadonly(constructor));
         var published = helperWrites ? Promise.All : Promise.None;
-        var withSuppliedPromise = new ReadonlyInference(new FlowGraphs(), member => ReferenceEquals(member, helper) ? published : Promise.All, constructors: contracts);
+        var withSuppliedPromise = new ReadonlyInference(new FlowGraphs(), contracts, member => ReferenceEquals(member, helper) ? published : Promise.All);
         Assert.Equal(helperWrites, withSuppliedPromise.IsReadonly(constructor));
     }
 }

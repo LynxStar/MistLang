@@ -39,6 +39,27 @@ public sealed class ContextCallsSiteDecisionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AnOperatorAloneCanRequireAContextKey(bool held)
+    {
+        var plus = new Operator(OperatorKind.Plus, probe, [new Parameter("a", probe), new Parameter("b", probe)], Static)
+        {
+            DeclaringType = probe,
+        };
+        plus.ContextBindingsList.Add(new ContextBinding(text, "key"));
+        probe.OperatorsList.Add(plus);
+        var sum = new BinaryExpression(HandBuiltModel.Node(Site), HandBuiltModel.Literal(probe), BinaryOperatorKind.Add, HandBuiltModel.Literal(probe), probe)
+        {
+            Operator = plus,
+        };
+
+        Entry(held ? Under(text, Run(sum)) : Run(sum));
+
+        AssertRefused(Judge(), refused: !held, reachedAt: Site);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ADropOwedAKeyAtTheExitOfALocalInAnAsyncBlockIsJudgedWhereTheBlockIsWritten(bool held)
     {
         var token = HandBuiltModel.Class("Token");

@@ -66,8 +66,8 @@ internal readonly record struct Promise(bool Readonly, bool Local, bool Pure)
 /// sibling chains delegate them. Implicit constructors key by type and use its initializers.
 /// </summary>
 internal sealed partial class PurityInference(FlowGraphs flowGraphs,
-    AnalysisScope seeded, TypeInterner interner, CloneDerivation? clones = null, Signatures? signatures = null,
-    IReadOnlySet<object>? constructorDeclarations = null)
+    AnalysisScope seeded, TypeInterner interner, ConstructorSignatures publishedConstructors,
+    CloneDerivation? clones = null, Signatures? signatures = null, IReadOnlySet<object>? constructorDeclarations = null)
 {
     private readonly Dictionary<object, Promise> inferred = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<object>> roots = new(ReferenceEqualityComparer.Instance);
@@ -82,15 +82,19 @@ internal sealed partial class PurityInference(FlowGraphs flowGraphs,
     private readonly HashSet<Method> answeringBodiless = new(ReferenceEqualityComparer.Instance);
     private readonly Queue<Action> pendingBodies = new();
     private readonly IReadOnlySet<object> constructors = constructorDeclarations ?? ConstructorSignatures.Declarations(seeded.Types, seeded.Bodies.Select(root => root.Root));
-    private readonly ConstructorSignatures publishedConstructors = constructorDeclarations is null ? flowGraphs.Constructors : ConstructorSignatures.Empty;
     private Func<object, bool> constructorRetention = _ => false;
-    private ReadonlyInference readonlyInference = new(flowGraphs);
+    private ReadonlyInference readonlyInference = new(flowGraphs, publishedConstructors);
     private bool built;
     private bool running;
     private bool dirty;
 
+    public PurityInference(FlowGraphs graphs, AnalysisScope scope, TypeInterner interner, CloneDerivation? clones = null)
+        : this(graphs, scope, interner, graphs.Constructors, clones)
+    {
+    }
+
     public PurityInference(AnalysisContext context)
-        : this(context.Graphs, context.Program, context.Model.TypeInterner, context.Model.Clones)
+        : this(context.Graphs, context.Program, context.Model.TypeInterner, context.Graphs.Constructors, context.Model.Clones)
     {
     }
 

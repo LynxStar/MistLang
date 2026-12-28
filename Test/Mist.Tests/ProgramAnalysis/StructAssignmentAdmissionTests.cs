@@ -57,15 +57,31 @@ public sealed class StructAssignmentAdmissionTests
         {
             Body = HandBuiltModel.Block(new ReturnStatement(receiver, point)),
         };
-        var path = new IfStatement(Local(h.Bool), HandBuiltModel.Block(Evaluate(Assign(receiver, New(point)))),
-            HandBuiltModel.Block(Write(left), Write(right)));
 
         AssertAssigned(Declare(local), Write(left), Evaluate(left),
             Evaluate(Assign(left, h.Binary(left, BinaryOperatorKind.Add, h.Literal(2L), h.Int))),
             Write(right), Need(receiver, point), Evaluate(h.Call(receiver, point)),
             Declare(other), Evaluate(Assign(other, New(local.Type))), Evaluate(other),
-            new LocalFunctionStatement(copy, []), Evaluate(Call(copy)), path, Evaluate(right),
+            new LocalFunctionStatement(copy, []), Evaluate(Call(copy)), Evaluate(right),
             nested ? Evaluate(Assign(Access(local, flag), h.Literal(true))) : Write(left), Evaluate(local));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WholeAndFieldAssignmentsMeetAtAnAssignedSubtree(bool nested)
+    {
+        var x = Field(point, "x", h.Int);
+        var y = Field(point, "y", h.Int);
+        var outer = HandBuiltModel.Struct("Nested");
+        var inner = Field(outer, "inner", point);
+        _ = Field(outer, "flag", h.Bool);
+        var local = Local(nested ? outer : point);
+        Expression receiver = nested ? Access(local, inner) : local;
+        var path = new IfStatement(Local(h.Bool, "branch"), HandBuiltModel.Block(Evaluate(Assign(receiver, New(point)))),
+            HandBuiltModel.Block(Write(Access(receiver, x)), Write(Access(receiver, y))));
+
+        AssertAssigned(Declare(local), path, Need(receiver, point));
     }
 
     [Theory]

@@ -49,8 +49,8 @@ public sealed class PuritySettlingTests
         var graphs = new FlowGraphs(f.H.Built.Model);
         var before = Inference(graphs);
         var unpublished = (before.Of(caller).Readonly, before.Of(make).Readonly);
-        graphs.PublishConstructors([box], []);
-        var after = Inference(graphs);
+        var signatures = ConstructorSignatures.Publish(graphs, [box], []);
+        var after = Inference(graphs.WithConstructors(signatures));
 
         Assert.Equal((false, false), unpublished);
         Assert.Equal((keepsReceiver, keepsReceiver), (after.Of(caller).Readonly, after.Of(make).Readonly));
@@ -125,7 +125,7 @@ public sealed class PuritySettlingTests
     private PurityInference Inference(FlowGraphs graphs, params Method[] members)
     {
         var bodies = members.Select(member => new SourceRoot(member.Body!, f.Owner, MistAssembly.Synthetic, member)).ToList();
-        return new PurityInference(graphs, new AnalysisScope([], bodies, [], []), f.H.Built.Interner);
+        return new PurityInference(graphs, new AnalysisScope([], bodies, [], []), f.H.Built.Interner, graphs.Constructors);
     }
 
     private Method Static(string name, params Statement[] statements)

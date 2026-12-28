@@ -26,6 +26,7 @@ The first correction was delivered in `b7b9ce41a`. The CLI probes are under
 
 | Program | Before | After |
 | --- | --- | --- |
+| [Collision](../programs/Collision/) | Exit 0, no diagnostics | Exit 1, MIST0138 at (4,56). The caller's own `T` does not declare the `int` required by `Get<int>()`. |
 | PureGenericContext | Exit 1, MIST0138 for ambient `T` at `Get<int>()` | Exit 0, no diagnostics |
 | PureAllocationContext | Exit 1, MIST0138 for ambient `T` at `new Box<int>()` | Exit 0, no diagnostics |
 | PureBaseChainContext | Exit 1, MIST0138 for ambient `T` at `base()` | Exit 0, no diagnostics |

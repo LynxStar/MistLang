@@ -171,7 +171,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
 
     public Func<Method, bool> ReadonlyReceivers()
     {
-        var inference = new ReadonlyInference(flowGraphs);
+        var inference = new ReadonlyInference(flowGraphs, constructors: flowGraphs.Constructors);
         return method => method switch
         {
             MemberBody { Origin: Property property } => inference.IsReadonlyGetter(property),

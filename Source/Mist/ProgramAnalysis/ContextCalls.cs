@@ -1,12 +1,10 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -72,26 +70,6 @@ internal sealed partial class ContextCalls
     }
 
     public IReadOnlyList<ContextSite> Sites => sites;
-
-    public static bool Owes(object node)
-    {
-        return node switch
-        {
-            InvocationExpression call => call.ContextTypes.Count > 0,
-            NewExpression allocation => allocation.ContextTypes.Count > 0,
-            FunctionReferenceExpression reference => reference.ContextTypes.Count > 0,
-            ForEachStatement loop => new IterationCalls(loop).Calls().Any(call => call.Callee is Method { ContextBindingsList.Count: > 0 }),
-            ObjectInitializerAssignment { Add.ContextBindingsList.Count: > 0 } => true,
-            ConcreteType type => Chains(type).Any(chain => chain.Keys.Count > 0),
-            _ => false,
-        };
-    }
-
-    public static bool OwesADrop(AnalysisScope program)
-    {
-        return program.Types.OfType<ConcreteType>().SelectMany(type => type.MethodsList)
-            .Any(method => method is { Name: "Drop" or "Dispose", ParametersList.Count: 0, Modifiers.IsStatic: false, ContextBindingsList.Count: > 0 });
-    }
 
     public ContextSite? Unmet(ContextSite site, IMistType key)
     {

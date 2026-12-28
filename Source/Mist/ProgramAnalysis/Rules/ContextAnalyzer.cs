@@ -30,11 +30,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
         }
 
         JudgeDeclarations(context);
-
-        if(context.Nodes.Any(ContextCalls.Owes) || context.Types.Any(ContextCalls.Owes) || ContextCalls.OwesADrop(context.Program))
-        {
-            JudgeAvailability(context);
-        }
+        JudgeAvailability(context);
     }
 
     private static bool DeclaresAClause(AnalysisScope program)
@@ -108,20 +104,17 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
 
     private static void JudgeNode(AnalysisContext context, object node)
     {
+        foreach(var write in SourceWrite.Direct(node))
+        {
+            if(write.Target is LocalReferenceExpression { Local.IsContextBound: true } target)
+            {
+                context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, write.Exchange ? target.Node : write.Site.Node,
+                    [target], new NameValue(target.Local.Name), new NameValue(""));
+            }
+        }
+
         switch(node)
         {
-            case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
-                foreach(var write in SourceWrite.Direct(node))
-                {
-                    if(write.Target is LocalReferenceExpression { Local.IsContextBound: true } target)
-                    {
-                        context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, write.Exchange ? target.Node : write.Site.Node,
-                            [target], new NameValue(target.Local.Name), new NameValue(""));
-                    }
-                }
-
-                break;
-
             case LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false } alias, Initializer: LocalReferenceExpression { Local.IsContextBound: true } aliased }:
                 context.Report(
                     ProgramAnalysisDiagnostics.ContextVariableNotReassignable, aliased.Node, [aliased],

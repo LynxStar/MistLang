@@ -80,7 +80,9 @@ public sealed class ConformanceFillsTests
 
         var fills = new ConformanceFills(CloneDerivation.Empty, concrete, f.Built.Interner);
         Assert.Empty(fills.Methods());
-        var possible = Assert.IsType<ConformanceAnswers.MethodAnswer>(Assert.Single(fills.Bases).PossibleMethod(slot));
+        var slots = Assert.Single(fills.Bases);
+        Assert.True(slots.IsAmbiguous(slot));
+        var possible = Assert.IsType<ConformanceAnswers.MethodAnswer>(slots.PossibleMethod(slot));
         Assert.Same(first, possible.Member);
     }
 

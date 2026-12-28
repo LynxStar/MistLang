@@ -28,7 +28,7 @@ internal readonly partial record struct SourceUse(object Site, SourceAccess Acce
     public ReplaceExpression? Take => Site is AssignmentExpression assignment ? SourceWrite.TakeOf(assignment) : null;
     public bool WritesDirectly => Update is not null || Rearranges;
     public bool Exchanges => Take is not null || Rearranges;
-    public bool Rearranges => Site is SwapExpression or ReplaceExpression;
+    public bool Rearranges => SourceWrite.Exchanges(Site).Count != 0;
     public IEnumerable<(Expression Target, Expression Value)> ExchangesTogether => Take is { } take && Update is { } destination
         ? [(destination.Target, destination.Value), .. SourceWrite.ExchangePairs(take)] : SourceWrite.ExchangePairs(Site);
     public AppliedOperator? Operation => AppliedOperator.Of(Site);

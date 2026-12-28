@@ -206,8 +206,8 @@ internal sealed partial class FlowContent
 
         switch(node)
         {
-            case Expression when SourceUse.Of(node).Rearranges:
-                return [.. SourceWrite.Exchanges(node).Select(CloseWrite)];
+            case Expression when SourceWrite.Exchanges(node) is { Count: > 0 } exchanges:
+                return [.. exchanges.Select(CloseWrite)];
 
             case RefRebindStatement rebind when SourceBinding.Of(node) is { } binding:
                 return [BindingWrite(node, binding, LocalSlot(rebind.Target, binding.Local))];

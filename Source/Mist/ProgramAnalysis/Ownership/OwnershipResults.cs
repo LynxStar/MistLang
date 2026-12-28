@@ -118,7 +118,7 @@ internal sealed class OwnershipResults
         return flowGraphs.Checked(() =>
         {
             var declared = flowGraphs.WithOwnership(OwnershipReading.Declared);
-            var purity = promises ?? new PurityInference(declared, program, interner).Of;
+            var purity = promises ?? new PurityInference(declared, program, interner, declared.Constructors).Of;
             return new OwnershipResults(SignaturePass.Solve(declared, program, interner, clones, purity), clones);
         });
     }

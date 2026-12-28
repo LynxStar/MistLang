@@ -27,11 +27,11 @@ internal sealed partial class FlowGraphBuilder
     private readonly Stack<FlowStep> scopes = new();
     private readonly FlowBlock exit;
 
-    private readonly Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph> nestedBuilder;
+    private readonly Func<FlowIntroduction, FlowGraph> nestedBuilder;
 
-    private FlowGraphBuilder(Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? nestedBuilder)
+    private FlowGraphBuilder(Func<FlowIntroduction, FlowGraph>? nestedBuilder)
     {
-        this.nestedBuilder = nestedBuilder ?? ((root, introducer, introduced) => Build(root, introducer, introduced, null));
+        this.nestedBuilder = nestedBuilder ?? (nested => Build(nested.Body, nested.Owner, nested.Parameters, null));
         exit = NewBlock();
     }
 
@@ -40,7 +40,7 @@ internal sealed partial class FlowGraphBuilder
         return Build(root, introducer: null, [], null);
     }
 
-    internal static FlowGraph Build(object root, object? introducer, IReadOnlyList<LocalVariable> introduced, Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? nestedBuilder)
+    internal static FlowGraph Build(object root, object? introducer, IReadOnlyList<LocalVariable> introduced, Func<FlowIntroduction, FlowGraph>? nestedBuilder)
     {
         var builder = new FlowGraphBuilder(nestedBuilder);
         var entry = builder.NewBlock();
@@ -60,6 +60,14 @@ internal sealed partial class FlowGraphBuilder
         end.Successors.Add(builder.exit);
 
         return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites, builder.localFunctionSites) { FallibleGuards = builder.fallibleGuards };
+    }
+
+    private void Enter(object owner)
+    {
+        if(FlowIntroduction.Of(owner) is { } introduction)
+        {
+            nested[owner] = nestedBuilder(introduction);
+        }
     }
 
     private FlowBlock Statement(Statement statement, FlowBlock current, FlowSite? preceding = null)
@@ -212,7 +220,7 @@ internal sealed partial class FlowGraphBuilder
 
             case LocalFunctionStatement function:
                 RecordLocalFunction(function, current, preceding);
-                nested[function] = nestedBuilder(function.Body, function, function.Parameters);
+                Enter(function);
                 current.Steps.Add(Evaluate(function));
                 return current;
 
@@ -535,16 +543,8 @@ internal sealed partial class FlowGraphBuilder
 
                 break;
 
-            case LambdaExpression lambda:
-                if(((object?)lambda.Body ?? lambda.Result) is { } lambdaBody)
-                {
-                    nested[lambda] = nestedBuilder(lambdaBody, lambda, lambda.Parameters);
-                }
-
-                break;
-
-            case AsyncBlockExpression asyncBlock:
-                nested[asyncBlock] = nestedBuilder(asyncBlock.Body, asyncBlock, []);
+            case LambdaExpression or AsyncBlockExpression:
+                Enter(expression);
                 break;
 
             case InvocationExpression call:

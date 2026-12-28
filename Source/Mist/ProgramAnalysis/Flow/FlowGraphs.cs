@@ -21,6 +21,20 @@ internal enum OwnershipReading
     Checked,
 }
 
+internal sealed record FlowIntroduction(object Body, object Owner, IReadOnlyList<LocalVariable> Parameters)
+{
+    public static FlowIntroduction? Of(object node)
+    {
+        return node switch
+        {
+            LambdaExpression lambda when BodyWalker.ScopeBody(lambda) is { } body => new(body, lambda, lambda.Parameters),
+            LocalFunctionStatement function => new(function.Body, function, function.Parameters),
+            AsyncBlockExpression block => new(block.Body, block, []),
+            _ => null,
+        };
+    }
+}
+
 internal sealed class FlowGraphs
 {
     private readonly Cache cache;
@@ -28,19 +42,20 @@ internal sealed class FlowGraphs
 
     public FlowGraphs(ProgramModelClass? model = null, Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build = null,
         bool weakRoots = false, OwnershipReading ownership = OwnershipReading.Checked)
-        : this(new Cache(model, build, weakRoots), ownership)
+        : this(new Cache(model, build, weakRoots), ownership, ConstructorSignatures.Empty)
     {
     }
 
-    private FlowGraphs(Cache cache, OwnershipReading ownership)
+    private FlowGraphs(Cache cache, OwnershipReading ownership, ConstructorSignatures constructors)
     {
         this.cache = cache;
         this.ownership = ownership;
+        Constructors = constructors;
     }
 
     public FlowGraphs WithOwnership(OwnershipReading reading)
     {
-        return ownership == reading ? this : new FlowGraphs(cache, reading);
+        return ownership == reading ? this : new FlowGraphs(cache, reading, Constructors);
     }
 
     public IEnumerable<SourceRoot> Bodies => cache.Bodies;
@@ -51,9 +66,9 @@ internal sealed class FlowGraphs
     public Method UnknownDrop => cache.UnknownDrop;
     public ThisEscapes ReceiverEscapes => cache.ReceiverEscapes;
     public CloneDerivation Clones => cache.Clones;
-    public ConstructorSignatures Constructors => cache.Constructors;
+    public ConstructorSignatures Constructors { get; }
     public InstanceArrays InstanceArrays => cache.InstanceArrays;
-    public LocalTiers Tiers => cache.Tiers(ownership);
+    public LocalTiers Tiers => Check()?.Locals ?? LocalTiers.Declared;
 
     public ConformanceFills FillsOf(ConcreteType type, TypeInterner interner)
     {
@@ -67,7 +82,7 @@ internal sealed class FlowGraphs
 
     public OwnershipResults? Check()
     {
-        return cache.Check(ownership);
+        return cache.Model is null || ownership == OwnershipReading.Declared ? null : cache.Check(this, cache.Model);
     }
 
     public OwnershipResults Checked(Func<OwnershipResults> check)
@@ -77,7 +92,7 @@ internal sealed class FlowGraphs
 
     public IEnumerable<ExitDrop> ExitsOf(object root, object? member, Func<LocalTiers, IEnumerable<ExitDrop>> drops)
     {
-        var exits = drops(cache.Tiers(ownership));
+        var exits = drops(Tiers);
         return cache.Model is null ? exits : ReadingsOf(root).Exits(member, ownership, exits);
     }
 
@@ -86,9 +101,9 @@ internal sealed class FlowGraphs
         return cache.MayBeTask(parameter);
     }
 
-    public void PublishConstructors(IReadOnlyList<MistType>? types = null, IEnumerable<object>? roots = null)
+    public FlowGraphs WithConstructors(ConstructorSignatures constructors)
     {
-        cache.PublishConstructors(this, types, roots);
+        return new FlowGraphs(cache, ownership, constructors);
     }
 
     public TypeInitializer InitializerOf(MistType type)
@@ -135,47 +150,31 @@ internal sealed class FlowGraphs
 
     private Body Of(object root)
     {
-        if(Known(root) is { } known)
-        {
-            return known;
-        }
-
-        foreach(var node in BodyWalker.DescendantsAndSelf(root))
-        {
-            switch(node)
-            {
-                case LambdaExpression lambda when((object?)lambda.Body ?? lambda.Result) is { } body:
-                    _ = Built(body, lambda, lambda.Parameters);
-                    break;
-                case LocalFunctionStatement function:
-                    _ = Built(function.Body, function, function.Parameters);
-                    break;
-                case AsyncBlockExpression asyncBlock:
-                    _ = Built(asyncBlock.Body, asyncBlock, []);
-                    break;
-            }
-        }
-
-        return Built(root, null, []);
+        _ = cache.Introductions.Value.TryGetValue(root, out var introduction);
+        return Built(root, introduction);
     }
 
-    private Body Built(object root, object? introducer, IReadOnlyList<LocalVariable> introduced)
+    private Body Built(object root, FlowIntroduction? introduction)
     {
-        if(Known(root) is { } known)
+        // A detached body can also be read on its own. Its standalone graph cannot supply a closure's entry steps.
+        var key = (object?)introduction ?? root;
+        if(Known(key) is { } known)
         {
             return known;
         }
 
+        var parameters = introduction?.Parameters ?? [];
         var body = new Body(root, Compounds, cache.Build is { } build
-            ? build(root, introducer, introduced)
-            : FlowGraphBuilder.Build(root, introducer, introduced, Nested));
+            ? build(root, introduction?.Owner, parameters)
+            : FlowGraphBuilder.Build(root, introduction?.Owner, parameters, Nested));
 
-        return cache.Loose is null ? cache.Held.GetOrAdd(root, body) : cache.Loose.GetOrAdd(root, body);
+        return cache.Loose is null ? cache.Held.GetOrAdd(key, body) : cache.Loose.GetOrAdd(key, body);
     }
 
-    private FlowGraph Nested(object root, object? introducer, IReadOnlyList<LocalVariable> introduced)
+    private FlowGraph Nested(FlowIntroduction introduction)
     {
-        return Built(root, introducer, introduced).Graph;
+        var registered = cache.Introductions.Value.GetOrAdd(introduction.Body, introduction);
+        return Built(introduction.Body, registered).Graph;
     }
 
     private Body? Known(object root)
@@ -202,13 +201,28 @@ internal sealed class FlowGraphs
 
         private Dictionary<object, object>? members;
 
-        private ConstructorSignatures? constructors;
-
         private TaskElements? taskElements;
 
         public ProgramModelClass? Model { get; } = model;
         public Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? Build { get; } = build;
         public ConditionalWeakTable<object, Body>? Loose { get; } = weakRoots ? new() : null;
+
+        public Lazy<ConditionalWeakTable<object, FlowIntroduction>> Introductions { get; } = new(() =>
+        {
+            var entries = new ConditionalWeakTable<object, FlowIntroduction>();
+            if(model is not null)
+            {
+                foreach(var node in SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)))
+                {
+                    if(FlowIntroduction.Of(node) is { } introduction)
+                    {
+                        _ = entries.GetOrAdd(introduction.Body, introduction);
+                    }
+                }
+            }
+
+            return entries;
+        });
 
         public ConcurrentDictionary<object, Body> Held { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -234,7 +248,6 @@ internal sealed class FlowGraphs
 
         public CloneDerivation Clones => Model?.Clones ?? CloneDerivation.Empty;
 
-        public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
         public InstanceArrays InstanceArrays => LazyInitializer.EnsureInitialized(ref field, () => new InstanceArrays(Bodies, Model is null ? [] : SourceTypes.Of(Model)));
 
         public bool MayBeTask(Parameter parameter)
@@ -242,22 +255,9 @@ internal sealed class FlowGraphs
             return Model is null || LazyInitializer.EnsureInitialized(ref taskElements, () => new TaskElements(Bodies)).MayBeTask(parameter);
         }
 
-        public void PublishConstructors(FlowGraphs graphs, IReadOnlyList<MistType>? types, IEnumerable<object>? roots)
+        public OwnershipResults Check(FlowGraphs graphs, ProgramModelClass program)
         {
-            var program = Model ?? throw new InvalidOperationException("Publishing constructor signatures requires a program.");
-            _ = LazyInitializer.EnsureInitialized(ref constructors, () =>
-                ConstructorSignatures.Publish(graphs, types ?? [.. SourceTypes.Of(program)], roots ?? SourceBodies.Of(program).Select(body => body.Root),
-                    program.Clones, program.TypeInterner, [.. SourceTypes.ExtensionsOf(program)]));
-        }
-
-        public LocalTiers Tiers(OwnershipReading ownership)
-        {
-            return Check(ownership)?.Locals ?? LocalTiers.Declared;
-        }
-
-        public OwnershipResults? Check(OwnershipReading ownership)
-        {
-            return Model is null || ownership == OwnershipReading.Declared ? null : check ?? OwnershipResults.Of(new FlowGraphs(this, ownership), Model);
+            return check ?? OwnershipResults.Of(graphs, program);
         }
 
         public OwnershipResults Checked(Func<OwnershipResults> make)

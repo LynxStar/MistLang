@@ -19,23 +19,26 @@ namespace Mist.ProgramAnalysis;
 /// Memoize all reached members only on success; on failure memoize the root alone, since
 /// other members reached on that path can still be readonly.
 /// </summary>
-internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
+internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs, ConstructorSignatures constructors,
     Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null, CloneDerivation? clones = null,
-    Func<object, bool>? keepsReceiver = null, Func<object, bool>? readonlyConstructor = null, ConstructorSignatures? constructors = null)
+    Func<object, bool>? keepsReceiver = null, Func<object, bool>? readonlyConstructor = null)
 {
     private readonly Dictionary<object, bool> settled = new(ReferenceEqualityComparer.Instance);
     private readonly FormattingCallbacks formatting = callbacks ?? new();
     private readonly CloneDerivation cloneDerivation = clones ?? flowGraphs.Clones;
-    private readonly ConstructorSignatures publishedConstructors = constructors ?? flowGraphs.Constructors;
+
+    public ReadonlyInference(FlowGraphs graphs) : this(graphs, graphs.Constructors)
+    {
+    }
 
     private bool KeepsReceiver(object constructor)
     {
-        return keepsReceiver is not null ? keepsReceiver(constructor) : publishedConstructors.KeepsReceiver(constructor);
+        return keepsReceiver is not null ? keepsReceiver(constructor) : constructors.KeepsReceiver(constructor);
     }
 
     private bool ConstructorIsReadonly(object constructor)
     {
-        return readonlyConstructor is not null ? readonlyConstructor(constructor) : publishedConstructors.IsReadonly(constructor);
+        return readonlyConstructor is not null ? readonlyConstructor(constructor) : constructors.IsReadonly(constructor);
     }
 
     public bool IsReadonly(Method method)

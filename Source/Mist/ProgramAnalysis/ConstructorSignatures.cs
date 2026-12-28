@@ -35,7 +35,7 @@ internal sealed class ConstructorSignatures(IReadOnlyDictionary<object, Construc
         IReadOnlyList<MistType> types, IEnumerable<object> roots, CloneDerivation? clones = null,
         TypeInterner? interner = null, IReadOnlyList<ExtensionBlock>? extensions = null)
     {
-        var inference = new PurityInference(flowGraphs, new AnalysisScope(types, [], extensions ?? [], []), interner ?? new(), clones,
+        var inference = new PurityInference(flowGraphs, new AnalysisScope(types, [], extensions ?? [], []), interner ?? new(), Empty, clones,
             constructorDeclarations: Declarations(types, roots));
         return inference.PublishConstructors();
     }

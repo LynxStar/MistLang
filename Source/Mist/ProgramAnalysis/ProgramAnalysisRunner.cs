@@ -103,17 +103,19 @@ internal static class ProgramAnalysisRunner
             flowGraphs.Register(body.Root);
         }
 
-        flowGraphs.PublishConstructors(types, bodies.Select(body => body.Root));
+        var extensions = SourceTypes.ExtensionsOf(model).ToList();
+        var constructors = ConstructorSignatures.Publish(flowGraphs, types, bodies.Select(body => body.Root), model.Clones, model.TypeInterner, extensions);
+        flowGraphs = flowGraphs.WithConstructors(constructors);
 
         var nodesByRoot = bodies.DistinctBy(body => body.Root, ReferenceEqualityComparer.Instance)
             .ToDictionary(body => body.Root, body => body.ScopedNodes().ToArray(), ReferenceEqualityComparer.Instance);
         var clones = types.OfType<ConcreteType>().Where(IsClone).ToList();
         var conversions = bodies.Where(root => root.Member is CastOperator { ClonesThrough: not null }).ToList();
-        var whole = new AnalysisScope(types, bodies, [.. SourceTypes.ExtensionsOf(model)], [])
+        var whole = new AnalysisScope(types, bodies, extensions, [])
         {
             DerivedCloneDispatch = new(() => CloneDispatch.OfBodies(flowGraphs, bodies, body => nodesByRoot[body.Root], model.ConstructorConstraintClosures.MemberClosings, types.OfType<ConcreteType>())),
         };
-        var purity = new PurityInference(flowGraphs, whole, model.TypeInterner, model.Clones.IsEmpty ? null : model.Clones);
+        var purity = new PurityInference(flowGraphs, whole, model.TypeInterner, constructors, model.Clones.IsEmpty ? null : model.Clones);
         var closings = new Lazy<IReadOnlyList<ClosedTypeUse>>(() => ClosingSurvey.Of(flowGraphs.Clones, model, bodies, sourcePaths));
 
         var refusals = CloneConversionRefusals.Judge(conversions, root =>

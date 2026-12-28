@@ -26,7 +26,9 @@ internal sealed partial class ConformanceFills
         Receiver = concrete;
         hasDrop = new(() => SlotFillers.HasSynthesizedDrop(clones, concrete));
         Bases = reach(roots);
-        var declarations = concrete.ConformancesList.Select(declaration => (Declaration: declaration, Slots: reach([declaration.AbstractType]))).ToList();
+        var reached = roots.Select(type => type.FullyQualifiedName).ToHashSet(StringComparer.Ordinal);
+        var declarations = concrete.ConformancesList.Select(declaration => (Declaration: declaration, Slots: reach([declaration.AbstractType]),
+            Redundant: !reached.Add(declaration.AbstractType.FullyQualifiedName))).ToList();
         Conformances = declarations;
         paths = [.. roots.SelectMany(root => roots.Count == 1 ? Bases : reach([root])).Select(slots => (slots, (ConformanceDeclaration?)null)),
             .. declarations.SelectMany(each => each.Slots.Select(slots => (slots, (ConformanceDeclaration?)each.Declaration)))];
@@ -58,7 +60,7 @@ internal sealed partial class ConformanceFills
     public ConcreteType Receiver { get; }
     public IReadOnlyList<ConformanceAnalyzer.Filler> Fillers { get; }
     public IReadOnlyList<ClosedSlots> Bases { get; }
-    public IReadOnlyList<(ConformanceDeclaration Declaration, IReadOnlyList<ClosedSlots> Slots)> Conformances { get; }
+    public IReadOnlyList<(ConformanceDeclaration Declaration, IReadOnlyList<ClosedSlots> Slots, bool Redundant)> Conformances { get; }
     public IReadOnlyList<SlotFill> Native => native.Value;
 
     public IEnumerable<(AbstractType Abstract, Method Slot, ConformanceAnswers.MethodAnswer Answer, SyntaxNode? At)> Methods()
@@ -143,6 +145,11 @@ internal sealed class ClosedSlots(ConformanceFills fills, CloneDerivation clones
     public ConformanceAnswers.MethodAnswer? Method(Method slot, ConformanceDeclaration? declaration)
     {
         return Choices(slot).Selected(declaration);
+    }
+
+    public bool IsAmbiguous(Method slot)
+    {
+        return Choices(slot).Ambiguous;
     }
 
     public PropertyAccessor? PossibleAccessor(Property? property, Indexer? indexer, bool setter)

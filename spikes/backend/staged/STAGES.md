@@ -106,7 +106,7 @@ content and release duties. The coordinator attaches stage 2's receiver,
 writer and program-local `ValueClosings`. The door supplies native overrides
 for methods and properties, including slots on constructed CLR bases,
 through `ProgramFacts.Overrides` and reads the slot refinements already
-proved before the diagnostic gate. Only the staged path passes those
+proved before the diagnostic gate. `StagedEmission` passes those
 refinements to `ProgramFacts`.
 
 **Step content.** `BodyRequest.Content` is the door to the [flow step

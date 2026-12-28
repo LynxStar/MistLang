@@ -34,7 +34,7 @@ roots without a body graph. They need no ambient body, cache or mutable state.
 ## Inventory
 
 Paths are relative to [ProgramAnalysis](../../../../Source/Mist/ProgramAnalysis/)
-except for the final two rows in [Staged](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/).
+except for the final two rows in [Staged](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/).
 Queries without an owner belong to `ArgumentInput`. Rows split distinct readers
 even when several are in one file.
 
@@ -85,8 +85,8 @@ even when several are in one file.
 | RS | [`RefStructDefaults`](../../../../Source/Mist/ProgramAnalysis/RefStructDefaults.cs) | Uses `Supplied` against the candidate signature in the dispatch test. |
 | IH | [`Flow/IndexHandoffs`](../../../../Source/Mist/ProgramAnalysis/Flow/IndexHandoffs.cs) | Uses `SingleIndex` on the plain index path before judging payload ownership. |
 | MW | [`Flow/MemberWaits.Functions`](../../../../Source/Mist/ProgramAnalysis/Flow/MemberWaits.Functions.cs) | Already reads `MemberRun.Inputs` and each `Ordinal` in the selected implementation. |
-| LC | [`Steps/BodyLowering.Calls`](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Steps/BodyLowering.Calls.cs) | Uses `MemberRun.Follow`, `Inputs` and the pack projection in `BodyLowering.Packs` for calls, constructions and transfers. |
-| LO | [`Steps/BodyLowering.Operators`](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Steps/BodyLowering.Operators.cs) | Reads `Inputs` for operators and conversions. Deferred forwarding and accessors use the run's forwarded and synthetic inputs. |
+| LC | [`Steps/BodyLowering.Calls`](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Steps/BodyLowering.Calls.cs) | Uses `MemberRun.Follow`, `Inputs` and the pack projection in `BodyLowering.Packs` for calls, constructions and transfers. |
+| LO | [`Steps/BodyLowering.Operators`](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Steps/BodyLowering.Operators.cs) | Reads `Inputs` for operators and conversions. Deferred forwarding and accessors use the run's forwarded and synthetic inputs. |
 
 ## Coverage by model kind
 

@@ -2043,7 +2043,7 @@ stopping result occurred.
 
 ### The rule and its home
 
-[`TemporaryFolding.cs`](../../../Source/Mist/Backends/CSharpTranspiler/Staged/TemporaryFolding.cs)
+[`TemporaryFolding.cs`](../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Cleanup/TemporaryFolding.cs)
 in stage 8 decides every substitution, including constructor arguments.
 Keep a binding unless it has one eager value use in the same block and its
 initializer can move past **both** the intervening statements **and** the
@@ -2357,7 +2357,7 @@ sample prints what it printed before. No stopping result occurred.
 ### The table
 
 The table is in [`STAGES.md`](STAGES.md) under stage 3, and
-[`Reads.cs`](../../../Source/Mist/Lowering/Reads.cs) is its only home in
+[`Reads.cs`](../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Facts/LoweredReads.cs) is its only home in
 the code. The answer comes from the kind of the operand, the kind of the
 local and the local's `Passing`.
 

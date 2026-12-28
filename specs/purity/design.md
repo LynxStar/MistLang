@@ -58,7 +58,7 @@ Culture is what emission does change (Requirement 13.2). Mist is culture-invaria
 
 Text ordering uses `StringComparer.InvariantCulture`. Its order comes from the runtime's globalization mode and ICU data, which the process fixes when it starts. By Requirement 7.5 those are the program's setting, not an input, so the ordering is deterministic within a run, and nothing is pinned in the emitted runtimeconfig. Another ordering, ordinal among them, can be added later as its own member.
 
-The current backend applies Standard call rewrites in `Staged/Tree/TreeBuilder.Text.cs` through `StandardCall`. The following design examples give the intended coverage. Helper names and C# spellings refer to the original design.
+The current backend applies Standard call rewrites in `Emitter/Tree/TreeBuilder.Text.cs` through `StandardCall`. The following design examples give the intended coverage. Helper names and C# spellings refer to the original design.
 
 - `String.ToUpper` and `ToLower`: `ToUpperInvariant` and `ToLowerInvariant`.
 - `Convert`'s conversions to and from text (`ToInt32(String)`): the overload taking `CultureInfo.InvariantCulture`.

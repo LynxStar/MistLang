@@ -30,7 +30,7 @@ error MIST0736: The staged pipeline cannot emit unbounded specialization of 'Gro
 
 The comparison for storage enters the copy comparison at a generic argument. A function signature otherwise retains its refinements, so a wait on one signature cannot turn a distinct callback into an async function. Language checks keep the exact structural comparison.
 
-[ClosingPath](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Declarations/ClosingPath.cs) stops each expanding path at discovery. Independent paths finish in queue order. Reporting the last growth refusal preserves `Next` in `LandTwoLoops` even when `First` grows too. A growth refusal stops both ordinary and census builds before wait analysis.
+[ClosingPath](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Declarations/ClosingPath.cs) stops each expanding path at discovery. Independent paths finish in queue order. Reporting the last growth refusal preserves `Next` in `LandTwoLoops` even when `First` grows too. A growth refusal stops both ordinary and census builds before wait analysis.
 
 ### Static storage
 
@@ -218,7 +218,7 @@ The [switch audit](switch.md#which-checks-survive) counted 5,366 removed methods
 * R04, R08 and R16 have no exact language bans for the intrinsic base, readonly/ref ambiguity and common virtual Drop result described above.
 * R11’s artificial missing writable relay and R15’s mismatched generated lending cells have no equivalent. A real writable view and ordinary borrowing signatures have tests. A mismatched async source signature already gets MIST0184.
 * R17’s factory, initializer and synchronous slice restrictions and R20’s full matrix of wait sites have no one-for-one replacement. Host safety, waiting receivers and liveness have direct tests. No test exhaustively verifies every Standard intrinsic against a template table. P29, P40 and P41 concern reached copies only.
-* [ClosingNamesTests](../../../../Test/Mist.Tests/Backend/Staged/Storage/ClosingNamesTests.cs) and [ClosingPathTests](../../../../Test/Mist.Tests/Backend/Staged/Declarations/ClosingPathTests.cs) check naming and growth. No staged assertion checks main’s lower and upper byte estimates, exact final 1,023-byte cutoff, tuple name erasure, delayed name charging, exact copy sets, open CLR fallback, generated getter spelling, or MIST0027 count, stage, offset and message attribution. The cycle graph’s edge order, replay fairness, maximum copy counts and progress through large permutation sets also lack direct replacements. The source probes demonstrate outcomes on concrete inputs. They cannot establish those internal bounds or exercise arbitrary synthetic models.
+* [ClosingNamesTests](../../../../Test/Mist.Tests/Backend/Emitter/Storage/ClosingNamesTests.cs) and [ClosingPathTests](../../../../Test/Mist.Tests/Backend/Emitter/Declarations/ClosingPathTests.cs) check naming and growth. No staged assertion checks main’s lower and upper byte estimates, exact final 1,023-byte cutoff, tuple name erasure, delayed name charging, exact copy sets, open CLR fallback, generated getter spelling, or MIST0027 count, stage, offset and message attribution. The cycle graph’s edge order, replay fairness, maximum copy counts and progress through large permutation sets also lack direct replacements. The source probes demonstrate outcomes on concrete inputs. They cannot establish those internal bounds or exercise arbitrary synthetic models.
 
 ## Verification of the original merge
 

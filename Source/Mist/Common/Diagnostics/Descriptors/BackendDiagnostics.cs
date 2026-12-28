@@ -4,7 +4,7 @@ namespace Mist.Common.Diagnostics;
 
 public static class BackendDiagnostics
 {
-    public static readonly MistDiagnostic UnsupportedStagedConstruct = new(
+    public static readonly MistDiagnostic UnsupportedConstruct = new(
         DiagnosticNumber.Mint("MIST0736"),
         Title: "Unsupported construct",
         Template: "The C# emitter does not support {construct}.",

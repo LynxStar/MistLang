@@ -6,7 +6,7 @@ The probes use the same Mist source on both pipelines.
 
 ## Unknown-view writes
 
-**Fixed.** Stage 5 [ViewFieldLayout](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Storage/ViewFieldLayout.cs)
+**Fixed.** Stage 5 [ViewFieldLayout](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Storage/ViewFieldLayout.cs)
 chooses how the interface exposes each field. A ref getter requires
 compatible writable storage across the view's implementations. Stage 7
 prints that getter and its explicit implementation. The place path that
@@ -61,7 +61,7 @@ reads `int t17 = (t15.Shape.Edge.Start.X + 5);` then stores
 
 ## Delegate inputs
 
-**Fixed.** Stage 5 [FunctionStorage.Choose](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Storage/FunctionStorage.cs)
+**Fixed.** Stage 5 [FunctionStorage.Choose](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Storage/FunctionStorage.cs)
 reports MIST0028 when a built-in Func or Action would require more than
 16 input types. Only the storage decision applies the limit.
 [Variadics 16.1–5](../../../../specs/variadics/requirements.md#L286)
@@ -94,7 +94,7 @@ assemblies, and adapters at existing delegate and interop boundaries.
 
 ## Packed enum size
 
-**Fixed.** Stage 5 [FlagLayout.Choose](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Storage/FlagLayout.cs)
+**Fixed.** Stage 5 [FlagLayout.Choose](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Storage/FlagLayout.cs)
 reports MIST0733 above 65,535 bytes (524,280 bits) before selecting
 the byte offsets for the flags. The diagnostic points at the written
 length or the member that supplies the inferred width.

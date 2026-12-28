@@ -4,7 +4,7 @@
 
 ## Where the base comes from
 
-[CloseDeclarations.Table](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Declarations/CloseDeclarations.cs) chooses the closed parent table. An intrinsic struct gets [MemberTable.Intrinsic](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Data/MemberTable.cs) even if a companion for a Mist body on that type is already in the queue. The runtime supplies the complete value. Its table describes that value as one field, named with the reserved word `base`. The ordinary ancestor-first walk flattens that field once, with the child’s fields after it.
+[CloseDeclarations.Table](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Declarations/CloseDeclarations.cs) chooses the closed parent table. An intrinsic struct gets [MemberTable.Intrinsic](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Data/MemberTable.cs) even if a companion for a Mist body on that type is already in the queue. The runtime supplies the complete value. Its table describes that value as one field, named with the reserved word `base`. The ordinary ancestor-first walk flattens that field once, with the child’s fields after it.
 
 The writer of an inherited member supplies its type arguments. When the writer stores the whole value, the child’s body forwards to the original member on that field. The usual call machinery handles both runtime members and Mist bodies such as `IsEven`. The same receiver works for properties, indexers and methods that change the stored value.
 

@@ -4,7 +4,7 @@ All 30 programs refused for growth in [the landing report](land.md) still exit 1
 
 ## Which use gets the message
 
-[ClosingPath](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Declarations/ClosingPath.cs) still compares the same positions and stops after the same number of expansions. Each argument travels with its parameter so a widening pack can be named even when the position belongs to an enclosing type. If an element grows inside a fixed width, the type argument grows. MIST0678 applies when the pack widens on every expansion.
+[ClosingPath](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Declarations/ClosingPath.cs) still compares the same positions and stops after the same number of expansions. Each argument travels with its parameter so a widening pack can be named even when the position belongs to an enclosing type. If an element grows inside a fixed width, the type argument grows. MIST0678 applies when the pack widens on every expansion.
 
 Discovery keeps the first source site for each distinct reference in a body. It reports the use that closes the expanding path, including the return to `A<T>` in `LandThree`. Independent paths still finish in queue order, so `LandTwoLoops` reports `Next`. The diagnostic carries the declaration as a related location. For nested types the source belongs to the type body.
 

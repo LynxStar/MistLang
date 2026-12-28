@@ -20,7 +20,7 @@ analysis, the standard emitter and its tests, Storm and the parser are unchanged
 
 ### Storage construction
 
-**Fixed** · Stage 5 [StorageConstructor](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Storage/StorageConstructor.cs)
+**Fixed** · Stage 5 [StorageConstructor](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Storage/StorageConstructor.cs)
 owns the construction signature. Defaults, copying conversions, deep copies
 and struct ancestor conversions share it. Stage 3 evaluates the source
 fields and conversions in order and hands over the ordered field names
@@ -82,7 +82,7 @@ The final scan found no `Unsafe.AsRef` in any of the 3,709 emitted C# files.
 
 ### One declaration and its C# members
 
-**Fixed** · Stage 5 [MemberSurface](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Storage/MemberSurface.cs)
+**Fixed** · Stage 5 [MemberSurface](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Storage/MemberSurface.cs)
 binds member forms and decides implicit implementation. It uses the legal
 shapes from `AccessorLayout` and `OperatorLayout`. Calls and declarations
 consume the same signatures. A getter and setter can belong to one
@@ -158,7 +158,7 @@ supplements the binding checks and cannot establish semantic equivalence.
 
 ### Names within one owner
 
-**Fixed** · Stage 5 [MemberNames](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Storage/MemberNames.cs)
+**Fixed** · Stage 5 [MemberNames](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Storage/MemberNames.cs)
 replaces the program counter and separate overload renaming pass.
 It reserves names within one emitted owner, considers declared members
 before generated ones and keeps the stem for legal overloads. Collisions

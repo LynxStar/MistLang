@@ -7,7 +7,7 @@ standard library, the sample suite and the language book.
 
 The compiler has one pipeline, named **standard**, built for separated responsibilities and
 classes a human can read. It lives in `Source/Mist/ProgramModel/` (frontend),
-`Source/Mist/ProgramAnalysis/` (Stage 5) and `Source/Mist/Backends/CSharpTranspiler/Staged/`
+`Source/Mist/ProgramAnalysis/` (Stage 5) and `Source/Mist/Backends/CSharpTranspiler/Emitter/`
 (backend), and `Source/Mist/Driver/StandardPipeline.cs` runs it. Keep files small. If a file
 is heading past ~700 lines, that is the signal to split it, not to keep appending.
 

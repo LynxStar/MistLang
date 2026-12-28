@@ -58,11 +58,11 @@ closed arguments. The last five rows identify the staged consumers.
 | AR | [`AccessorAnalyzer`](../../../../Source/Mist/ProgramAnalysis/Rules/AccessorAnalyzer.cs) | CountedReads.Declared shared with AccessibilityAnalyzer for named members, including skipped reads |
 | RF | [`RefinementAnalyzer`](../../../../Source/Mist/ProgramAnalysis/Rules/RefinementAnalyzer.cs) | Bound counted index and slice parameter types for proving offsets |
 | MW | [`MemberWaits`](../../../../Source/Mist/ProgramAnalysis/Flow/MemberWaits.cs) | StepContent.Runs, FlowContent.TargetOf and MemberRun.EntryPoint, with lifetime and function edges |
-| LC | [`BodyLowering.Calls`](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Steps/BodyLowering.Calls.cs) | Closed MemberRun and Follow for construction, calls and deferred invocation |
-| LP | [`BodyLowering.Observations`](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Steps/BodyLowering.Observations.cs) | Pattern.Tests, list positions, SharedPaths and the run at each demanded projection |
-| LO | [`BodyLowering.Operators`](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Steps/BodyLowering.Operators.cs) | StepContent.Runs for operations and access, iteration steps and lifetime release actions |
-| LM | [`MemberTable`](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Data/MemberTable.cs) | Closed declarations and conformance bindings for the selected slot |
-| LW | [`WaitAnalysis`](../../../../Source/Mist/Backends/CSharpTranspiler/Staged/Waits/WaitAnalysis.cs) | MemberWaits through the staged wait facts for closed roots |
+| LC | [`BodyLowering.Calls`](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Steps/BodyLowering.Calls.cs) | Closed MemberRun and Follow for construction, calls and deferred invocation |
+| LP | [`BodyLowering.Observations`](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Steps/BodyLowering.Observations.cs) | Pattern.Tests, list positions, SharedPaths and the run at each demanded projection |
+| LO | [`BodyLowering.Operators`](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Steps/BodyLowering.Operators.cs) | StepContent.Runs for operations and access, iteration steps and lifetime release actions |
+| LM | [`MemberTable`](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Data/MemberTable.cs) | Closed declarations and conformance bindings for the selected slot |
+| LW | [`WaitAnalysis`](../../../../Source/Mist/Backends/CSharpTranspiler/Emitter/Waits/WaitAnalysis.cs) | MemberWaits through the staged wait facts for closed roots |
 
 ## Coverage by model kind
 

@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Emitter.Data;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Tests.Helpers;
@@ -63,7 +63,7 @@ internal static class LoweredSteps
         {
             Copy copy => Operand(copy.Value),
             Read read => $"read {Operand(read.Place)}",
-            Backends.CSharpTranspiler.Staged.Data.Convert convert => $"{convert.Kind}({Operand(convert.Value)}) as {convert.Type.Name}",
+            Backends.CSharpTranspiler.Emitter.Data.Convert convert => $"{convert.Kind}({Operand(convert.Value)}) as {convert.Type.Name}",
             Test { Tested: null } test => $"{test.Kind}({Operand(test.Value)})",
             Test test => $"{test.Kind}({Operand(test.Value)}, {test.Tested!.Name})",
             Call call => $"call {Receiver(call.Receiver)}{call.Target.Declaration.Name}({string.Join(", ", call.Arguments.Select(argument => Operand(argument.Value)))})",

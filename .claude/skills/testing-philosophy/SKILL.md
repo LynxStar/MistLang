@@ -18,7 +18,7 @@ Before writing any test, answer: **what intended behavior does this pin down, an
 
 ## Enforcement Scope
 
-Strict adherence is required for all test code. The compiler has one pipeline (ProgramModel, ProgramAnalysis, StagedEmission, AmbientTypeProviderV2, StandardPipeline), and every test must land at the correct tier with the correct constraints. No exceptions.
+Strict adherence is required for all test code. The compiler has one pipeline (ProgramModel, ProgramAnalysis, CSharpEmission, AmbientTypeProviderV2, StandardPipeline), and every test must land at the correct tier with the correct constraints. No exceptions.
 
 ## The 6-Tier Pyramid
 
@@ -134,7 +134,7 @@ against the higher tier's budget.
 Boundaries in the pipeline:
 - Source text -> Lexer/Parser -> AST
 - AST -> ProgramModel Builder -> IProgramModel
-- IProgramModel -> Staged C# emitter -> Emitted C# source
+- IProgramModel -> C# emitter -> Emitted C# source
 - Emitted C# source -> Roslyn in-process compiler -> DLL artifact
 - DLL artifact -> Process execution -> stdout
 

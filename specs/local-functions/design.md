@@ -40,9 +40,9 @@ Three decisions shape it, each stated with its alternative:
 | Scope | `ProgramModel/Model/Scopes/BodyScope.cs` | local functions declared beside locals; `MethodGroupResult` on lookup |
 | Binder | `ProgramModel/Construction/Binding/LocalFunctionBinder.cs` | signature at hoist time, body at the statement |
 | Binder | `BodyBinder.BindList`, `StatementBinder.BindStatement` | hoist pre-pass; dispatch |
-| Emitter | `Staged/Steps/BodyLowering.LocalFunctions.cs` | the local declaration and calls |
-| Emitter | `Staged/Facts/WaitFacts.cs`, `Staged/Waits/WaitAnalysis.cs` | waiting in each nested body |
-| Emitter | `Staged/Printing/SourcePrinter.cs` | named local functions and references |
+| Emitter | `Emitter/Steps/BodyLowering.LocalFunctions.cs` | the local declaration and calls |
+| Emitter | `Emitter/Facts/WaitFacts.cs`, `Emitter/Waits/WaitAnalysis.cs` | waiting in each nested body |
+| Emitter | `Emitter/Printing/SourcePrinter.cs` | named local functions and references |
 | Analysis | `BodyWalker`, `Flow/FlowGraphBuilder`, `Captures` | row; nested graph; own names |
 | Analysis | `DefiniteAssignmentAnalyzer`, `LocalFunctionReads` | call-site judgement |
 | Analysis | `OwnershipAnalyzer`, `RefinementAnalyzer`, `EscapeAnalyzer`, `PositionAnalyzer` | nested-graph and capture rows |

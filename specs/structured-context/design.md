@@ -31,7 +31,7 @@ flowchart TD
         G[Grammar: Mist.storm additions]
         H[ProgramModelBuilder: context binding]
         I[ContextAnalyzer: call-graph walk]
-        J[StagedEmission: context installation and cleanup]
+        J[CSharpEmission: context installation and cleanup]
         K[MistContext.g.cs: runtime helper]
         L[MistPrettyPrinter: new node formatting]
     end

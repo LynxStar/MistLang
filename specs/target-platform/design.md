@@ -40,8 +40,8 @@ Four decisions shape it, each stated with its alternative:
 - `Backends/CSharpTranspiler/Runtime/PosixLocale.cs`:
   - `Culture(environment)` is the decision.
   - `Apply()` sets the four culture properties.
-- `Driver/StagedLocale.cs`
-  - `StagedEmission.Emit` calls `StagedLocale.Add` after printing the program.
+- `Driver/LocaleSource.cs`
+  - `CSharpEmission.Emit` calls `LocaleSource.Add` after printing the program.
   - For a Windows executable it adds `__Locale.g.cs` with the module initializer and embedded runtime.
 
 ## Behaviour Measured Against

@@ -23,7 +23,7 @@ These requirements are derived from and consistent with the approved design docu
 - **Pretty_Printer**: The `MistPrettyPrinter` component that formats a Mist AST back into valid Mist source text.
 - **Program_Model_Builder**: The model-construction role that builds the resolved type model (types, type parameters, parameters, constructed types) from the AST. It is realized as `ProgramModelBuilder` (`Source/Mist/ProgramModel/`), which produces the program model.
 - **Type_Checker**: The design role that validates type rules over the program model. It is not one component: a rule is realized as a diagnostic reported during program-model construction or as a Stage 5 analysis rule (`Source/Mist/ProgramAnalysis/`), and each `MIST_VAR_* (historical scheme)` descriptor declares the stage that reports it.
-- **Backend**: The C# transpiler stage (`StagedEmission`, `Source/Mist/Backends/CSharpTranspiler/Staged/`) that emits C# source from the program model.
+- **Backend**: The C# transpiler stage (`CSharpEmission`, `Source/Mist/Backends/CSharpTranspiler/Emitter/`) that emits C# source from the program model.
 - **TextMate_Grammar**: The VS Code syntax highlighting grammar at `Editor/mist-syntax-highlighting/syntaxes/mist.tmLanguage.json`.
 - **Standard_Library**: The built-in Mist library at `Source/Standard/`.
 

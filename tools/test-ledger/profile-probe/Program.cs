@@ -23,7 +23,7 @@ var selected = new HashSet<string>
     "Source/Mist/ProgramAnalysis/ProgramAnalysisRunner.cs",
     "Source/Mist/ProgramAnalysis/AnalysisTimings.cs",
     "Source/Mist/Backends/CSharpTranspiler/CSharpCompilationDriver.cs",
-    "Source/Mist/Driver/StagedEmission.cs",
+    "Source/Mist/Driver/CSharpEmission.cs",
     "Source/Mist/Backends/CSharpTranspiler/AmbientProvider/AmbientTypeProviderV2.cs",
     "Source/Mist/Backends/CSharpTranspiler/AmbientProvider/AmbientTypeProviderV2Factory.cs"
 };

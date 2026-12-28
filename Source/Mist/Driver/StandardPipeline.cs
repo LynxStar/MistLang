@@ -53,7 +53,7 @@ public sealed class StandardPipeline : ICompilationPipeline
         progressReporter.ReportStageStart("4", "Program Model");
         using var built = build(input);
         var modelElapsed = modelStopwatch.Elapsed;
-        progressReporter.ReportStageComplete("4", modelElapsed, StandardStageDetails.Model(TopLevelConstructs.Count(built.Model)));
+        progressReporter.ReportStageComplete("4", modelElapsed, StandardStageSummary.Model(TopLevelConstructs.Count(built.Model)));
 
         // A null model is the one failure that cannot wait for the gate below, because there
         // is no model for the analyzers to run against. Stage 4 errors with a model in hand
@@ -71,7 +71,7 @@ public sealed class StandardPipeline : ICompilationPipeline
         var timings = new AnalysisTimings();
         var analysis = analyze(programModel, diagnostics, timings);
         var analysisElapsed = analysisStopwatch.Elapsed;
-        progressReporter.ReportStageComplete("5", analysisElapsed, StandardStageDetails.Analysis(timings, analysisElapsed));
+        progressReporter.ReportStageComplete("5", analysisElapsed, StandardStageSummary.Analysis(timings, analysisElapsed));
 
         // The combined gate for Stages 4 and 5, since emission reads the model. Stage 1.5 is judged here and
         // not at the entry, for the reason ResolutionDiagnostics gives.
@@ -85,7 +85,7 @@ public sealed class StandardPipeline : ICompilationPipeline
         var emission = emit(programModel, analysis, input);
         var emitElapsed = emitStopwatch.Elapsed;
         progressReporter.ReportStageComplete(
-            "6", emitElapsed, StandardStageDetails.Emission(emission.FilesWritten, emission.Result.PrimaryOutputArtifactPath, emission.RuntimeAssetsDeployed));
+            "6", emitElapsed, StandardStageSummary.Emission(emission.FilesWritten, emission.Result.PrimaryOutputArtifactPath, emission.RuntimeAssetsDeployed));
 
         return emission.Result;
     }
@@ -136,8 +136,8 @@ public sealed class StandardPipeline : ICompilationPipeline
 
     private static Emission Emit(IProgramModel programModel, AnalysisPass analysis, PipelineInput input)
     {
-        var censusPath = Environment.GetEnvironmentVariable("MIST_STAGED_CENSUS");
-        return StagedEmission.Emit(analysis.Graphs, (ProgramModelClass)programModel, input, censusPath, analysis.Refinements);
+        var censusPath = Environment.GetEnvironmentVariable("MIST_EMITTER_CENSUS");
+        return CSharpEmission.Emit(analysis.Graphs, (ProgramModelClass)programModel, input, censusPath, analysis.Refinements);
     }
 }
 

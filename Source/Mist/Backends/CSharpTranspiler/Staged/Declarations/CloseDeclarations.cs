@@ -18,13 +18,14 @@ internal sealed partial class CloseDeclarations(
     ValueClosings? closings = null, IMistType? unit = null)
 {
     private readonly ValueClosings values = closings ?? new();
-    private readonly ReachOrder<IMistType> types = new(Defaultability.ClosingComparer);
-    private readonly OrderedDictionary<IMistType, ClosedType> declarations = new(Defaultability.ClosingComparer);
+    private readonly ReachOrder<IMistType> types = new(ClosingComparison.Storage);
+    private readonly OrderedDictionary<IMistType, ClosedType> declarations = new(ClosingComparison.Copy);
     private readonly List<SignatureOnly> signatures = [];
     private readonly HashSet<MethodKey> methods = [];
     private readonly Queue<(ClosedSignature Signature, ClosingPath? Path)> pending = new();
     private readonly List<ClosedSignature> supplied = [];
     private readonly List<ClosedMember> members = [];
+    private string? unbounded;
 
     public ClosedProgram From(Method? entry, IEnumerable<DeclaredType> roots)
     {
@@ -97,8 +98,13 @@ internal sealed partial class CloseDeclarations(
             }
         }
 
-        var byOwner = members.ToLookup(member => member.Signature.Key.Owner, Defaultability.ClosingComparer);
-        var byType = signatures.ToLookup(item => item.Signature.Key.Owner, Defaultability.ClosingComparer);
+        if(unbounded is not null)
+        {
+            throw new UnsupportedConstructException(unbounded);
+        }
+
+        var byOwner = members.ToLookup(member => member.Signature.Key.Owner, ClosingComparison.Copy);
+        var byType = signatures.ToLookup(item => item.Signature.Key.Owner, ClosingComparison.Copy);
         var closed = declarations.Values.Select(type => type with
         {
             Table = values.WithAssociations(type.Table),
@@ -119,6 +125,18 @@ internal sealed partial class CloseDeclarations(
                 yield return nested;
             }
         }
+    }
+
+    private bool Admit(ClosingPath? path)
+    {
+        if(path?.Refusal is not { } refusal)
+        {
+            return true;
+        }
+
+        // Finish independent paths in queue order so a short expansion cannot mask a later one.
+        unbounded = refusal;
+        return false;
     }
 
     private void Reach(MethodKey key, ClosingPath? path)
@@ -143,6 +161,11 @@ internal sealed partial class CloseDeclarations(
     private void Discover(MethodKey key, ClosingPath? parentPath)
     {
         var path = ClosingPath.For(key, parentPath);
+        if(!Admit(path))
+        {
+            return;
+        }
+
         var method = key.Declaration;
         if(method.TypeParametersList.Count != key.Arguments.Length)
         {
@@ -259,6 +282,11 @@ internal sealed partial class CloseDeclarations(
     private void Discover(IMistType type, ClosingPath? parentPath)
     {
         var path = ClosingPath.For(type, parentPath);
+        if(!Admit(path))
+        {
+            return;
+        }
+
         var underlying = TypeClasses.Unaliased(type);
         if(!ReferenceEquals(underlying, type))
         {
@@ -421,7 +449,7 @@ internal sealed partial class CloseDeclarations(
 
         foreach(var view in Views(closed).ToArray())
         {
-            foreach(var slot in signatures.Where(slot => Defaultability.ClosingComparer.Equals(slot.Signature.Key.Owner, view.Type)).ToArray())
+            foreach(var slot in signatures.Where(slot => ClosingComparison.Copy.Equals(slot.Signature.Key.Owner, view.Type)).ToArray())
             {
                 Reach(slot.Signature.Key with { Owner = type }, path);
             }

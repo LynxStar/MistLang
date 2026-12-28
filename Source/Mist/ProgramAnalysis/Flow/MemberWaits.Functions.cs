@@ -11,7 +11,7 @@ namespace Mist.ProgramAnalysis.Flow;
 internal sealed partial class MemberWaits
 {
     private readonly Dictionary<WaitMember, Node> values = [];
-    private readonly Dictionary<IMistType, Node> contexts = new(Defaultability.ClosingComparer);
+    private readonly Dictionary<IMistType, Node> contexts = new(ClosingComparison.Storage);
 
     public bool Suspends(WaitMember owner, object site, IMistType type)
     {

@@ -36,12 +36,7 @@ internal static partial class TypeClasses
 
     public static IMistType Unaliased(IMistType type)
     {
-        while(type is TypeAlias { AliasedType: not null } or RefinedType)
-        {
-            type = type is RefinedType refined ? refined.BaseType : ((TypeAlias)type).AliasedType!;
-        }
-
-        return type;
+        return ClosingComparison.Underlying(type);
     }
 
     public static bool IsView(IMistType type)

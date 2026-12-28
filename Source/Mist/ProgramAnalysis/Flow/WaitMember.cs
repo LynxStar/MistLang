@@ -33,7 +33,7 @@ internal sealed record WaitMember(object Declaration, IMistType? Receiver, TypeS
 
     public bool Equals(WaitMember? other)
     {
-        var comparer = Defaultability.ClosingComparer;
+        var comparer = ClosingComparison.Copy;
         return other is not null && ReferenceEquals(Declaration, other.Declaration) && IsRelease == other.IsRelease
             && comparer.Equals(Receiver, other.Receiver) && Closing.Bindings.Count == other.Closing.Bindings.Count
             && Closing.Bindings.All(pair => other.Closing.Bindings.TryGetValue(pair.Key, out var type) && comparer.Equals(pair.Value, type));
@@ -41,7 +41,7 @@ internal sealed record WaitMember(object Declaration, IMistType? Receiver, TypeS
 
     public override int GetHashCode()
     {
-        var comparer = Defaultability.ClosingComparer;
+        var comparer = ClosingComparison.Copy;
         var bindings = 0;
         foreach(var (parameter, type) in Closing.Bindings)
         {

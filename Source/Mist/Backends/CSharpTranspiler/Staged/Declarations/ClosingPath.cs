@@ -7,6 +7,8 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Declarations;
 
 internal sealed record ClosingPath(object Declaration, IReadOnlyList<IMistType> Arguments, ClosingPath? Parent)
 {
+    public string? Refusal { get; private init; }
+
     public static ClosingPath? For(MethodKey key, ClosingPath? parent)
     {
         if(key.Arguments.IsEmpty && key.Owner is not ConstructedType && key.Contract is null)
@@ -55,7 +57,7 @@ internal sealed record ClosingPath(object Declaration, IReadOnlyList<IMistType> 
                 current = earlier.Arguments[i];
                 if(++growth > arguments.Length)
                 {
-                    throw new UnsupportedConstructException($"unbounded specialization of '{name}'");
+                    return new ClosingPath(declaration, arguments, parent) { Refusal = $"unbounded specialization of '{name}'" };
                 }
             }
         }
@@ -65,6 +67,8 @@ internal sealed record ClosingPath(object Declaration, IReadOnlyList<IMistType> 
 
     private static bool Expands(IMistType previous, IMistType current)
     {
+        previous = ClosingComparison.Underlying(previous);
+        current = ClosingComparison.Underlying(current);
         if(previous is LiftedType { Value: TypePackValue before } && current is LiftedType { Value: TypePackValue after })
         {
             return after.Elements.Length > before.Elements.Length
@@ -83,6 +87,6 @@ internal sealed record ClosingPath(object Declaration, IReadOnlyList<IMistType> 
             _ => [],
         };
 
-        return parts.Any(part => Defaultability.ClosingComparer.Equals(part, previous) || Expands(previous, part));
+        return parts.Any(part => ClosingComparison.Copy.Equals(part, previous) || Expands(previous, part));
     }
 }

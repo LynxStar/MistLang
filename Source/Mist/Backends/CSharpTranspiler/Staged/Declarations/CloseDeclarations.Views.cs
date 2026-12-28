@@ -30,7 +30,7 @@ internal sealed partial class CloseDeclarations
             if(!view.InstantiatedView)
             {
                 declarations[view.Type] = view with { InstantiatedView = true };
-                foreach(var slot in signatures.Where(slot => Defaultability.ClosingComparer.Equals(slot.Signature.Key.Owner, view.Type)))
+                foreach(var slot in signatures.Where(slot => ClosingComparison.Copy.Equals(slot.Signature.Key.Owner, view.Type)))
                 {
                     ReachViewBody(slot.Signature, path);
                 }

@@ -48,7 +48,7 @@ internal sealed record MemberTable(
         var bindings = InheritedMembers.Bindings(parent, owner, answers);
         var methods = inherited.Concat(own).Concat(accessors).Concat(bindings.Where(binding => binding.Slot.Declaration.TypeParametersList.Count == 0).Select(binding => binding.Target)).Distinct();
         return new MemberTable(owner, parent, [.. flattened?.Fields.Where(InheritedMembers.Inherited) ?? [], .. StaticStorage.Order(fields), .. ValueClosings.Fields(owner)],
-            [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(owner, census)).Distinct(Defaultability.ClosingComparer)], bindings);
+            [.. methods], [.. (parent?.Contracts ?? []).Concat(InheritedMembers.ContractsOf(owner, census)).Distinct(ClosingComparison.Copy)], bindings);
     }
 
     public static IEnumerable<MethodKey> Accessors(IMistType owner, MemberType type, StagedCensus? census, IMistType? unit)

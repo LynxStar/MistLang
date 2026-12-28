@@ -12,6 +12,19 @@ namespace Mist.Tests.Backend.Staged.Storage;
 public sealed class ClosingNamesTests
 {
     [Fact]
+    public void NamedRefinementsAndAliasesProduceTheSameNestedCopyName()
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var item = HandBuiltModel.Class("Item");
+        var alias = new TypeAlias("Alias", "Probe", null, null, new()) { AliasedType = HandBuiltModel.Refined(item, "Checked") };
+        var closed = Copy(box, new TupleType([alias, item]));
+
+        var names = new ClosingNames(new ClosedProgram(null, [closed], [], []));
+
+        Assert.Equal("Box_Of_Tuple_Of_Probe_Item_And_Probe_Item", names.Declaration(closed, null).Name);
+    }
+
+    [Fact]
     public void ACopyIsIndependentOfEarlierRequests()
     {
         var box = HandBuiltModel.Class("Box<>");

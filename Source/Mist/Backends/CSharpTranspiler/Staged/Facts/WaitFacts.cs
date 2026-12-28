@@ -29,9 +29,9 @@ internal sealed class WaitFacts : IWaitFacts
 
         var roots = program.Declarations.SelectMany(type => type.Members)
             .SelectMany(member => Roots(readings[member.Signature.Key], member.Body.Block));
-        waits = MemberWaits.Analyze(flowGraphs, roots, RecursiveCalls.SharesBody);
+        waits = MemberWaits.Analyze(flowGraphs, roots);
         Members = [.. readings.Where(pair => waits.CanWait(pair.Value)).Select(pair => pair.Key)];
-        Types = waits.WaitingTypes.ToImmutableHashSet(Defaultability.ClosingComparer);
+        Types = waits.WaitingTypes.ToImmutableHashSet(ClosingComparison.Storage);
     }
 
     internal static IEnumerable<WaitMember> Roots(WaitMember owner, LoweredBlock block)

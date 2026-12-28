@@ -16,11 +16,11 @@ internal sealed record StorageConstructor(CsSignature Signature, ImmutableArray<
         ClosedProgram program, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
         Func<IMistType, CsType> represent)
     {
-        var declarations = program.Declarations.ToDictionary(type => type.Type, Defaultability.ClosingComparer);
+        var declarations = program.Declarations.ToDictionary(type => type.Type, ClosingComparison.Copy);
         var selected = new List<(IMistType Owner, StorageConstructor Shape)>();
         StorageConstructor include(ClosedType type, ImmutableArray<string> fields)
         {
-            var prior = selected.Where(item => Defaultability.ClosingComparer.Equals(item.Owner, type.Type)).Select(item => item.Shape);
+            var prior = selected.Where(item => ClosingComparison.Copy.Equals(item.Owner, type.Type)).Select(item => item.Shape);
             if(prior.FirstOrDefault(shape => shape.Fields.SequenceEqual(fields)) is { } match)
             {
                 return match;
@@ -53,8 +53,8 @@ internal sealed record StorageConstructor(CsSignature Signature, ImmutableArray<
             }
         }
 
-        return (selected.ToLookup(item => item.Owner, item => item.Shape, Defaultability.ClosingComparer),
-            conversions.ToLookup(item => item.Owner, item => item.Shape, Defaultability.ClosingComparer));
+        return (selected.ToLookup(item => item.Owner, item => item.Shape, ClosingComparison.Copy),
+            conversions.ToLookup(item => item.Owner, item => item.Shape, ClosingComparison.Copy));
     }
 
     private CsType Parameter(string name)

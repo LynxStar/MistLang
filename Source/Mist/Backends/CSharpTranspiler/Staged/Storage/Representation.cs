@@ -65,15 +65,15 @@ internal sealed record Representation(
     public static Representation Choose(AnalyzedProgram analysis, Func<Method, bool>? readOnly = null)
     {
         var program = analysis.Program;
-        var types = new Dictionary<IMistType, CsType>(Defaultability.ClosingComparer);
-        var optionals = new Dictionary<IMistType, OptionalStorage>(Defaultability.ClosingComparer);
-        var carriers = new Dictionary<IMistType, CarrierLayout>(Defaultability.ClosingComparer);
-        var functions = new Dictionary<IMistType, FunctionStorage>(Defaultability.ClosingComparer);
+        var types = new Dictionary<IMistType, CsType>(ClosingComparison.Storage);
+        var optionals = new Dictionary<IMistType, OptionalStorage>(ClosingComparison.Storage);
+        var carriers = new Dictionary<IMistType, CarrierLayout>(ClosingComparison.Storage);
+        var functions = new Dictionary<IMistType, FunctionStorage>(ClosingComparison.Storage);
         var closingNames = new ClosingNames(program);
         var ordered = program.Declarations.OrderBy(item => ClosingNames.Describe(item.Type), StringComparer.Ordinal)
             .ThenBy(item => item.Type.FullyQualifiedName, StringComparer.Ordinal).ToArray();
-        var hosts = new Dictionary<IMistType, CsNamed>(Defaultability.ClosingComparer);
-        var declarations = ordered.ToDictionary(item => item.Type, Defaultability.ClosingComparer);
+        var hosts = new Dictionary<IMistType, CsNamed>(ClosingComparison.Copy);
+        var declarations = ordered.ToDictionary(item => item.Type, ClosingComparison.Copy);
         CsNamed declare(ClosedType item)
         {
             if(types.TryGetValue(item.Type, out var allocated))
@@ -203,7 +203,7 @@ internal sealed record Representation(
 
         CsNamed? exchanges = null;
         var instances = ordered.Where(item => item.InstantiatedView).ToDictionary(item => item.Type,
-            item => closingNames.Claim(item.Declaration.NamespaceName, ClosingNames.Describe(item.Type) + "__Instance"), Defaultability.ClosingComparer);
+            item => closingNames.Claim(item.Declaration.NamespaceName, ClosingNames.Describe(item.Type) + "__Instance"), ClosingComparison.Copy);
         var stores = ordered.Where(item => item.Fields.Any(field => field.Declaration.Modifiers.IsStatic) && ValueClosings.Fields(item.Type).Any())
             .Select(item => (CsNamed)types[item.Type])
             .ToImmutableDictionary(owner => owner, owner => closingNames.Claim(owner.Namespace, owner.Name + "__Storage") with { Parent = owner.Parent });
@@ -262,16 +262,16 @@ internal sealed record Representation(
         });
 
         var operators = program.Declarations.ToDictionary(type => type.Type,
-            type => OperatorLayout.Choose(type, signatures), Defaultability.ClosingComparer);
+            type => OperatorLayout.Choose(type, signatures), ClosingComparison.Copy);
         var outsideConstructors = program.Declarations.SelectMany(type => type.Members)
             .Where(member => member.Signature.Key.Declaration is not Constructor)
             .SelectMany(member => member.Body.References.Calls).ToHashSet();
         var accessors = program.Declarations.ToDictionary(type => type.Type,
-            type => AccessorLayout.Choose(type, signatures, typeOf, outsideConstructors), Defaultability.ClosingComparer);
+            type => AccessorLayout.Choose(type, signatures, typeOf, outsideConstructors), ClosingComparison.Copy);
         signatures = MemberSurface.Bind(program, signatures, accessors, operators);
         signatures = MemberNames.Assign(program, signatures, operators);
         var slots = program.Declarations.SelectMany(type => type.Signatures).Select(item => item.Signature.Key)
-            .OrderBy(key => key.DeclarationOrder).ToLookup(key => key.Owner, Defaultability.ClosingComparer);
+            .OrderBy(key => key.DeclarationOrder).ToLookup(key => key.Owner, ClosingComparison.Copy);
         var (constructors, conversions) = StorageConstructor.Choose(program, signatures, signatureType);
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
@@ -296,7 +296,7 @@ internal sealed record Representation(
                         CloneVirtual = !declaration.Modifiers.IsSealed,
                     }
                     : layout;
-            }, Defaultability.ClosingComparer);
+            }, ClosingComparison.Copy);
         var views = program.Declarations.Where(view => view.IsView).Select(view =>
         {
             var layout = layouts[view.Type];

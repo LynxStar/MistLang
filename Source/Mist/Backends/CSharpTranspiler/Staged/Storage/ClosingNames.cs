@@ -76,7 +76,7 @@ internal sealed class ClosingNames
     {
         // A boxed union can expose the carrier name through ToString, including the erased refinement bases.
         var description = type is UnionType union
-            ? "Union_" + string.Join("_", union.Constituents.Select(TypeClasses.Unaliased).Select(Argument).Order(StringComparer.Ordinal))
+            ? "Union_" + string.Join("_", union.Constituents.Select(Argument).Order(StringComparer.Ordinal))
             : Describe(type);
         return Claim("", description);
     }
@@ -114,7 +114,7 @@ internal sealed class ClosingNames
 
     private static string Argument(IMistType type)
     {
-        return Spell(type, true);
+        return Spell(TypeClasses.Unaliased(type), true);
     }
 
     private static string Spell(IMistType type, bool qualified)
@@ -141,8 +141,6 @@ internal sealed class ClosingNames
                 return "Pack" + Arguments(pack.Elements);
             case LiftedType literal:
                 return Argument(literal.Type) + "_" + (literal.Value is char c ? $"U{(int)c:X4}" : literal.Name.Replace("-", "Minus", StringComparison.Ordinal));
-            case RefinedType { IsAnonymous: true } refined:
-                return Argument(refined.BaseType);
             case RefinementArgument refinement:
                 return Argument(refinement.Refinement);
             case UnknownValueType runtime:

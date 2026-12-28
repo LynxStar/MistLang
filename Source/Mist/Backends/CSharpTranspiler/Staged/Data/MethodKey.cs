@@ -39,25 +39,25 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
     public bool Equals(MethodKey? other)
     {
         return other is not null && ReferenceEquals(Identity, other.Identity)
-            && Defaultability.ClosingComparer.Equals(Owner, other.Owner)
-            && Defaultability.ClosingComparer.Equals(Contract, other.Contract)
+            && ClosingComparison.Copy.Equals(Owner, other.Owner)
+            && ClosingComparison.Copy.Equals(Contract, other.Contract)
             && Retained.SequenceEqual(other.Retained)
-            && Arguments.SequenceEqual(other.Arguments, Defaultability.ClosingComparer);
+            && Arguments.SequenceEqual(other.Arguments, ClosingComparison.Copy);
     }
 
     public override int GetHashCode()
     {
         var hash = new HashCode();
         hash.Add(Identity);
-        hash.Add(Owner, Defaultability.ClosingComparer);
+        hash.Add(Owner, ClosingComparison.Copy);
         if(Contract is not null)
         {
-            hash.Add(Contract, Defaultability.ClosingComparer);
+            hash.Add(Contract, ClosingComparison.Copy);
         }
 
         foreach(var argument in Arguments)
         {
-            hash.Add(argument, Defaultability.ClosingComparer);
+            hash.Add(argument, ClosingComparison.Copy);
         }
 
         foreach(var index in Retained)

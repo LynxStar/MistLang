@@ -68,7 +68,7 @@ internal static class FunctionSource
     {
         return TypeClasses.Unaliased(type) switch
         {
-            FunctionType function => Defaultability.ClosingComparer.Equals(function, sought)
+            FunctionType function => ClosingComparison.Storage.Equals(function, sought)
                 || Contains(function.ReturnType, sought) || function.ParameterTypes.Any(parameter => Contains(parameter, sought)),
             ConstructedType constructed => constructed.TypeArguments.Any(argument => Contains(argument, sought))
                 || (constructed.Enclosing is { } enclosing && Contains(enclosing, sought)),

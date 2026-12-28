@@ -28,6 +28,54 @@ public sealed class ClosingPathTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void DistinctCallersReachOneOwnerAndOneMethodAcrossRefinements(bool refinedFirst)
+    {
+        var other = new Method("Other", host, [], default) { DeclaringType = host };
+        var use = new Method("Use", host, [], default) { DeclaringType = box };
+        use.TypeParametersList.Add(new TypeParameter("T", 0, new(null), null));
+        use.TypeParametersList.Add(new TypeParameter("U", 1, new(null), null));
+        var refined = HandBuiltModel.Refined(host, "Checked");
+        var plain = new MethodKey(use, Box(host), [host, Box(host)]);
+        var written = new MethodKey(use, Box(refined), [refined, Box(refined)]);
+        var closure = Queue(key => key.Declaration == main
+            ? [MethodKey.Plain(other), refinedFirst ? written : plain]
+            : key.Declaration == other ? [refinedFirst ? plain : written] : []);
+
+        var program = closure.From(main, [host, box]);
+
+        var owner = Assert.Single(program.Declarations, type => type.Declaration == box);
+        Assert.Equal(plain, Assert.Single(owner.Members).Signature.Key);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefinementCannotHideGrowthFromDiscoveryOrTheCensus(bool census)
+    {
+        var closure = Queue(key => key.Declaration == main ? [new(grow, host, [host])]
+            : [new(grow, host, [HandBuiltModel.Refined(Box(key.Arguments[0]))])], census ? new StagedCensus() : null);
+
+        var refusal = Assert.Throws<UnsupportedConstructException>(() => closure.From(main, [host, box]));
+
+        Assert.Equal("unbounded specialization of 'Grow'", refusal.Message);
+    }
+
+    [Fact]
+    public void IndependentExpansionsStopAtTheirOwnLimitsAndReportTheLastInQueueOrder()
+    {
+        var next = Generic("Next");
+        var closure = Queue(key => key.Declaration == main
+            ? [new(grow, host, [host]), new(next, host, [host])]
+            : [new(key.Declaration, host, [Box(key.Arguments[0])])]);
+
+        var refusal = Assert.Throws<UnsupportedConstructException>(() => closure.From(main, [host, box]));
+
+        Assert.Equal("unbounded specialization of 'Next'", refusal.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void GrowthThroughOneOrTwoMethodsEndsAtTheRepeatedUse(bool mutual)
     {
         var other = mutual ? Generic("More") : grow;
@@ -112,7 +160,7 @@ public sealed class ClosingPathTests
         return new ConstructedType(box, [argument]);
     }
 
-    private static CloseDeclarations Queue(Func<MethodKey, MethodKey[]> calls)
+    private static CloseDeclarations Queue(Func<MethodKey, MethodKey[]> calls, StagedCensus? census = null)
     {
         var visits = 0;
         return new CloseDeclarations(signature =>
@@ -120,6 +168,6 @@ public sealed class ClosingPathTests
             Assert.True(++visits <= 6);
             var references = new BodyReferences([], [.. calls(signature.Key)], []);
             return new LoweredBody(signature, [], null, new LoweredBlock(signature), references);
-        });
+        }, census);
     }
 }

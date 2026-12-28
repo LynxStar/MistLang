@@ -192,6 +192,21 @@ public sealed class MemberWaitsTests
     }
 
     [Fact]
+    public void AWaitReachedThroughARefinedArgumentBelongsToTheUnderlyingCopy()
+    {
+        var target = Method("Read", Wait());
+        target.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, null));
+        var caller = WaitMember.Of(Method("Use", Call(target, Refined(type, "Checked"))));
+        var plain = WaitMember.Of(target, TypeSubstitution.ForMethod(target, [type]));
+        var other = WaitMember.Of(target, TypeSubstitution.ForMethod(target, [Class("Other")]));
+
+        var waits = MemberWaits.Analyze(new FlowGraphs(), [caller]);
+
+        Assert.True(waits.Waits(plain));
+        Assert.False(waits.Waits(other));
+    }
+
+    [Fact]
     public void DifferentClosingsOfOneCallerReachDifferentImplementations()
     {
         var contract = new AbstractType("Read", "Probe", new Scope(null), null, null);

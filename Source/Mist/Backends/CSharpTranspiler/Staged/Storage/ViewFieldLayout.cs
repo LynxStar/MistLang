@@ -29,7 +29,7 @@ internal static class ViewFieldLayout
     public static bool Supplies(ClosedType implementation, ClosedType view)
     {
         return (implementation.InstantiatedView && ReferenceEquals(implementation, view))
-            || implementation.Views.Any(item => Defaultability.ClosingComparer.Equals(item.Type, view.Type));
+            || implementation.Views.Any(item => ClosingComparison.Copy.Equals(item.Type, view.Type));
     }
 
     private static bool ExposesStorage(TypeLayout layout, ClosedField field, CsType type)

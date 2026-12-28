@@ -134,7 +134,6 @@ internal sealed partial class BodyLowering
         }
 
         var target = ProgramFacts.Invocation(selected, plan, OnSelf(receiver) ? facts.Writer : null);
-        target = RecursiveCalls.Share(method, facts.Closing, target);
         ApplyGatedMarks(invocation, receiver);
 
         passed.AddRange(extra);

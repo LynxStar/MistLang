@@ -30,13 +30,14 @@ internal sealed class BodyHolders
     private readonly IReadOnlySet<object> owned;
     private readonly Dictionary<object, List<LocalVariable>> shared;
     private readonly Dictionary<Method, WriteReach> calls;
-    internal FlowGraphs? Graphs { get; init; }
+    internal FlowGraphs? Graphs { get; }
     private Lazy<ObjectReach>? ObjectReading { get; init; }
 
     private BodyHolders(IReadOnlySet<object> unseen, Dictionary<object, List<object>> aliases, Dictionary<object, List<object>> reached,
         Dictionary<object, WriteReach> storage, IReadOnlySet<object> created, IReadOnlySet<object> owned, Dictionary<object, List<LocalVariable>> shared,
-        Dictionary<Method, WriteReach> calls)
+        Dictionary<Method, WriteReach> calls, FlowGraphs? graphs = null)
     {
+        Graphs = graphs;
         Unseen = unseen;
         UnseenOptional = unseen;
         this.aliases = aliases;
@@ -79,8 +80,8 @@ internal sealed class BodyHolders
     private BodyHolders WithUnseenOptional(HashSet<object> unseen, IReadOnlySet<object> fills)
     {
         ExpandUnseen(unseen, aliases, reached);
-        return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls)
-        { UnseenOptional = unseen, UnseenOptionalFills = fills, Graphs = Graphs, ObjectReading = ObjectReading };
+        return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls, Graphs)
+        { UnseenOptional = unseen, UnseenOptionalFills = fills, ObjectReading = ObjectReading };
     }
 
     public IEnumerable<object> SameStorage(object holder)
@@ -207,8 +208,8 @@ internal sealed class BodyHolders
             .Where(local => !captured.Contains((LocalVariable)local)).ToHashSet(ReferenceEqualityComparer.Instance);
         var shared = Shared(nodes, functions, captured, aliases, reached);
         var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
-            Calls(functions, shared))
-        { Graphs = flowGraphs, ObjectReading = new Lazy<ObjectReach>(() => ObjectReach.Of(root, flowGraphs)) };
+            Calls(functions, shared), flowGraphs)
+        { ObjectReading = new Lazy<ObjectReach>(() => ObjectReach.Of(root, flowGraphs)) };
         holders.Store(nodes);
         return holders;
     }

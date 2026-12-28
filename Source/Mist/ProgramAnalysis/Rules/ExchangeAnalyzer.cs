@@ -1,3 +1,5 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -13,6 +15,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        IReadOnlySet<AssignmentExpression>? selfTakes = null;
         foreach(var node in context.Nodes)
         {
             var located = true;
@@ -40,7 +43,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                         break;
                     }
 
-                    if(ExchangeDecision.SameLocation(assignment.Target, take.Slot))
+                    if(ExchangeDecision.SameLocation(assignment.Target, take.Slot) || (selfTakes ??= PlaceBindings.SelfTakes(context)).Contains(assignment))
                     {
                         context.Report(ProgramAnalysisDiagnostics.TakeFromItself, assignment.Node, [assignment.Target, take.Slot], new NameValue($"'{Spelled(take.Slot)}'"));
                     }

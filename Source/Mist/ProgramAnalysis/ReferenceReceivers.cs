@@ -110,7 +110,7 @@ internal static class ReferenceReceivers
         {
             CastExpression => true,
             ThisExpression self => !OwnedTypes.IsValue(self.Type),
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } => OwnedTypes.IsValueHolder(holder.Type) && IsCopied(holder),
+            _ when SourcePlace.Of(location).ValueHolder is { } holder => IsCopied(holder),
             _ => false,
         };
     }
@@ -119,11 +119,10 @@ internal static class ReferenceReceivers
     {
         return Operands.Unwrapped(location) switch
         {
-            InvocationExpression or PropertyReferenceExpression or MemberAccessExpression { Member: PropertyResult } or IndexExpression { Indexer: not null }
+            var reached when SourcePlace.Of(reached) is { Call: not null } or { Property: not null } or { Indexer: not null }
                 => "a returned reference",
             IndexExpression index when !IsArray(index.Receiver.Type) => "a span element",
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder }
-                when OwnedTypes.IsValueHolder(holder.Type) => Transient(holder),
+            var place when SourcePlace.Of(place).ValueHolder is { } holder => Transient(holder),
             _ => null,
         };
     }
@@ -241,8 +240,7 @@ internal static class ReferenceReceivers
         {
             ImplicitConversionExpression or CastExpression or AsExpression => false,
             MemberAccessExpression { IsConditional: true } or InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } => false,
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder }
-                when OwnedTypes.IsValue(Requirement.Unrefined(holder.Type)) => IsDirect(holder),
+            var path when SourcePlace.Of(path).InstanceField is { } holder && OwnedTypes.IsValue(Requirement.Unrefined(holder.Type)) => IsDirect(holder),
             var place => StorageLocations.NotALocation(place) is null,
         };
     }

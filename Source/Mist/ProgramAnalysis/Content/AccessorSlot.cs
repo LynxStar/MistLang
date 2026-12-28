@@ -13,14 +13,9 @@ internal readonly record struct AccessorSlot(Expression? Receiver, Property? Pro
 
     public static AccessorSlot Of(object node)
     {
-        return node switch
-        {
-            MemberAccessExpression { Member: PropertyResult found } access => new(access.Receiver, found.Property, null),
-            PropertyReferenceExpression bare => new(null, bare.Property, null),
-            ExtensionPropertyAccessExpression extension => new(extension.Receiver, extension.Property, null),
-            IndexExpression index => new(index.Receiver, null, index.Indexer),
-            _ => default,
-        };
+        var place = SourcePlace.Of(node);
+        return (place.Property ?? place.Extension) is { } property ? new(place.Receiver, property, null)
+            : place.Index is { } index ? new(index.Receiver, null, place.Indexer) : default;
     }
 
     public object? StorageCall(Expression target)

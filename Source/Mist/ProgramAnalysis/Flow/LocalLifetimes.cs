@@ -428,7 +428,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 : ReplacementLifetimes.UsesLocationConstruction(flowGraphs, assignment.Target) ? Holding.Owned
                 : target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
             var source = Operands.Unwrapped(assignment.Value);
-            var returnedField = (assignment.Target is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+            var returnedField = (SourcePlace.Of(assignment.Target).Field is not null
                     || ReplacementLifetimes.ConstructorStorage(flowGraphs, assignment.Target) is not null)
                 && ((source is InvocationExpression resize && BorrowedElements.IsRelocation(resize.Method))
                     || (source is LocalReferenceExpression { Local: { Parameter: null } alias } && plan.Tiers.Of(alias) == Holder.Borrowed

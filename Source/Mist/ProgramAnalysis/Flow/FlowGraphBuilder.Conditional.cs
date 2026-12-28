@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -102,9 +103,10 @@ internal sealed partial class FlowGraphBuilder
     private FlowBlock CallArguments(InvocationExpression call, FlowBlock current)
     {
         current = Captured(call, current, call.Arguments);
+        var outputs = ArgumentInput.Outputs(call).ToArray();
         foreach(var argument in EmptySpread.InOrder(call.Arguments, call.EmptySpreads))
         {
-            current = Expression(argument, current);
+            current = Expression(argument, current, isStorageReceiver: outputs.Contains(argument));
             foreach(var capture in call.Captures.Where(capture => ReferenceEquals(capture.Initializer, argument)))
             {
                 current.Steps.Add(new FlowStep(FlowStepKind.Declare, capture.Declaration, capture));

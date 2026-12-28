@@ -102,23 +102,23 @@ internal sealed class BodyHolders
 
     public WriteReach Reach(Expression target)
     {
-        return target switch
+        return SourcePlace.Of(target) switch
         {
-            LocalReferenceExpression { Local: var local } => AliasesOf(local).Prepend(local).Aggregate(WriteReach.Nothing, (reach, holder) => reach.Or(holder switch
+            { Local: { } local } => AliasesOf(local).Prepend(local).Aggregate(WriteReach.Nothing, (reach, holder) => reach.Or(holder switch
             {
                 Field field => WriteReach.Field(field),
                 LocalVariable { Parameter.Modifier.IsRef: true } parameter => WriteReach.Storage(parameter.Type, anyField: true),
                 _ => storage.GetValueOrDefault(holder) ?? WriteReach.Nothing,
             }).Or(WriteReach.Shared(shared.GetValueOrDefault(holder) ?? []))),
-            FieldReferenceExpression { Field: var field } => WriteReach.Field(field),
+            { Field: { } field, Receiver: null } => WriteReach.Field(field),
             // The flow ends the exact holder for a tuple place. Ref-return summaries still need field reach.
-            MemberAccessExpression { Receiver: var receiver } access when TupleStorage.Projection(access) is { } field && TupleStorage.IsByValuePlace(receiver) =>
+            { Site: MemberAccessExpression access, Receiver: { } receiver } when TupleStorage.Projection(access) is { } field && TupleStorage.IsByValuePlace(receiver) =>
                 WriteReach.Storage(field.Type),
-            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => Member(field, receiver),
-            IndexExpression { Indexer: null } element when Owned(element.Receiver, owned) => WriteReach.Nothing,
-            IndexExpression element => WriteReach.Storage(element.Type, anyField: element.Indexer?.Modifiers.IsRef == true),
-            InvocationExpression call when ReturnsRef(call) => ReturnedStorage.Of(call, this),
-            _ when StorageLocations.ReturnedReference(target) is not null => WriteReach.Storage(target.Type, anyField: true),
+            { Field: { } field, Receiver: { } receiver } => Member(field, receiver),
+            { Index: { Indexer: null } element } when Owned(element.Receiver, owned) => WriteReach.Nothing,
+            { Index: { } element } => WriteReach.Storage(element.Type, anyField: element.Indexer?.Modifiers.IsRef == true),
+            { Call: { } call, RefCall: true } => ReturnedStorage.Of(call, this),
+            { WriteThrough: not null } => WriteReach.Storage(target.Type, anyField: true),
             _ => WriteReach.Nothing,
         };
     }
@@ -132,11 +132,11 @@ internal sealed class BodyHolders
 
     private static bool Owned(Expression storage, IReadOnlySet<object> owned)
     {
-        return storage switch
+        return SourcePlace.Of(storage) switch
         {
-            NewExpression or ArrayCreationExpression => true,
-            LocalReferenceExpression { Local: var local } => owned.Contains(local),
-            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsRef: false } field }, Receiver: var receiver } =>
+            { Site: NewExpression or ArrayCreationExpression } => true,
+            { Local: { } local } => owned.Contains(local),
+            { Field: { Modifiers.IsRef: false } field, Receiver: { } receiver } =>
                 Requirement.Unrefined(field.Type) is StructType && Owned(receiver, owned),
             _ => false,
         };
@@ -144,11 +144,11 @@ internal sealed class BodyHolders
 
     private static bool Distinct(Expression receiver, IReadOnlySet<object> created)
     {
-        return receiver switch
+        return SourcePlace.Of(receiver) switch
         {
-            NewExpression => true,
-            LocalReferenceExpression { Local: var local } when created.Contains(local) => true,
-            LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.IsRef: false } } local } => local.Type is StructType,
+            { Site: NewExpression } => true,
+            { Local: { } local } when created.Contains(local) => true,
+            { Local: { IsRef: false, Parameter: null or { Modifier.IsRef: false } } local } => local.Type is StructType,
             _ => false,
         };
     }
@@ -178,18 +178,12 @@ internal sealed class BodyHolders
 
     public static bool ReturnsRef(Expression expression)
     {
-        return expression is InvocationExpression { Method.Modifiers.IsRef: true };
+        return SourcePlace.Of(expression).RefCall;
     }
 
     public static object? Named(Expression? expression)
     {
-        return expression switch
-        {
-            LocalReferenceExpression local => local.Local,
-            FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult field } => field.Field,
-            _ => null,
-        };
+        return SourcePlace.Of(expression).Holder;
     }
 
     public static BodyHolders Of(object root, FlowGraphs? flowGraphs = null)
@@ -247,13 +241,13 @@ internal sealed class BodyHolders
         {
             if(declaration is { Local.IsRef: true, Initializer: { } initializer } && Named(initializer) is null)
             {
-                storage[declaration.Local] = initializer switch
+                storage[declaration.Local] = SourcePlace.Of(initializer) switch
                 {
                     _ when ReturnsRef(initializer) => ReturnedStorage.Of(initializer, this),
-                    MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsRef: false } field }, Receiver: var receiver } when Owned(receiver, owned) =>
+                    { Field: { Modifiers.IsRef: false } field, Receiver: { } receiver } when Owned(receiver, owned) =>
                         WriteReach.Field(TupleStorage.PositionalField(receiver.Type, field)) with { ByRefParameters = false },
-                    MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => WriteReach.Field(TupleStorage.PositionalField(receiver.Type, field)),
-                    IndexExpression { Indexer: null } element when Owned(element.Receiver, owned) => WriteReach.Nothing,
+                    { Field: { } field, Receiver: { } receiver } => WriteReach.Field(TupleStorage.PositionalField(receiver.Type, field)),
+                    { Index: { Indexer: null } element } when Owned(element.Receiver, owned) => WriteReach.Nothing,
                     _ => WriteReach.Storage(declaration.Local.Type, anyField: initializer is not IndexExpression { Indexer: null }),
                 };
             }
@@ -267,6 +261,7 @@ internal sealed class BodyHolders
         created.ExceptWith(unseen);
         created.ExceptWith(nodes.OfType<Expression>().SelectMany(Handed).Select(Named).OfType<object>());
         created.ExceptWith(nodes.OfType<AssignmentExpression>().Where(assignment => !creates(assignment.Value)).Select(assignment => Named(assignment.Target)).OfType<object>());
+        created.ExceptWith(nodes.OfType<CompoundAssignmentExpression>().Select(operation => Named(operation.Target)).OfType<object>());
         created.ExceptWith(nodes.SelectMany(Exchanges.Written).Select(Named).OfType<object>());
         created.ExceptWith(nodes.OfType<LocalDeclarationStatement>().Where(declaration => declaration.Local.IsRef).Select(declaration => Named(declaration.Initializer)).OfType<object>());
         return created;

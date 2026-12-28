@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
@@ -46,14 +47,12 @@ internal static class ReadonlyParameterReceivers
     public static ReadonlyParameterWrite? WriteThrough(FlowGraphs flowGraphs, Expression target, CloneDerivation clones, bool writableReference = false)
     {
         var location = Operands.Unwrapped(target);
+        var place = SourcePlace.Of(location);
         var name = location switch
         {
             MemberAccessExpression access => access.MemberName,
-            PropertyReferenceExpression { Property: { Modifiers.IsRef: true } property } => property.Name,
-            ExtensionPropertyAccessExpression extension => extension.Property.Name,
             IndexExpression => "this[]",
-            InvocationExpression { Signature.Modifiers.IsRef: true } call => call.Signature!.Name,
-            _ => null,
+            _ => place.Extension?.Name ?? (place.ReturnsRef ? place.ResultName : null),
         };
 
         if(name is null || (location is IndexExpression { Indexer: null } index && Indexability.IsRange(index.Index.Type)))
@@ -74,21 +73,15 @@ internal static class ReadonlyParameterReceivers
         object root = path is { } rooted ? rooted.Root.Local : constrained!;
         var described = path is { } reached ? Describe(receiver!, reached.Root) : ReadonlyConstrainedReceivers.Describe(constrained!);
         if(writableReference
-            || location is MemberAccessExpression { Member: FieldResult or PropertyResult { Property.Modifiers.IsRef: true } }
-                or IndexExpression { Indexer: null or { Modifiers.IsRef: true } }
-                or PropertyReferenceExpression or InvocationExpression
+            || place is { Field: not null, Receiver: not null } or { Index.Indexer: null } or { Call: not null } || place.ReturnsRef
             || path is { CrossesViewOrCall: true })
         {
             return new ReadonlyParameterWrite(ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter, root, described, name);
         }
 
-        var (setter, modifiers) = location switch
-        {
-            MemberAccessExpression { Member: PropertyResult { Property: { } property } } => (property.Setter, property.Modifiers),
-            ExtensionPropertyAccessExpression { Property: var property } => (property.Setter, property.Modifiers),
-            IndexExpression { Indexer: { } indexer } => (indexer.Setter, indexer.Modifiers),
-            _ => default,
-        };
+        var slot = AccessorSlot.Of(location);
+        var setter = slot.Setter;
+        var modifiers = slot.Property?.Modifiers ?? slot.Indexer?.Modifiers ?? default;
 
         return (path is { } leased && LeftToReferenceRules(leased.Root.Local, clones)) || ReadonlyInference.Declared(setter, modifiers).IsReadonly
             ? null

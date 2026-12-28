@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
@@ -167,8 +168,8 @@ internal sealed partial class FactReading(LiftedReturns lifted, FactValues value
     public Term FieldOf(ref FactState state, MemberAccessExpression access, Term receiver)
     {
         return receiver is { Constant.IsZero: true, Variables: [var owner] } && receiver.Multipliers[0].IsOne
-            && access.Member is FieldResult field
-            ? Held(ref state, access, new MemberHolder(owner, TupleStorage.PositionalField(access.Receiver.Type, field.Field)))
+            && SourcePlace.Of(access).CanonicalField is { } field
+            ? Held(ref state, access, new MemberHolder(owner, field))
             : Evaluated(ref state, access);
     }
 
@@ -382,10 +383,10 @@ internal sealed partial class FactReading(LiftedReturns lifted, FactValues value
             }
         }
 
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            PropertyReferenceExpression property => property.Property,
-            TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } => dependent,
+            { Property: { } property, Receiver: null } => property,
+            { Site: TypeReferenceExpression, Declaration: TypeParameter { IsDependent: true } dependent } => dependent,
             _ => Terms.Holder(expression, state.Bindings),
         };
     }

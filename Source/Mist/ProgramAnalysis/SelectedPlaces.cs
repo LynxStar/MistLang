@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -33,11 +34,11 @@ internal static class SelectedPlaces
 
     private static (LocalVariable Root, ImmutableArray<Field> Path)? PlaceOf(Expression expression)
     {
-        return Resolved(expression) switch
+        return SourcePlace.Of(Resolved(expression)) switch
         {
-            ResultIdentityExpression identity => PlaceOf(identity.Operand),
-            LocalReferenceExpression { Local: var local } => (local, []),
-            MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
+            { Site: ResultIdentityExpression identity } => PlaceOf(identity.Operand),
+            { Local: { } local } => (local, []),
+            { Receiver: { } receiver, Field: { } field }
                 when Holds(field) && PlaceOf(receiver) is { } holder && (Tracked(holder.Root) || holder.Root.InfersOwnership) => (holder.Root, holder.Path.Add(field)),
             _ => null,
         };

@@ -154,12 +154,8 @@ internal sealed partial class FlowContent
 
     public static object DeclarationOf(PropertySubpattern sub)
     {
-        return sub.Member switch
-        {
-            PropertyResult property => property.Property,
-            FieldResult field => field.Field,
-            _ => sub,
-        };
+        var member = SourcePlace.MemberOf(sub.Member);
+        return member is Field or Property ? member : sub;
     }
 
     private static IEnumerable<Pattern> Alternatives(Pattern pattern)

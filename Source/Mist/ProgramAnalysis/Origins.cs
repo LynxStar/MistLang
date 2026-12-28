@@ -107,9 +107,7 @@ internal sealed partial class Origins
             InvocationExpression { Method: { } called } when IsVerifiedClone(called) => Origin.Own,
             InvocationExpression call when ResultTransfers.Payloads(call.Type).Count > 0
                 => IsUnchangeable(call.Type) || ResultTransfers.Discipline(call.Type) != SubstructuralDiscipline.None ? Origin.Own : Origin.External,
-            InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
-                or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } }
-                or PropertyReferenceExpression { Property.Modifiers.IsRef: true } => OfReferent(expression),
+            _ when SourcePlace.Of(expression).ReturnsRef => OfReferent(expression),
             ImplicitConversionExpression { Operator: null } conversion => Of(conversion.Operand),
             ImplicitConversionExpression { Operator: { } called } conversion when OwnedProvenance.Yields(called) => OfOwnedConversion(called, conversion.Operand),
             CastExpression { Operator: null } cast => Narrows(cast.Operand.Type, cast.Type) ? Origin.External : Of(cast.Operand),
@@ -146,22 +144,19 @@ internal sealed partial class Origins
             return Of(expression);
         }
 
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            LocalReferenceExpression local => OfLocal(local.Local, asStorage: true),
-            FieldReferenceExpression field => ThroughStorage(Graphs, This, field.Field, thisType),
-            MemberAccessExpression { Member: FieldResult found } access => ThroughStorage(Graphs, OfStorage(access.Receiver), found.Field, HolderTypeOf(access.Receiver)),
-            BackingFieldReferenceExpression { Property.Modifiers.IsStatic: false } => This,
-            IndexExpression { Indexer: null } element => Of(element.Receiver),
-            InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
-                or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } }
-                or PropertyReferenceExpression { Property.Modifiers.IsRef: true } => OfReferent(expression),
-            InvocationExpression or PropertyReferenceExpression or MemberAccessExpression { Member: PropertyResult }
-                or ExtensionPropertyAccessExpression or IndexExpression => Origin.Own,
-            ImplicitConversionExpression { Operator: null } conversion => OfStorage(conversion.Operand),
-            AssignmentExpression assignment => OfStorage(assignment.Value),
-            CoalesceExpression coalesce => Worst(OfStorage(coalesce.Left), OfStorage(coalesce.Right)),
-            SwitchExpression chosen => chosen.Arms.Select(arm => OfStorage(arm.Result)).Aggregate(Origin.Own, Worst),
+            { Local: { } local } => OfLocal(local, asStorage: true),
+            { Field: { } field, Receiver: { } receiver } => ThroughStorage(Graphs, OfStorage(receiver), field, HolderTypeOf(receiver)),
+            { Field: { } field } => ThroughStorage(Graphs, This, field, thisType),
+            { Backing.Modifiers.IsStatic: false } => This,
+            { Index: { Indexer: null } element } => Of(element.Receiver),
+            { ReturnsRef: true } => OfReferent(expression),
+            { Call: not null } or { Property: not null } or { Extension: not null } or { Index: not null } => Origin.Own,
+            { Site: ImplicitConversionExpression { Operator: null } conversion } => OfStorage(conversion.Operand),
+            { Site: AssignmentExpression assignment } => OfStorage(assignment.Value),
+            { Site: CoalesceExpression coalesce } => Worst(OfStorage(coalesce.Left), OfStorage(coalesce.Right)),
+            { Site: SwitchExpression chosen } => chosen.Arms.Select(arm => OfStorage(arm.Result)).Aggregate(Origin.Own, Worst),
             _ => Of(expression),
         };
     }

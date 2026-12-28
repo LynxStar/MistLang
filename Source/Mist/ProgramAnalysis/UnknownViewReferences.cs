@@ -19,15 +19,15 @@ internal static class UnknownViewReferences
 {
     public static string? CopyOf(Expression source)
     {
-        return source switch
+        return SourcePlace.Of(source) switch
         {
-            InvocationExpression { Receiver: MemberAccessExpression access, Method: { } method } call
+            { Call: { Receiver: MemberAccessExpression access, Method: { } method } call }
                 when IsReached(access.Receiver, method.DeclaringType, method.Modifiers) && IsCopied(call.Type, access.IsConditional, method.ParametersList)
                 => Describe($"'{method.Name}'", access.Receiver),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } access
+            { Property: { } property, Site: MemberAccessExpression access }
                 when IsReached(access.Receiver, property.DeclaringType, property.Modifiers) && IsCopied(access.Type, access.IsConditional, [])
                 => Describe($"'{property.Name}'", access.Receiver),
-            IndexExpression { Indexer: { } indexer } index
+            { Index: { } index, Indexer: { } indexer }
                 when IsReached(index.Receiver, indexer.DeclaringType, indexer.Modifiers) && IsCopied(index.Type, isConditional: false, [])
                 => Describe("the indexer", index.Receiver),
             _ => null,
@@ -55,7 +55,7 @@ internal static class UnknownViewReferences
     {
         return Operands.Unwrapped(source) switch
         {
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } when OwnedTypes.IsValueHolder(holder.Type)
+            var path when SourcePlace.Of(path).ValueHolder is { } holder
                 => HeldCopy(holder) is { } copy ? $"a field of {copy}" : null,
             var place => CopyOf(place),
         };

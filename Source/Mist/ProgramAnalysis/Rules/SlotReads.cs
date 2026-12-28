@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using System.Numerics;
 using Mist.ProgramAnalysis.Facts;
@@ -28,9 +29,7 @@ internal static partial class SlotReads
 {
     public static TypeParameter? Parameter(MemberAccessExpression access)
     {
-        return access is { IsConditional: false, IsFailed: false, Receiver: not TypeReferenceExpression, Member: TypeResult { Type: TypeParameter { IsDependent: true, IsPack: false } parameter } }
-            ? parameter
-            : null;
+        return SourcePlace.Of(access).Dependent;
     }
 
     public static MemberAccessExpression? ReceiverRead(SlotCapture capture, Expression receiver)

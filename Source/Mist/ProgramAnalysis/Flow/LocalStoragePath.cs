@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -16,13 +17,12 @@ internal sealed record LocalStoragePath(LocalVariable Local, LocalStoragePath? R
 
     public static LocalStoragePath? Of(Expression expression)
     {
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            LocalReferenceExpression local => new LocalStoragePath(local.Local),
-            SpreadExpression spread => Of(spread.Operand),
-            MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false } field } access
-                when IsValueType(access.Receiver.Type) && Of(access.Receiver) is { } receiver
-                => Member(receiver, access.Receiver.Type, field.Field),
+            { Local: { } local } => new LocalStoragePath(local),
+            { Site: SpreadExpression spread } => Of(spread.Operand),
+            { Conditional: false, Field: { Modifiers.IsStatic: false } field, Receiver: { } holder }
+                when IsValueType(holder.Type) && Of(holder) is { } receiver => Member(receiver, holder.Type, field),
             _ => null,
         };
     }
@@ -34,11 +34,9 @@ internal sealed record LocalStoragePath(LocalVariable Local, LocalStoragePath? R
             return [.. Keys(type, aggregate), projection];
         }
 
-        var named = type as NamedTupleType;
-        var tuple = named?.Underlying ?? type as TupleType;
-        if(tuple?.DeclaredIndex(field, named?.ElementNames) is { } index)
+        if(SourcePlace.TupleField(type, field) is var (index, canonical))
         {
-            var canonical = tuple.PositionalFields[index];
+            var tuple = (type as NamedTupleType)?.Underlying ?? (TupleType)type;
             var storage = ValueStorage.Describe(tuple).Fields.FirstOrDefault(slot => ReferenceEquals(slot.Field, canonical));
             if(storage is not null)
             {

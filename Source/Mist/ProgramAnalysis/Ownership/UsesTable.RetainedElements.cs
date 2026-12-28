@@ -74,12 +74,12 @@ internal static partial class UsesTable
 
     private static Place? StoragePlace(Expression expression, BodyView view)
     {
-        return Operand(expression, view).Places is [var place] ? place : expression switch
+        return Operand(expression, view).Places is [var place] ? place : SourcePlace.Of(expression) switch
         {
-            ThisExpression => BodyView.ThisPlace,
-            LocalReferenceExpression { Local.IsRef: false } local => new Place(local.Local),
-            FieldReferenceExpression { Field.Modifiers.IsStatic: false } field => BodyView.ThisPlace.Field(field.Field),
-            MemberAccessExpression { Member: FieldResult field, IsConditional: false } access => StoragePlace(access.Receiver, view)?.Field(field.Field.StorageSource ?? field.Field),
+            { Self: true } => BodyView.ThisPlace,
+            { Local: { IsRef: false } local } => new Place(local),
+            { Field: { Modifiers.IsStatic: false } field, Receiver: null } => BodyView.ThisPlace.Field(field),
+            { Field: { } field, Conditional: false, Receiver: { } receiver } => StoragePlace(receiver, view)?.Field(field.StorageSource ?? field),
             _ => null,
         };
     }
@@ -390,10 +390,10 @@ internal static partial class UsesTable
             return null;
         }
 
-        return index.Receiver switch
+        return SourcePlace.Of(index.Receiver) switch
         {
-            LocalReferenceExpression local => new Place(local.Local),
-            FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult, IsConditional: false }
+            { Local: { } local } => new Place(local),
+            { OnSelf: true, Field: not null, Conditional: false }
                 when Operand(index.Receiver, view).Places is [var storage] && IsOwnedBacking(storage, view) => storage,
             _ => null,
         };

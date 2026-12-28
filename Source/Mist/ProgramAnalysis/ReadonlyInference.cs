@@ -249,8 +249,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
             InvocationExpression { Signature.Modifiers.IsRef: true } => origins.OfReferent(target) is not Origin.Own,
             IndexExpression { Indexer: { } indexer } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(indexer.Setter, indexer.Modifiers, indexer.DeclaringType),
             IndexExpression => HolderOf(origins, target) is not Origin.Own,
-            PropertyReferenceExpression property when Builds(member) && AutoStorage(property.Property) => false,
-            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult property } when Builds(member) && AutoStorage(property.Property) => false,
+            _ when Builds(member) && SourcePlace.Of(target).OwnMember is Property property && AutoStorage(property) => false,
             BackingFieldReferenceExpression or PropertyReferenceExpression => true,
             _ when AccessorSlot.Of(target).Property is { } set => HolderOf(origins, target) is not Origin.Own || !LocalSetter(set.Setter, set.Modifiers, set.DeclaringType),
             _ => false,
@@ -332,7 +331,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
     {
         var owned = target switch
         {
-            FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => OwnedSlots.IsOwned(target, clones),
+            _ when SourcePlace.Of(target).Field is not null => OwnedSlots.IsOwned(target, clones),
             LocalReferenceExpression { Local.IsRef: true } local => origins.ReferentsOf(local.Local).Any(origins.IsOwnedSlot),
             InvocationExpression { Signature.Modifiers.IsRef: true } => true,
             _ => false,
@@ -371,15 +370,13 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
 
     public static Origin HolderOf(Origins origins, Expression target)
     {
-        return target switch
+        return SourcePlace.Of(target) switch
         {
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: true } or PropertyResult { Property.Modifiers.IsStatic: true } } => Origin.External,
-            MemberAccessExpression { Member: FieldResult } access => origins.OfStorage(access.Receiver),
-            MemberAccessExpression access => origins.Of(access.Receiver),
-            ExtensionPropertyAccessExpression extension => origins.Of(extension.Receiver),
-            IndexExpression index => origins.Of(index.Receiver),
-            LocalReferenceExpression local => origins.OfStorage(local),
-            InvocationExpression call => origins.OfReferent(call),
+            { Receiver: not null, Field.Modifiers.IsStatic: true } or { Receiver: not null, Property.Modifiers.IsStatic: true } => Origin.External,
+            { InstanceField: { } holder } => origins.OfStorage(holder),
+            { Call: { } call } => origins.OfReferent(call),
+            { Receiver: { } receiver } => origins.Of(receiver),
+            { Local: not null } => origins.OfStorage(target),
             _ => origins.This,
         };
     }
@@ -395,13 +392,9 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
 
     private static bool StoresInThis(Expression pack)
     {
-        return pack switch
-        {
-            FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false } => true,
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false }, Receiver: var receiver } =>
-                receiver is ThisExpression || (OwnedTypes.IsValue(receiver.Type) && StoresInThis(receiver)),
-            _ => false,
-        };
+        var place = SourcePlace.Of(pack);
+        return place.Member is Field { Modifiers.IsStatic: false } or Property { Modifiers.IsStatic: false }
+            && (place.OnSelf || (place.Receiver is { } receiver && OwnedTypes.IsValue(receiver.Type) && StoresInThis(receiver)));
     }
 
     private static bool AutoStorage(Property property)
@@ -575,25 +568,17 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
 
     private static string? Rooted(Expression receiver)
     {
-        return receiver switch
+        return SourcePlace.Of(receiver) switch
         {
-            FieldReferenceExpression field => field.Field.Name,
-            MemberAccessExpression { Member: FieldResult found } => found.Field.Name,
-            MemberAccessExpression access => Rooted(access.Receiver),
-            ExtensionPropertyAccessExpression extension => Rooted(extension.Receiver),
-            IndexExpression nested => Rooted(nested.Receiver),
-            ThisExpression => "this",
+            { Field: { } field } => field.Name,
+            { Call: null, Receiver: { } holder } => Rooted(holder),
+            { Self: true } => "this",
             _ => null,
         };
     }
 
     private static Field? Target(Expression target)
     {
-        return target switch
-        {
-            FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { Member: FieldResult found } => found.Field,
-            _ => null,
-        };
+        return SourcePlace.Of(target).Field;
     }
 }

@@ -99,7 +99,7 @@ internal static class ReturnedStorage
             {
                 ThisField(var field, var nested) => Receiver(call) is (true, var root) ? Member(field, root, nested, within) : [new FieldOf(field)],
                 ReceiverField(var field, var nested) => Receiver(call) is (true, { } root) ? Member(field, root, nested, within) : [new FieldOf(field)],
-                ParameterField(var parameter, var field, var nested) => FieldArgument(call, method, parameter) is { } argument
+                ParameterField(var parameter, var field, var nested) => ArgumentInput.For(call.Arguments, method, parameter) is { } argument
                     ? Member(field, argument, nested, within) : [new FieldOf(field)],
                 ByRef(var parameter, var place) => ArgumentInput.For(call.Arguments, method, parameter) is not { } argument ? [new StorageOf(place, true)]
                     : within is null ? [new Reached(caller.Reach(argument))] : Named(argument, within),
@@ -110,14 +110,13 @@ internal static class ReturnedStorage
 
         private List<Returned> Named(Expression place, Method within)
         {
-            return place switch
+            return SourcePlace.Of(place) switch
             {
-                FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => Member(field, null, false, within),
-                FieldReferenceExpression field => [new FieldOf(field.Field)],
-                MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => Member(field, receiver, false, within),
-                LocalReferenceExpression { Local.Parameter: { Modifier.IsRef: true } parameter } => [new ByRef(parameter, place)],
-                IndexExpression { Indexer: null } element => [new StorageOf(element, false)],
-                InvocationExpression nested when BodyHolders.ReturnsRef(nested) => Of(nested, within),
+                { Field: { Modifiers.IsStatic: true } field, Receiver: null } => [new FieldOf(field)],
+                { Field: { } field, Receiver: var receiver } => Member(field, receiver, false, within),
+                { Local.Parameter: { Modifier.IsRef: true } parameter } => [new ByRef(parameter, place)],
+                { Index.Indexer: null } => [new StorageOf(place, false)],
+                { RefCall: true } => Of(place, within),
                 _ => [new StorageOf(place, true)],
             };
         }
@@ -126,7 +125,7 @@ internal static class ReturnedStorage
         {
             while(Hop(receiver) is { Modifiers: { IsRef: false, IsStatic: false } } hop && Requirement.Unrefined(hop.Type) is StructType)
             {
-                (receiver, nested) = (receiver is MemberAccessExpression access ? access.Receiver : null, true);
+                (receiver, nested) = (SourcePlace.Of(receiver).Receiver, true);
             }
 
             if(within is null)
@@ -155,12 +154,7 @@ internal static class ReturnedStorage
 
     private static Field? Hop(Expression? receiver)
     {
-        return receiver switch
-        {
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => field,
-            FieldReferenceExpression { Field: var field } => field,
-            _ => null,
-        };
+        return SourcePlace.Of(receiver).Field;
     }
 
     private static (bool Known, Expression? Root) Receiver(InvocationExpression call)
@@ -183,13 +177,13 @@ internal static class ReturnedStorage
             return structure && parameter.Modifier.IsRef;
         }
 
-        return Unassigned(method, expression => expression is LocalReferenceExpression { Local.Parameter: var named } && ReferenceEquals(named, parameter));
+        return Unassigned(method, expression => SourcePlace.Of(expression).Local?.Parameter is { } named && ReferenceEquals(named, parameter));
     }
 
     private static bool Held(Method method, LocalVariable receiver)
     {
         return !method.Modifiers.IsStatic && Requirement.Unrefined(receiver.Type) is not StructType
-            && Unassigned(method, expression => expression is LocalReferenceExpression { Local: var named } && ReferenceEquals(named, receiver));
+            && Unassigned(method, expression => SourcePlace.Of(expression).Local is { } named && ReferenceEquals(named, receiver));
     }
 
     private static bool Unassigned(Method method, Func<Expression?, bool> names)
@@ -199,13 +193,8 @@ internal static class ReturnedStorage
             || nodes.OfType<CompoundAssignmentExpression>().Any(compound => names(compound.Target))
             || nodes.SelectMany(Exchanges.Written).Any(names)
             || nodes.OfType<Expression>().SelectMany(BodyHolders.Handed).Any(names)
+            || nodes.OfType<RefRebindStatement>().Any(rebind => rebind.Local is not null && names(rebind.Source))
             || nodes.OfType<LocalDeclarationStatement>().Any(declaration => declaration.Local.IsRef && names(declaration.Initializer)));
-    }
-
-    private static Expression? FieldArgument(InvocationExpression call, Method method, Parameter parameter)
-    {
-        var index = method.ParametersList.IndexOf(parameter);
-        return index >= 0 && index < call.Arguments.Count ? call.Arguments[index] : null;
     }
 
     private abstract record Returned;

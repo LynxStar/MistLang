@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -352,13 +353,13 @@ internal sealed class LifetimeOwners
         }
 
         expression = SelectedPlaces.Resolved(expression);
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
             _ when heldOperands.Contains(expression) => expression,
-            LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) && !aliasable.Contains(local) => local,
-            LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
-            LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
-            ThisExpression => Receiver,
+            { Local: { } local } when homes.ContainsKey(local) && !aliasable.Contains(local) => local,
+            { Local: { } local } when aliases.TryGetValue(local, out var viewed) => viewed,
+            { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
+            { Self: true } => Receiver,
             _ => StorageOf(expression),
         };
     }
@@ -372,11 +373,11 @@ internal sealed class LifetimeOwners
 
     public object? TargetOf(Expression target)
     {
-        return target switch
+        return SourcePlace.Of(target) switch
         {
-            LocalReferenceExpression { Local: var local } when references.TryGetValue(local, out var storage) => TargetOf(storage),
-            LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) && !tasks.ContainsKey(local) => local,
-            LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
+            { Local: { } local } when references.TryGetValue(local, out var storage) => TargetOf(storage),
+            { Local: { } local } when homes.ContainsKey(local) && !tasks.ContainsKey(local) => local,
+            { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
             _ => StorageOf(target),
         };
     }
@@ -421,27 +422,19 @@ internal sealed class LifetimeOwners
 
         expression = SelectedPlaces.Resolved(expression);
         var valueType = OptionalUnion.InnerType(expression.Type) ?? expression.Type;
-        return (LocalLifetimes.IsTracked(flowGraphs, valueType) || LocalLifetimes.IsScoped(flowGraphs, valueType)) && expression switch
+        return (LocalLifetimes.IsTracked(flowGraphs, valueType) || LocalLifetimes.IsScoped(flowGraphs, valueType)) && SourcePlace.Of(expression) switch
         {
-            LocalReferenceExpression { Local: var local } => local.IsContextBound || local.IsRef || local.Ownership is OwnershipKind.Frozen or OwnershipKind.Borrowed
+            { Local: { } local } => local.IsContextBound || local.IsRef || local.Ownership is OwnershipKind.Frozen or OwnershipKind.Borrowed
                 || local.Parameter is { Modifier: { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed } },
-            FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => true,
+            { Field: not null } => true,
             _ => false,
         };
     }
 
     private object? StorageOf(Expression expression)
     {
-        object? storage = expression switch
-        {
-            PropertyReferenceExpression reference => reference.Property,
-            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => found.Property,
-            FieldReferenceExpression reference => reference.Field,
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => found.Field,
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: true } found } => found.Field,
-            _ => null,
-        };
-
+        var place = SourcePlace.Of(expression);
+        var storage = place.OwnMember ?? (place.Field is { Modifiers.IsStatic: true } field ? field : null);
         return storage is not null && homes.ContainsKey(storage) ? storage : null;
     }
 

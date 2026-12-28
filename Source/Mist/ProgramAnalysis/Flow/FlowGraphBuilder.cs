@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -512,11 +513,17 @@ internal sealed partial class FlowGraphBuilder
                     return success;
                 }
 
-            case NewExpression { Initializer.Count: > 0 } creation:
+            case NewExpression creation when creation.Initializer.Count > 0 || ArgumentInput.Outputs(creation).Any():
                 current = Captured(creation, current);
+                var outputs = ArgumentInput.Outputs(creation).ToArray();
                 foreach(var argument in EmptySpread.InOrder(creation.Arguments, creation.EmptySpreads))
                 {
-                    current = Expression(argument, current);
+                    current = Expression(argument, current, isStorageReceiver: outputs.Contains(argument));
+                }
+
+                if(creation.Initializer.Count == 0)
+                {
+                    break;
                 }
 
                 current.Steps.Add(Run(creation));

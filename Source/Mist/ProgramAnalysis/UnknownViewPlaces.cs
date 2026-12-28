@@ -45,7 +45,7 @@ internal static class UnknownViewPlaces
         var fields = new List<MemberAccessExpression>();
         var at = Operands.Unwrapped(place);
 
-        while(at is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } access)
+        while(SourcePlace.Of(at) is { Conditional: false, InstanceField: { } holder, Site: MemberAccessExpression access })
         {
             fields.Insert(0, access);
             at = Operands.Unwrapped(holder);
@@ -62,8 +62,8 @@ internal static class UnknownViewPlaces
     public static string? CopyWritten(Expression place)
     {
         var path = PathOf(place);
-        if(path.Root is IndexExpression { Indexer: null, Slice: null } element && StorageLocations.HoldsElements(element.Receiver.Type)
-            && Operands.Unwrapped(element.Receiver) is MemberAccessExpression { Member: FieldResult or PropertyResult } held && IsRead(held.Receiver.Type)
+        if(SourcePlace.Of(path.Root) is { IntrinsicElement: true, Index: { Slice: null } element }
+            && SourcePlace.Of(Operands.Unwrapped(element.Receiver)) is { Member: not null, Site: MemberAccessExpression held } && IsRead(held.Receiver.Type)
             && TypeParameterOccurrences.BearsUnknown(element.Type))
         {
             return Copy(path.Fields.Count, $"an element of '{held.MemberName}'", held);
@@ -76,8 +76,8 @@ internal static class UnknownViewPlaces
 
     public static string? CopyAssigned(Expression target)
     {
-        return Operands.Unwrapped(target) is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder }
-            && OwnedTypes.IsValueHolder(holder.Type) && CopyWritten(holder) is not null
+        return SourcePlace.Of(Operands.Unwrapped(target)) is { Conditional: false, ValueHolder: { } holder }
+             && CopyWritten(holder) is not null
                 ? CopyWritten(target)
                 : null;
     }
@@ -97,14 +97,9 @@ internal static class UnknownViewPlaces
     {
         yield return new WrittenPlace(target);
 
-        var holder = Operands.Unwrapped(target) switch
-        {
-            MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property.Modifiers: { IsStatic: false, IsRef: false } } } access => access.Receiver,
-            IndexExpression { Indexer.Modifiers.IsRef: false } index => index.Receiver,
-            _ => null,
-        };
-
-        if(holder is not null && OwnedTypes.IsValueHolder(holder.Type))
+        var place = SourcePlace.Of(Operands.Unwrapped(target));
+        if(place.Receiver is { } holder && place is { Conditional: false, Property.Modifiers: { IsStatic: false, IsRef: false } } or { Indexer.Modifiers.IsRef: false }
+            && OwnedTypes.IsValueHolder(holder.Type))
         {
             yield return new WrittenPlace(holder);
         }

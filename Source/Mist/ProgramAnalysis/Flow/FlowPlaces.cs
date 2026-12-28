@@ -29,13 +29,13 @@ internal sealed partial class FlowContent
 
     private FlowPlace DescribePlace(Expression site, IMistType type)
     {
-        switch(site)
+        var path = SourcePlace.Of(site);
+        switch(path)
         {
-            case ErrorExpression or UnboundContextualExpression or UnboundLambdaExpression or UnresolvedExpression or MemberAccessExpression { IsFailed: true }:
+            case { Recovery: true }:
                 return PlaceConstruction.Create(site, new(RootKind.Recovery, site, type), type, Acquisition.Recovery);
 
-            case LocalReferenceExpression local:
-                var variable = local.Local;
+            case { Local: { } variable, Site: LocalReferenceExpression local }:
                 var storage = LocalSlot(local, variable);
                 if(variable.IsRef || (variable.Parameter is { } parameter && Declared(parameter) != InputMode.Value))
                 {
@@ -43,43 +43,44 @@ internal sealed partial class FlowContent
                 }
 
                 return local.IsNarrowed ? storage.Project(new(HopKind.Payload, site, type) { Conditional = true }, Acquisition.Direct)
-                    with
-                { IsReadonlyReference = storage.IsReadonlyReference } : storage;
+                    with { IsReadonlyReference = storage.IsReadonlyReference } : storage;
 
-            case TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } parameterType }:
+            case { Site: TypeReferenceExpression, Declaration: TypeParameter { IsDependent: true } parameterType }:
                 return PlaceConstruction.Create(site, new(RootKind.TypeArgument, parameterType, type), type, Acquisition.Copy);
 
-            case ThisExpression:
+            case { Self: true }:
                 return PlaceConstruction.Create(site, new(RootKind.Self, site, type), type, Acquisition.Direct);
 
-            case BackingFieldReferenceExpression backing:
-                return MemberPlace(site, type, backing.Property, null, backing.Property.DeclaringType, backing: true);
+            case { Backing: { } backing }:
+                return MemberPlace(site, type, backing, null, backing.DeclaringType, backing: true);
 
-            case FieldReferenceExpression field:
-                return MemberPlace(site, type, field.Field, field.Through?.Receiver, field.ImplicitReceiver ?? field.Field.DeclaringType);
+            case { Member: { } member }:
+                var (receiver, owner) = site switch
+                {
+                    FieldReferenceExpression field => (field.Through?.Receiver, field.ImplicitReceiver ?? field.Field.DeclaringType),
+                    PropertyReferenceExpression property => (property.Through?.Receiver, property.ImplicitReceiver ?? property.Property.DeclaringType),
+                    MemberAccessExpression { Member: FieldResult field } => (path.Receiver, field.DeclaringType),
+                    MemberAccessExpression { Member: PropertyResult property } => (path.Receiver, property.DeclaringType),
+                    _ => default,
+                };
+                return MemberPlace(site, type, member, receiver, owner);
 
-            case PropertyReferenceExpression property:
-                return MemberPlace(site, type, property.Property, property.Through?.Receiver, property.ImplicitReceiver ?? property.Property.DeclaringType);
+            case { Extension: { } extension }:
+                return MemberPlace(site, type, extension, path.Receiver, null);
 
-            case ExtensionPropertyAccessExpression extension:
-                return MemberPlace(site, type, extension.Property, extension.Receiver, null);
-
-            case MemberAccessExpression { Member: FieldResult found } access:
-                return MemberPlace(site, type, found.Field, access.Receiver, found.DeclaringType);
-
-            case MemberAccessExpression { Member: PropertyResult found } access:
-                return MemberPlace(site, type, found.Property, access.Receiver, found.DeclaringType);
-
-            case IndexExpression index:
+            case { Index: { } index }:
                 return IndexPlace(index, type);
 
-            case InvocationExpression { Signature: { Modifiers.IsRef: true } signature } call:
+            case { ReturnsRef: true, Signature: { } signature }:
                 return (PlaceConstruction.Create(site, new(RootKind.Returned, site, type), type, Acquisition.Returned) with
                 {
                     Member = signature,
-                    Parts = [new(call, PartUse.Storage)],
+                    Parts = [new(site, PartUse.Storage)],
                 }).Dereference(signature.Modifiers.ReturnsReadonlyRef);
+        }
 
+        switch(site)
+        {
             case SwitchExpression selection:
                 return PlaceConstruction.Create(site, new(RootKind.Evaluated, site, type), type, Acquisition.Selection) with
                 {
@@ -225,30 +226,28 @@ internal sealed partial class FlowContent
 
     public static (int Index, Field Field)? TupleField(IMistType holder, Field selected)
     {
-        var named = holder as NamedTupleType;
-        var tuple = named?.Underlying ?? holder as TupleType;
-        return tuple?.DeclaredIndex(selected, named?.ElementNames) is { } index ? (index, tuple.PositionalFields[index]) : null;
+        return SourcePlace.TupleField(holder, selected);
     }
 
     private FlowPlace IndexPlace(IndexExpression index, IMistType type)
     {
         var holder = PlaceOf(index.Receiver);
-        var accessor = index.Indexer ?? index.FromEnd?.Indexer ?? index.Slice?.Indexer;
+        var accessor = new IndexCalls(index).Indexer;
         var slice = index.Slice is not null || Indexability.IsRange(index.Index.Type);
-        var offset = index.Index is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd } end ? end.Operand : index.Index;
+        var offset = PlaceIndex.Of(index.Index);
         var kind = slice ? HopKind.Slice : accessor is null ? HopKind.Element : HopKind.Accessor;
         var hop = new PlaceHop(kind, index, type, (object?)index.Slice?.Method ?? accessor)
         {
             Parts = [new(index.Receiver, accessor is not null && OwnedTypes.IsValueHolder(holder.Type) ? PartUse.Storage : PartUse.Value), new(index.Index, PartUse.Index)],
-            FromEnd = index.FromEnd is not null || offset != index.Index,
-            ConstantIndex = IntegralConstant.Fold(offset),
+            FromEnd = index.FromEnd is not null || offset.FromEnd,
+            ConstantIndex = offset.Constant,
         };
         if(accessor is { Modifiers.IsRef: true })
         {
             return holder.Project(hop, Acquisition.Returned).Dereference(accessor.Modifiers.ReturnsReadonlyRef);
         }
 
-        var acquisition = accessor is not null ? Acquisition.Accessor : !slice && StorageLocations.HoldsElements(holder.Type) ? Acquisition.Direct : Acquisition.Copy;
+        var acquisition = accessor is not null ? Acquisition.Accessor : !slice && SourcePlace.HoldsElements(holder.Type) ? Acquisition.Direct : Acquisition.Copy;
         return holder.Project(hop, acquisition);
     }
 }

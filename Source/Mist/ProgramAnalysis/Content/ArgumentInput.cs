@@ -43,6 +43,11 @@ internal readonly record struct ArgumentInput(
 
     public bool IsOutput => Modifier.Direction == ByRefDirection.Out;
 
+    public static IEnumerable<Expression> Outputs(object call)
+    {
+        return Of(call).Where(input => input.IsOutput).Select(input => input.Source);
+    }
+
     public bool MayWrite => Writable || LendsStorage;
 
     public static int Collected(int parameters, int arguments)

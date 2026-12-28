@@ -248,7 +248,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
     private static ReadonlyHit? HolderOf(AnalysisContext context, Expression target, StorageCheck storage)
     {
         var location = Operands.Unwrapped(target);
-        if(location is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
+        if(SourcePlace.Of(location).InstanceField is { } receiver)
         {
             return OwnedTypes.IsValueHolder(receiver.Type) ? storage(receiver, holdsPart: true) : null;
         }
@@ -262,13 +262,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeAccessor(AnalysisContext context, Expression access, Lazy<OwnershipResults> check, StorageCheck storage)
     {
-        var (receiver, member) = access switch
-        {
-            MemberAccessExpression { Member: PropertyResult property } memberAccess => (memberAccess.Receiver, (object)property.Property),
-            ExtensionPropertyAccessExpression extension => (extension.Receiver, extension.Property),
-            IndexExpression { Indexer: { } indexer } index => (index.Receiver, indexer),
-            _ => throw new InvalidOperationException(),
-        };
+        var slot = AccessorSlot.Of(access);
+        var receiver = slot.Receiver ?? throw new InvalidOperationException();
+        var member = slot.Owner ?? throw new InvalidOperationException();
         if(!HasOwnedValueReceiver(context, receiver))
         {
             return;

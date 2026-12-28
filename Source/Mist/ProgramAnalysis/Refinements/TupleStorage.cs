@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -11,9 +12,8 @@ internal static class TupleStorage
 {
     public static Field? Projection(MemberAccessExpression access)
     {
-        if(access is { IsConditional: false, IsFailed: false, Member: FieldResult { Field: { Modifiers.IsRef: false } selected } })
+        if(SourcePlace.Of(access) is { Conditional: false, Failed: false, Field.Modifiers.IsRef: false, CanonicalField: { } field })
         {
-            var field = PositionalField(access.Receiver.Type, selected);
             if(PositionalFields(access.Receiver.Type).Contains(field))
             {
                 return field;

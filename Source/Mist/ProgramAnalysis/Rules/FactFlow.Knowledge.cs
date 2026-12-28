@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -96,13 +97,7 @@ internal sealed partial class FactFlow
 
     public static object? Holder(Expression? array)
     {
-        return array switch
-        {
-            LocalReferenceExpression local => local.Local,
-            FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: var field } } => field,
-            _ => null,
-        };
+        return SourcePlace.Of(array).Holder;
     }
 
     private static ComparisonKind? Comparison(BinaryOperatorKind kind)

@@ -307,7 +307,7 @@ internal static partial class UsesTable
         var storage = written;
         HashSet<LocalVariable>? visited = null;
 
-        while(storage is LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias }
+        while(SourcePlace.Of(storage).Local is { IsRef: true, Parameter: null } alias
             && view.DeclarationOf(alias) is LocalDeclarationStatement { Initializer: { } referent }
             && (visited ??= []).Add(alias))
         {
@@ -319,26 +319,14 @@ internal static partial class UsesTable
 
     private static object BoundStorage(Expression storage)
     {
-        return storage switch
-        {
-            LocalReferenceExpression { Local.Parameter: { } parameter } => parameter,
-            PropertyReferenceExpression property => property.Property,
-            BackingFieldReferenceExpression backing => backing.Property,
-            MemberAccessExpression { Member: PropertyResult property } => property.Property,
-            ExtensionPropertyAccessExpression property => property.Property,
-            _ => StorageMember(storage) ?? storage,
-        };
+        var place = SourcePlace.Of(storage);
+        return (object?)place.Local?.Parameter ?? place.Property ?? place.Backing ?? place.Extension ?? StorageMember(storage) ?? storage;
     }
 
     private static object? StorageMember(Expression target)
     {
-        return target switch
-        {
-            LocalReferenceExpression { Local: var local } => local,
-            FieldReferenceExpression { Field: var field } => field,
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => field,
-            _ => null,
-        };
+        var place = SourcePlace.Of(target);
+        return (object?)place.Local ?? place.Field;
     }
 
     private static ImmutableArray<Call>? Setting(Expression target, Stands value, Expression from, object at, bool again, BodyView view)

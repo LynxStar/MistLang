@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -39,13 +40,12 @@ internal static class ReadonlyReceiverPath
 
     public static Expression? ReceiverOf(Expression expression)
     {
-        return expression switch
+        var place = SourcePlace.Of(expression);
+        return place switch
         {
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false } } access
-                => access.Receiver,
-            ExtensionPropertyAccessExpression { Property.Modifiers.IsStatic: false } extension => extension.Receiver,
-            IndexExpression index => index.Receiver,
-            InvocationExpression call => InstanceOf(call),
+            { Field.Modifiers.IsStatic: false } or { Property.Modifiers.IsStatic: false } or { Extension.Modifiers.IsStatic: false }
+                or { Index: not null } => place.Receiver,
+            { Call: { } call } => InstanceOf(call),
             _ => null,
         };
     }
@@ -62,18 +62,13 @@ internal static class ReadonlyReceiverPath
 
     public static bool IsView(Expression expression)
     {
-        return expression switch
-        {
-            IndexExpression or InvocationExpression { Signature.Modifiers.IsRef: true } => true,
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } => true,
-            _ => false,
-        };
+        var place = SourcePlace.Of(expression);
+        return place.Index is not null || (place.ReturnsRef && (place.Call is not null || place.Receiver is not null));
     }
 
     public static bool IsReference(Expression expression)
     {
-        return expression is InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
-            or PropertyReferenceExpression { Property.Modifiers.IsRef: true } or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } };
+        return SourcePlace.Of(expression).ReturnsRef;
     }
 
     public static string Describe(Expression receiver, LocalReferenceExpression root, string kind)

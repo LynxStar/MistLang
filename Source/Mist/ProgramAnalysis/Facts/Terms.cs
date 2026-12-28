@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Numerics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -72,27 +73,25 @@ internal static class Terms
 
     public static object? Holder(Expression expression, Bindings bindings)
     {
-        return expression switch
+        var place = SourcePlace.Of(expression);
+        if(place.Conditional || place.Failed)
         {
-            LocalReferenceExpression local => local.Local,
-            FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { IsConditional: false, IsFailed: false, Receiver: ThisExpression, Member: FieldResult field } => field.Field,
-            MemberAccessExpression
-            {
-                IsConditional: false, IsFailed: false,
-                Receiver: TypeReferenceExpression { ReferencedType: MemberType },
-                Member: FieldResult { BaseConstructions.Count: 0, Field: { Modifiers.IsStatic: true } field },
-            } => field,
-            MemberAccessExpression { IsConditional: false, IsFailed: false, Member: { } member } access
-                when Holder(access.Receiver, bindings) is { } receiver && bindings.Get(receiver) is { } value
-                => new MemberHolder(value, member switch
-                {
-                    FieldResult field => TupleStorage.PositionalField(access.Receiver.Type, field.Field),
-                    PropertyResult property => property.Property,
-                    TypeResult type => type.Type,
-                    _ => member,
-                }),
-            _ => null,
-        };
+            return null;
+        }
+
+        if(place.Holder is { } direct)
+        {
+            return direct;
+        }
+
+        if(place is { Receiver: TypeReferenceExpression { ReferencedType: MemberType }, Field: { Modifiers.IsStatic: true } field,
+            Site: MemberAccessExpression { Member: FieldResult { BaseConstructions.Count: 0 } } })
+        {
+            return field;
+        }
+
+        return place is { Site: MemberAccessExpression, Receiver: { } holder, Declaration: { } member }
+            && Holder(holder, bindings) is { } receiver && bindings.Get(receiver) is { } value
+                ? new MemberHolder(value, place.CanonicalField ?? member) : null;
     }
 }

@@ -472,24 +472,12 @@ internal sealed class OriginSurvey
 
     private static LocalVariable? Root(Expression place, Func<IMistType, bool> isHeldByValue)
     {
-        return place switch
-        {
-            LocalReferenceExpression reference when isHeldByValue(reference.Local.Type) => reference.Local,
-            MemberAccessExpression { Member: FieldResult } access when isHeldByValue(access.Receiver.Type) => Root(access.Receiver, isHeldByValue),
-            IndexExpression { Indexer: null } index when isHeldByValue(index.Receiver.Type) => Root(index.Receiver, isHeldByValue),
-            _ => null,
-        };
+        return SourcePlace.Of(place).ValueRoot(isHeldByValue);
     }
 
     private static Expression? ReceiverOf(Expression target)
     {
-        return target switch
-        {
-            MemberAccessExpression access => access.Receiver,
-            IndexExpression index => index.Receiver,
-            ExtensionPropertyAccessExpression extension => extension.Receiver,
-            _ => null,
-        };
+        return target is InvocationExpression ? null : SourcePlace.Of(target).Receiver;
     }
 }
 

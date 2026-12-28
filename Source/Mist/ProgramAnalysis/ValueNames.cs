@@ -107,15 +107,19 @@ internal sealed class ValueNames
 
     public object? PlaceOf(Expression expression)
     {
-        return Operands.Unwrapped(expression) switch
+        var named = Operands.Unwrapped(expression);
+        if(ReferenceEquals(named, body.Value) || ReferenceEquals(expression, body.Value))
         {
-            var named when ReferenceEquals(named, body.Value) || ReferenceEquals(expression, body.Value) => named,
-            ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } => ValueOf(null),
-            LocalReferenceExpression local => IsPlace(local.Local) ? OwnerOf(local) : null,
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access => ValueOf(access.Receiver),
-            MemberAccessExpression { Member: PropertyResult { Property: { Setter.IsAuto: true, Modifiers.IsStatic: false } } } access => ValueOf(access.Receiver),
-            PropertyReferenceExpression { Property: { Setter.IsAuto: true, Modifiers.IsStatic: false } } => ValueOf(null),
-            var access => ReturnedBy(access),
+            return named;
+        }
+
+        return SourcePlace.Of(named) switch
+        {
+            { Self: true } or { Backing: not null } => ValueOf(null),
+            { Site: LocalReferenceExpression local } => IsPlace(local.Local) ? OwnerOf(local) : null,
+            { Field.Modifiers.IsStatic: false, Receiver: var receiver } => ValueOf(receiver),
+            { Property: { Setter.IsAuto: true, Modifiers.IsStatic: false }, Receiver: var receiver } => ValueOf(receiver),
+            _ => ReturnedBy(named),
         };
     }
 
@@ -250,7 +254,7 @@ internal sealed class ValueNames
             AssignmentExpression stored => SharedOf(stored.Value) ?? (stored.IsCoalescing ? SharedOf(stored.Target) : null),
             _ when TaskResult.Dropped(expression) is { } task => ValueOf(task),
             _ when !OwnedTypes.IsValueHolder(expression.Type) => ReturnedBy(expression, byReference: false),
-            FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => PlaceOf(expression),
+            _ when SourcePlace.Of(expression) is { Field: not null } or { Backing: not null } => PlaceOf(expression),
             _ => ReturnedBy(expression),
         };
     }

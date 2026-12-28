@@ -95,8 +95,7 @@ internal static partial class PurityJudge
 
     internal static bool IsValueStorage(Expression expression)
     {
-        return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
-            or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
+        return SourcePlace.Of(expression) is { Field: not null } or { Backing: not null } or { Index.Indexer: null }
             && (OwnedTypes.IsValueHolder(expression.Type) || Origins.HeldInOptional(expression.Type));
     }
 
@@ -225,12 +224,8 @@ internal static partial class PurityJudge
                     JudgeInitializerEntry(entry);
                     break;
 
-                case FieldReferenceExpression field when IsRead(field):
-                    JudgeFieldRead(field, field.Field, receiver: null);
-                    break;
-
-                case MemberAccessExpression { Member: FieldResult found } access when IsRead(access):
-                    JudgeFieldRead(access, found.Field, access.Receiver);
+                case Expression access when SourcePlace.Of(access) is { Field: { } field, Receiver: var receiver } && IsRead(access):
+                    JudgeFieldRead(access, field, receiver);
                     break;
 
                 case Expression access when AccessorSlot.Of(access) is { Property: { } property } slot && IsRead(access):
@@ -351,18 +346,10 @@ internal static partial class PurityJudge
 
                     break;
 
-                case FieldReferenceExpression field:
-                    if(JudgeWrite(HolderOf(field.Field, receiver: null), $"field '{field.Field.Name}'", target))
+                case Expression when SourcePlace.Of(target) is { Field: { } field, Receiver: var receiver }:
+                    if(JudgeWrite(HolderOf(field, receiver), $"field '{field.Name}'", target))
                     {
-                        JudgeStore(value, SlotOf(field.Field, receiver: null));
-                    }
-
-                    break;
-
-                case MemberAccessExpression { Member: FieldResult found } access:
-                    if(JudgeWrite(HolderOf(found.Field, access.Receiver), $"field '{found.Field.Name}'", target))
-                    {
-                        JudgeStore(value, SlotOf(found.Field, access.Receiver));
+                        JudgeStore(value, SlotOf(field, receiver));
                     }
 
                     break;

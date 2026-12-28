@@ -129,12 +129,6 @@ internal static class UnseenWrites
 
     private static object? Referenced(Expression? expression)
     {
-        return expression switch
-        {
-            LocalReferenceExpression local => local.Local,
-            FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { Member: FieldResult field, Receiver: var receiver } => TupleStorage.PositionalField(receiver.Type, field.Field),
-            _ => null,
-        };
+        return SourcePlace.Of(expression).Referenced;
     }
 }

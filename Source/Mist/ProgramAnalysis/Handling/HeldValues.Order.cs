@@ -1,3 +1,5 @@
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
@@ -32,13 +34,8 @@ internal sealed partial class HeldValues
 
     private static bool IsOwnPlace(object? node)
     {
-        return node is FieldReferenceExpression { Field.Modifiers.IsStatic: false }
-            or PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } }
-            or MemberAccessExpression
-        {
-            Receiver: ThisExpression,
-            Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } },
-        };
+        return SourcePlace.Of(node).OwnMember is Field { Modifiers.IsStatic: false }
+            or Property { Modifiers.IsStatic: false, Getter.IsAuto: true };
     }
 
     private void Leave(FlowSolution<Holdings> solution)

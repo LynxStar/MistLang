@@ -186,10 +186,10 @@ internal sealed class InstanceArrays
 
     private static object? ArrayName(Expression expression)
     {
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            _ when FieldOf(expression) is { } field && PrivateArray(field) => Declaration(field),
-            LocalReferenceExpression { Local: { IsRef: false } local } when IsArray(local.Type) => (object?)local.Parameter ?? local,
+            { Field: { } field } when PrivateArray(field) => Declaration(field),
+            { Local: { IsRef: false } local } when IsArray(local.Type) => (object?)local.Parameter ?? local,
             _ => null,
         };
     }
@@ -206,12 +206,7 @@ internal sealed class InstanceArrays
 
     private static Field? FieldOf(Expression expression)
     {
-        return expression switch
-        {
-            FieldReferenceExpression reference => reference.Field,
-            MemberAccessExpression { Member: FieldResult result } => result.Field,
-            _ => null,
-        };
+        return SourcePlace.Of(expression).Field;
     }
 
     private static bool Fresh(Expression value)
@@ -229,7 +224,7 @@ internal sealed class InstanceArrays
 
     private static Field? ThisField(Expression expression)
     {
-        return expression is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression } ? FieldOf(expression) : null;
+        return SourcePlace.Of(expression).OwnMember as Field;
     }
 
     // Follow references available only through checked bodies and private slots. An observer may read the array but must never write or expose it.

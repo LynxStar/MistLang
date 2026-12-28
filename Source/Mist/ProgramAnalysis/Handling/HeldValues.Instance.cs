@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -72,13 +73,13 @@ internal sealed partial class HeldValues
 
     private static string PlaceOf(Expression location)
     {
-        return location switch
+        return SourcePlace.Of(location) switch
         {
-            FieldReferenceExpression field => field.Field.Name,
-            PropertyReferenceExpression property => property.Property.Name,
-            MemberAccessExpression { Receiver: ThisExpression } access => access.MemberName,
-            MemberAccessExpression access => PlaceOf(access.Receiver),
-            SpreadExpression spread => PlaceOf(spread.Operand),
+            { Site: MemberAccessExpression { Receiver: ThisExpression } access } => access.MemberName,
+            { Site: MemberAccessExpression access } => PlaceOf(access.Receiver),
+            { Field: { } field } => field.Name,
+            { Property: { } property } => property.Name,
+            { Site: SpreadExpression spread } => PlaceOf(spread.Operand),
             _ => WholeInstance,
         };
     }

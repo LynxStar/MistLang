@@ -70,12 +70,12 @@ internal static class TaskHolders
 
     public static bool Names(object node, object holder)
     {
-        return node is LocalReferenceExpression { Local: var local } && (ReferenceEquals(local, holder) || (holder is Parameter && ReferenceEquals(local.Parameter, holder)));
+        return SourcePlace.Of(node).Local is { } local && (ReferenceEquals(local, holder) || (holder is Parameter && ReferenceEquals(local.Parameter, holder)));
     }
 
     public static IEnumerable<object> NamedBy(Expression argument)
     {
-        return argument is not LocalReferenceExpression { Local: var local } ? [argument]
+        return SourcePlace.Of(argument).Local is not { } local ? [argument]
             : local.Parameter is { } parameter ? [argument, local, parameter] : [argument, local];
     }
 

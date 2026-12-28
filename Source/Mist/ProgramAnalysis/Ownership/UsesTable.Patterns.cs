@@ -533,9 +533,9 @@ internal static partial class UsesTable
         return reached switch
         {
             Expression source => source,
-            PropertySubpattern { Member: FieldResult { Field.Modifiers.IsStatic: false } field, IsMemberFailed: false } part
-                when view.Taker(part) is PropertyPattern parent && PatternLocation(Reached(parent, view).At, view) is { } holder
-                => new MemberAccessExpression(part.Node, holder, part.MemberName, part.MemberType, member: field),
+            PropertySubpattern part when SourcePlace.ReadMember(part) is Field { Modifiers.IsStatic: false }
+                && view.Taker(part) is PropertyPattern parent && PatternLocation(Reached(parent, view).At, view) is { } holder
+                => SourcePlace.ProjectField(part, holder),
             _ => null,
         };
     }

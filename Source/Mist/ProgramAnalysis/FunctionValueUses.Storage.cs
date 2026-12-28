@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -20,14 +21,8 @@ internal sealed partial class FunctionValueUses
 
     private static int? Position(MemberAccessExpression access)
     {
-        if(access.Member is not FieldResult field)
-        {
-            return null;
-        }
-
-        var type = TupleOf(access.Receiver);
-        var named = type as NamedTupleType;
-        return (named?.Underlying ?? type as TupleType)?.DeclaredIndex(field.Field, named?.ElementNames);
+        return SourcePlace.Of(access).Field is { } field && TupleOf(access.Receiver) is { } tuple
+            ? SourcePlace.TupleField(tuple, field)?.Index : null;
     }
 
     private static ITupleType? TupleOf(Expression receiver)
@@ -70,10 +65,10 @@ internal sealed partial class FunctionValueUses
             return null;
         }
 
-        return Operands.Unwrapped(target) switch
+        return SourcePlace.Of(Operands.Unwrapped(target)) switch
         {
-            LocalReferenceExpression local => Targets(state, local.Local),
-            MemberAccessExpression access when Position(access) is { } position && Locations(state, access.Receiver) is { } parents
+            { Local: { } local } => Targets(state, local),
+            { Site: MemberAccessExpression access } when Position(access) is { } position && Locations(state, access.Receiver) is { } parents
                 => parents.Select(parent => (object)new ElementSlot(parent, position, TupleOf(access.Receiver)!.ElementTypes.Count)).ToImmutableHashSet(),
             _ => null,
         };

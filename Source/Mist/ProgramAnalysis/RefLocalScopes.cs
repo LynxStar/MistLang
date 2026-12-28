@@ -249,27 +249,25 @@ internal sealed class RefLocalScopes
     /// </summary>
     private int Depth(Expression expression, int receiver = 0)
     {
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            LocalReferenceExpression { Local.Parameter.Modifier.IsRef: true } => 0,
-            LocalReferenceExpression { Local: var local } when local.IsRef && !RequiresScoped(local)
+            { Local.Parameter.Modifier.IsRef: true } => 0,
+            { Local: { } local } when local.IsRef && !RequiresScoped(local)
                 => initializers.TryGetValue(local, out var initializer) ? Depth(initializer, receiver) : 0,
-            LocalReferenceExpression { Local: var local } => declarations.GetValueOrDefault(local, MethodScope),
-            ThisExpression self when OwnedTypes.IsValue(self.Type) => receiver,
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => receiver,
-            BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => receiver,
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false } } access when RefStructs.Is(access.Receiver.Type)
-                => ValueDepth(access.Receiver),
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access
-                when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver, receiver),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access
-                when OwnedTypes.IsValueHolder(access.Receiver.Type) && !LendsOtherStorage(property, property.Modifiers) => Depth(access.Receiver),
-            IndexExpression index when RefStructs.Is(index.Receiver.Type) => IndexedDepth(index),
-            IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
+            { Local: { } local } => declarations.GetValueOrDefault(local, MethodScope),
+            { Site: ThisExpression self } when OwnedTypes.IsValue(self.Type) => receiver,
+            { ImplicitValueOwner: not null } => receiver,
+            { Property.Modifiers.IsStatic: false, Receiver: { } accessed } when RefStructs.Is(accessed.Type)
+                => ValueDepth(accessed),
+            { ValueHolder: { } held } => Depth(held, receiver),
+            { Property: { Modifiers.IsStatic: false } property, Receiver: { } accessed }
+                when OwnedTypes.IsValueHolder(accessed.Type) && !LendsOtherStorage(property, property.Modifiers) => Depth(accessed),
+            { Index: { } index } when RefStructs.Is(index.Receiver.Type) => IndexedDepth(index),
+            { Index: { } index, Indexer: { Modifiers.IsRef: true } indexer }
                 => OwnedTypes.IsValueHolder(index.Receiver.Type) && !LendsOtherStorage(indexer, indexer.Modifiers)
                     ? Depth(index.Receiver) : ByRefIndexDepth(index),
-            InvocationExpression { Signature.Modifiers.IsRef: true } call => CallDepth(call),
-            ImplicitConversionExpression { Operator: null } converted => Depth(converted.Operand, receiver),
+            { ReturnsRef: true, Call: { } call } => CallDepth(call),
+            { Site: ImplicitConversionExpression { Operator: null } converted } => Depth(converted.Operand, receiver),
             _ => 0,
         };
     }
@@ -287,8 +285,8 @@ internal sealed class RefLocalScopes
                 LentDepth(creation.Arguments, creation.Constructor?.ParametersList),
                 creation.Initializer.Select(entry => ValueDepth(entry.Value)).DefaultIfEmpty().Max()),
             InvocationExpression call => CallDepth(call),
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false } } access
-                => ValueDepth(access.Receiver),
+            _ when SourcePlace.Of(expression).InstanceReceiver is { } instance
+                => ValueDepth(instance),
             ExtensionPropertyAccessExpression extension => ValueDepth(extension.Receiver),
             IndexExpression index => IndexedDepth(index),
             BinaryExpression binary => LentDepth([binary.Left, binary.Right], binary.Operator?.ParametersList),

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -21,12 +22,7 @@ internal static class StorageClosing
 
     private static Expression? Through(Expression target)
     {
-        return target switch
-        {
-            MemberAccessExpression { Member: FieldResult or PropertyResult } member => member.Receiver,
-            IndexExpression { Indexer: not null } index => index.Receiver,
-            _ => null,
-        };
+        return SourcePlace.Of(target).Through;
     }
 
     public static SlotMeeting Meeting(Expression target, bool alike = false)
@@ -48,13 +44,12 @@ internal static class StorageClosing
 
     private static (IMistType? Type, SyntaxNode? Site) Declaration(Expression target)
     {
-        return target switch
+        return SourcePlace.Of(target) switch
         {
-            FieldReferenceExpression field => (field.Field.Type, field.Field.DeclarationNode),
-            PropertyReferenceExpression property => (property.Property.Type, property.Property.DeclarationNode),
-            MemberAccessExpression member => Declaration(member.Member),
-            IndexExpression { Indexer: { } indexer } => (indexer.Type, indexer.DeclarationNode),
-            LocalReferenceExpression local => (local.Local.Type, SlotIdentity.LocalSite(local)),
+            { Field: { } field } => (field.Type, field.DeclarationNode),
+            { Property: { } property } => (property.Type, property.DeclarationNode),
+            { Indexer: { } indexer } => (indexer.Type, indexer.DeclarationNode),
+            { Local: { } local, Site: LocalReferenceExpression reference } => (local.Type, SlotIdentity.LocalSite(reference)),
             _ => default,
         };
     }

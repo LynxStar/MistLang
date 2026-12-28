@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -23,28 +24,25 @@ internal static class StorageLocations
             return "a packed field";
         }
 
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
             _ when UnknownViewReferences.CopyOf(expression) is { } copy => copy,
-            LocalReferenceExpression or FieldReferenceExpression or BackingFieldReferenceExpression or ThisExpression
-                or ElementReadExpression or ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => null,
-            MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValueHolder(access.Receiver.Type)
-                ? null
-                : NotALocation(access.Receiver, self) is { } holder ? $"a field of {holder}" : null,
-            InvocationExpression { Signature.Modifiers.IsRef: true } => null,
-            InvocationExpression { Method: { } method } => $"the result of '{method.Name}'",
-            InvocationExpression => "the result of a call",
-            PropertyReferenceExpression { Property: var property } => property.Modifiers.IsRef ? null : $"property '{property.Name}'",
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => property.Modifiers.IsRef ? null : $"property '{property.Name}'",
-            ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",
-            IndexExpression { Indexer: { } indexer } index => indexer.Modifiers.IsRef ? null : $"the indexer of '{TypeDisplay.Mist(index.Receiver.Type)}'",
-            IndexExpression index when Indexability.IsRange(index.Index.Type) => "a slice",
-            IndexExpression index => HoldsElements(index.Receiver.Type) ? null : $"an element of '{TypeDisplay.Mist(index.Receiver.Type)}'",
-            FlagReadExpression read => $"a flag of '{TypeDisplay.Mist(read.FlagsType)}'",
-            ImplicitConversionExpression { Operator: null } conversion => NotALocation(conversion.Operand, self),
-            SpreadSourceExpression source => NotALocation(source.Operand, self) ?? "a computed value",
-            SpreadSourceReadExpression read => NotALocation(read.Source, self),
-            LiteralExpression => "a literal",
+            { Local: not null } or { Backing: not null } or { Self: true } or { Site: ElementReadExpression } => null,
+            { Field: not null, ValueHolder: { } receiver } => NotALocation(receiver, self) is { } holder ? $"a field of {holder}" : null,
+            { Field: not null } or { ReturnsRef: true } => null,
+            { Call.Method: { } method } => $"the result of '{method.Name}'",
+            { Call: not null } => "the result of a call",
+            { Property: { } property } => $"property '{property.Name}'",
+            { Extension: { } property } => $"extension property '{property.Name}'",
+            { Index: { Indexer: not null } index } => $"the indexer of '{TypeDisplay.Mist(index.Receiver.Type)}'",
+            { Index: { } index } when Indexability.IsRange(index.Index.Type) => "a slice",
+            { Index: { } index, IntrinsicElement: var holds } => holds ? null : $"an element of '{TypeDisplay.Mist(index.Receiver.Type)}'",
+            { Recovery: true, Site: not MemberAccessExpression } => null,
+            { Site: FlagReadExpression read } => $"a flag of '{TypeDisplay.Mist(read.FlagsType)}'",
+            { Site: ImplicitConversionExpression { Operator: null } conversion } => NotALocation(conversion.Operand, self),
+            { Site: SpreadSourceExpression source } => NotALocation(source.Operand, self) ?? "a computed value",
+            { Site: SpreadSourceReadExpression read } => NotALocation(read.Source, self),
+            { Site: LiteralExpression } => "a literal",
             _ => "a computed value",
         };
     }
@@ -73,21 +71,20 @@ internal static class StorageLocations
                 : null;
         }
 
-        return target switch
+        return SourcePlace.Of(target) switch
         {
             _ when(UnknownViewReferences.CopyOf(target) ?? UnknownViewPlaces.CopyAssigned(target)) is { } copy => copy,
-            _ when ReturnedReference(target) is not null => null,
-            PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer.Modifiers.IsRef: true } => null,
-            SpreadExpression spread => NotAssignable(spread.Operand),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } access
-                => CopiedHolder(property.Modifiers.IsStatic, access.Receiver) is { } holder ? $"a property of {holder}" : null,
-            IndexExpression { Indexer: not null } index => CopiedHolder(isStatic: false, index.Receiver) is { } holder ? $"the indexer of {holder}" : null,
-            IndexExpression index when !Indexability.IsRange(index.Index.Type) && !IsText(index.Receiver.Type) => null,
-            TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } => $"dependent parameter '{dependent.Name}'",
-            TypeReferenceExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
-            TypeLiteralExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
-            ThisExpression receiver when !OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => "'this'",
-            TupleLiteralExpression => "a tuple literal",
+            { WriteThrough: not null } or { Property: not null, Receiver: null } or { Extension: not null } or { Indexer.Modifiers.IsRef: true } => null,
+            { Site: SpreadExpression spread } => NotAssignable(spread.Operand),
+            { Property: { } property, Receiver: { } receiver }
+                => CopiedHolder(property.Modifiers.IsStatic, receiver) is { } holder ? $"a property of {holder}" : null,
+            { Index: { Indexer: not null } index } => CopiedHolder(isStatic: false, index.Receiver) is { } holder ? $"the indexer of {holder}" : null,
+            { Index: { } index } when !Indexability.IsRange(index.Index.Type) && !IsText(index.Receiver.Type) => null,
+            { Site: TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } } => $"dependent parameter '{dependent.Name}'",
+            { Site: TypeReferenceExpression type } => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
+            { Site: TypeLiteralExpression type } => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
+            { Site: ThisExpression receiver } when !OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => "'this'",
+            { Site: TupleLiteralExpression } => "a tuple literal",
             _ => NotALocation(target),
         };
     }
@@ -99,18 +96,7 @@ internal static class StorageLocations
     /// </summary>
     public static string? ReturnedReference(object target)
     {
-        return target switch
-        {
-            PropertyReferenceExpression { Property: var property } when WritesThrough(property.Modifiers) => property.Name,
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } when WritesThrough(property.Modifiers) => property.Name,
-            IndexExpression { Indexer: { } indexer } when WritesThrough(indexer.Modifiers) => "this[]",
-            _ => null,
-        };
-    }
-
-    private static bool WritesThrough(MemberModifiers modifiers)
-    {
-        return modifiers is { IsRef: true } and ({ IsReadonly: false } or { ReturnsReadonlyRef: true } or { IsClrProjected: true });
+        return SourcePlace.Of(target).WriteThrough;
     }
 
     private static bool IsText(IMistType receiver)
@@ -125,9 +111,6 @@ internal static class StorageLocations
 
     public static bool HoldsElements(IMistType receiver)
     {
-        return Requirement.Unrefined(receiver) is ConstructedType { Definition.FullyQualifiedName: var name }
-            && (name == WellKnownTypes.Array.FullyQualifiedName
-                || name == WellKnownTypes.Span.FullyQualifiedName
-                || name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName);
+        return SourcePlace.HoldsElements(receiver);
     }
 }

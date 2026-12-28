@@ -67,15 +67,11 @@ internal sealed partial class Origins
 
     public bool IsOwnedSlot(Expression referent)
     {
-        return OriginSurvey.Unwrapped(referent) switch
+        return SourcePlace.Of(OriginSurvey.Unwrapped(referent)) switch
         {
-            FieldReferenceExpression field => OwnedProvenance.IsOwned(field.Field),
-            MemberAccessExpression { Member: FieldResult found } => OwnedProvenance.IsOwned(found.Field),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef,
-            PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef,
-            InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true } => true,
-            LocalReferenceExpression { Local: { IsRef: true } local } => ReferentsOf(local).Any(IsOwnedSlot),
-            _ => false,
+            { Field: { } field } => OwnedProvenance.IsOwned(field),
+            { Local: { IsRef: true } local } => ReferentsOf(local).Any(IsOwnedSlot),
+            var place => place.ReturnsRef,
         };
     }
 
@@ -160,20 +156,14 @@ internal sealed partial class Origins
 
     public Origin OfReferent(Expression referent, bool asStorage = false)
     {
-        var (byRef, isStatic, receiver) = OriginSurvey.Unwrapped(referent) switch
-        {
-            InvocationExpression { Signature: { } method } call => (method.Modifiers.IsRef, method.Modifiers.IsStatic, call.Method is null ? call.Receiver : Operands.ReceiverOf(call)),
-            IndexExpression { Indexer: { } indexer } index => (indexer.Modifiers.IsRef, false, index.Receiver),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } access => (property.Modifiers.IsRef, property.Modifiers.IsStatic, access.Receiver),
-            PropertyReferenceExpression { Property: var property } => (property.Modifiers.IsRef, property.Modifiers.IsStatic, null),
-            _ => (false, false, null),
-        };
-
-        if(!byRef)
+        var place = SourcePlace.Of(OriginSurvey.Unwrapped(referent));
+        if(!place.ReturnsRef)
         {
             return asStorage ? OfStorage(referent) : Of(referent);
         }
 
+        var receiver = place.Call is { Method: null } call ? call.Receiver : place.Receiver;
+        var isStatic = place.Indexer is null && place.Result is { IsStatic: true };
         if(isStatic || Kind is ScopeKind.Readonly)
         {
             return Origin.External;

@@ -185,13 +185,11 @@ internal sealed partial class LocalLifetimes
             return BorrowedElements.OtherAlternative(retained.Type, value) is { } stored && OwnedTypes.IsOwnedValue(stored, flowGraphs.Clones);
         }
 
-        return OwnedSlots.OwnedSlot(target) is not null || target switch
+        return OwnedSlots.OwnedSlot(target) is not null || SourcePlace.Of(target) switch
         {
-            IndexExpression { Indexer: null } index => OwnedTypes.OwnedArrayElement(index.Receiver.Type, flowGraphs.Clones) is not null,
-            PropertyReferenceExpression { Property.IsProjectedStorage: true }
-                or MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: true } } => IsTracked(flowGraphs, target.Type),
-            FieldReferenceExpression { Field: var field } => Keeps(flowGraphs, field),
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => Keeps(flowGraphs, field),
+            { Index: { Indexer: null } index } => OwnedTypes.OwnedArrayElement(index.Receiver.Type, flowGraphs.Clones) is not null,
+            { Property.IsProjectedStorage: true } => IsTracked(flowGraphs, target.Type),
+            { Field: { } field } => Keeps(flowGraphs, field),
             _ => false,
         };
     }

@@ -26,8 +26,8 @@ internal static class FrameScopes
         {
             StackallocExpression => StackMemory,
             LocalReferenceExpression { Local: var local } => locals.TryGetValue(local, out var frame) ? frame.Value : null,
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false } } access
-                => Held(access.Receiver, locals),
+            _ when SourcePlace.Of(expression).InstanceReceiver is { } instance
+                => Held(instance, locals),
             ExtensionPropertyAccessExpression extension => Held(extension.Receiver, locals),
             InvocationExpression call when RefStructs.Is(call.Type)
                 => Narrowest([LentReceiver(call, locals), HeldReceiver(call, locals), .. Lent(call.Arguments, call.Parameters, locals)]),
@@ -50,44 +50,42 @@ internal static class FrameScopes
 
     public static string? Referent(Expression expression, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
     {
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            LocalReferenceExpression { Local: { Parameter: { } parameter } local } => parameter.Modifier.IsRef ? null : $"parameter '{local.Name}'",
-            LocalReferenceExpression { Local: { IsRef: true } local } => locals.TryGetValue(local, out var frame) ? frame.Referent : null,
-            LocalReferenceExpression { Local: var local } => $"local '{local.Name}'",
-            ThisExpression self => OwnedTypes.IsValue(self.Type) ? Receiver(self.Type) : "'this'",
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => Receiver(owner),
-            BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => Receiver(owner),
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access
-                when OwnedTypes.IsValueHolder(access.Receiver.Type) => Referent(access.Receiver, locals),
-            IndexExpression index when IsSpan(index.Receiver.Type) => Value(index.Receiver, locals),
-            IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
+            { Local: { Parameter: { } parameter } local } => parameter.Modifier.IsRef ? null : $"parameter '{local.Name}'",
+            { Local: { IsRef: true } local } => locals.TryGetValue(local, out var frame) ? frame.Referent : null,
+            { Local: { } local } => $"local '{local.Name}'",
+            { Site: ThisExpression self } => OwnedTypes.IsValue(self.Type) ? Receiver(self.Type) : "'this'",
+            { ImplicitValueOwner: { } owner } => Receiver(owner),
+            { ValueHolder: { } held } => Referent(held, locals),
+            { Index: { } index } when IsSpan(index.Receiver.Type) => Value(index.Receiver, locals),
+            { Index: { } index, Indexer: { Modifiers.IsRef: true } indexer }
                 => Narrowest([Held(index.Receiver, locals), .. Lent([index.Index], indexer.ParametersList, locals)]),
-            InvocationExpression { Signature.Modifiers.IsRef: true } call
+            { ReturnsRef: true, Call: { } call }
                 => Narrowest([LentReceiver(call, locals), HeldReceiver(call, locals), .. Lent(call.Arguments, call.Parameters, locals)]),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } access => Held(access.Receiver, locals),
-            ImplicitConversionExpression { Operator: null } conversion => Referent(conversion.Operand, locals),
+            { Property.Modifiers.IsRef: true, Receiver: { } accessed } => Held(accessed, locals),
+            { Site: ImplicitConversionExpression { Operator: null } conversion } => Referent(conversion.Operand, locals),
             _ => null,
         };
     }
 
     public static (string Where, string Why)? Destination(Expression target, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
     {
-        return target switch
+        return SourcePlace.Of(target) switch
         {
-            LocalReferenceExpression { Local: { Parameter: not null } local } => ($"parameter '{local.Name}'", "a parameter's value belongs to the caller"),
-            LocalReferenceExpression { Local: var local } when locals.TryGetValue(local, out var frame) && frame.Value is not null => null,
-            LocalReferenceExpression { Local: { IsRef: true } local }
+            { Local: { Parameter: not null } local } => ($"parameter '{local.Name}'", "a parameter's value belongs to the caller"),
+            { Local: { } local } when locals.TryGetValue(local, out var frame) && frame.Value is not null => null,
+            { Local: { IsRef: true } local }
                 => ($"the storage '{local.Name}' refers to", "that storage was not declared from a stack-bound value, so what it holds may leave the method"),
-            LocalReferenceExpression { Local: var local }
+            { Local: { } local }
                 => ($"local '{local.Name}'", $"'{local.Name}' was not declared from a stack-bound value, so what it holds may leave the method"),
-            ThisExpression => ("'this'", "the receiver belongs to the caller"),
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => ($"field '{field.Name}' of 'this'", "the receiver belongs to the caller"),
-            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } access
-                when RefStructs.Is(access.Receiver.Type) && Destination(access.Receiver, locals) is { } holder
+            { Self: true } => ("'this'", "the receiver belongs to the caller"),
+            { Field: { Modifiers.IsStatic: false } field, Receiver: null } => ($"field '{field.Name}' of 'this'", "the receiver belongs to the caller"),
+            { Field: { Modifiers.IsStatic: false } field, Receiver: { } accessed }
+                when RefStructs.Is(accessed.Type) && Destination(accessed, locals) is { } holder
                 => ($"field '{field.Name}' of {holder.Where}", holder.Why),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access
-                when RefStructs.Is(access.Receiver.Type) && Destination(access.Receiver, locals) is { } holder
+            { Property: { Modifiers.IsStatic: false } property, Receiver: { } accessed }
+                when RefStructs.Is(accessed.Type) && Destination(accessed, locals) is { } holder
                 => ($"property '{property.Name}' of {holder.Where}", holder.Why),
             _ => null,
         };

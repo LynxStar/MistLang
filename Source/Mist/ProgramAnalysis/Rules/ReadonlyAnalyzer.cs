@@ -645,11 +645,6 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static Field? Written(Expression target)
     {
-        return target switch
-        {
-            FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { Member: FieldResult found } => found.Field,
-            _ => null,
-        };
+        return SourcePlace.Of(target).Field;
     }
 }

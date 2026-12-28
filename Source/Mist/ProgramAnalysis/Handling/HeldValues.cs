@@ -121,16 +121,16 @@ internal sealed partial class HeldValues
 
     public IReadOnlySet<object> StoragesOf(Expression location)
     {
-        return location switch
+        var place = SourcePlace.Of(location);
+        return place switch
         {
-            LocalReferenceExpression { Local: { IsRef: true } alias } => strays.Contains(alias) ? Nowhere : aliased.GetValueOrDefault(alias, Nowhere),
-            LocalReferenceExpression local => Nowhere.Add(local.Local),
-            SpreadExpression spread => StoragesOf(spread.Operand),
-            ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } => Nowhere.Add(Held.This),
-            PropertyReferenceExpression { Property: var property } when IsStored(property) => Nowhere.Add(Held.This),
-            MemberAccessExpression { Member: var member, Receiver: var receiver }
-                when(member is FieldResult { Field.Modifiers.IsStatic: false } || (member is PropertyResult { Property: var property } && IsStored(property)))
-                && (receiver is ThisExpression || OwnedTypes.IsValueHolder(receiver.Type)) => StoragesOf(receiver),
+            { Local: { IsRef: true } alias } => strays.Contains(alias) ? Nowhere : aliased.GetValueOrDefault(alias, Nowhere),
+            { Local: { } local } => Nowhere.Add(local),
+            { Site: SpreadExpression spread } => StoragesOf(spread.Operand),
+            { Self: true } or { Backing: not null } => Nowhere.Add(Held.This),
+            _ when place.Field is { Modifiers.IsStatic: false } || (place.Property is { } property && IsStored(property))
+                => place.Receiver is null ? Nowhere.Add(Held.This)
+                    : place.Receiver is ThisExpression || OwnedTypes.IsValueHolder(place.Receiver.Type) ? StoragesOf(place.Receiver) : Nowhere,
             _ => Nowhere,
         };
     }

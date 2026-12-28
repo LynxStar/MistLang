@@ -135,10 +135,8 @@ internal static class ObjectMembers
     {
         return node switch
         {
-            FieldReferenceExpression { Field: var field } => IsOwnField(field),
-            PropertyReferenceExpression { Property: var property } => ReadsOwnState(property, reading),
-            MemberAccessExpression { IsConditional: false, Receiver: ThisExpression, Member: FieldResult { Field: var field } } => IsOwnField(field),
-            MemberAccessExpression { IsConditional: false, Receiver: ThisExpression, Member: PropertyResult { Property: var property } } => ReadsOwnState(property, reading),
+            _ when SourcePlace.Of(node) is { Conditional: false, OwnMember: Field field } => IsOwnField(field),
+            _ when SourcePlace.Of(node) is { Conditional: false, OwnMember: Property property } => ReadsOwnState(property, reading),
             MemberAccessExpression access => !access.IsConditional && Rules.SlotReads.IsLength(access),
             BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } or UnaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } => true,
             ImplicitConversionExpression { Operator: null or { Modifiers.IsIntrinsic: true } } => true,

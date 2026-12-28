@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
@@ -129,6 +130,15 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         public ImmutableHashSet<object> Transfer(ImmutableHashSet<object> state, FlowStep step)
         {
+            if(step is { Kind: FlowStepKind.Evaluate, Node: InvocationExpression { CatchAdapter: null } or NewExpression { Initializer.Count: 0 } }
+                or { Kind: FlowStepKind.Run, Node: NewExpression })
+            {
+                foreach(var output in ArgumentInput.Outputs(step.Node))
+                {
+                    state = elements.Completed(state.Union(Written(output)));
+                }
+            }
+
             return step switch
             {
                 { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: null } declaration }
@@ -348,31 +358,18 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 };
             }
 
-            return target is MemberAccessExpression { Member: FieldResult { Field: var element }, Receiver: { Type: ITupleType tuple } receiver }
-                && StoragePart(receiver, out member) is { } holder && IndexOf(tuple, element) is { } index
+            return SourcePlace.Of(target) is { Field: { } element, Receiver: { Type: ITupleType tuple } receiver }
+                && StoragePart(receiver, out member) is { } holder && SourcePlace.TupleField(tuple, element) is var (index, _)
                     ? elements.Part(holder, index)
                     : null;
         }
 
-        private static int? IndexOf(ITupleType tuple, Field element)
-        {
-            return tuple is NamedTupleType { Underlying: TupleType underlying } named
-                ? underlying.DeclaredIndex(element, named.ElementNames)
-                : (tuple as TupleType)?.DeclaredIndex(element, aliases: null);
-        }
-
         private object? DirectStorage(Expression target)
         {
-            return target switch
-            {
-                FieldReferenceExpression field => field.Field,
-                PropertyReferenceExpression property => property.Property,
-                MemberAccessExpression { Receiver: ThisExpression } access => Storage(access.Member),
-                MemberAccessExpression { Receiver: TypeReferenceExpression reference } access
-                    when constructor is { Modifiers.IsStatic: true, DeclaringType: MemberType owner }
-                        && NamesCurrentClosing(Ancestry.Unwrap(reference.ReferencedType), owner) => Storage(access.Member),
-                _ => null,
-            };
+            var place = SourcePlace.Of(target);
+            return place.Receiver is TypeReferenceExpression reference
+                && constructor is { Modifiers.IsStatic: true, DeclaringType: MemberType owner }
+                && NamesCurrentClosing(Ancestry.Unwrap(reference.ReferencedType), owner) ? place.Member : place.OwnMember;
         }
 
         private static bool NamesCurrentClosing(IMistType written, MemberType owner)
@@ -387,14 +384,5 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     || (owner.DeclaringType is MemberType enclosing && NamesCurrentClosing(closing.Enclosing, enclosing)));
         }
 
-        private static object? Storage(LookupResult? member)
-        {
-            return member switch
-            {
-                FieldResult field => field.Field,
-                PropertyResult property => property.Property,
-                _ => null,
-            };
-        }
     }
 }

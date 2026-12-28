@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
@@ -77,15 +78,14 @@ internal static class ReadonlyStorage
                 return hit;
             }
 
-            if(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
-                && OwnedTypes.IsValueHolder(receiver.Type))
+            if(SourcePlace.Of(current).ValueHolder is { } receiver)
             {
                 current = Operands.Unwrapped(receiver);
                 whole = false;
                 continue;
             }
 
-            if(current is LocalReferenceExpression { Local: var local } && patternLender?.Invoke(local) is { } lender)
+            if(SourcePlace.Of(current).Local is { } local && patternLender?.Invoke(local) is { } lender)
             {
                 foreach(var source in Operands.Selected(lender))
                 {
@@ -112,16 +112,14 @@ internal static class ReadonlyStorage
             return new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, current, through, null);
         }
 
-        return current switch
+        return SourcePlace.Of(current) switch
         {
-            LocalReferenceExpression { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local, member, clones) is { } kind
+            { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local, member, clones) is { } kind
                 && (partLevel is null || !ChangesReceiver(local, member, partLevel))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, local.Name, kind),
-            ThisExpression when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
+            { Self: true } when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, "this", "receiver"),
-            FieldReferenceExpression { Field: { } field } when IsFixed(field, current, member)
-                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
-            MemberAccessExpression { Member: FieldResult { Field: { } field } } when IsFixed(field, current, member)
+            { Field: { } field } when IsFixed(field, current, member)
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
             _ => null,
         };

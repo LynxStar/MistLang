@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Globalization;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -19,18 +20,18 @@ internal sealed record LenderStorage(Place Place, Expression? Receiver = null, I
             return new LenderStorage(new Place(operand));
         }
 
-        switch(operand)
+        switch(SourcePlace.Of(operand))
         {
-            case LocalReferenceExpression local:
-                return new LenderStorage(new Place(local.Local));
-            case ThisExpression:
+            case { Local: { } local }:
+                return new LenderStorage(new Place(local));
+            case { Self: true }:
                 return new LenderStorage(BodyView.ThisPlace);
-            case BackingFieldReferenceExpression backing:
-                return new LenderStorage(backing.Property.Modifiers.IsStatic ? new Place(backing.Property) : BodyView.ThisPlace.Field(backing.Property));
-            case FieldReferenceExpression named when writable?.Invoke(named.Field, named, null) != false:
-                return new LenderStorage(named.Field.Modifiers.IsStatic ? new Place(named.Field) : BodyView.ThisPlace.Field(named.Field));
-            case MemberAccessExpression { IsConditional: false, Member: FieldResult { Field: var field }, Receiver: var receiver } access
-                when writable?.Invoke(field, access, receiver) != false:
+            case { Backing: { } backing }:
+                return new LenderStorage(backing.Modifiers.IsStatic ? new Place(backing) : BodyView.ThisPlace.Field(backing));
+            case { Field: { } named, Receiver: null } when writable?.Invoke(named, operand, null) != false:
+                return new LenderStorage(named.Modifiers.IsStatic ? new Place(named) : BodyView.ThisPlace.Field(named));
+            case { Conditional: false, Field: { } field, Receiver: { } receiver }
+                when writable?.Invoke(field, operand, receiver) != false:
                 if(field.Modifiers.IsStatic)
                 {
                     return new LenderStorage(new Place(field));
@@ -45,8 +46,7 @@ internal sealed record LenderStorage(Place Place, Expression? Receiver = null, I
                 }
 
                 return prefix is null ? null : prefix with { Place = place };
-            case IndexExpression { Indexer: null, Slice: null } item
-                when Indexability.ArrayElement(item.Receiver.Type) is not null && !Indexability.IsRange(item.Index.Type):
+            case { ArrayElement: true, Index: { } item }:
                 var array = Of(item.Receiver)?.Place ?? new Place(item.Receiver);
                 return new LenderStorage(array.Field(Position(item)), Element: item);
             default:
@@ -59,17 +59,16 @@ internal sealed record LenderStorage(Place Place, Expression? Receiver = null, I
     private static ElementPosition Position(IndexExpression item)
     {
         var index = Operands.Unwrapped(item.Index);
-        var (fromEnd, offset) = index is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd } end
-            ? (true, Operands.Unwrapped(end.Operand))
-            : (false, index);
+        var position = PlaceIndex.Of(index);
+        var offset = Operands.Unwrapped(position.Offset);
         object key = offset switch
         {
             LocalReferenceExpression local => local.Local,
-            _ when IntegralConstant.Fold(offset) is { } constant => constant,
+            _ when (position with { Offset = offset }).Constant is { } constant => constant,
             _ => item,
         };
 
-        return new ElementPosition(fromEnd, key);
+        return new ElementPosition(position.FromEnd, key);
     }
 }
 

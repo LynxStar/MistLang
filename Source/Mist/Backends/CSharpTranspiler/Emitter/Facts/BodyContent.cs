@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter.Data;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -12,7 +13,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter.Facts;
 
-internal sealed partial class BodyContent(FlowContent content, CompoundAssignments compounds, SlotRefinements? refinements = null)
+internal sealed partial class BodyContent(FlowContent content, CompoundAssignments compounds, IEmittedConversions emitted, SlotRefinements? refinements = null)
 {
     public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, PatternSuccess match)
     {
@@ -45,7 +46,7 @@ internal sealed partial class BodyContent(FlowContent content, CompoundAssignmen
     {
         if(!scopes.TryGetValue(body, out var reading))
         {
-            reading = RefLocalScopes.Of(body, compounds);
+            reading = RefLocalScopes.Of(emitted, body, compounds);
             scopes.Add(body, reading);
         }
 

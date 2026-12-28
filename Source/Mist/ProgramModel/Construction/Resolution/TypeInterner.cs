@@ -1,15 +1,17 @@
 using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Resolution;
 
-internal sealed class TypeInterner
+internal sealed class TypeInterner(IEmittedConversions? conversions = null)
 {
     private readonly Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, TypeListKey Arguments), AssociatedType> associatedTypes = [];
     private readonly Dictionary<ConstructedTypeKey, ConstructedType> constructedTypes = [];
@@ -26,6 +28,30 @@ internal sealed class TypeInterner
     private readonly InternedSequence<LiftedType> liftedSequence = new();
     private readonly HashSet<SlotCapture> trialCaptures = new(ReferenceEqualityComparer.Instance);
     private int trials;
+
+    private IEmittedConversions? emitted = conversions;
+
+    public IEmittedConversions Emitted => emitted ?? throw new InvalidOperationException("The ambient provider has not registered emitted conversions.");
+
+    public void RegisterConversions(IEmittedConversions conversions)
+    {
+        if(emitted is not null)
+        {
+            throw new InvalidOperationException("Emitted conversions are already registered.");
+        }
+
+        emitted = conversions;
+    }
+
+    public TypeInterner Isolated()
+    {
+        return new TypeInterner(emitted);
+    }
+
+    public IEmittedArgument Describe(Expression value)
+    {
+        return Emitted.Describe(value, this);
+    }
 
     public T Trying<T>(Func<T> trial)
     {

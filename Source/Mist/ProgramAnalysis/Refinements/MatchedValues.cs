@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -36,7 +37,7 @@ internal static class MatchedValues
         return space.IsSubsetOf(reached, covered);
     }
 
-    public static bool IsEmpty(Pattern pattern, IMistType input, bool refusing = false)
+    public static bool IsEmpty(Pattern pattern, IMistType input, IEmittedConversions? refusing = null)
     {
         return MatchedSpaces.Of(input, refusing) is { } space && space.Read(pattern) is { } values && space.IsEmpty(values);
     }

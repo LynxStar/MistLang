@@ -1,6 +1,7 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
@@ -21,7 +22,7 @@ internal enum TargetPreference
 internal static class ConstraintSignatureOrder
 {
     public static IReadOnlyList<IMistType>? Best(
-        List<IReadOnlyList<IMistType>> signatures, IReadOnlyList<EmittedArgument> arguments, TypeInterner interner)
+        List<IReadOnlyList<IMistType>> signatures, IReadOnlyList<IEmittedArgument> arguments, TypeInterner interner)
     {
         return signatures.Find(signature => signatures.TrueForAll(other =>
             Beats(signature, other, arguments, interner) == ConversionCertainty.Proven));
@@ -32,13 +33,13 @@ internal static class ConstraintSignatureOrder
     /// targets that Mist cannot prove leaves this true.
     /// </summary>
     public static bool MayBeBest(
-        IReadOnlyList<IMistType> signature, List<IReadOnlyList<IMistType>> others, IReadOnlyList<EmittedArgument> arguments, TypeInterner interner)
+        IReadOnlyList<IMistType> signature, List<IReadOnlyList<IMistType>> others, IReadOnlyList<IEmittedArgument> arguments, TypeInterner interner)
     {
         return others.TrueForAll(other => Beats(signature, other, arguments, interner) != ConversionCertainty.Impossible);
     }
 
     private static ConversionCertainty Beats(
-        IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, IReadOnlyList<EmittedArgument> arguments, TypeInterner interner)
+        IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, IReadOnlyList<IEmittedArgument> arguments, TypeInterner interner)
     {
         if(EmittedConversion.SameTargets(left, right, interner))
         {
@@ -64,7 +65,7 @@ internal static class ConstraintSignatureOrder
         return result;
     }
 
-    private static TargetPreference Compare(EmittedArgument argument, IMistType left, IMistType right, TypeInterner interner)
+    private static TargetPreference Compare(IEmittedArgument argument, IMistType left, IMistType right, TypeInterner interner)
     {
         var leftIsExact = argument.IsExact(left);
 

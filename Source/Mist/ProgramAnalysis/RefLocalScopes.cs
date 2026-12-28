@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -14,7 +15,7 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed class RefLocalScopes
 {
-    public static RefLocalScopes Empty { get; } = new(compounds: null);
+    public static RefLocalScopes Empty { get; } = new(null, compounds: null);
 
     private const int MethodScope = 1;
 
@@ -29,12 +30,16 @@ internal sealed class RefLocalScopes
     private readonly int getterRead;
     private readonly bool forStores;
     private readonly CompoundAssignments? compounds;
+    private readonly IEmittedConversions? conversions;
+
+    private IEmittedConversions Emitted => conversions ?? throw new InvalidOperationException("Reference arguments require emitted conversions.");
     private RefLocalScopes? byRefIndexes;
     private HashSet<Expression> lentReads = [];
     private HashSet<Expression>? storedSlots;
 
-    private RefLocalScopes(CompoundAssignments? compounds, bool forStores = false)
+    private RefLocalScopes(IEmittedConversions? conversions, CompoundAssignments? compounds, bool forStores = false)
     {
+        this.conversions = conversions;
         this.compounds = compounds;
         this.forStores = forStores;
     }
@@ -42,6 +47,7 @@ internal sealed class RefLocalScopes
     private RefLocalScopes(RefLocalScopes receiverBound)
     {
         this.receiverBound = receiverBound;
+        conversions = receiverBound.conversions;
         compounds = receiverBound.compounds;
         declarations = receiverBound.declarations;
         initializers = receiverBound.initializers;
@@ -52,6 +58,7 @@ internal sealed class RefLocalScopes
     private RefLocalScopes(RefLocalScopes outer, int getterRead, Dictionary<StackallocExpression, int> allocations)
     {
         receiverBound = outer.receiverBound;
+        conversions = outer.conversions;
         compounds = outer.compounds;
         declarations = outer.declarations;
         initializers = outer.initializers;
@@ -61,7 +68,7 @@ internal sealed class RefLocalScopes
         this.getterRead = getterRead;
     }
 
-    public static RefLocalScopes Of(object root, CompoundAssignments? compounds = null)
+    public static RefLocalScopes Of(IEmittedConversions? conversions, object root, CompoundAssignments? compounds = null)
     {
         var rebinds = BodyWalker.DescendantsAndSelf(root).OfType<RefRebindStatement>().Select(SourceBinding.Of).OfType<SourceBinding>().ToList();
         if(rebinds.Count == 0)
@@ -69,12 +76,12 @@ internal sealed class RefLocalScopes
             return Empty;
         }
 
-        var scopes = new RefLocalScopes(compounds ?? new CompoundAssignments());
+        var scopes = new RefLocalScopes(conversions, compounds ?? new CompoundAssignments());
         scopes.Read(root);
         scopes.Settle(rebinds);
         var settled = new RefLocalScopes(scopes);
         settled.Settle(rebinds);
-        settled.lentReads = BodyWalker.DescendantsAndSelf(root).OfType<IndexExpression>().Where(LendsGetterRead)
+        settled.lentReads = BodyWalker.DescendantsAndSelf(root).OfType<IndexExpression>().Where(settled.LendsGetterRead)
             .Select(index => Operands.Unwrapped(index.Index)).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         return settled;
     }
@@ -83,9 +90,9 @@ internal sealed class RefLocalScopes
     /// The scopes C# compares when a ref struct is stored in a local of <paramref name="body"/>. Stack memory lasts
     /// until the method returns there, where a rebound ref local is held to the block that allocates it.
     /// </summary>
-    public static RefLocalScopes OfStores(object body, CompoundAssignments compounds)
+    public static RefLocalScopes OfStores(IEmittedConversions conversions, object body, CompoundAssignments compounds)
     {
-        var scopes = new RefLocalScopes(compounds, forStores: true);
+        var scopes = new RefLocalScopes(conversions, compounds, forStores: true);
         scopes.Read(body);
         return scopes;
     }
@@ -94,10 +101,10 @@ internal sealed class RefLocalScopes
     /// The class slot reads that a stored ref struct of <paramref name="root"/> outlives the block of. The analysis
     /// lets them last as long as the object does, so the backend has to write each one as storage that does.
     /// </summary>
-    public static IReadOnlySet<Expression> StoredSlots(object root, CompoundAssignments compounds)
+    public static IReadOnlySet<Expression> StoredSlots(IEmittedConversions? conversions, object root, CompoundAssignments compounds)
     {
         var slots = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var scopes = new RefLocalScopes(compounds, forStores: true) { storedSlots = slots };
+        var scopes = new RefLocalScopes(conversions, compounds, forStores: true) { storedSlots = slots };
         scopes.Read(root);
         var outlives = false;
         foreach(var (target, value) in BodyWalker.DescendantsAndSelf(root).SelectMany(node => WriteEffects.Escaping(node, compounds)))
@@ -307,15 +314,15 @@ internal sealed class RefLocalScopes
     }
 
     // C# lets what a getter returned outlive the block where a ref local is rebound, though not where a ref struct is stored.
-    private static bool LendsGetterRead(IndexExpression index)
+    private bool LendsGetterRead(IndexExpression index)
     {
         return ArgumentInput.SingleIndex(index)?.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.In && index.ParameterType is { } type
-            && ReferenceReceivers.IsGetterRead(index.Index, type);
+            && ReferenceReceivers.IsGetterRead(Emitted, index.Index, type);
     }
 
-    private static Expression? LentSlot(IndexExpression index)
+    private Expression? LentSlot(IndexExpression index)
     {
-        return LendsGetterRead(index) ? ReferenceReceivers.ClassSlot(index.Index, index.ParameterType!) : null;
+        return LendsGetterRead(index) ? ReferenceReceivers.ClassSlot(Emitted, index.Index, index.ParameterType!) : null;
     }
 
     private int SlotDepth(Expression argument, Expression slot)
@@ -383,8 +390,8 @@ internal sealed class RefLocalScopes
 
         return Math.Max(ValueDepth(index.Index), index.ParameterType switch
         {
-            { } type when ReferenceReceivers.IsLocationOf(index.Index, type) => Depth(index.Index, MethodScope),
-            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => RefStructs.Is(index.Index.Type) ? getterRead : Math.Max(getterRead, GetterDepth(index.Index)),
+            { } type when ReferenceReceivers.IsLocationOf(Emitted, index.Index, type) => Depth(index.Index, MethodScope),
+            { } type when ReferenceReceivers.IsReadOf(Emitted, index.Index, type) => RefStructs.Is(index.Index.Type) ? getterRead : Math.Max(getterRead, GetterDepth(index.Index)),
             _ => evaluations.GetValueOrDefault(index.Index),
         });
     }

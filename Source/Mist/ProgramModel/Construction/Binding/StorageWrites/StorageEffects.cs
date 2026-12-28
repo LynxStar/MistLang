@@ -206,7 +206,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         into.Edges.Add(new StorageEdge(property, side, closing));
     }
 
-    private static TypeSubstitution? BlockClosing(ExtensionBlock block, IMistType receiverType)
+    private TypeSubstitution? BlockClosing(ExtensionBlock block, IMistType receiverType)
     {
         if(block.TypeParametersList.Count == 0)
         {
@@ -214,7 +214,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         }
 
         return block.ResolvedReceiverType is { } declared
-            && TypeArgumentInference.Unify(declared, receiverType, block.TypeParametersList) is { } arguments
+            && TypeArgumentInference.Unify(declared, receiverType, block.TypeParametersList, interner.Emitted) is { } arguments
                 ? TypeSubstitution.ForParameters(block.TypeParametersList, arguments)
                 : null;
     }

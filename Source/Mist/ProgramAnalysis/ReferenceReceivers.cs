@@ -1,9 +1,9 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -65,42 +65,42 @@ internal static class ReferenceReceivers
         return OwnedTypes.IsValue(Requirement.Unrefined(source.Type)) && IsSelection(source) && Lends(source) && !Mixes(source);
     }
 
-    public static bool IsLocationOf(Expression argument, IMistType type)
+    public static bool IsLocationOf(IEmittedConversions emitted, Expression argument, IMistType type)
     {
-        return Passed(argument, type) is { } passed && IsDirect(passed) && !IsCopied(passed);
+        return Passed(emitted, argument, type) is { } passed && IsDirect(passed) && !IsCopied(passed);
     }
 
-    public static bool IsReadOf(Expression argument, IMistType type)
+    public static bool IsReadOf(IEmittedConversions emitted, Expression argument, IMistType type)
     {
-        return Passed(argument, type) is { } read && SourcePlace.Of(read) switch
+        return Passed(emitted, argument, type) is { } read && SourcePlace.Of(read) switch
         {
             _ when PackedComponents.Root(read) is not null => true,
             { Conditional: false, Property: not null } or { Site: MemberAccessExpression, Conditional: false, Declaration: TypeParameter } => true,
-            { Declaration: EnumMemberResult { DeclaringType: var declaring } } => !EmittedType.IsForeign(declaring),
+            { Declaration: EnumMemberResult { DeclaringType: var declaring } } => !emitted.IsForeign(declaring),
             { Index: { } index } => !Indexability.IsRange(index.Index.Type),
             _ => false,
         };
     }
 
-    public static bool IsGetterRead(Expression argument, IMistType type)
+    public static bool IsGetterRead(IEmittedConversions emitted, Expression argument, IMistType type)
     {
-        return IsReadOf(argument, type) && StorageLocations.NotALocation(argument) is not null;
+        return IsReadOf(emitted, argument, type) && StorageLocations.NotALocation(argument) is not null;
     }
 
-    public static Expression? ClassSlot(Expression argument, IMistType type)
+    public static Expression? ClassSlot(IEmittedConversions emitted, Expression argument, IMistType type)
     {
-        return SourcePlace.Of(Passed(argument, type)) is
+        return SourcePlace.Of(Passed(emitted, argument, type)) is
         {
             Site: MemberAccessExpression read, Conditional: false, Receiver: not TypeReferenceExpression,
             Declaration: TypeParameter { IsDependent: true, DeclaringType: ClassType { Modifiers.IsIntrinsic: false } },
         } ? read : null;
     }
 
-    private static Expression? Passed(Expression argument, IMistType type)
+    private static Expression? Passed(IEmittedConversions emitted, Expression argument, IMistType type)
     {
         var inner = argument is ImplicitConversionExpression { Operator: null } or AsExpression ? Operands.Unwrapped(argument) : argument;
         var read = inner is MemberAccessExpression { Member: TypeResult { Type: TypeParameter { Domain: { } domain } } } ? domain : inner.Type;
-        return EmittedType.IsSame(read, type, interner: null) ? inner : EmittedType.IsSame(argument.Type, type, interner: null) ? argument : null;
+        return emitted.IsSame(read, type, interner: null) ? inner : emitted.IsSame(argument.Type, type, interner: null) ? argument : null;
     }
 
     private static bool IsCopied(Expression location)

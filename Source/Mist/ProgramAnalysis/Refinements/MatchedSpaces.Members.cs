@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -8,7 +9,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 
 internal static partial class MatchedSpaces
 {
-    private static ValueAlgebra<object>? Members(IMistType structure, bool nullable, bool refusing)
+    private static ValueAlgebra<object>? Members(IMistType structure, bool nullable, IEmittedConversions? refusing)
     {
         var definition = (structure as ConstructedType)?.Definition ?? structure;
 
@@ -24,7 +25,7 @@ internal static partial class MatchedSpaces
 
     // Dimensions use declaration identity: hidden or unrelated members can share names, while the
     // same member on the same receiver resolves to one declaration across arms.
-    private static ValueAlgebra<object> MemberProduct(IMistType structure, bool refusing)
+    private static ValueAlgebra<object> MemberProduct(IMistType structure, IEmittedConversions? refusing)
     {
         var boxes = new Boxes([]);
         var dimensions = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
@@ -50,7 +51,7 @@ internal static partial class MatchedSpaces
         Boxes boxes,
         Dictionary<object, int> dimensions,
         ValueAlgebra<IReadOnlyList<object?[]>> self,
-        bool refusing)
+        IEmittedConversions? refusing)
     {
         var shape = self.Everything;
 
@@ -73,7 +74,7 @@ internal static partial class MatchedSpaces
                 return null;
             }
 
-            var read = refusing && member is Property ? subpattern : member;
+            var read = refusing is not null && member is Property ? subpattern : member;
 
             if(!dimensions.TryGetValue(read, out var dimension))
             {

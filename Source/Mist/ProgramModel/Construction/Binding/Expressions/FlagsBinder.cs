@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
@@ -313,7 +312,7 @@ internal static class FlagsBinder
         return MisfitsLambda(choice, arguments, ctx, context) || (choice.Selected is not null && arguments.Where((argument, i) =>
             argument is UnboundContextualExpression { Syntax: var written }
             && ArgumentBinder.TargetTypedArguments(written) is { } given
-            && EmittedType.IsPrimitive(choice.Form.Arguments[i].Target)
+            && context.ProgramModel.TypeInterner.Emitted.IsPrimitive(choice.Form.Arguments[i].Target)
             && given.GetAllExpressions().Any(expression => IsLiteral(expression)
                 && MayCombine(Trial(() => ContextualExpressionTrials.BindAgainst(new(expression), null, ctx, context), ctx, context).Bound, context))).Any());
     }

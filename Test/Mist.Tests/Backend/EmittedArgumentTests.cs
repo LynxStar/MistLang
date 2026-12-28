@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;

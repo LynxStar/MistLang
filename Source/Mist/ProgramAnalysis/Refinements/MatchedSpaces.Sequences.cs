@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 
@@ -5,7 +6,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 
 internal static partial class MatchedSpaces
 {
-    private static ValueAlgebra<object> Sequence(IMistType structure, bool nullable, bool refusing)
+    private static ValueAlgebra<object> Sequence(IMistType structure, bool nullable, IEmittedConversions? refusing)
     {
         var reader = new SequenceReader(refusing);
         var everything = new Sequences(0, 0, [], [[]]);
@@ -41,7 +42,7 @@ internal static partial class MatchedSpaces
         public int Count => Finite.Sum(boxes => boxes.Count) + Tail.Count;
     }
 
-    private sealed class SequenceReader(bool refusing)
+    private sealed class SequenceReader(IEmittedConversions? refusing)
     {
         private IMistType? elementType;
         private ValueAlgebra<object>? element;

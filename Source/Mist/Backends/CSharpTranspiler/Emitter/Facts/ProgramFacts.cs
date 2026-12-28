@@ -50,7 +50,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
 
         var duties = new ReleaseDuties(declarations, method, body, closing, plan, model.Clones, owner, sources,
             type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content, retained);
-        return (new BodyContent(content, flowGraphs.Compounds, refinements), duties);
+        return (new BodyContent(content, flowGraphs.Compounds, model.TypeInterner.Emitted, refinements), duties);
     }
 
     internal static void SetterStorage(LifetimePlan plan, Block body, Property property, LocalVariable value, Parameter parameter, TypeSubstitution closing)

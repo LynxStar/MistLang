@@ -1,7 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -56,14 +55,14 @@ internal static class RefStructPositions
         return slot.TypeParametersList.Count == 0 && RefStructs.Is(filler) ? ProgramAnalysisDiagnostics.RefStructTypeArgument : null;
     }
 
-    public static MistDiagnostic? Hole(IMistType type, TypeInterner? interner = null)
+    public static MistDiagnostic? Hole(IMistType type, TypeInterner interner)
     {
-        if(!RefStructs.Is(type) || RefStructText.IsCharacters(type) || RefStructText.InHole(type, interner) is not null)
+        if(!RefStructs.Is(type) || interner.Emitted.FitsTextHole(type, interner))
         {
             return null;
         }
 
-        return Assignability.JudgeSelection(RefStructText.Rivals(type).Count) ?? ProgramAnalysisDiagnostics.RefStructBoxed;
+        return Assignability.JudgeSelection(interner.Emitted.TextRivals(type).Count) ?? ProgramAnalysisDiagnostics.RefStructBoxed;
     }
 
     public static MistDiagnostic? Receiver(IMistType receiver, ExtensionBlock? block, TypeInterner interner)

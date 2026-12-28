@@ -104,7 +104,7 @@ public sealed class RefStructPositionDecisionTests
             _ => SpanOf(model.Type(shape)),
         };
 
-        Assert.Equal(expected, RefStructPositions.Hole(held)?.Number.Value);
+        Assert.Equal(expected, RefStructPositions.Hole(held, model.Interner)?.Number.Value);
     }
 
     [Theory]
@@ -121,7 +121,7 @@ public sealed class RefStructPositionDecisionTests
         IMistType result = target.StartsWith("span of ", StringComparison.Ordinal) ? SpanOf(model.Type(target["span of ".Length..])) : model.Type(target);
         declaring.CastOperatorsList.Add(new CastOperator(result, new Parameter("value", held), isImplicit, new MemberModifiers { IsStatic = true }));
 
-        Assert.Equal(expected, RefStructPositions.Hole(held)?.Number.Value);
+        Assert.Equal(expected, RefStructPositions.Hole(held, model.Interner)?.Number.Value);
     }
 
     [Theory]

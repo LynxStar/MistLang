@@ -381,7 +381,7 @@ public sealed class ProjectedCallableArgumentInferenceTests
         var declared = new FunctionType([t], t);
         var actual = new FunctionType([f.Type("String")], f.Type("String"));
 
-        var inferred = Assert.IsAssignableFrom<IReadOnlyList<IMistType>>(TypeArgumentInference.Unify(declared, actual, [t]));
+        var inferred = Assert.IsAssignableFrom<IReadOnlyList<IMistType>>(TypeArgumentInference.Unify(declared, actual, [t], f.Interner.Emitted));
         Assert.Same(f.Type("String"), Assert.Single(inferred));
         Assert.Same(f.Type("String"), TypeSubstitution.ForParameters([t], inferred).Apply(t, f.Interner));
     }

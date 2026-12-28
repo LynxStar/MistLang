@@ -1,5 +1,5 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -270,7 +270,7 @@ internal static class TypeArgumentInference
     /// pass learns from the tuple's elements. Ordinary method calls only use the first pass.
     /// </summary>
     public static IReadOnlyList<IMistType>? Unify(
-        IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters)
+        IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, IEmittedConversions conversions)
     {
         var bounds = NewBounds(parameters.Count);
         var canReadTuple = Match(declared, actual, parameters, bounds);
@@ -281,7 +281,7 @@ internal static class TypeArgumentInference
         }
 
         bounds = NewBounds(parameters.Count);
-        _ = Match(declared, actual, parameters, bounds, readsTuples: true);
+        _ = Match(declared, actual, parameters, bounds, tupleConversions: conversions);
 
         return Closed(bounds);
     }
@@ -455,7 +455,7 @@ internal static class TypeArgumentInference
     private sealed record SlotReading(ISlotInference Slots, IOverload Method, Expression Argument, ConstructedType? Closing, int Ordinal, bool Nested = false, IMistType? Shown = null);
 
     private static bool Match(
-        IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, SlotReading? reading = null, bool readsTuples = false)
+        IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, SlotReading? reading = null, IEmittedConversions? tupleConversions = null)
     {
         if(declared is TypeParameter parameter)
         {
@@ -485,7 +485,7 @@ internal static class TypeArgumentInference
         {
             if(actual is IQualifiedType supplied && qualified.Ownership == supplied.Ownership)
             {
-                return Match(qualified.ReferentType, supplied.ReferentType, parameters, bounds, readsTuples: readsTuples);
+                return Match(qualified.ReferentType, supplied.ReferentType, parameters, bounds, tupleConversions: tupleConversions);
             }
 
             return false;
@@ -496,7 +496,7 @@ internal static class TypeArgumentInference
         // about which type argument to learn.
         if(declared is RefinedType refined)
         {
-            return Match(refined.BaseType, actual, parameters, bounds, reading, readsTuples);
+            return Match(refined.BaseType, actual, parameters, bounds, reading, tupleConversions);
         }
 
         if(OptionalUnion.InnerType(declared) is { } present)
@@ -505,13 +505,13 @@ internal static class TypeArgumentInference
             var given = inner ?? actual;
 
             // An unconstrained parameter can close to a value type, where the optional has its own storage.
-            if(readsTuples && inner is not null && present is TypeParameter && !EmittedType.IsValue(present)
-                && !StandardConversion.IsReference(ConversionRelation.Unrefined(inner)))
+            if(tupleConversions is not null && inner is not null && present is TypeParameter && !tupleConversions.IsValue(present)
+                && !tupleConversions.IsReference(ConversionRelation.Unrefined(inner)))
             {
                 given = actual;
             }
 
-            return !OptionalUnion.IsVoid(given) && Match(present, given, parameters, bounds, reading, readsTuples);
+            return !OptionalUnion.IsVoid(given) && Match(present, given, parameters, bounds, reading, tupleConversions);
         }
 
         // A function argument carries bindings in both directions: its RESULT names a parameter that
@@ -521,13 +521,13 @@ internal static class TypeArgumentInference
         if(DelegateShape.Of(declared) is { } declaredFunction && DelegateShape.Of(actual) is { } actualFunction)
         {
             var nested = reading is null ? null : reading with { Nested = true };
-            var canReadTuple = Match(declaredFunction.ReturnType, actualFunction.ReturnType, parameters, bounds, nested, readsTuples);
+            var canReadTuple = Match(declaredFunction.ReturnType, actualFunction.ReturnType, parameters, bounds, nested, tupleConversions);
 
             if(declaredFunction.ParameterTypes.Count == actualFunction.ParameterTypes.Count)
             {
                 for(var i = 0; i < declaredFunction.ParameterTypes.Count; i++)
                 {
-                    canReadTuple |= Match(declaredFunction.ParameterTypes[i], actualFunction.ParameterTypes[i], parameters, bounds, nested, readsTuples);
+                    canReadTuple |= Match(declaredFunction.ParameterTypes[i], actualFunction.ParameterTypes[i], parameters, bounds, nested, tupleConversions);
                 }
             }
 
@@ -536,11 +536,11 @@ internal static class TypeArgumentInference
 
         if(declared is ITupleType pattern && actual is ITupleType tuple && pattern.ElementTypes.Count == tuple.ElementTypes.Count)
         {
-            if(readsTuples)
+            if(tupleConversions is not null)
             {
                 for(var i = 0; i < pattern.ElementTypes.Count; i++)
                 {
-                    _ = Match(pattern.ElementTypes[i], tuple.ElementTypes[i], parameters, bounds, readsTuples: true);
+                    _ = Match(pattern.ElementTypes[i], tuple.ElementTypes[i], parameters, bounds, tupleConversions: tupleConversions);
                 }
             }
 
@@ -565,7 +565,7 @@ internal static class TypeArgumentInference
         {
             canReadArgumentTuple |= Match(
                 declaredConstructed.TypeArguments[i], actualConstructed.TypeArguments[i], parameters, bounds,
-                reading is { Closing: null } top ? top with { Closing = actualConstructed, Ordinal = i } : reading is null ? null : reading with { Nested = true }, readsTuples);
+                reading is { Closing: null } top ? top with { Closing = actualConstructed, Ordinal = i } : reading is null ? null : reading with { Nested = true }, tupleConversions);
         }
 
         return canReadArgumentTuple;

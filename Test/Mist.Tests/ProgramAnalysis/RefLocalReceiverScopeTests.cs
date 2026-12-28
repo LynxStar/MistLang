@@ -77,7 +77,7 @@ public sealed class RefLocalReceiverScopeTests
         };
         var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), lent);
 
-        var scopes = RefLocalScopes.Of(HandBuiltModel.Block(
+        var scopes = RefLocalScopes.Of(frames.Model.Interner.Emitted, HandBuiltModel.Block(
             Declare(alias, Ref(Parameter("p", frames.Integer, byRef: true))), HandBuiltModel.Block(Declare(box, null), rebind)));
 
         Assert.Equal(isImported, scopes.OutlivesSource(rebind));
@@ -125,7 +125,7 @@ public sealed class RefLocalReceiverScopeTests
         var boxed = Declare(box, null);
         var holding = Declare(held, isSpan ? frames.Stackalloc() : HandBuiltModel.Literal(frames.Integer, 5L));
 
-        var scopes = RefLocalScopes.Of(layout switch
+        var scopes = RefLocalScopes.Of(frames.Model.Interner.Emitted, layout switch
         {
             "one block" => HandBuiltModel.Block(aliased, boxed, holding, rebind),
             "index in inner block" => HandBuiltModel.Block(aliased, boxed, HandBuiltModel.Block(holding, rebind)),
@@ -424,7 +424,7 @@ public sealed class RefLocalReceiverScopeTests
     private RefLocalScopes Scopes(LocalVariable alias, bool isInner, params Statement[] statements)
     {
         var aliased = Declare(alias, Ref(Parameter("p", frames.Integer, byRef: true)));
-        return RefLocalScopes.Of(isInner ? HandBuiltModel.Block(aliased, HandBuiltModel.Block(statements)) : HandBuiltModel.Block([aliased, .. statements]));
+        return RefLocalScopes.Of(frames.Model.Interner.Emitted, isInner ? HandBuiltModel.Block(aliased, HandBuiltModel.Block(statements)) : HandBuiltModel.Block([aliased, .. statements]));
     }
 
     private IMistType Receiver(string kind)
@@ -461,7 +461,7 @@ public sealed class RefLocalReceiverScopeTests
         var alias = Local("alias", frames.Integer, isRef: true);
         var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), rebound.Source);
 
-        var scopes = RefLocalScopes.Of(HandBuiltModel.Block([Declare(alias, frames.Element(Ref(elements))), .. rebound.Before, rebind]));
+        var scopes = RefLocalScopes.Of(frames.Model.Interner.Emitted, HandBuiltModel.Block([Declare(alias, frames.Element(Ref(elements))), .. rebound.Before, rebind]));
 
         Assert.Equal(scoped, scopes.RequiresScoped(alias));
         Assert.False(scopes.OutlivesSource(rebind));

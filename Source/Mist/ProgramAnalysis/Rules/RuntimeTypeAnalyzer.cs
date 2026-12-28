@@ -38,7 +38,7 @@ internal sealed class RuntimeTypeAnalyzer : IProgramAnalyzer
                     break;
 
                 case AsExpression { Kind: AsConversionKind.Narrowing or AsConversionKind.UnionExtraction } conversion
-                    when UnobservedLengths.Find(conversion.TargetType, conversion.Operand.Type) is { } unobserved:
+                    when new UnobservedLengths(context.Model.TypeInterner.Emitted).Find(conversion.TargetType, conversion.Operand.Type) is { } unobserved:
                     context.Report(BackendDiagnostics.UnsupportedSizedElementTest, conversion.Node, [conversion.Operand],
                         DiagnosticSnapshot.Type(unobserved));
                     break;
@@ -57,7 +57,7 @@ internal sealed class RuntimeTypeAnalyzer : IProgramAnalyzer
                 _ => null,
             };
 
-            if(!pattern.IsFailed && tested is not null && UnobservedLengths.Find(tested, input) is { } unobserved)
+            if(!pattern.IsFailed && tested is not null && new UnobservedLengths(context.Model.TypeInterner.Emitted).Find(tested, input) is { } unobserved)
             {
                 context.Report(BackendDiagnostics.UnsupportedSizedElementTest, pattern.Node, [subject], DiagnosticSnapshot.Type(unobserved));
                 return;

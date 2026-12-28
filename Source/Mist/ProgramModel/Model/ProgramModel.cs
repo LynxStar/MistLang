@@ -72,7 +72,7 @@ public sealed class ProgramModel : IProgramModel
         var interner = TypeInterner;
         if(isolateTypes)
         {
-            TypeInterner = new();
+            TypeInterner = interner.Isolated();
         }
 
         var kept = (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings);

@@ -69,7 +69,7 @@ internal sealed record TupleRefinementSites(
         Expression value, IMistType target, TypeInterner interner, bool byBase = false)
     {
         var (entering, slot) = Present(value, target, interner);
-        return TupleEntry.Rivals(entering, slot, byBase) is { Count: > 0 } rivals ? [(entering, slot, rivals)]
+        return TupleEntry.Rivals(interner.Emitted, entering, slot, byBase) is { Count: > 0 } rivals ? [(entering, slot, rivals)]
             : TupleEntry.Elements(entering, slot).SelectMany(pair => Ambiguous(pair.Element, pair.Slot, interner, byBase));
     }
 

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
@@ -23,6 +24,11 @@ internal sealed class HandBuiltModel
     private readonly Dictionary<string, ClassType> primitives = new(StringComparer.Ordinal);
 
     private readonly FlowGraphs standaloneGraphs = new();
+
+    public HandBuiltModel()
+    {
+        Interner.RegisterConversions(new CSharpConversions());
+    }
 
     public Model Model { get; } = new();
 

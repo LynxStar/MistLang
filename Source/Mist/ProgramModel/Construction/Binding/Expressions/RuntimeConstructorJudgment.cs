@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -35,7 +34,7 @@ internal static class RuntimeConstructorJudgment
         var (_, choice) = ExpressionBinder.ChooseConstructor(runtime, arguments, argumentIsRef, constructed, written, ctx, context, judgesLone: true);
 
         var interner = context.ProgramModel.TypeInterner;
-        var emitted = EmittedArgument.Describe(arguments, interner);
+        var emitted = arguments.Select(interner.Describe).ToArray();
         if((!choice.NoArityMatch && choice.Unresolvable.Count == 0) || choice.Unresolvable.Any(mayTake))
         {
             return null;

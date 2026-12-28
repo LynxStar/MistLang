@@ -13,7 +13,7 @@ internal static class ReceiverReachability
         return ReachedBase(Open(candidate), receiver) is not null;
     }
 
-    public static IMistType? Closing(ConcreteType candidate, IMistType receiver, TypeInterner? interner)
+    public static IMistType? Closing(ConcreteType candidate, IMistType receiver, TypeInterner interner)
     {
         var open = Open(candidate);
         return ReachedBase(open, receiver) switch
@@ -50,13 +50,13 @@ internal static class ReceiverReachability
         return null;
     }
 
-    private static IMistType Specialize(IMistType open, ConstructedType source, ConstructedType target, TypeInterner? interner)
+    private static IMistType Specialize(IMistType open, ConstructedType source, ConstructedType target, TypeInterner interner)
     {
         // Release analysis can use an inferred closing only where every possible receiver agrees on it.
         if(open is ConstructedType { Enclosing: null, Definition: ConcreteType candidate }
             && candidate.TypeParametersList.All(OrdinaryParameter)
             && Rigid(source, allowParameters: true) && Rigid(target, allowParameters: false)
-            && TypeArgumentInference.Unify(source, target, candidate.TypeParametersList) is { } arguments)
+            && TypeArgumentInference.Unify(source, target, candidate.TypeParametersList, interner.Emitted) is { } arguments)
         {
             var closing = TypeSubstitution.ForParameters(candidate.TypeParametersList, arguments);
             if(ConversionRelation.IsIdentity(closing.Apply(source, interner), target))

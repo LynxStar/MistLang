@@ -54,7 +54,7 @@ public sealed class RefLocalScopesTests
             FrameFragments.Declare(alias, FrameFragments.Ref(first)),
             rebind));
 
-        var scopes = RefLocalScopes.Of(HandBuiltModel.Block(loop));
+        var scopes = RefLocalScopes.Of(frames.Model.Interner.Emitted, HandBuiltModel.Block(loop));
 
         Assert.False(scopes.OutlivesSource(rebind));
         Assert.Equal(startsFromVariable, scopes.RequiresScoped(alias));
@@ -79,7 +79,7 @@ public sealed class RefLocalScopesTests
             ? HandBuiltModel.Block(declaration, HandBuiltModel.Block(allocation, view, rebind))
             : HandBuiltModel.Block(declaration, allocation, HandBuiltModel.Block(view, rebind));
 
-        var scopes = RefLocalScopes.Of(body);
+        var scopes = RefLocalScopes.Of(frames.Model.Interner.Emitted, body);
 
         Assert.Equal(outlives, scopes.OutlivesSource(rebind));
         Assert.Equal(scoped && !outlives, scopes.RequiresScoped(alias));
@@ -99,8 +99,8 @@ public sealed class RefLocalScopesTests
         var allocation = FrameFragments.Declare(stack, frames.Stackalloc());
         var rebind = Rebind(alias, Reach(form, FrameFragments.Ref(stack)));
 
-        var shared = RefLocalScopes.Of(HandBuiltModel.Block(AliasOfCallerStorage(alias), allocation, rebind));
-        var nested = RefLocalScopes.Of(HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(allocation, rebind)));
+        var shared = RefLocalScopes.Of(frames.Model.Interner.Emitted, HandBuiltModel.Block(AliasOfCallerStorage(alias), allocation, rebind));
+        var nested = RefLocalScopes.Of(frames.Model.Interner.Emitted, HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(allocation, rebind)));
 
         Assert.False(shared.OutlivesSource(rebind));
         Assert.True(shared.RequiresScoped(alias));
@@ -128,7 +128,7 @@ public sealed class RefLocalScopesTests
             _ => [FrameFragments.Declare(held, created), FrameFragments.Declare(through, FrameFragments.Ref(held)), rebind],
         };
 
-        var scopes = RefLocalScopes.Of(HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(inner)));
+        var scopes = RefLocalScopes.Of(frames.Model.Interner.Emitted, HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(inner)));
 
         Assert.False(scopes.OutlivesSource(rebind));
         Assert.False(scopes.RequiresScoped(alias));
@@ -146,7 +146,7 @@ public sealed class RefLocalScopesTests
         var body = HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(
             FrameFragments.Declare(inner, HandBuiltModel.Literal(frames.Integer, 1L)), rebind));
 
-        Assert.Equal(!isScoped, RefLocalScopes.Of(body).OutlivesSource(rebind));
+        Assert.Equal(!isScoped, RefLocalScopes.Of(frames.Model.Interner.Emitted, body).OutlivesSource(rebind));
     }
 
     private LocalDeclarationStatement AliasOfCallerStorage(LocalVariable alias)

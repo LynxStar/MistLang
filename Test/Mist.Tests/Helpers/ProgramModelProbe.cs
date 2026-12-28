@@ -8,6 +8,7 @@
 
 using System.Collections.Immutable;
 using Mist.Backends.Contracts;
+using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Driver.Contracts;
@@ -220,6 +221,7 @@ public abstract class ProgramModelProbe : IDisposable
     {
         public void BuildAndRegister(ProgramModelClass programModel)
         {
+            programModel.TypeInterner.RegisterConversions(new CSharpConversions());
             AmbientProviderTestHelper.RegisterStandardTypes(programModel);
 
             foreach(var type in programModel.TypesByFQN.Values)

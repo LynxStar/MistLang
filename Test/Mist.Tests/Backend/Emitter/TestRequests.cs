@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Backends.CSharpTranspiler.Emitter.Data;
 using Mist.Backends.CSharpTranspiler.Emitter.Facts;
 using Mist.Backends.CSharpTranspiler.Emitter.Requests;
@@ -21,6 +22,6 @@ internal static class TestRequests
     {
         var content = new FlowContent(CloneDerivation.Empty, closing);
         var duties = new ReleaseDuties(new FlowGraphs(), method, body, closing, plan, clones, ownedReceiver, temporaries, droppable, synthesizes, content);
-        return new BodyRequest(method, body, closing, new BodyContent(content, new CompoundAssignments()), duties, clones, truth, integer, ownedReceiver, unit, receiver, writer);
+        return new BodyRequest(method, body, closing, new BodyContent(content, new CompoundAssignments(), new CSharpConversions()), duties, clones, truth, integer, ownedReceiver, unit, receiver, writer);
     }
 }

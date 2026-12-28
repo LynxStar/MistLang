@@ -1,4 +1,4 @@
-using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -186,9 +186,14 @@ internal static class OperatorAdmissibility
                     : null,
             BinaryOperatorKind.Concatenate => wellKnown(WellKnownTypes.String),
             BinaryOperatorKind.Add when Is(leftBase, WellKnownTypes.String) || Is(rightBase, WellKnownTypes.String)
-                => RefStructText.Joins(leftBase, interner) && RefStructText.Joins(rightBase, interner) ? wellKnown(WellKnownTypes.String) : null,
+                => joins(leftBase) && joins(rightBase) ? wellKnown(WellKnownTypes.String) : null,
             _ => Promoted(leftBase, rightBase) is { } promoted ? wellKnown(promoted) : null,
         };
+
+        bool joins(IMistType operand)
+        {
+            return !RefStructs.Is(operand) || (interner is not null && interner.Emitted.JoinsText(operand, interner));
+        }
     }
 
     public static IMistType? UnaryResultType(UnaryOperatorKind op, IMistType operand)

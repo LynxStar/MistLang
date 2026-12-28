@@ -1,4 +1,4 @@
-namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
+namespace Mist.ProgramModel.Contracts;
 
 internal enum ConversionCertainty
 {

@@ -1,16 +1,16 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal static class UnobservedLengths
+internal sealed class UnobservedLengths(IEmittedConversions emitted)
 {
-    internal static IMistType? Find(IMistType tested, IMistType source)
+    internal IMistType? Find(IMistType tested, IMistType source)
     {
         var target = Requirement.Unrefined(tested);
         var held = Requirement.Unrefined(source);
@@ -64,7 +64,7 @@ internal static class UnobservedLengths
         return RequiresLength(type) || CastAnalyzer.Nested(type).Any(CarriesLength);
     }
 
-    private static bool CanHideLength(IMistType held, ConstructedType target)
+    private bool CanHideLength(IMistType held, ConstructedType target)
     {
         if(SlotReads.Closing(held, target.Definition) is { } projected)
         {
@@ -74,7 +74,7 @@ internal static class UnobservedLengths
         if(held is ConstructedType known && SlotReads.Closing(target, known.Definition) is { } ancestor
             && target.Definition is IHasTypeParameters generic)
         {
-            if(!EmittedType.IsSame(known, ancestor, null))
+            if(!emitted.IsSame(known, ancestor, null))
             {
                 return false;
             }
@@ -90,8 +90,8 @@ internal static class UnobservedLengths
         return PatternAnalyzer.CanMatch(held, target, null);
     }
 
-    private static bool Ambiguous(ConstructedType held, ConstructedType target)
+    private bool Ambiguous(ConstructedType held, ConstructedType target)
     {
-        return !TypeIdentity.Same(held, target) && EmittedType.IsSame(held, target, null);
+        return !TypeIdentity.Same(held, target) && emitted.IsSame(held, target, null);
     }
 }

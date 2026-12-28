@@ -102,7 +102,7 @@ internal static class ExtensionRanking
 
         if(general.TypeParametersList.Count > 0)
         {
-            if(TypeArgumentInference.Unify(receiver, pattern, general.TypeParametersList) is not { } arguments)
+            if(TypeArgumentInference.Unify(receiver, pattern, general.TypeParametersList, interner.Emitted) is not { } arguments)
             {
                 return false;
             }

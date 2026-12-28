@@ -1,12 +1,13 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.ProgramModel.Construction.Binding.Expressions;
+namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 
 /// <summary>
 /// The text C# makes of a ref struct, which cannot be boxed to be asked for it: it reads one only through an implicit
@@ -19,7 +20,7 @@ internal static class RefStructText
 {
     public static bool Joins(IMistType operand, TypeInterner? interner)
     {
-        return !RefStructs.Is(operand) || Taken(Conversions(operand), interner) is not null;
+        return Taken(Conversions(operand), interner) is not null;
     }
 
     public static ConversionFunction? InHole(IMistType held, TypeInterner? interner)

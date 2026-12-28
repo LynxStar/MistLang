@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -18,7 +17,7 @@ internal static class CommonArmType
         foreach(var choice in nodes.OfType<SwitchExpression>())
         {
             var values = Results(choice).ToList();
-            if(values.Select(value => value.Type).FirstOrDefault(type => values.TrueForAll(value => StandardConversion.Exists(value.Type, type, interner))) is { } type)
+            if(values.Select(value => value.Type).FirstOrDefault(type => values.TrueForAll(value => interner.Emitted.HasStandardConversion(value.Type, type, interner))) is { } type)
             {
                 values.ForEach(value => common.TryAdd(value, type));
             }

@@ -4,19 +4,15 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 
-internal sealed class EmittedArgument(Expression value, TypeInterner interner)
+internal sealed class EmittedArgument(Expression value, TypeInterner interner) : IEmittedArgument
 {
-    public static IReadOnlyList<EmittedArgument> Describe(IReadOnlyList<Expression> arguments, TypeInterner interner)
-    {
-        return [.. arguments.Select(argument => new EmittedArgument(argument, interner))];
-    }
-
     public bool Contains<T>() where T : Expression
     {
         return value is T || Parts(value.Type).Any(part => part.Argument.Contains<T>());

@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -44,6 +45,7 @@ internal sealed class FlowGraphs
     public IEnumerable<SourceRoot> Bodies => cache.Bodies;
     public HandoverJudgments Handovers => cache.Handovers;
     public FactValues FactValues => cache.FactValues;
+    public IEmittedConversions? Emitted => cache.Model?.TypeInterner.Emitted;
     public CompoundAssignments Compounds => cache.Compounds;
     public Method UnknownDrop => cache.UnknownDrop;
     public ThisEscapes ReceiverEscapes => cache.ReceiverEscapes;

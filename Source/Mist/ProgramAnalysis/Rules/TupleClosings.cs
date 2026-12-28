@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -17,35 +16,35 @@ internal static class TupleClosings
 {
     public static bool Differ(IMistType held, IMistType tested, TypeInterner interner)
     {
-        return EmittedType.Elements(EmittedType.Stored(held, interner)) is { } first
-            && EmittedType.Elements(EmittedType.Stored(tested, interner)) is { } second
+        return interner.Emitted.Elements(interner.Emitted.Stored(held, interner)) is { } first
+            && interner.Emitted.Elements(interner.Emitted.Stored(tested, interner)) is { } second
             && !first.Concat(second).Any(element => element is SpreadType)
             && (first.Count != second.Count || first.Zip(second).Any(pair => ElementsDiffer(pair.First, pair.Second, interner)));
     }
 
     private static bool ElementsDiffer(IMistType held, IMistType tested, TypeInterner interner)
     {
-        held = EmittedType.Stored(held, interner);
-        tested = EmittedType.Stored(tested, interner);
+        held = interner.Emitted.Stored(held, interner);
+        tested = interner.Emitted.Stored(tested, interner);
 
-        if(EmittedType.Elements(held) is not null && EmittedType.Elements(tested) is not null)
+        if(interner.Emitted.Elements(held) is not null && interner.Emitted.Elements(tested) is not null)
         {
             return Differ(held, tested, interner);
         }
 
-        if(IsObject(held) || IsObject(tested))
+        if(IsObject(held, interner) || IsObject(tested, interner))
         {
-            return IsObject(held) != IsObject(tested) && !IsOpen(IsObject(held) ? tested : held);
+            return IsObject(held, interner) != IsObject(tested, interner) && !IsOpen(IsObject(held, interner) ? tested : held);
         }
 
         return !IsUndecided(held) && !IsUndecided(tested)
             && (DelegateShape.Of(held) is null || DelegateShape.Of(tested) is null)
-            && !EmittedType.IsSame(held, tested, interner);
+            && !interner.Emitted.IsSame(held, tested, interner);
     }
 
-    private static bool IsObject(IMistType type)
+    private static bool IsObject(IMistType type, TypeInterner interner)
     {
-        return EmittedType.IsRoot(type) || (EmittedType.IsDynamic(type) && UnknownViews.IsClosedWithUnknown(type));
+        return interner.Emitted.IsRoot(type) || (interner.Emitted.IsDynamic(type) && UnknownViews.IsClosedWithUnknown(type));
     }
 
     private static bool IsOpen(IMistType type)

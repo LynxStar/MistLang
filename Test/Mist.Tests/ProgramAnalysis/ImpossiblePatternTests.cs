@@ -34,7 +34,7 @@ public sealed class ImpossiblePatternTests
     {
         var type = Named(input);
 
-        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(Between(type, above, below), type));
+        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(h.Built.Interner.Emitted, Between(type, above, below), type));
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public sealed class ImpossiblePatternTests
             _ => Every(open, Above(h.Int, int.MaxValue), Above(wide, 0L)),
         };
 
-        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(pattern, open));
+        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(h.Built.Interner.Emitted, pattern, open));
     }
 
     [Theory]
@@ -110,7 +110,7 @@ public sealed class ImpossiblePatternTests
             _ => ((Pattern)Every(hue, h.Compare(hue, ComparisonKind.Equal, 1), h.Compare(hue, ComparisonKind.Equal, 2)), hue),
         };
 
-        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(pattern, input));
+        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(h.Built.Interner.Emitted, pattern, input));
     }
 
     [Theory]
@@ -236,7 +236,7 @@ public sealed class ImpossiblePatternTests
             _ => (new NegatedPattern(HandBuiltModel.Node(), probe, onX(none)), probe),
         };
 
-        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(pattern, input));
+        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(h.Built.Interner.Emitted, pattern, input));
     }
 
     [Theory]
@@ -293,7 +293,7 @@ public sealed class ImpossiblePatternTests
             _ => (both(other, Between(h.Int, 5, 3)), pair),
         };
 
-        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(pattern, input));
+        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(h.Built.Interner.Emitted, pattern, input));
     }
 
     [Theory]
@@ -315,8 +315,8 @@ public sealed class ImpossiblePatternTests
 
         Assert.True(MatchedValues.IsEmpty(neither, access));
         Assert.Equal(expected, nested
-            ? PatternAnalyzer.MatchesNothing(new TuplePattern(HandBuiltModel.Node(), [neither, number], pair, null, null), pair)
-            : PatternAnalyzer.MatchesNothing(neither, access));
+            ? PatternAnalyzer.MatchesNothing(h.Built.Interner.Emitted, new TuplePattern(HandBuiltModel.Node(), [neither, number], pair, null, null), pair)
+            : PatternAnalyzer.MatchesNothing(h.Built.Interner.Emitted, neither, access));
     }
 
     [Theory]

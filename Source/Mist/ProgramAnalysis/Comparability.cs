@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -116,8 +115,8 @@ internal static class Comparability
         var scalar = Scalar(held);
 
         return LiteralFamily(scalar) is { } family ? family == constant
-            : EnumClosings.Declared(Requirement.Unrefined(held)) is not null || !(scalar is ITupleType or IFunctionType || IsDeclared(scalar))
-                || HoldsConstant(scalar, bound, interner) || StandardConversion.Exists(bound.Type, scalar, interner);
+            : EnumClosings.Declared(Requirement.Unrefined(held)) is not null || !(scalar is ITupleType or IFunctionType || IsDeclared(scalar, interner))
+                || HoldsConstant(scalar, bound, interner) || interner.Emitted.HasStandardConversion(bound.Type, scalar, interner);
     }
 
     public static bool IsUnordered(IMistType type)
@@ -138,9 +137,9 @@ internal static class Comparability
             : null;
     }
 
-    private static bool IsDeclared(IMistType type)
+    private static bool IsDeclared(IMistType type, TypeInterner interner)
     {
-        return EmittedType.Definition(type) is MemberType { Assembly.Kind: not MistAssemblyKind.Synthetic }
+        return interner.Emitted.Definition(type) is MemberType { Assembly.Kind: not MistAssemblyKind.Synthetic }
             && type.FullyQualifiedName is not ("System.IntPtr" or "System.UIntPtr");
     }
 

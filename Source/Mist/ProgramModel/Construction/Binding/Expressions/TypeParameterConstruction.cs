@@ -1,6 +1,6 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -61,7 +61,7 @@ internal static class TypeParameterConstruction
         else if(ctx.Enums.Choose(arguments, context,
             () => Selection(parameter, arguments, bound.WrittenRef, context, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen ?? choice) is { } selection)
         {
-            if(selection is { Selected: null, Ambiguous.Count: 0 } && IsBeyondCSharp(parameter, arguments, context))
+            if(selection is { Selected: null, Ambiguous.Count: 0 } && IsBeyondEmittedSignatures(parameter, arguments, context))
             {
                 selection = Selection(parameter, arguments, bound.WrittenRef, context, erasesLengths: true)!;
             }
@@ -91,16 +91,16 @@ internal static class TypeParameterConstruction
                     erasesLengths: erasesLengths, readsEnums: readsEnums);
     }
 
-    private static bool IsBeyondCSharp(TypeParameter parameter, IReadOnlyList<Expression> arguments, BuilderContext context)
+    private static bool IsBeyondEmittedSignatures(TypeParameter parameter, IReadOnlyList<Expression> arguments, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
         var fitting = ConstructorConstraintSelection.Signatures(parameter).FindAll(signature =>
             signature.Count == arguments.Count && arguments.Zip(signature).All(pair => ConstructorConstraintSelection.Fits(pair.First, pair.Second, context)));
 
-        var emitted = EmittedArgument.Describe(arguments, interner);
+        var emitted = arguments.Select(interner.Describe).ToArray();
         return arguments.Any(argument => argument is MethodGroupExpression)
             || fitting.TrueForAll(signature => arguments.Zip(signature).Any(pair => EntersResult(pair.First, pair.Second)))
-            || !fitting.Exists(signature => ConstraintSignatureOrder.MayBeBest(signature, fitting, emitted, interner));
+            || !fitting.Exists(signature => interner.Emitted.MayBeBest(signature, fitting, emitted, interner));
     }
 
     private static bool EntersResult(Expression argument, IMistType target)
@@ -122,7 +122,7 @@ internal static class TypeParameterConstruction
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        var emitted = EmittedArgument.Describe(arguments, interner);
+        var emitted = arguments.Select(interner.Describe).ToArray();
         var checks = arguments.Select(_ => new Dictionary<IMistType, ArgumentCheck>(ReferenceEqualityComparer.Instance)).ToArray();
         var sameLength = ConstructorConstraintSelection.Signatures(parameter).FindAll(signature => signature.Count == arguments.Count);
         var candidates = sameLength.ConvertAll(signature => (Signature: signature,
@@ -140,14 +140,14 @@ internal static class TypeParameterConstruction
         if(standing.Count > 0)
         {
             return isRefusedForItsArray(standing, fitting.FindAll(standing.Contains)) ? null : [.. arguments.Select((argument, i) =>
-                standing.TrueForAll(signature => EmittedConversion.SameTarget(signature[i], standing[0][i], interner))
+                standing.TrueForAll(signature => interner.Emitted.SameTarget(signature[i], standing[0][i], interner))
                     ? entering(i, standing[0][i])
                     : argument)];
         }
 
         var signatures = candidates.ConvertAll(candidate => candidate.Signature);
 
-        if(ConstraintSignatureOrder.Best(signatures, emitted, interner) is { } best && fitting.Contains(best))
+        if(interner.Emitted.Best(signatures, emitted, interner) is { } best && fitting.Contains(best))
         {
             return [.. arguments.Select((_, i) => boundAgainst(i, best[i]))];
         }
@@ -158,14 +158,14 @@ internal static class TypeParameterConstruction
         }
 
         return [.. arguments.Select((argument, i) =>
-            signatures.TrueForAll(signature => EmittedConversion.SameTarget(signature[i], fitting[0][i], interner))
+            signatures.TrueForAll(signature => interner.Emitted.SameTarget(signature[i], fitting[0][i], interner))
                 ? boundAgainst(i, fitting[0][i])
                 : argument)];
 
         bool isRefusedForItsArray(List<IReadOnlyList<IMistType>> competing, List<IReadOnlyList<IMistType>> proven)
         {
             return emitted.Any(argument => argument.Contains<ArrayLiteralExpression>())
-                && !competing.Exists(signature => ConstraintSignatureOrder.MayBeBest(signature, proven, emitted, interner));
+                && !competing.Exists(signature => interner.Emitted.MayBeBest(signature, proven, emitted, interner));
         }
 
         ArgumentCheck check(int i, IMistType target)
@@ -197,7 +197,7 @@ internal static class TypeParameterConstruction
 
             return failed || PriorFailure.Of(value)
                 ? ConversionEvidence.Impossible(ConversionReason.BindingFailure)
-                : new EmittedArgument(value, interner).To(target);
+                : interner.Describe(value).To(target);
         }
 
         Expression boundAgainst(int i, IMistType target)

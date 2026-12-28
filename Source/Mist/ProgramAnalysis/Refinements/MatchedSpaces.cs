@@ -1,6 +1,6 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -16,7 +16,7 @@ internal static partial class MatchedSpaces
 {
     private const int BoxLimit = 256;
 
-    public static ValueAlgebra<object>? Of(IMistType input, bool refusing = false)
+    public static ValueAlgebra<object>? Of(IMistType input, IEmittedConversions? refusing = null)
     {
         return Of(input, nullable: true, refusing);
     }
@@ -25,11 +25,11 @@ internal static partial class MatchedSpaces
     // Covered must allow everything C# can run. Optional held values omit it because absence is that null.
     // A pattern is refused only for what no run can match, so refusing reads each getter call as its own value,
     // and leaves out flags, whose tests run as guards C# never judges.
-    private static ValueAlgebra<object>? Of(IMistType input, bool nullable, bool refusing)
+    private static ValueAlgebra<object>? Of(IMistType input, bool nullable, IEmittedConversions? refusing)
     {
         if(FlagSpaces.Of(input) is { } flags)
         {
-            return refusing ? null : flags;
+            return refusing is not null ? null : flags;
         }
 
         if(MatchedValues.Scalar(input) is { } scalar)
@@ -50,7 +50,7 @@ internal static partial class MatchedSpaces
         };
     }
 
-    private static ValueAlgebra<object> Element(IMistType type, bool refusing, bool nullable = true)
+    private static ValueAlgebra<object> Element(IMistType type, IEmittedConversions? refusing, bool nullable = true)
     {
         if(Of(type, nullable, refusing) is { } space)
         {
@@ -59,7 +59,7 @@ internal static partial class MatchedSpaces
 
         var value = Token(pattern => pattern is TypeTestPattern { Refinement: null } test && Same(test.NarrowedType, type));
 
-        return refusing && nullable && !EmittedType.IsValue(type) ? WithNull(value) : value;
+        return refusing is not null && nullable && !refusing.IsValue(type) ? WithNull(value) : value;
     }
 
     private static ValueAlgebra<object> WithNull(ValueAlgebra<object> value)
@@ -79,7 +79,7 @@ internal static partial class MatchedSpaces
         return Structure(type) is var structure && structure is ConstructedType constructed ? constructed.Definition : structure;
     }
 
-    private static ValueAlgebra<object> Optional(UnionType union, bool refusing)
+    private static ValueAlgebra<object> Optional(UnionType union, IEmittedConversions? refusing)
     {
         var value = Element(union.Constituents.First(constituent => !OptionalUnion.IsVoid(constituent)), refusing, nullable: false);
         var absent = Token(_ => false);
@@ -145,7 +145,7 @@ internal static partial class MatchedSpaces
         return result;
     }
 
-    private static ValueAlgebra<object> Product(ITupleType tuple, bool refusing)
+    private static ValueAlgebra<object> Product(ITupleType tuple, IEmittedConversions? refusing)
     {
         var boxes = new Boxes(tuple.ElementTypes.Select(type => Element(type, refusing)));
         IReadOnlyList<object?[]> everything = [Boxes.Everything];

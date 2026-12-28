@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -22,7 +21,7 @@ internal static class ShapeConstruction
             ITupleType { ElementTypes: [not SpreadType and var only] } => Holds(only, arguments, interner),
             ITupleType tuple => tuple.ElementTypes.Count(element => element is not SpreadType) < 2,
             UnionType union when union.Constituents.Any(IsUndecided) => true,
-            UnionType union when OptionalUnion.InnerType(union) is { } present => !StandardConversion.IsReference(present) && Holds(present, arguments, interner),
+            UnionType union when OptionalUnion.InnerType(union) is { } present => !interner.Emitted.IsReference(present) && Holds(present, arguments, interner),
             UnionType => arguments.Count == 0,
             _ => true,
         };
@@ -43,6 +42,6 @@ internal static class ShapeConstruction
     {
         return PriorFailure.Of(argument)
             || Assignability.Judge(argument, held, interner) is null
-            || new EmittedArgument(argument, interner).ToPresentValue(held).CanPass;
+            || interner.Describe(argument).ToPresentValue(held).CanPass;
     }
 }

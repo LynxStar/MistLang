@@ -2,8 +2,8 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -74,7 +74,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             }
         }
 
-        if(!isSettled && MatchesNothing(root, input))
+        if(!isSettled && MatchesNothing(context.Model.TypeInterner.Emitted, root, input))
         {
             context.Report(ProgramAnalysisDiagnostics.PatternMatchesNoValue, root.Node, [about], DiagnosticSnapshot.Type(input));
         }
@@ -86,24 +86,24 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     /// since C# matches it only with a value of its own type and converts the later constants to that type. The operands
     /// before it are left out, as they were asked of the wider type.
     /// </summary>
-    internal static bool MatchesNothing(Pattern pattern, IMistType input)
+    internal static bool MatchesNothing(IEmittedConversions emitted, Pattern pattern, IMistType input)
     {
         return pattern is not TypeTestPattern
-            && (MatchedValues.IsEmpty(pattern, input, refusing: true)
-                || HoldsImpossiblePart(pattern, input)
-                || (pattern is ConjunctionPattern conjunction && Settled(conjunction, input).Any(rest => MatchedValues.IsEmpty(rest, rest.NarrowedType, refusing: true))));
+            && (MatchedValues.IsEmpty(pattern, input, refusing: emitted)
+                || HoldsImpossiblePart(emitted, pattern, input)
+                || (pattern is ConjunctionPattern conjunction && Settled(conjunction, input).Any(rest => MatchedValues.IsEmpty(rest, rest.NarrowedType, refusing: emitted))));
     }
 
-    private static bool HoldsImpossiblePart(Pattern pattern, IMistType input)
+    private static bool HoldsImpossiblePart(IEmittedConversions emitted, Pattern pattern, IMistType input)
     {
         return pattern switch
         {
-            PropertyPattern property => property.Subpatterns.Any(part => MatchesNothing(part.Pattern, part.MemberType)),
+            PropertyPattern property => property.Subpatterns.Any(part => MatchesNothing(emitted, part.Pattern, part.MemberType)),
             TuplePattern tuple when ElementInputs(tuple, input) is { } elements && elements.Count == tuple.Elements.Count
-                => tuple.Elements.Where((element, i) => MatchesNothing(element, elements[i])).Any(),
-            ListPattern list => list.Elements.Any(element => element is { Subpattern: { } part, ScrutineeType: { } scrutinee } && MatchesNothing(part, scrutinee)),
-            ConjunctionPattern conjunction => Operands(conjunction).Any(operand => HoldsImpossiblePart(operand, input)),
-            DisjunctionPattern disjunction => disjunction.Operands.All(operand => HoldsImpossiblePart(operand, input)),
+                => tuple.Elements.Where((element, i) => MatchesNothing(emitted, element, elements[i])).Any(),
+            ListPattern list => list.Elements.Any(element => element is { Subpattern: { } part, ScrutineeType: { } scrutinee } && MatchesNothing(emitted, part, scrutinee)),
+            ConjunctionPattern conjunction => Operands(conjunction).Any(operand => HoldsImpossiblePart(emitted, operand, input)),
+            DisjunctionPattern disjunction => disjunction.Operands.All(operand => HoldsImpossiblePart(emitted, operand, input)),
             _ => false,
         };
     }
@@ -413,7 +413,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         {
             var holds = isNewtype
                 ? comparison.Bound.Type is var constant && EnumClosings.Declared(constant) is not null
-                    && (EmittedEquality.Exists(held, constant, interner) || EmittedEquality.Exists(input, constant, interner))
+                    && (interner.Emitted.HasEquality(held, constant, interner) || interner.Emitted.HasEquality(input, constant, interner))
                 : Comparability.HoldsConstant(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
 
             return holds

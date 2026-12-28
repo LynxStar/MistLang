@@ -21,6 +21,17 @@ public sealed class TrialCaptureListingTests
         cell.TypeParametersList.Add(size);
     }
 
+    [Fact]
+    public void IsolatingTrialTypesPreservesTheModelsConversionRules()
+    {
+        var original = built.Interner;
+        var isolated = built.Model.Discarding(() => built.Interner, isolateTypes: true);
+
+        Assert.NotSame(original, isolated);
+        Assert.Same(original.Emitted, isolated.Emitted);
+        Assert.Same(original, built.Interner);
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]

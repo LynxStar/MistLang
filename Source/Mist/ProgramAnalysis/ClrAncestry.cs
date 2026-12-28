@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -33,8 +32,8 @@ internal sealed class ClrAncestry
 
         while(pending.TryPop(out var next))
         {
-            var current = EmittedType.Stored(next, interner);
-            if(reached.Exists(earlier => EmittedType.IsSame(earlier, current, interner)))
+            var current = interner.Emitted.Stored(next, interner);
+            if(reached.Exists(earlier => interner.Emitted.IsSame(earlier, current, interner)))
             {
                 continue;
             }
@@ -52,7 +51,7 @@ internal sealed class ClrAncestry
                 pending.Push(Named(above));
             }
 
-            if(EmittedType.IsValue(current) && declared.TryGetValue("System.ValueType", out var boxed))
+            if(interner.Emitted.IsValue(current) && declared.TryGetValue("System.ValueType", out var boxed))
             {
                 pending.Push(boxed);
             }
@@ -61,8 +60,8 @@ internal sealed class ClrAncestry
 
     public bool MayBe(IMistType required)
     {
-        required = Named(EmittedType.Stored(required, interner));
-        return !isComplete || required is TypeParameter || EmittedType.IsRoot(required) || reached.Exists(type => EmittedType.IsSame(type, required, interner)
+        required = Named(interner.Emitted.Stored(required, interner));
+        return !isComplete || required is TypeParameter || interner.Emitted.IsRoot(required) || reached.Exists(type => interner.Emitted.IsSame(type, required, interner)
             || (SharesDefinition(type, required) && ArgumentsMayAgree(type, required)));
     }
 
@@ -75,20 +74,20 @@ internal sealed class ClrAncestry
 
     public bool MayConvertTo(IMistType required)
     {
-        return MayBe(required) || reached.Exists(type => MayVary(type, Named(EmittedType.Stored(required, interner))));
+        return MayBe(required) || reached.Exists(type => MayVary(type, Named(interner.Emitted.Stored(required, interner))));
     }
 
     public bool MayPassAs(IMistType taken)
     {
-        taken = Named(EmittedType.Stored(taken, interner));
-        return MayConvertTo(taken) || reached.Exists(type => MayView(type, taken) || (EmittedType.Elements(type) is { } given
-            && EmittedType.Elements(taken) is { } slots && given.Count == slots.Count && given.Zip(slots).All(pair => ElementMayPassAs(pair.First, pair.Second))));
+        taken = Named(interner.Emitted.Stored(taken, interner));
+        return MayConvertTo(taken) || reached.Exists(type => MayView(type, taken) || (interner.Emitted.Elements(type) is { } given
+            && interner.Emitted.Elements(taken) is { } slots && given.Count == slots.Count && given.Zip(slots).All(pair => ElementMayPassAs(pair.First, pair.Second))));
     }
 
     private bool ElementMayPassAs(IMistType given, IMistType taken)
     {
         return new ClrAncestry(given, interner, declared).MayPassAs(taken)
-            || (EmittedType.NullableValue(given) is { } value && !EmittedType.IsValue(taken) && ElementMayPassAs(value, taken));
+            || (interner.Emitted.NullableValue(given) is { } value && !interner.Emitted.IsValue(taken) && ElementMayPassAs(value, taken));
     }
 
     private bool MayView(IMistType type, IMistType taken)
@@ -123,7 +122,7 @@ internal sealed class ClrAncestry
     private bool MayRefer(IMistType from, IMistType to)
     {
         return MayAgree(from, to, isVariant: false)
-            || (!EmittedType.IsValue(from) && !EmittedType.IsValue(to) && new ClrAncestry(from, interner, declared).MayConvertTo(to));
+            || (!interner.Emitted.IsValue(from) && !interner.Emitted.IsValue(to) && new ClrAncestry(from, interner, declared).MayConvertTo(to));
     }
 
     private static IMistType Named(IMistType type)
@@ -146,9 +145,9 @@ internal sealed class ClrAncestry
         return [.. types.Select(Named)];
     }
 
-    private static bool SharesDefinition(IMistType left, IMistType right)
+    private bool SharesDefinition(IMistType left, IMistType right)
     {
-        var (first, second) = (EmittedType.Definition(left), EmittedType.Definition(right));
+        var (first, second) = (interner.Emitted.Definition(left), interner.Emitted.Definition(right));
         return ReferenceEquals(first, second) || (first is DeclaredType one && second is DeclaredType other && DistinctDeclarations.NamesOneType(one, other));
     }
 
@@ -169,7 +168,7 @@ internal sealed class ClrAncestry
     private bool MayAgree(IMistType given, IMistType taken, bool isVariant)
     {
         return given is ErrorType or NotProjectedType || taken is ErrorType or NotProjectedType || ContextKeys.IsOpen(given) || ContextKeys.IsOpen(taken)
-            || EmittedType.IsSame(given, taken, interner) || (isVariant && !EmittedType.IsValue(given) && !EmittedType.IsValue(taken));
+            || interner.Emitted.IsSame(given, taken, interner) || (isVariant && !interner.Emitted.IsValue(given) && !interner.Emitted.IsValue(taken));
     }
 
     private IReadOnlyList<IMistType> Above(IMistType type)
@@ -194,7 +193,7 @@ internal sealed class ClrAncestry
                 return Declared("System.MulticastDelegate");
 
             case MemberType or ConstructedType { Definition: MemberType }:
-                return AboveMember(type, (MemberType)EmittedType.Definition(type)!);
+                return AboveMember(type, (MemberType)interner.Emitted.Definition(type)!);
 
             default:
                 isComplete = false;

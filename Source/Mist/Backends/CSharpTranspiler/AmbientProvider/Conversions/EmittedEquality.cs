@@ -1,9 +1,10 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 
-namespace Mist.ProgramModel.Construction.Binding.Expressions;
+namespace Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 
 /// <summary>
 /// Whether C# finds one <c>==</c> for a newtype's value, plain or optional, and an enum's variant, which is how a

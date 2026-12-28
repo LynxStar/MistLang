@@ -1,6 +1,6 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -85,7 +85,7 @@ internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
     /// that: an optional reference is the reference to it, so a tuple holding one may win there. C# also counts a refined slot
     /// by its base, as <paramref name="byBase"/> asks.
     /// </summary>
-    public static IReadOnlyList<IMistType> Rivals(Expression value, IMistType target, bool byBase = false)
+    public static IReadOnlyList<IMistType> Rivals(IEmittedConversions emitted, Expression value, IMistType target, bool byBase = false)
     {
         if(Normalized(value.Type) is not ITupleType || value is TupleLiteralExpression { UnionEntry: not null } || Normalized(target) is not UnionType union)
         {
@@ -96,10 +96,10 @@ internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
         var fits = union.Constituents.Where(constituent => taking.Contains(constituent)
             || (Normalized(constituent) is ITupleType && Fits(value, constituent, Unprovable) != Fit.None)).ToList();
         var rivals = byBase ? fits : taking;
-        var told = fits.Where(constituent => !fits.Exists(other => !ReferenceEquals(constituent, other) && EmittedType.IsSame(constituent, other, interner: null))).ToList();
+        var told = fits.Where(constituent => !fits.Exists(other => !ReferenceEquals(constituent, other) && emitted.IsSame(constituent, other, interner: null))).ToList();
         return rivals.Count < 2 || MostSpecific(rivals) is not null || Selected(fits) is not null
-            || told.Exists(constituent => EmittedType.IsSame(value.Type, constituent, interner: null)
-                || told.TrueForAll(other => StandardConversion.Exists(constituent, other, interner: null)))
+            || told.Exists(constituent => emitted.IsSame(value.Type, constituent, interner: null)
+                || told.TrueForAll(other => emitted.HasStandardConversion(constituent, other, interner: null)))
             ? []
             : rivals;
     }

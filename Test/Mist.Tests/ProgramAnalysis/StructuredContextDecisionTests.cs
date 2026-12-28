@@ -4,7 +4,9 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -159,5 +161,23 @@ public sealed class StructuredContextDecisionTests
     public void AContractOverAClauseThatDidNotResolveIsLeftToTheBinder()
     {
         Assert.Null(ContextDecision.Contract([ErrorType.Instance], []));
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "`with int` is missing; `with string` is not declared by the slot")]
+    public void ASlotsContractComparesBothClosedClauses(bool sameKey, string? differences)
+    {
+        var required = new TypeParameter("T", 0, new Scope(null), null);
+        var declared = new TypeParameter("U", 0, new Scope(null), null);
+        var slot = new Method("Read", integer, [], default);
+        slot.ContextBindingsList.Add(new ContextBinding(required, "value"));
+        var filler = new Method("Read", integer, [], default);
+        filler.ContextBindingsList.Add(new ContextBinding(declared, "input"));
+        var target = TypeSubstitution.ForParameters([required], [integer]);
+        var source = TypeSubstitution.ForParameters([declared], [sameKey ? integer : text]);
+        var answer = new ConformanceAnswers.MethodAnswer(filler, TypeSubstitution.Empty, target, SlotDispatch.Qualified, source);
+
+        Assert.Equal(differences, ContextDecision.Contract(slot, answer, model.Interner));
     }
 }

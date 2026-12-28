@@ -95,9 +95,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
 
         foreach(var (abstractType, slot, answer, at) in fills.Methods())
         {
-            var differences = ContextDecision.Contract(
-                ContextBinding.TypesOf(slot, key => answer.Target.Apply(key, interner)),
-                ContextBinding.TypesOf(answer.Member, key => answer.Source.Apply(key, interner)));
+            var differences = ContextDecision.Contract(slot, answer, interner);
 
             if(differences is not null && judged.Add((slot, answer.Member)) && (answer.Member.DeclarationNode ?? at) is { } node)
             {

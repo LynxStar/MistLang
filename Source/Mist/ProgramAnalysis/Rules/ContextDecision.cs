@@ -1,5 +1,7 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -19,6 +21,14 @@ internal static class ContextDecision
                 }
             }
         }
+    }
+
+    public static string? Contract(Method slot, ConformanceAnswers.MethodAnswer answer, TypeInterner interner)
+    {
+        var closed = answer.AtDispatch();
+        return Contract(
+            ContextBinding.TypesOf(slot, key => closed.Target.Apply(key, interner)),
+            ContextBinding.TypesOf(closed.Member, key => closed.Source.Apply(key, interner)));
     }
 
     public static string? Contract(IReadOnlyList<IMistType> slot, IReadOnlyList<IMistType> answering)

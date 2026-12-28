@@ -20,9 +20,9 @@ internal sealed partial class RefinementAnalyzer
             public bool HasRequests => Steps.Count != 0 || Nested.Values.Any(child => child.Value.HasRequests);
         }
 
-        public void Judge(FlowGraph graph, FactState entry, TupleRefinementSites tuples, IReadOnlyList<Parameter> parameters)
+        public void Judge(FlowGraph graph, NestedCalls calls, FactState entry, TupleRefinementSites tuples, IReadOnlyList<Parameter> parameters)
         {
-            Replay(Plan(graph, tuples), entry, parameters);
+            Replay(Plan(graph, tuples), calls, entry, parameters);
         }
 
         private BodyProof Plan(FlowGraph graph, TupleRefinementSites tuples)
@@ -62,7 +62,7 @@ internal sealed partial class RefinementAnalyzer
             return new BodyProof(this, graph, steps, children);
         }
 
-        private void Replay(BodyProof body, FactState entry, IReadOnlyList<Parameter> parameters)
+        private void Replay(BodyProof body, NestedCalls calls, FactState entry, IReadOnlyList<Parameter> parameters)
         {
             var graph = body.Graph;
             var lent = body.Nested.Where(pair => holders.Objects.LentTo(pair.Key).Count > 0 && pair.Value.Value.HasRequests)
@@ -75,7 +75,7 @@ internal sealed partial class RefinementAnalyzer
                 var solution = flow.Solve(graph, entry, parameters);
 
                 written?.JudgeIn(graph, solution);
-                nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, flow, written, lent);
+                nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, calls, flow, written, lent);
                 var replacements = new Lazy<ReplacementFacts>(() => new ReplacementFacts(graph, flow, solution));
                 var parts = graph.Blocks.Where(solution.Reaches).SelectMany(block => block.Steps)
                     .SelectMany(step => SlotIdentity.Parts(step.Node)).ToHashSet(ReferenceEqualityComparer.Instance);
@@ -108,7 +108,7 @@ internal sealed partial class RefinementAnalyzer
                 if(!needsReplay || node is LocalFunctionStatement || entryFacts is not null)
                 {
                     var nested = child.Value;
-                    nested.Prover.Replay(nested, entryFacts ?? FactFlow.Nothing, (node as LocalFunctionStatement)?.Function.ParametersList ?? []);
+                    nested.Prover.Replay(nested, calls, entryFacts ?? FactFlow.Nothing, (node as LocalFunctionStatement)?.Function.ParametersList ?? []);
                 }
             }
         }

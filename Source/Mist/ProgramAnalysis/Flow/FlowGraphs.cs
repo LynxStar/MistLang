@@ -101,6 +101,11 @@ internal sealed class FlowGraphs
         return Of(root).Graph;
     }
 
+    public NestedCalls NestedOf(object root)
+    {
+        return Of(root).Nested.Value;
+    }
+
     public OriginSurvey SurveyOf(object root, bool isClosure)
     {
         return cache.Model is null ? new OriginSurvey(ReceiverEscapes, root, isClosure) : ReadingsOf(root).Survey(ReceiverEscapes, root, isClosure);
@@ -161,7 +166,7 @@ internal sealed class FlowGraphs
             return known;
         }
 
-        var body = new Body(cache.Build is { } build
+        var body = new Body(root, Compounds, cache.Build is { } build
             ? build(root, introducer, introduced)
             : FlowGraphBuilder.Build(root, introducer, introduced, Nested));
 
@@ -183,9 +188,10 @@ internal sealed class FlowGraphs
         return cache.Loose.TryGetValue(root, out var body) ? body : null;
     }
 
-    private sealed class Body(FlowGraph graph)
+    private sealed class Body(object root, CompoundAssignments compounds, FlowGraph graph)
     {
         public FlowGraph Graph { get; } = graph;
+        public Lazy<NestedCalls> Nested { get; } = new(() => new NestedCalls(graph, NestedBodies.Of(root, compounds)));
     }
 
     private sealed class Cache(ProgramModelClass? model, Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build, bool weakRoots)

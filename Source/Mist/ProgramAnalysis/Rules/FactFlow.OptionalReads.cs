@@ -13,11 +13,11 @@ internal sealed partial class FactFlow
     public static void CheckOptionalReads(FlowGraphs flowGraphs, object root, FlowGraph graph, BodyHolders holders, LiftedReturns lifted, FieldEffects effects,
         IReadOnlyList<Parameter> parameters, Action<LocalReferenceExpression> refuse)
     {
-        var bodies = new OptionalBodies(graph, holders, lifted, effects, parameters);
+        var bodies = new OptionalBodies(graph, flowGraphs.NestedOf(root), holders, lifted, effects, parameters);
         if(holders.Unseen.OfType<LocalVariable>().Any(local => OptionalUnion.ContainsVoid(local.Type)))
         {
             var (clearing, filling) = bodies.OptionalWrites(flowGraphs);
-            holders = holders.WithOptionalWrites(flowGraphs.Compounds, root, clearing, filling);
+            holders = holders.WithOptionalWrites(flowGraphs, root, clearing, filling);
         }
 
         CheckOptionalReads(flowGraphs, graph, holders, lifted, effects, parameters, bodies, Nothing, refuse);
@@ -26,8 +26,7 @@ internal sealed partial class FactFlow
     private static void CheckOptionalReads(FlowGraphs flowGraphs, FlowGraph graph, BodyHolders holders, LiftedReturns lifted, FieldEffects effects,
         IReadOnlyList<Parameter> parameters, OptionalBodies bodies, FactState entry, Action<LocalReferenceExpression> refuse)
     {
-        var captures = graph.Nested.Select(pair => (pair.Key, Locals: NarrowedLocals(pair.Value).ToHashSet()))
-            .Where(pair => pair.Locals.Count != 0).ToDictionary(pair => pair.Key, pair => pair.Locals, ReferenceEqualityComparer.Instance);
+        var captures = bodies.CapturesIn(graph);
         var sites = bodies.ClosureSites(flowGraphs, graph, captures);
         var flow = new FactFlow(flowGraphs, holders, lifted, effects, graph, closureSites: sites);
         var solution = flow.Solve(graph, entry, parameters);
@@ -96,12 +95,5 @@ internal sealed partial class FactFlow
 
             CheckOptionalReads(flowGraphs, graph.Nested[introducer], holders.WithOutsideOptionalWrites(outsideWrites), lifted, effects, [], bodies, nestedEntry, refuse);
         }
-    }
-
-    private static IEnumerable<LocalVariable> NarrowedLocals(FlowGraph graph)
-    {
-        return graph.Blocks.SelectMany(block => block.Steps)
-            .Select(step => step.Node).OfType<LocalReferenceExpression>().Where(read => read.IsNarrowed).Select(read => read.Local)
-            .Concat(graph.Nested.Values.SelectMany(NarrowedLocals));
     }
 }

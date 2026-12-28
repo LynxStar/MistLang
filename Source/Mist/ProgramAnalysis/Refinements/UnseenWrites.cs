@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramModel.Model;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -15,26 +15,24 @@ internal static class UnseenWrites
 {
     public static readonly IReadOnlySet<object> None = ImmutableHashSet<object>.Empty;
 
-    public static IReadOnlySet<object> Of(object root, CompoundAssignments compounds, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
+    public static IReadOnlySet<object> Of(object root, CompoundAssignments compounds)
+    {
+        return Of(NestedBodies.Of(root, compounds));
+    }
+
+    public static IReadOnlySet<object> Of(NestedBodies nested, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
         var unseen = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
-        foreach(var node in BodyWalker.DescendantsAndSelf(root))
+        foreach(var capture in nested.Scopes)
+        {
+            unseen.UnionWith(writes is null ? capture.Writes : capture.Captured(capture.Inside.SelectMany(site => writes.GetValueOrDefault(site) ?? [])));
+        }
+
+        foreach(var node in nested.Nodes)
         {
             switch(node)
             {
-                case LambdaExpression lambda:
-                    AddCapturedWrites(unseen, lambda.Parameters, Captures.Inside(lambda), compounds, writes);
-                    break;
-
-                case LocalFunctionStatement function:
-                    AddCapturedWrites(unseen, function.Parameters, Captures.Inside(function), compounds, writes);
-                    break;
-
-                case AsyncBlockExpression block:
-                    AddCapturedWrites(unseen, [], BodyWalker.DescendantsAndSelf(block.Body).ToList(), compounds, writes);
-                    break;
-
                 case Expression { Type: var type } built and (InvocationExpression or NewExpression) when RefStructs.Is(type):
                     unseen.UnionWith(WriteEffects.Referents(built).Select(Referenced).OfType<object>());
                     break;
@@ -72,21 +70,6 @@ internal static class UnseenWrites
         }
 
         return unseen;
-    }
-
-    private static void AddCapturedWrites(
-        HashSet<object> unseen, IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside, CompoundAssignments compounds, IReadOnlyDictionary<object, HashSet<Expression>>? writes)
-    {
-        unseen.UnionWith(CapturedWrites(Captures.OwnNames(parameters, inside), inside, compounds, writes));
-    }
-
-    public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside, CompoundAssignments compounds, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
-    {
-        var targets = writes is null
-            ? inside.SelectMany(node => WriteEffects.Captured(node, compounds).Select(store => store.Target))
-            : inside.SelectMany(node => writes.GetValueOrDefault(node) ?? []);
-
-        return targets.Select(Referenced).OfType<object>().Where(written => written is not LocalVariable local || !own.Contains(local));
     }
 
     private static void AddByRef(HashSet<object> unseen, Expression site)

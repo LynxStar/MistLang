@@ -63,12 +63,13 @@ internal sealed class BodyHolders
 
     public IReadOnlySet<object> UnseenOptionalFills { get; private init; } = UnseenWrites.None;
 
-    public BodyHolders WithOptionalWrites(CompoundAssignments compounds, object root, IReadOnlyDictionary<object, HashSet<Expression>> clearing,
+    public BodyHolders WithOptionalWrites(FlowGraphs graphs, object root, IReadOnlyDictionary<object, HashSet<Expression>> clearing,
         IReadOnlyDictionary<object, HashSet<Expression>> filling)
     {
-        var fills = new HashSet<object>(UnseenWrites.Of(root, compounds, filling), ReferenceEqualityComparer.Instance);
+        var bodies = graphs.NestedOf(root).Source;
+        var fills = new HashSet<object>(UnseenWrites.Of(bodies, filling), ReferenceEqualityComparer.Instance);
         ExpandUnseen(fills, aliases, reached);
-        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(root, compounds, clearing), ReferenceEqualityComparer.Instance), fills);
+        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(bodies, clearing), ReferenceEqualityComparer.Instance), fills);
     }
 
     public BodyHolders WithOutsideOptionalWrites(IReadOnlySet<LocalVariable> writes)
@@ -166,13 +167,13 @@ internal sealed class BodyHolders
 
     public static BodyHolders Of(object root, FlowGraphs? flowGraphs = null)
     {
-        var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
-        flowGraphs ??= new FlowGraphs();
-        var compounds = flowGraphs.Compounds;
-        var unseen = new HashSet<object>(UnseenWrites.Of(root, compounds), ReferenceEqualityComparer.Instance);
+        var graphs = flowGraphs ?? new FlowGraphs();
+        var nested = flowGraphs?.NestedOf(root).Source ?? NestedBodies.Of(root, graphs.Compounds);
+        var nodes = nested.Nodes;
+        var unseen = new HashSet<object>(UnseenWrites.Of(nested), ReferenceEqualityComparer.Instance);
         var aliases = Aliases(nodes);
         var reached = Reached(nodes, aliases);
-        var functions = Functions(nodes, compounds);
+        var functions = nested.Scopes.ToList();
         var captured = new HashSet<LocalVariable>(functions.SelectMany(function => function.Reads), ReferenceEqualityComparer.Instance);
         ExpandUnseen(unseen, aliases, reached);
 
@@ -185,8 +186,8 @@ internal sealed class BodyHolders
             .Where(local => !captured.Contains((LocalVariable)local)).ToHashSet(ReferenceEqualityComparer.Instance);
         var shared = Shared(nodes, functions, captured, aliases, reached);
         var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
-            Calls(functions, shared), flowGraphs)
-        { ObjectReading = new Lazy<ObjectReach>(() => ObjectReach.Of(root, flowGraphs)) };
+            Calls(functions, shared), graphs)
+        { ObjectReading = new Lazy<ObjectReach>(() => new ObjectReach(graphs, nested)) };
         holders.Store(nodes);
         return holders;
     }
@@ -213,7 +214,7 @@ internal sealed class BodyHolders
         }
     }
 
-    private void Store(List<object> nodes)
+    private void Store(IReadOnlyList<object> nodes)
     {
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
@@ -232,7 +233,7 @@ internal sealed class BodyHolders
         }
     }
 
-    private static HashSet<object> Created(List<object> nodes, HashSet<object> unseen, Func<Expression?, bool> creates)
+    private static HashSet<object> Created(IReadOnlyList<object> nodes, HashSet<object> unseen, Func<Expression?, bool> creates)
     {
         var created = nodes.OfType<LocalDeclarationStatement>().Where(declaration => !declaration.Local.IsRef && creates(declaration.Initializer))
             .Select(declaration => (object)declaration.Local).ToHashSet(ReferenceEqualityComparer.Instance);
@@ -261,7 +262,7 @@ internal sealed class BodyHolders
         return created;
     }
 
-    private static Dictionary<object, List<LocalVariable>> Shared(List<object> nodes, List<Nested> functions, HashSet<LocalVariable> captured, Dictionary<object, List<object>> aliases, Dictionary<object, List<object>> reached)
+    private static Dictionary<object, List<LocalVariable>> Shared(IReadOnlyList<object> nodes, List<NestedCapture> functions, HashSet<LocalVariable> captured, Dictionary<object, List<object>> aliases, Dictionary<object, List<object>> reached)
     {
         HashSet<object> lent(bool writable)
         {
@@ -292,12 +293,12 @@ internal sealed class BodyHolders
         return shared;
     }
 
-    private static Dictionary<Method, WriteReach> Calls(List<Nested> functions, Dictionary<object, List<LocalVariable>> shared)
+    private static Dictionary<Method, WriteReach> Calls(List<NestedCapture> functions, Dictionary<object, List<LocalVariable>> shared)
     {
         var writes = new Dictionary<Method, HashSet<object>>(ReferenceEqualityComparer.Instance);
         foreach(var function in functions.Where(function => function.Function is not null))
         {
-            writes[function.Function!] = function.Writes;
+            writes[function.Function!] = new HashSet<object>(function.Writes, ReferenceEqualityComparer.Instance);
         }
 
         for(var grown = true; grown;)
@@ -321,38 +322,7 @@ internal sealed class BodyHolders
         return calls;
     }
 
-    private static List<Nested> Functions(List<object> nodes, CompoundAssignments compounds)
-    {
-        var functions = new List<Nested>();
-        void inside(IReadOnlyList<LocalVariable> parameters, IReadOnlyList<object> body, Method? function)
-        {
-            var own = Captures.OwnNames(parameters, body);
-            var reads = new HashSet<LocalVariable>(body.OfType<LocalReferenceExpression>().Select(reference => reference.Local).Where(local => !own.Contains(local)),
-                ReferenceEqualityComparer.Instance);
-            var calls = body.OfType<InvocationExpression>().Select(call => call.Method?.SourceDeclaration ?? call.Method).OfType<Method>().ToList();
-            functions.Add(new(parameters, own, reads, new HashSet<object>(UnseenWrites.CapturedWrites(own, body, compounds), ReferenceEqualityComparer.Instance), function, calls));
-        }
-
-        foreach(var node in nodes)
-        {
-            switch(node)
-            {
-                case LambdaExpression lambda:
-                    inside(lambda.Parameters, Captures.Inside(lambda), null);
-                    break;
-                case LocalFunctionStatement function:
-                    inside(function.Parameters, Captures.Inside(function), function.Function);
-                    break;
-                case AsyncBlockExpression block:
-                    inside([], BodyWalker.DescendantsAndSelf(block.Body).ToList(), null);
-                    break;
-            }
-        }
-
-        return functions;
-    }
-
-    private static Dictionary<object, List<object>> Reached(List<object> nodes, Dictionary<object, List<object>> aliases)
+    private static Dictionary<object, List<object>> Reached(IReadOnlyList<object> nodes, Dictionary<object, List<object>> aliases)
     {
         var reached = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
@@ -375,7 +345,7 @@ internal sealed class BodyHolders
         return reached;
     }
 
-    private static Dictionary<object, List<object>> Aliases(List<object> nodes)
+    private static Dictionary<object, List<object>> Aliases(IReadOnlyList<object> nodes)
     {
         var groups = new Dictionary<object, HashSet<object>>(ReferenceEqualityComparer.Instance);
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
@@ -398,7 +368,4 @@ internal sealed class BodyHolders
     {
         return groups.TryGetValue(holder, out var group) ? group : new HashSet<object>(ReferenceEqualityComparer.Instance) { holder };
     }
-
-    private sealed record Nested(IReadOnlyList<LocalVariable> Parameters, HashSet<LocalVariable> Own, HashSet<LocalVariable> Reads, HashSet<object> Writes,
-        Method? Function, List<Method> Calls);
 }

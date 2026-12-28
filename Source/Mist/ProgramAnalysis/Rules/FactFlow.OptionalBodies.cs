@@ -10,32 +10,21 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    private sealed class OptionalBodies
+    private sealed class OptionalBodies(FlowGraph root, NestedCalls calls, BodyHolders holders, LiftedReturns lifted, FieldEffects effects, IReadOnlyList<Parameter> parameters)
     {
-        private readonly FlowGraph root;
-        private readonly BodyHolders holders;
-        private readonly LiftedReturns lifted;
-        private readonly FieldEffects effects;
-        private readonly IReadOnlyList<Parameter> parameters;
-        private readonly Dictionary<object, FlowGraph> nested = new(ReferenceEqualityComparer.Instance);
-        private readonly Dictionary<Method, LocalFunctionStatement> functions = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<FlowGraph, BodyEffects> reached = [];
 
-        public OptionalBodies(FlowGraph root, BodyHolders holders, LiftedReturns lifted, FieldEffects effects, IReadOnlyList<Parameter> parameters)
+        public Dictionary<object, IReadOnlySet<LocalVariable>> CapturesIn(FlowGraph graph)
         {
-            this.root = root;
-            this.holders = holders;
-            this.lifted = lifted;
-            this.effects = effects;
-            this.parameters = parameters;
-            Index(root);
+            return graph.Nested.Select(pair => (pair.Key, Locals: calls.NarrowedIn(pair.Value)))
+                .Where(pair => pair.Locals.Count != 0).ToDictionary(pair => pair.Key, pair => pair.Locals, ReferenceEqualityComparer.Instance);
         }
 
         public (Dictionary<object, HashSet<Expression>> Clearing, Dictionary<object, HashSet<Expression>> Filling) OptionalWrites(FlowGraphs flowGraphs)
         {
             var clearing = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
             var filling = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
-            foreach(var body in ReachableClosures(flowGraphs, root).Select(closure => nested[closure]))
+            foreach(var body in ReachableClosures(flowGraphs, root).Select(closure => calls[closure]))
             {
                 var effects = Reached(flowGraphs, body);
                 foreach(var (node, targets) in effects.ClearingWrites)
@@ -52,14 +41,14 @@ internal sealed partial class FactFlow
             return (clearing, filling);
         }
 
-        public Dictionary<object, List<object>> ClosureSites(FlowGraphs flowGraphs, FlowGraph graph, Dictionary<object, HashSet<LocalVariable>> captures)
+        public Dictionary<object, List<object>> ClosureSites(FlowGraphs flowGraphs, FlowGraph graph, Dictionary<object, IReadOnlySet<LocalVariable>> captures)
         {
             var sites = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
             var hasFunctions = captures.Keys.Any(closure => closure is LocalFunctionStatement);
             var targets = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
-            foreach(var node in graph.Blocks.SelectMany(block => block.Steps).Where(step => step.Kind == FlowStepKind.Evaluate).Select(step => step.Node))
+            foreach(var (node, closure) in calls.ReferencesIn(graph))
             {
-                if(ClosureAt(node) is not { } closure || !graph.Nested.TryGetValue(closure, out var body))
+                if(!graph.Nested.TryGetValue(closure, out var body))
                 {
                     continue;
                 }
@@ -86,40 +75,9 @@ internal sealed partial class FactFlow
             return sites;
         }
 
-        private void Index(FlowGraph graph)
-        {
-            foreach(var (closure, body) in graph.Nested)
-            {
-                nested.Add(closure, body);
-                if(closure is LocalFunctionStatement function)
-                {
-                    functions.Add(function.Function, function);
-                }
-
-                Index(body);
-            }
-        }
-
-        private object? ClosureAt(object node)
-        {
-            return node is MethodReferenceExpression reference
-                ? functions.GetValueOrDefault(reference.Method.SourceDeclaration ?? reference.Method)
-                : nested.ContainsKey(node) ? node : null;
-        }
-
         private IEnumerable<object> ReachableClosures(FlowGraphs flowGraphs, FlowGraph graph)
         {
-            var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-            var pending = new Stack<FlowGraph>();
-            pending.Push(graph);
-            while(pending.TryPop(out var body))
-            {
-                foreach(var closure in Reached(flowGraphs, body).Closures.Where(seen.Add))
-                {
-                    yield return closure;
-                    pending.Push(nested[closure]);
-                }
-            }
+            return calls.Follow(Reached(flowGraphs, graph).Closures, body => Reached(flowGraphs, body).Closures);
         }
 
         private BodyEffects Reached(FlowGraphs flowGraphs, FlowGraph graph)
@@ -140,7 +98,7 @@ internal sealed partial class FactFlow
                     return;
                 }
 
-                if(step.Kind == FlowStepKind.Evaluate && ClosureAt(step.Node) is { } closure)
+                if(step.Kind == FlowStepKind.Evaluate && calls.ReferencesIn(graph).TryGetValue(step.Node, out var closure))
                 {
                     _ = closures.Add(closure);
                 }

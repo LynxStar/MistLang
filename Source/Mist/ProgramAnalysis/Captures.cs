@@ -53,7 +53,11 @@ internal static class Captures
             return [];
         }
 
-        var own = OwnNames(parameters, inside);
+        return Outer(OwnNames(parameters, inside), inside);
+    }
+
+    public static IEnumerable<LocalVariable> Outer(IReadOnlySet<LocalVariable> own, IReadOnlyList<object> inside)
+    {
         return inside.OfType<LocalReferenceExpression>().Select(reference => reference.Local).Where(local => !own.Contains(local)).Distinct();
     }
 

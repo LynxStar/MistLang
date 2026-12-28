@@ -30,8 +30,9 @@ internal sealed class ObjectReach
     {
     }
 
-    private ObjectReach(IReadOnlyList<object> nodes, FlowGraphs graphs)
+    public ObjectReach(FlowGraphs graphs, NestedBodies nested)
     {
+        var nodes = nested.Nodes;
         var escapes = graphs.ReceiverEscapes;
         foreach(var node in nodes)
         {
@@ -51,21 +52,21 @@ internal sealed class ObjectReach
             .Where(local => local is { IsRef: false, Parameter: null } and not SlotCapture));
         locals.ExceptWith(lent.OfType<LocalReferenceExpression>().Select(reference => reference.Local));
 
-        var reading = ReadingFunctions.Of(nodes);
-        locals.ExceptWith(nodes.Where(node => node is not LocalFunctionStatement function || !reading.Contains(function)).SelectMany(Captures.Outer));
+        var reading = ReadingFunctions.Of(nested);
+        locals.ExceptWith(nested.Closures.Where(capture => capture.Node is not LocalFunctionStatement function || !reading.Contains(function)).SelectMany(capture => capture.Reads));
 
         List<LocalVariable> exposed;
         do
         {
             Settle(nodes, escapes);
-            exposed = [.. reading.SelectMany(function => ReadingFunctions.Exposed(function, Keeps, graphs.Compounds)).Where(locals.Contains)];
+            exposed = [.. reading.SelectMany(function => ReadingFunctions.Exposed(nested[function], Keeps)).Where(locals.Contains)];
             locals.ExceptWith(exposed);
         }
         while(exposed.Count > 0);
 
         foreach(var function in reading)
         {
-            lending[function] = [.. Captures.Outer(function).Where(locals.Contains)];
+            lending[function] = [.. nested[function].Reads.Where(locals.Contains)];
         }
     }
 
@@ -79,11 +80,6 @@ internal sealed class ObjectReach
             kept.UnionWith(keeps);
             leaving.UnionWith(BodyWalker.ChildrenOf(node).Where(child => !keeps.Contains(child)));
         }
-    }
-
-    public static ObjectReach Of(object root, FlowGraphs graphs)
-    {
-        return new ObjectReach(BodyWalker.DescendantsAndSelf(root).ToList(), graphs);
     }
 
     public bool Holds(LocalVariable local)

@@ -43,7 +43,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         foreach(var (root, graph) in bodies)
         {
             new Proving(context, lifted, effects, BodyHolders.Of(root.Root, context.Graphs), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member)).Judge(
-                graph, FactFlow.Nothing, tupleSites, root.Member switch
+                graph, context.Graphs.NestedOf(root.Root), FactFlow.Nothing, tupleSites, root.Member switch
                 {
                     Method method => method.ParametersList,
                     Indexer indexer => indexer.ParametersList,

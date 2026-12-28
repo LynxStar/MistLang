@@ -83,7 +83,7 @@ internal sealed class PlaceBindings(FlowContent content) : IFlowLattice<Bindings
     {
         var graph = graphs.GraphOf(body);
         var lattice = new Possible(new FlowContent(graphs.Clones, graph), names);
-        var solution = FlowSolution<ImmutableHashSet<LocalVariable>>.Check(graph, lattice, []);
+        var solution = FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(graph, lattice, []);
         var written = false;
         solution.Replay((state, step) =>
         {

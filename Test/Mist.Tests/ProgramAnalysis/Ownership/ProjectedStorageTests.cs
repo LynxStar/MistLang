@@ -1,11 +1,8 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -43,19 +40,6 @@ public sealed class ProjectedStorageTests
         Assert.Empty(OwnedFieldTypes.Of(type, new CloneDerivation([])));
         Assert.Same(type.DisciplineSlot, BorrowedElements.CaptureTarget(new PropertyReferenceExpression(Node(), property)));
         Assert.Null(BorrowedElements.CaptureTarget(new PropertyReferenceExpression(Node(), Storage(mode, false))));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void CleanupSelectsStorageAfterClosingTheParameter()
-    {
-        var property = Storage(OwnershipKind.Owned);
-        var type = Assert.IsType<ClassType>(property.DeclaringType);
-        var slot = type.DisciplineSlot!;
-        type.FieldsList.Add(new Field("item", slot, default, default) { DeclaringType = type });
-        Assert.Equal(2, DropInsertion.DroppableStorage(type).Count);
-        using var closing = TypeNameEmitter.Substituting(TypeSubstitution.Empty.With(slot, Class("Plain")));
-        Assert.Empty(DropInsertion.DroppableStorage(type));
     }
 
     [Theory]

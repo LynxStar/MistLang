@@ -1,5 +1,11 @@
 # Runtime dependent values: design
 
+> The implementation survey and line references below describe the design
+> revision. The current C# emitter reads slot facts through
+> [ProgramFacts](../../Source/Mist/Backends/CSharpTranspiler/Staged/Facts/ProgramFacts.cs).
+> [STAGES.md](../../spikes/backend/staged/STAGES.md) describes closing and storage.
+
+
 This design delivers [requirements.md](requirements.md). Anchors are to main at
 `7047fd4ed`; later commits on main moved lines without renaming anything, so
 find each by its name. The grammar changes once, for Requirement 8 items 7 to

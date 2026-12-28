@@ -1,7 +1,6 @@
 // Union canonicalization, widening and optional representation. See ProgramModelProbe for why these
 // assert on the model.
 
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -160,21 +159,6 @@ public sealed class UnionTypeResolutionTests : ProgramModelProbe
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
         Assert.Equal("Standard.Int32 | Standard.Void", parameter.Type.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void TheCSharpSpelling_SplitsOptionalsByConstituentKind()
-    {
-        var locals = Locals(
-            "int | string carried = 1;",
-            """
-            int? valueKind = 3;
-            string? referenceKind = "x";
-            """);
-
-        Assert.Equal("int?", TypeNameEmitter.Emit(TypeOf(locals, "valueKind")));
-        Assert.Equal("string?", TypeNameEmitter.Emit(TypeOf(locals, "referenceKind")));
-        Assert.Equal("Union_Int32_String", TypeNameEmitter.Emit(TypeOf(locals, "carried")));
     }
 
     private InvocationExpression SingleInvocation(string statement, string extraPreamble = "")

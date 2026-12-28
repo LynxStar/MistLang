@@ -246,12 +246,6 @@ internal partial class Program
             VerboseResolution: cliArgs.Verbose,
             CsprojProperties: config.CsprojProperties,
             OutputType: config.OutputType,
-            Pipeline: cliArgs.Pipeline switch
-            {
-                "standard" => PipelineMode.Standard,
-                "staged" => PipelineMode.Staged,
-                _ => throw new InvalidOperationException($"Unknown pipeline: '{cliArgs.Pipeline}'."),
-            },
             Platform: cliArgs.Platform,
             RuntimeIdentifier: cliArgs.RuntimeIdentifier)
         {

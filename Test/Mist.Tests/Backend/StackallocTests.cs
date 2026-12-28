@@ -1,7 +1,6 @@
 // Tier 3 (Component): built over the REAL Standard sources because the spans `stackalloc T[n]` produces
 // are Standard's own length-indexed declarations and their one-argument aliases.
 
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -45,18 +44,6 @@ public sealed class StackallocTests
             DefinitionOf("Span<Point> p = stackalloc Point[2];", "public struct Point { public int x; }"));
     }
 
-    /// <summary>
-    /// A heap array and a stack buffer print the same values, so only the emitted keyword tells them apart.
-    /// </summary>
-    [Fact]
-    public void TheStackAllocationIsEmittedAsOne()
-    {
-        var emitted = Emit("Span<int> b = stackalloc int[4];");
-
-        Assert.Contains("stackalloc int[4]", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("new int[4]", emitted, StringComparison.Ordinal);
-    }
-
     private static string DefinitionOf(string statement, string extraTypes = "")
     {
         var allocation = Assert.IsType<StackallocExpression>(Initializer(statement, extraTypes));
@@ -80,17 +67,5 @@ public sealed class StackallocTests
         Assert.NotNull(declaration.Initializer);
 
         return declaration.Initializer;
-    }
-
-    private static string Emit(string statement)
-    {
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-
-        BodyEmitter.EmitExpression(Initializer(statement, ""), writer, diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        return writer.ToString();
     }
 }

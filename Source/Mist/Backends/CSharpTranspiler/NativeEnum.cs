@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -7,7 +6,6 @@ namespace Mist.Backends.CSharpTranspiler;
 
 internal sealed class NativeEnum
 {
-    private static ConditionalWeakTable<EnumType, NativeEnum> Representations { get; } = new();
     private readonly Dictionary<EnumMember, object?> numbers = [];
     private readonly string? obstacle;
 
@@ -18,7 +16,7 @@ internal sealed class NativeEnum
 
     public static bool Holds(EnumType type)
     {
-        return Representations.GetValue(type, static key => new NativeEnum(key)).obstacle is null;
+        return new NativeEnum(type).obstacle is null;
     }
 
     /// <summary>
@@ -34,7 +32,7 @@ internal sealed class NativeEnum
 
     public static Int128 Number(EnumType type, EnumMember member)
     {
-        return (Int128)Representations.GetValue(type, static key => new NativeEnum(key)).numbers[member]!;
+        return (Int128)new NativeEnum(type).numbers[member]!;
     }
 
     private string? Obstacle(EnumType type)

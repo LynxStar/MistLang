@@ -4,7 +4,6 @@
 // German writes a period between groups, and Swedish writes its minus as U+2212.
 
 using System.Globalization;
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
@@ -71,32 +70,6 @@ public sealed class LiteralCultureInvarianceTests
     public void AnIntegerLiteralItsTypeCannotHold_HasNoValue(string lexeme)
     {
         Assert.Null(LiteralBinder.IntegerValue(lexeme).Value);
-    }
-
-    [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("de-DE", "Double", "1.5", "1.5")]
-    [InlineData("sv-SE", "Double", "-0.5", "-0.5")]
-    [InlineData("sv-SE", "Double", "3", "3.0")]
-    [InlineData("de-DE", "Single", "0.25", "0.25f")]
-    [InlineData("sv-SE", "Single", "-0.25", "-0.25f")]
-    [InlineData("de-DE", "Decimal", "1234.5", "1234.5m")]
-    [InlineData("sv-SE", "Decimal", "-2.5", "-2.5m")]
-    [InlineData("sv-SE", "Int32", "-7", "-7")]
-    [InlineData("sv-SE", "Int64", "-5000000000", "-5000000000L")]
-    [InlineData("de-DE", "UInt32", "3000000000", "3000000000U")]
-    public void ALiteral_IsWrittenTheSameUnderAnyCulture(string culture, string type, string value, string expected)
-    {
-        object boxed = type switch
-        {
-            "Double" => double.Parse(value, CultureInfo.InvariantCulture),
-            "Single" => float.Parse(value, CultureInfo.InvariantCulture),
-            "Decimal" => decimal.Parse(value, CultureInfo.InvariantCulture),
-            _ => long.Parse(value, CultureInfo.InvariantCulture),
-        };
-        var literal = HandBuiltModel.Literal(new HandBuiltModel().Type(type), boxed);
-
-        Assert.Equal(expected, Under(culture, () => BodyEmitter.EmitLiteral(literal)));
     }
 
     [Fact]

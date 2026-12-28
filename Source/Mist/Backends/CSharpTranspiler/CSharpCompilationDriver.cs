@@ -137,8 +137,7 @@ public sealed class CSharpCompilationDriver
         IReadOnlyDictionary<string, DeclarationOrigin>? declarationOrigins = null,
         ImmutableArray<FrameworkReference> frameworkReferences = default,
         ImmutableArray<string> runtimeIdentifiers = default,
-        ImmutableArray<RuntimeAsset> runtimeAssets = default,
-        bool allowEmptyLibrary = false)
+        ImmutableArray<RuntimeAsset> runtimeAssets = default)
     {
         if(!Directory.Exists(binDirectory))
         {
@@ -160,7 +159,7 @@ public sealed class CSharpCompilationDriver
 
         var referencePaths = plan.Paths;
 
-        var empty = allowEmptyLibrary && outputType == ProjectOutputType.Library && declarationOrigins is { Count: 0 };
+        var empty = outputType == ProjectOutputType.Library && declarationOrigins is { Count: 0 };
         var csFiles = empty ? [] : Directory.GetFiles(projectDirectory, "*.cs", SearchOption.AllDirectories);
         if(!empty && csFiles.Length == 0)
         {

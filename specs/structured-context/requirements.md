@@ -17,7 +17,7 @@ Context stacks belong to a logical execution flow. Awaited callees and child tas
 - **Semantic_Model_Builder**: The model-construction role, realized as `ProgramModelBuilder`, that builds the program model from the AST: member construction records types and members, and body binding resolves type references and expressions. Where these requirements say "semantic model" they mean the program model.
 - **Type_Checker**: The role that validates type rules against the program model, realized by diagnostics reported during program-model construction and by Stage 5 analysis rules (`Source/Mist/ProgramAnalysis/`).
 - **Context_Checker**: The Stage 5 analysis rule (`ContextAnalyzer`) that validates structured context availability at compile time by walking the call graph.
-- **Emitter**: The C# code emission component (`CSharpEmitterV2`) that translates the program model into C# source files.
+- **Emitter**: The C# code emission component (`StagedEmission`) that translates the program model into C# source files.
 - **Context_Value**: A value pushed onto the context stack for a given type, available to callees that bind that type via a `with` parameter.
 - **Context_Stack**: A per-type stack of context values maintained at runtime. The top of the stack is the current context for that type.
 - **Context_Declaration**: A `with` statement or `with` block that pushes a value onto the Context_Stack for a given type.

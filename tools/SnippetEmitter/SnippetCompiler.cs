@@ -43,7 +43,6 @@ internal sealed class SnippetCompiler
             timings.Attempts, new Dictionary<string, double>(timings.Stages));
     }
 
-    // Emitted temporaries are named by source offset, so a CRLF working copy would rename them.
     private static void CopyAsLf(string from, string to)
     {
         File.WriteAllText(to, File.ReadAllText(from).ReplaceLineEndings("\n"));

@@ -17,11 +17,6 @@ namespace Mist.ProgramAnalysis;
 
 internal readonly record struct ExitDrop(string Name, Method Drop, SyntaxNode At, bool IsAwait, LocalDeclarationStatement? Declaration = null, bool IsReached = true);
 
-/// <summary>
-/// Exit calls must match backend DropInsertion: a divergence judges drops that never run or
-/// misses ones that do. Analysis cannot depend on a backend, so this mirrors it except for
-/// shared <see cref="LocalLifetimes"/> plans and <see cref="LentValues"/> discoveries.
-/// </summary>
 internal static partial class PurityJudge
 {
     internal static IEnumerable<object> ScopeNodes(object start)

@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
@@ -72,40 +71,6 @@ public sealed class OwnedReceiverTests
 
         Assert.Equal(release, plan.ReleaseOf(OwnedReceivers.Of(new FlowGraphs(), method)!.Value.Owner).ToString());
         Assert.Equal(release != "None", PurityJudge.ExitDrops(new FlowGraphs(), method.Body!, method).Any(exit => exit.Name == "this"));
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void TheLoweringOfAMemberEndsItsReceiverInAFinallyAndNamesTheHandoffOfAnImpliedOne()
-    {
-        var sibling = Member(HandBuiltModel.Block(), name: "Finish");
-        var implied = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), sibling), [], f.Void, sibling, []);
-
-        var kept = EmittedMethod(Member(HandBuiltModel.Block(Run(f.Call(f.Risky)))));
-        var handed = EmittedMethod(Member(HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(implied))))));
-
-        Assert.EndsWith("finally\n{\n    this.Drop();\n}", kept);
-        Assert.Contains("MistOwnership.Handed(this, ref __e1).Finish();", handed, StringComparison.Ordinal);
-        Assert.EndsWith("finally\n{\n    if (__e1)\n    {\n        this.Drop();\n    }\n}", handed);
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void TheCallerKeepsAFreshReceiverUntilTheLastArgumentThatMayFailHasRun()
-    {
-        var made = f.New(1);
-        var later = f.Call(f.Risky);
-        var consume = Member(HandBuiltModel.Block(), parameters: new Parameter("n", f.Int32));
-        var body = HandBuiltModel.Block(Run(Calls(consume, made, later)));
-        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
-        using var active = LifetimeLowering.Enter(plan);
-
-        var emitted = Emitted(body);
-
-        Assert.True(plan.HoldsOperand(made));
-        Assert.Equal([new LifetimeMark(made, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
-        Assert.Contains("MistOwnership.Taken(__e1 = new Token(1), ref __e2).Close(MistOwnership.Handed<int>(Sink.Risky(), ref __e2));", emitted, StringComparison.Ordinal);
-        Assert.EndsWith("finally\n{\n    if (__e2)\n    {\n        __e1.Drop();\n    }\n}", emitted);
     }
 
     [Theory]

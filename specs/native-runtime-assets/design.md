@@ -63,7 +63,7 @@ maps each identifier to `{ "#import": [ ... ] }`.
 | `PackageResolver` | Parses `runtimeTargets`; reads the graph path; `PackageResolutionResult` gains `RuntimeAssets`. |
 | `CompilerDriver` | Computes the identifiers before resolution, reports `MIST0100`, fills `PipelineInput.RuntimeIdentifiers` and `RuntimeAssets`, adds the Stage 1 detail. |
 | `PipelineInput` | `ImmutableArray<string> RuntimeIdentifiers` (target first), `ImmutableArray<RuntimeAsset> RuntimeAssets`. |
-| `CSharpEmitterV2`, `CSharpCompilationDriver` | Carry both into the deployment step; closure selection; the copy rules; the deployed count. |
+| `StagedEmission`, `CSharpCompilationDriver` | Carry both into the deployment step; closure selection; the copy rules; the deployed count. |
 | `DriverDiagnostics` | `MIST0100`. |
 
 ## Detailed Design

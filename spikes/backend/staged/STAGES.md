@@ -1,8 +1,8 @@
 # The staged C# emitter
 
-After the common analysis and diagnostic gate, `StandardPipeline.Emit` selects
-one emitter for the program. The default is `standard`. With `--pipeline staged`,
-`Driver/StagedEmission.cs` runs the nine stages below. All nine belong to
+After the analysis and diagnostic gate, `StandardPipeline.Emit` calls
+`Driver/StagedEmission.cs`. The only pipeline, `standard`, runs the nine
+stages below. All nine belong to
 `Source/Mist/Backends/CSharpTranspiler/Staged/`. Their numbers are local to
 this emitter. Compiler Stage 5 is language analysis in `ProgramAnalysis`.
 
@@ -700,11 +700,11 @@ Blocking can deadlock if completion requires the blocked thread.
 None of stages 5 to 9 selects the source of a run-time value or decides the
 order of two reads.
 
-Both emitters hand file origins and the startup type to `CSharpOutput.Compile`.
+`StagedEmission.Compile` hands file origins and the startup type to `CSharpOutput.Compile`.
 
 ## Census mode
 
-`MIST_STAGED_CENSUS=<path>` on `mist build --pipeline staged` measures the
+`MIST_STAGED_CENSUS=<path>` on `mist build` measures the
 composed program through stage 4 and writes a report instead of sources. It
 keeps going past a refusal, records every body as lowered, refused, rejected
 by the check or crashed, records declaration refusals, and discards the reach

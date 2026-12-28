@@ -1,5 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -290,34 +288,6 @@ public sealed class ResultProjectionTests
         Assert.Same(shapes.Definition, ResultPatterns.Matched(value)?.Type.Definition);
         Assert.Null(ResultPatterns.Matched(new LocalReferenceExpression(Node(), result)));
         Assert.Null(ResultPatterns.Matched(new MemberAccessExpression(Node(), Literal(shapes.Text, "x"), "Value", shapes.Text)));
-    }
-
-    [Theory]
-    [InlineData("Int32", true, "r.Value.AsInt32")]
-    [InlineData("Int32", false, "r.Value.AsString")]
-    [InlineData("Void", true, "default(Void)")]
-    [InlineData("Void", false, "((string)r.Value)")]
-    public void APayloadIsReadFromTheValueCarrierAsItsSelectedSlot(string success, bool succeeded, string read)
-    {
-        var result = ResultTypes.Of(shapes.Result(shapes.Built.Type(success), shapes.Text))!;
-
-        Assert.Equal(read, ResultPayloads.Read("r", result, succeeded ? ResultCase.Success : ResultCase.Failure));
-    }
-
-    [Fact]
-    public void TheExceptionKeyTableIsEmittedOnlyOnDemand()
-    {
-        ClrExceptionKeys.Reset();
-        Assert.False(ClrExceptionKeys.Used());
-
-        Assert.Equal("MistClrExceptions.Associate(key, exception)", ClrExceptionKeys.Rewrite("Associate", ["key", "exception"]));
-        Assert.True(ClrExceptionKeys.Used());
-
-        var writer = new CSharpWriter();
-        ClrExceptionKeys.Emit(writer);
-        Assert.StartsWith("#nullable enable", writer.ToString());
-        Assert.Contains("ConditionalWeakTable<object, System.Exception>", writer.ToString());
-        ClrExceptionKeys.Reset();
     }
 
     private Func<TypeReferenceNode, bool> QualifiedAliases()

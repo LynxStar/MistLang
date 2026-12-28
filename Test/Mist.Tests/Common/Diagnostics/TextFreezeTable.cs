@@ -7,7 +7,7 @@ internal static class TextFreezeTable
     {
         ["CommandDiagnostics.MissingFlagValue"] = "Missing value for arg0 flag.",
         ["CommandDiagnostics.UnknownMode"] = "Unknown mode: 'arg0'. Valid modes: compile, lex",
-        ["CommandDiagnostics.UnknownPipeline"] = "Unknown pipeline: 'arg0'. Valid pipelines: standard, staged",
+        ["CommandDiagnostics.UnknownPipeline"] = "Unknown pipeline: 'arg0'. Valid pipelines: standard",
         ["CommandDiagnostics.UnknownPlatform"] = "Unknown platform: 'arg0'. Valid platforms: windows, linux, macos",
         ["CommandDiagnostics.UnknownFlag"] = "Unknown flag: arg0",
         ["CommandDiagnostics.ConflictingVerbosity"] = "The '--verbose' and '--quiet' flags are mutually exclusive.",

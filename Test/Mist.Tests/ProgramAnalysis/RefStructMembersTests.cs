@@ -1,6 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -38,51 +35,6 @@ public sealed class RefStructMembersTests
     private MistType Integer => fragment.Built.Type("Int32");
 
     private ThisExpression This => new(HandBuiltModel.Node(), root);
-
-    [Theory]
-    [InlineData("stored")]
-    [InlineData("optional")]
-    [InlineData("union")]
-    [InlineData("tuple")]
-    [InlineData("cast")]
-    [InlineData("type test that binds")]
-    [InlineData("negated type test")]
-    [InlineData("type test beside a pattern")]
-    [InlineData("type test with members")]
-    [InlineData("type test in a switch")]
-    [InlineData("group")]
-    public void AnInheritedBodyUsingThisAsAnAbstract_IsRefusedAtTheCallAndCopiedWithoutTheBody(string use)
-    {
-        var inherited = Inherit("M", Using(use));
-
-        AssertRefused(Call(inherited), refused: true);
-        AssertRefused(HandBuiltModel.Block(), refused: false);
-        Assert.Contains("throw new System.Diagnostics.UnreachableException();", Emitted(), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("unknown")]
-    [InlineData("base")]
-    [InlineData("union with the base")]
-    [InlineData("type test")]
-    [InlineData("static group")]
-    public void AnInheritedBodyThatTakesACopyOfTheBase_StaysCallable(string use)
-    {
-        var inherited = Inherit("M", Using(use));
-
-        AssertRefused(Call(inherited), refused: false);
-        Assert.DoesNotContain("UnreachableException", Emitted(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TheBaseItselfAndAStructDerivingFromIt_KeepTheMember()
-    {
-        var inherited = Inherit("M", Using("stored"));
-        leaf.Modifiers = DeclarationFragments.Public;
-
-        AssertRefused(Call(inherited), refused: false);
-        Assert.DoesNotContain("UnreachableException", Emitted(), StringComparison.Ordinal);
-    }
 
     [Fact]
     public void AnInheritedBodyCallingSuchAMember_IsRefusedToo()
@@ -201,39 +153,6 @@ public sealed class RefStructMembersTests
             new IsPatternExpression(node, new ThisExpression(node, contract), Reading(kind, slot, contract), fragment.Built.Type("Boolean")))));
 
         AssertRefused(Call(called), refused: true);
-    }
-
-    [Theory]
-    [InlineData("var", true, true)]
-    [InlineData("members", true, true)]
-    [InlineData("conjunction", true, true)]
-    [InlineData("nothing", true, false)]
-    [InlineData("var", false, false)]
-    public void AnInheritedBodyBindingThisByAPattern_HoldsACopyOfTheBaseInARefStruct(string binding, bool isRef, bool copied)
-    {
-        var node = HandBuiltModel.Node();
-        var bound = new LocalVariable("r", root);
-        var property = Boxing(root, "P");
-        leaf.Modifiers = leaf.Modifiers with { IsRef = isRef };
-
-        foreach(var scrutinee in new Expression[] { This, Chosen(This, This) })
-        {
-            Expression[] tests =
-            [
-                new IsPatternExpression(node, scrutinee, Binding(binding, bound), fragment.Built.Type("Boolean")),
-                new SwitchExpression(node, scrutinee, [new SwitchArm(node, Binding(binding, bound), null, HandBuiltModel.Literal(Integer, 1))], Integer),
-                new SwitchExpression(node, scrutinee, [new SwitchArm(node, Binding(binding, bound), null, TakingNothing())], Integer),
-            ];
-            foreach(var test in tests)
-            {
-                var inherited = Inherit($"M{root.MethodsList.Count}", HandBuiltModel.Block(LifetimeFragments.Run(test), LifetimeFragments.Run(Read(property, new LocalReferenceExpression(node, bound)))));
-                var emitted = Emitted();
-                root.MethodsList.Clear();
-
-                AssertRefused(Call(inherited), refused: false);
-                Assert.Equal(copied, emitted.Contains("((Root)this)", StringComparison.Ordinal));
-            }
-        }
     }
 
     [Theory]
@@ -391,16 +310,6 @@ public sealed class RefStructMembersTests
         return property;
     }
 
-    private InvocationExpression TakingNothing()
-    {
-        var node = HandBuiltModel.Node();
-        var nothing = fragment.Built.Type("Void");
-        var given = new Method("Nothing", nothing, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = root };
-        var taking = new Method("Take", Integer, [new Parameter("u", nothing)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = root };
-        return new InvocationExpression(node, new MethodReferenceExpression(node, taking),
-            [new InvocationExpression(node, new MethodReferenceExpression(node, given), [], nothing, given, [])], Integer, taking, [nothing]);
-    }
-
     private Property Slot(string name)
     {
         var slot = new Property(name, Integer, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor() };
@@ -498,13 +407,6 @@ public sealed class RefStructMembersTests
     {
         var node = HandBuiltModel.Node(37);
         return LifetimeFragments.Run(new InvocationExpression(node, new MemberAccessExpression(node, HandBuiltModel.Literal(leaf), method.Name, Integer), [], Integer, method, []));
-    }
-
-    private string Emitted()
-    {
-        var writer = new CSharpWriter();
-        TypeEmitter.EmitTypeBody(leaf, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
-        return writer.ToString();
     }
 
     private void AssertRefused(object body, bool refused, int at = 38)

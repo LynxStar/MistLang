@@ -18,7 +18,7 @@ Before writing any test, answer: **what intended behavior does this pin down, an
 
 ## Enforcement Scope
 
-Strict adherence is required for all test code. The compiler has one pipeline (ProgramModel, ProgramAnalysis, EmitterV2, AmbientProviderV2, StandardPipeline), and every test must land at the correct tier with the correct constraints. No exceptions.
+Strict adherence is required for all test code. The compiler has one pipeline (ProgramModel, ProgramAnalysis, StagedEmission, AmbientTypeProviderV2, StandardPipeline), and every test must land at the correct tier with the correct constraints. No exceptions.
 
 ## The 6-Tier Pyramid
 
@@ -119,7 +119,7 @@ against the higher tier's budget.
 - Asserting on stdout of an executed program
 - Property-based tests with > 50 iterations (these belong at Tier 1)
 
-**Example:** Feeding an AST (hand-constructed or parsed from a minimal source) into `ProgramModelBuilder.Build` with a stub ambient provider that registers the handful of CLR types the source names, then inspecting the resulting model's types, methods, and bound expressions. Or: building a `ProgramModel` by hand and feeding it to `CSharpEmitterV2`, then asserting on the emitted `.cs` source strings without compiling them.
+**Example:** Feeding an AST (hand-constructed or parsed from a minimal source) into `ProgramModelBuilder.Build` with a stub ambient provider that registers the handful of CLR types the source names, then inspecting the resulting model's types, methods, and bound expressions. Or: building a `CsProgram` by hand and feeding it to `SourcePrinter.Print`, then asserting on the emitted `.cs` source strings without compiling them.
 
 **Quantity:** Moderate. Tens.
 
@@ -134,7 +134,7 @@ against the higher tier's budget.
 Boundaries in the pipeline:
 - Source text -> Lexer/Parser -> AST
 - AST -> ProgramModel Builder -> IProgramModel
-- IProgramModel -> CSharpEmitterV2 -> Emitted C# source
+- IProgramModel -> Staged C# emitter -> Emitted C# source
 - Emitted C# source -> Roslyn in-process compiler -> DLL artifact
 - DLL artifact -> Process execution -> stdout
 

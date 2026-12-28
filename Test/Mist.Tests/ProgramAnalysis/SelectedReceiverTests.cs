@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -7,7 +6,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -64,41 +62,6 @@ public sealed class SelectedReceiverTests
     }
 
     [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("class", @"Taken\((__e\d+) = MistOwnership\.Handed\(__e\d+\.Value\.AsValue, ref (__e\d+)\), ref __e\d+\)\.Bump\(\)")]
-    [InlineData("struct", @"Lent\(ref (__e\d+), MistOwnership\.Handed\(__e\d+\.Value\.StoredValue, ref (__e\d+)\), ref __e\d+\)\.Bump\(\)")]
-    public void TheLoweringRunsTheMemberOnThePropagatedValueItTookFromTheResult(string shape, string call)
-    {
-        var carrier = f.Call(GetsResult(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear)));
-
-        var emitted = Emitted(HandBuiltModel.Block([Run(Bump(shapes.Propagate(carrier, null)))]));
-
-        var called = Regex.Match(emitted, call);
-        Assert.True(called.Success, emitted);
-        Assert.Contains($"= Sink.Get(), ref {called.Groups[2].Value})", emitted, StringComparison.Ordinal);
-        Assert.True(emitted.IndexOf($"{called.Groups[1].Value}.Drop();", StringComparison.Ordinal) > called.Index, emitted);
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("class", "MistOwnership.Taken(__e1 = new Value(), ref __e2)")]
-    [InlineData("struct", "ref MistOwnership.Lent(ref __e1, new Value(), ref __e2)")]
-    public void TheLoweringRunsTheMemberOnTheHeldLeafAndReleasesItOnceAfterward(string shape, string hold)
-    {
-        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
-        var first = Fresh(type);
-        var second = Fresh(type);
-
-        var emitted = Emitted(HandBuiltModel.Block([Run(Bump(f.Selected("switch", first, second)))]));
-
-        var held = emitted.IndexOf(hold, StringComparison.Ordinal);
-        var called = emitted.IndexOf(".Bump()", StringComparison.Ordinal);
-        var released = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < called && called < released, emitted);
-        Assert.Equal(released, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
-    }
-
-    [Theory]
     [Trait("Tier", "1")]
     [InlineData(true)]
     [InlineData(false)]
@@ -107,27 +70,6 @@ public sealed class SelectedReceiverTests
         var (choice, yielded, _) = Yielding(f.Token, fresh ? f.New(1) : Ref(f.Local("kept", f.Token, OwnershipKind.Owned)));
 
         Assert.Equal(fresh, LentValues.HeldReceiver(new FlowGraphs(), f.CallOn(choice, conditional: false)).Contains(yielded));
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("class", "MistOwnership.Taken(__e1 = selected, ref __e2)")]
-    [InlineData("struct", "ref MistOwnership.Lent(ref __e1, selected, ref __e2)")]
-    public void AYieldedBindingHandsItsReleaseToTheStatementThatCallsOnIt(string shape, string hold)
-    {
-        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
-        var (choice, _, binding) = Yielding(type, Fresh(type));
-        var body = HandBuiltModel.Block([Run(Bump(choice))]);
-
-        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(new FlowGraphs(), body).ReleaseOf(binding));
-
-        var emitted = Emitted(body);
-        var held = emitted.IndexOf(hold, StringComparison.Ordinal);
-        var called = emitted.IndexOf(".Bump()", StringComparison.Ordinal);
-        var released = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < called && called < released, emitted);
-        Assert.DoesNotContain("selected.Drop()", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("new Value[]", emitted, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -186,22 +128,6 @@ public sealed class SelectedReceiverTests
     }
 
     [Fact]
-    [Trait("Tier", "2")]
-    public void TheLoweringReleasesTheOwnerOfALentFieldOnceAfterTheCall()
-    {
-        f.Holder.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = f.Holder });
-        var (choice, _, _) = Yielding(f.Holder, Fresh(f.Holder), First);
-
-        var emitted = Emitted(HandBuiltModel.Block([Run(f.Call(f.Peek, choice))]));
-
-        var held = emitted.IndexOf("MistOwnership.Taken(__e1 = selected, ref __e2).First", StringComparison.Ordinal);
-        var called = emitted.IndexOf("Sink.Peek(", StringComparison.Ordinal);
-        var released = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < called && called < released, emitted);
-        Assert.DoesNotContain("selected.Drop()", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
     [Trait("Tier", "1")]
     public void ADeclarationEndsTheOwnerOfALentFieldWithItsInitializer()
     {
@@ -237,12 +163,5 @@ public sealed class SelectedReceiverTests
     {
         return new SwitchExpression(HandBuiltModel.Node(), scrutinee,
             [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), scrutinee.Type, null), null, result)], result.Type);
-    }
-
-    private InvocationExpression Bump(Expression receiver)
-    {
-        var bump = new Method("Bump", f.Int32, [], default) { DeclaringType = (MemberType)receiver.Type };
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, bump.Name, f.Int32);
-        return new InvocationExpression(HandBuiltModel.Node(), callee, [], f.Int32, bump, []);
     }
 }

@@ -677,7 +677,7 @@ new Between<int, string, bool, double>();
 Mist compiles through one pipeline, named **standard**. `CompilerDriver` loads sources, resolves
 optional packages, lexes, and parses them (Stages 1–3 and 1.5). `StandardPipeline` then builds the
 `IProgramModel` (Stage 4), runs analyzers against that model (Stage 5), and emits C# through
-`CSharpEmitterV2` (Stage 6). Variadics is implemented along this same pipeline.
+`StagedEmission` (Stage 6). Variadics is implemented along this same pipeline.
 
 ### Historical migration snapshot (pre-retirement)
 

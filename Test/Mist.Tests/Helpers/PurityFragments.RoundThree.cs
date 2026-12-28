@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
@@ -62,15 +61,6 @@ internal sealed partial class PurityFragments
             "readonly-generic-allocates-its-type-parameter" => GenericAllocatesItsTypeParameter(new ReadonlyAnalyzer(), ReadonlyStatic),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };
-    }
-
-    public string EmittedContextKey(bool pure)
-    {
-        var plain = new LocalVariable("g", Function(pure: false, integer, integer));
-        var ambient = new WithBlockStatement(Ref(plain), HandBuiltModel.Block(), binding: null, keyType: Function(pure, integer, integer));
-        var writer = new CSharpWriter();
-        BodyEmitter.EmitBlock(HandBuiltModel.Block(ambient), writer, new DiagnosticBag());
-        return writer.ToString();
     }
 
     private IReadOnlyList<Diagnostic> OwnedBindingInitializedFrom(OwnershipKind tier)

@@ -7,7 +7,7 @@ standard library, the sample suite and the language book.
 
 The compiler has one pipeline, named **standard**, built for separated responsibilities and
 classes a human can read. It lives in `Source/Mist/ProgramModel/` (frontend),
-`Source/Mist/ProgramAnalysis/` (Stage 5) and `Source/Mist/Backends/CSharpTranspiler/Emitter/`
+`Source/Mist/ProgramAnalysis/` (Stage 5) and `Source/Mist/Backends/CSharpTranspiler/Staged/`
 (backend), and `Source/Mist/Driver/StandardPipeline.cs` runs it. Keep files small. If a file
 is heading past ~700 lines, that is the signal to split it, not to keep appending.
 
@@ -17,7 +17,7 @@ AST node classes into `Source/Mist/Generated/`.
 `--pipeline` is the selector. Its one value, `standard`, is the default, so omit the flag; any
 other value is the parser's unknown-pipeline error.
 
-"v2" names this pipeline wherever it appears: in type names (`CSharpEmitterV2`), in
+"v2" names this pipeline wherever it appears: in type names (`AmbientTypeProviderV2`), in
 `samples/AllFeaturesV2`, and in historical documentation and the specs. "Classic" and "v1" there
 name the compiler it replaced, which is no longer in the tree.
 

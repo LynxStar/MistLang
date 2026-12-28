@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Mist.Backends.CSharpTranspiler.Runtime;
 
 // This file is embedded verbatim into every program compiled for Windows, after a `using System;` that
-// Lowering.LocaleStartup supplies, so it may name nothing outside System and System.Globalization.
+// StagedLocale supplies, so it may name nothing outside System and System.Globalization.
 internal static class PosixLocale
 {
     private static readonly string[] Variables = ["LC_ALL", "LC_MESSAGES", "LANG"];

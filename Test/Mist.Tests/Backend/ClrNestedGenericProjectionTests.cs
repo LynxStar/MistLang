@@ -2,8 +2,6 @@
 // parameters on the nested type, so Bag`1+Enumerator carries a T that is Bag's, exactly as
 // List`1+Enumerator does. Asserted on the projected signature and its substitution, over compiled metadata.
 
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -28,21 +26,6 @@ public sealed class ClrNestedGenericProjectionTests(AmbientTypeProviderV2Interop
 
         Assert.Empty(returned.TypeArguments);
         Assert.Same(Bag, Assert.IsType<ConstructedType>(returned.Enclosing).Definition);
-    }
-
-    [Fact]
-    public void TheReceiverSubstitutesThroughTheEnclosingAndSpellsAsCSharpDoes()
-    {
-        var int32 = fixture.Model.TypesByFQN["Standard.Int32"];
-        var bagOfInt = fixture.Model.TypeInterner.GetOrCreateConstructedType(Bag, [int32]);
-        var substitution = TypeSubstitution.ForReceiver(bagOfInt);
-
-        var enumerator = Assert.IsType<ConstructedType>(substitution.Apply(GetEnumerator.ReturnType, fixture.Model.TypeInterner));
-        var current = Assert.IsAssignableFrom<MemberType>(enumerator.Definition).PropertiesList.Single(property => property.Name == "Current");
-
-        Assert.Equal("Bag<int>.Enumerator", TypeDisplay.Mist(enumerator));
-        Assert.Equal("Mist.Tests.InteropFixtures.Bag<int>.Enumerator", TypeNameEmitter.Emit(enumerator));
-        Assert.Same(int32, TypeSubstitution.ForReceiver(enumerator).Apply(current.Type, fixture.Model.TypeInterner));
     }
 
     private ClassType Bag => fixture.Type("Bag<>");

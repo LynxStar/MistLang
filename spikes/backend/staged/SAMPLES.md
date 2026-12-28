@@ -6,7 +6,9 @@
 | ---: | ---: | ---: | ---: |
 | 120 | 0 | 4 | 0 |
 
-Run `spikes/backend/staged/samples.sh` with .NET 10 to regenerate this table. Each executable must exit successfully with byte-identical stdout. Libraries compare build success, except `Testing`, which runs `mist test`. A shared entry-point refusal counts as refused. The [census](CENSUS.md) covers `AllFeaturesV2` separately.
+This table records the two-emitter comparison before the switch.
+Run `spikes/backend/staged/samples.sh` with .NET 10 for standalone results on the standard pipeline.
+The [switch report](notes/switch.md) compares the same programs across revisions.
 
 | Project | Staged result | First diagnostic or comparison |
 | --- | --- | --- |

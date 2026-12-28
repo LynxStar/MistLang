@@ -1,7 +1,7 @@
 // Tier 3 (Component): a newtype over a readonly intrinsic Standard type is that type's declaration cloned
 // and renamed, an intrinsic contract of its own around one backing value (newtypes spec Requirements 3.2,
 // 3.8 and 5.2), asserted on a model built over the real Standard sources, since a shell has no declaration to
-// clone. What it emits is IntrinsicCloneEmissionTests'.
+// clone.
 
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;

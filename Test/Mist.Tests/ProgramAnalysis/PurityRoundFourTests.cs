@@ -180,12 +180,6 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
-    public void LinearLocalMovedOnlyInASwitchArmIsDroppedByTheEmitter()
-    {
-        Assert.False(new PurityFragments().LinearLocalMovedIntoAnAssignedCallIsDropped());
-    }
-
-    [Fact]
     public void ListComparisonsDispatchToUnjudgedMistCompareToEquals()
     {
         Refused("list-sort-dispatches-to-an-impure-icomparable-compareto", CallsImpure, "'CompareTo'");
@@ -239,24 +233,6 @@ public sealed class PurityRoundFourTests
     public void AnonymousTypeEqualityDispatchesToIEquatable()
     {
         Refused("anonymous-type-equality-dispatches-to-iequatable", CallsImpure, "'Equals'");
-    }
-
-    [Fact]
-    public void RestatedAbstractDefaultBodyReResolvesOverloads()
-    {
-        Assert.Contains("((Shape)this)", new PurityFragments().EmittedOverloadedCall("this of an abstract"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void OpenUnionSpecializationReResolvesOverloads()
-    {
-        Assert.Contains("((object)x)", new PurityFragments().EmittedOverloadedCall("a type parameter"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void StructFlatteningReResolvesOverloads()
-    {
-        Assert.Contains("((Point)this)", new PurityFragments().EmittedOverloadedCall("this of a struct"), StringComparison.Ordinal);
     }
 
     [Fact]

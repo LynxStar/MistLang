@@ -6,13 +6,13 @@ namespace Mist.Tests.Backend;
 
 internal static class SizedSequenceTypes
 {
-    public static readonly ClassType IntegerType = PropertyPatternEmissionTests.Type("Int32", "Standard");
-    public static readonly ClassType StringType = PropertyPatternEmissionTests.Type("String", "Standard");
-    public static readonly ClassType BooleanType = PropertyPatternEmissionTests.Type("Boolean", "Standard");
-    public static readonly ClassType VoidType = PropertyPatternEmissionTests.Type("Void", "Standard");
-    private static readonly ClassType ArrayDefinition = PropertyPatternEmissionTests.Type("Array<,>", "Standard");
-    private static readonly ClassType SpanDefinition = PropertyPatternEmissionTests.Type("Span<,>", "Standard");
-    private static readonly ClassType ReadOnlySpanDefinition = PropertyPatternEmissionTests.Type("ReadOnlySpan<,>", "Standard");
+    public static readonly ClassType IntegerType = new("Int32", "Standard", new Scope(null), null, null!);
+    public static readonly ClassType StringType = new("String", "Standard", new Scope(null), null, null!);
+    public static readonly ClassType BooleanType = new("Boolean", "Standard", new Scope(null), null, null!);
+    public static readonly ClassType VoidType = new("Void", "Standard", new Scope(null), null, null!);
+    private static readonly ClassType ArrayDefinition = new("Array<,>", "Standard", new Scope(null), null, null!);
+    private static readonly ClassType SpanDefinition = new("Span<,>", "Standard", new Scope(null), null, null!);
+    private static readonly ClassType ReadOnlySpanDefinition = new("ReadOnlySpan<,>", "Standard", new Scope(null), null, null!);
 
     public static ConstructedType ArrayOf(IMistType element, long? length)
     {

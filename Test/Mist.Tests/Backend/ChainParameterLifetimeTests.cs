@@ -1,6 +1,3 @@
-using System.Text.RegularExpressions;
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
@@ -56,89 +53,6 @@ public sealed class ChainParameterLifetimeTests
         Assert.Equal(dropped, string.Join(' ', exits));
     }
 
-    [Theory]
-    [InlineData("class", false)]
-    [InlineData("class", true)]
-    [InlineData("struct", false)]
-    [InlineData("struct", true)]
-    public void ARelevantParameterEndsInTheBodyEvenWhereTheClauseHandsItOn(string kind, bool taken)
-    {
-        var parameter = LifetimeFragments.Owned("r", f.Shared, OwnershipKind.Unrestricted);
-        var target = new Parameter("t", f.Shared, taken ? default : Frozen);
-        var (source, emitted) = Relevant(kind, parameter, [target], [LifetimeFragments.Ref(parameter)]);
-
-        Assert.Matches(@"finally\s*\{\s*r\.Drop\(\);", emitted);
-        Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), source.Body!, source)).Name);
-    }
-
-    [Theory]
-    [InlineData("class")]
-    [InlineData("struct")]
-    public void ARelevantParameterHandedOnBeforeAnArgumentThatThrowsStillEnds(string kind)
-    {
-        var parameter = LifetimeFragments.Owned("r", f.Shared, OwnershipKind.Unrestricted);
-        var (_, emitted) = Relevant(
-            kind, parameter, [new Parameter("t", f.Shared), new Parameter("n", f.Int32)], [LifetimeFragments.Ref(parameter), f.Call(f.Risky)]);
-
-        Assert.Matches(@"Sink\.Risky\(\)[^{}]*\}\s*catch\s*\{\s*r\.Drop\(\);\s*throw;", emitted);
-    }
-
-    [Theory]
-    [InlineData("class", "call")]
-    [InlineData("class", "construction")]
-    [InlineData("struct", "call")]
-    [InlineData("struct", "construction")]
-    public void ARelevantParameterAnArgumentPassesOnOnlyOnePathStillEndsInTheBody(string kind, string passing)
-    {
-        var parameter = LifetimeFragments.Owned("r", f.Shared, OwnershipKind.Unrestricted);
-        var taken = new Parameter("t", f.Shared);
-        Expression passed = passing == "call"
-            ? f.Call(new Method("Use", f.Int32, [taken], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }, LifetimeFragments.Ref(parameter))
-            : new NewExpression(HandBuiltModel.Node(), f.Box, [LifetimeFragments.Ref(parameter)], new Constructor("Box", f.Box, [taken], default) { DeclaringType = f.Box }, [], [f.Shared]);
-        Expression kept = passing == "call" ? HandBuiltModel.Literal(f.Int32, 7) : LifetimeFragments.Fresh(f.Box);
-        var (source, emitted) = Relevant(kind, parameter, [new Parameter("n", passed.Type)], [f.Selected("switch", kept, passed)]);
-
-        Assert.Matches(@"finally\s*\{\s*r\.Drop\(\);", emitted);
-        Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(new FlowGraphs(), source.Body!, source)).Name);
-    }
-
-    [Fact]
-    public void AChainClauseEndsItsParametersWhereAnArgumentThrowsAndTheBodyEndsOnlyTheOneItKept()
-    {
-        var emitted = Native(Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), "forwarded before an argument that may throw"));
-
-        var host = Assert.Single(Regex.Matches(emitted, @" : base\(a, (?<host>__ChainArgument\d+)\(a, b\)\)")).Groups["host"].Value;
-        Assert.Matches($@"static int {host}\(Token a, Token b\)\s*\{{\s*try\s*\{{\s*return Sink\.Risky\(\);\s*\}}\s*catch\s*\{{\s*b\.Drop\(\);\s*a\.Drop\(\);\s*throw;", emitted);
-        _ = Assert.Single(Regex.Matches(emitted, @"\ba\.Drop\(\);"));
-        Assert.Equal(2, Regex.Matches(emitted, @"\bb\.Drop\(\);").Count);
-    }
-
-    [Fact]
-    public void AChainClauseTellsTheBodyWhichParameterASelectionHandedOn()
-    {
-        var emitted = Native(Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), "one of two forwarded"));
-
-        var clause = Assert.Single(Regex.Matches(emitted, @" : base\(__ChainArgument\d+\(a, b, (?:flag, )?out var (?<a>__e\d+), out var (?<b>__e\d+)\)\)"));
-        foreach(var name in new[] { "a", "b" })
-        {
-            var flag = clause.Groups[name].Value;
-            Assert.Contains($"MistOwnership.Handed({name}, ref {flag})", emitted, StringComparison.Ordinal);
-            var held = Assert.Single(Regex.Matches(emitted, $@"var (?<held>__e\d+) = {flag};")).Groups["held"].Value;
-            _ = Assert.Single(Regex.Matches(emitted, $@"finally\s*\{{\s*if \({held}\)\s*\{{\s*{name}\.Drop\(\);"));
-        }
-    }
-
-    [Fact]
-    public void AChainClauseTellsTheBodyWhatAByReferenceArgumentHandedOnOnOnePath()
-    {
-        var emitted = Native(Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), "eaten on one path inside a location"));
-
-        var flag = Assert.Single(Regex.Matches(emitted, @" : base\(ref \(MistOwnership\.Present\(true, out var (?<flag>__e\d+)\) is var _ \? ref Sink\.At\([^:]*"
-            + @"Sink\.Eat\(MistOwnership\.Handed\(a, ref \k<flag>\)\).* : ref MistOwnership\.NoMatchingLocation<\w+>\(\)\)\)")).Groups["flag"].Value;
-        var held = Assert.Single(Regex.Matches(emitted, $@"var (?<held>__e\d+) = {flag};")).Groups["held"].Value;
-        Assert.Matches($@"finally\s*\{{\s*if \({held}\)\s*\{{\s*a\.Drop\(\);", emitted);
-    }
-
     [Fact]
     public void ABodyOwesAParameterWhoseDropIsInheritedOnlyWhereItsChainClauseKeptIt()
     {
@@ -155,49 +69,6 @@ public sealed class ChainParameterLifetimeTests
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));
         Assert.True(plan.Replaces(assignment, out var owner));
         Assert.Same(parameter, owner);
-    }
-
-    [Fact]
-    public void AChainLoweredToACallEndsWhatItHoldsWhereTheCallNeverRan()
-    {
-        var parent = HandBuiltModel.Struct("Parent");
-        var derived = HandBuiltModel.Struct("Derived");
-        var source = Chaining(derived, parent, "forwarded before an argument that may throw");
-        var emitted = Lowered(source, derived, parent);
-
-        Assert.Matches(@"var (?<held>__e\d+) = true;\s*try\s*\{\s*__Parent_ctor\(a, MistOwnership\.Handed<int>\(Sink\.Risky\(\), ref \k<held>\)\);\s*\}\s*"
-            + @"catch\s*\{\s*b\.Drop\(\);\s*if \(\k<held>\)\s*\{\s*a\.Drop\(\);\s*\}\s*throw;", emitted);
-        _ = Assert.Single(Regex.Matches(emitted, @"\ba\.Drop\(\);"));
-        Assert.Equal(2, Regex.Matches(emitted, @"\bb\.Drop\(\);").Count);
-    }
-
-    private static (Constructor Source, string Emitted) Relevant(string kind, Parameter own, Parameter[] parameters, Expression[] arguments)
-    {
-        MemberType derived = kind == "class" ? HandBuiltModel.Class("Derived") : HandBuiltModel.Struct("Derived");
-        MemberType parent = kind == "class" ? HandBuiltModel.Class("Parent") : HandBuiltModel.Struct("Parent");
-        var source = Chaining(derived, parent, [own], parameters, arguments);
-        return (source, kind == "class" ? Native(source) : Lowered(source, (StructType)derived, (StructType)parent));
-    }
-
-    private static string Lowered(Constructor source, StructType derived, StructType parent)
-    {
-        derived.BaseType = parent;
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-        ConstructorEmitter.Emit(source, derived, writer, diagnostics, new Dictionary<StructType, string> { [parent] = "__Parent_ctor" });
-
-        Assert.Empty(diagnostics.ToImmutableArray());
-        return writer.ToString();
-    }
-
-    private static string Native(Constructor source)
-    {
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-        ConstructorEmitter.Emit(source, source.DeclaringType!, writer, diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray());
-        return writer.ToString();
     }
 
     private Constructor Chaining(MemberType derived, MemberType parent, string shape)

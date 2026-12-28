@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -23,29 +22,6 @@ public sealed class QualifiedPatternMemberTests
     {
         count = new Property("Count", shape.Integer, DeclarationFragments.Public) { DeclaringType = shape.Contract, Getter = new PropertyAccessor() };
         shape.Contract.PropertiesList.Add(count);
-    }
-
-    [Fact]
-    public void AReadOnlyOneQualifiedPropertyAnswers_NamesIt()
-    {
-        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
-        _ = QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfInt, "Count", shape.Integer);
-        var pattern = Reading(count, shape.Contract);
-
-        Assert.Equal("__Count_C0", BaseMembers.PatternName(pattern, pattern.Subpatterns[0]));
-        Assert.Empty(QualifiedMemberAnalyzer.Ambiguities(CloneDerivation.Empty, pattern));
-    }
-
-    [Fact]
-    public void AReadOfAPlainProperty_KeepsItsName()
-    {
-        var plain = new Property("Count", shape.Integer, DeclarationFragments.Public) { DeclaringType = shape.Concrete, Getter = new PropertyAccessor() };
-        shape.Concrete.PropertiesList.Add(plain);
-        _ = QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfInt, "Count", shape.Integer);
-        var pattern = Reading(plain, shape.Concrete);
-
-        Assert.Equal("Count", BaseMembers.PatternName(pattern, pattern.Subpatterns[0]));
-        Assert.Empty(QualifiedMemberAnalyzer.Ambiguities(CloneDerivation.Empty, pattern));
     }
 
     [Fact]

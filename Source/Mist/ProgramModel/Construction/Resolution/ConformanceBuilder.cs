@@ -108,7 +108,7 @@ internal sealed class ConformanceBuilder
             Assembly = AccessSite.Of(pending.Scope).Assembly,
         };
 
-        // Dropping the flat registration silently disables CSharpEmitterV2.ReportForeignConformances.
+        // Dropping the flat registration silently disables ClrDeclarationAnalyzer.ForeignTarget.
         conformer.ConformancesList.Add(conformance);
         context.ProgramModel.ConformancesList.Add(conformance);
     }

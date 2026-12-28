@@ -61,37 +61,6 @@ public sealed class MixedSelectionLeafTests
 
     [Fact]
     [Trait("Tier", "2")]
-    public void TheLoweringReleasesTheTemporaryLeafOnlyOnThePathThatMadeIt()
-    {
-        var (_, _, _, body) = Selecting("fresh-and-local", "discard");
-
-        var emitted = Emitted(body);
-
-        var held = emitted.IndexOf("MistOwnership.Taken(__e2 = new Token(1), ref __e3)", StringComparison.Ordinal);
-        var exit = emitted.IndexOf("finally", held, StringComparison.Ordinal);
-        var released = emitted.IndexOf("if (__e3)", exit, StringComparison.Ordinal);
-        Assert.True(held >= 0 && exit > held && released > exit, emitted);
-        Assert.Equal(emitted.IndexOf("__e2.Drop();", StringComparison.Ordinal), emitted.LastIndexOf("__e2.Drop();", StringComparison.Ordinal));
-        Assert.DoesNotContain("= source, ref", emitted, StringComparison.Ordinal);
-        Assert.Equal(emitted.IndexOf("source.Drop();", StringComparison.Ordinal), emitted.LastIndexOf("source.Drop();", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void AFailedGuardOfABindingArmReleasesTheLeafBeforeADiscardArmRuns()
-    {
-        var (_, _, _, body) = Selecting("fresh-and-local", "plain");
-
-        var emitted = Emitted(body);
-
-        var failed = emitted.IndexOf("__e3 = false; __e2.Drop();", StringComparison.Ordinal);
-        var left = emitted.IndexOf("break;", failed, StringComparison.Ordinal);
-        var fallback = emitted.IndexOf("switch (true)", StringComparison.Ordinal);
-        Assert.True(failed >= 0 && failed < left && left < fallback, emitted);
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
     public void TheHeldLeafsDropIsAnExitDropEffect()
     {
         var (_, fresh, _, body) = Selecting("fresh-and-local", "plain");

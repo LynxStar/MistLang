@@ -1,9 +1,3 @@
-// Covariant widening at unknown generic argument positions and its C# spelling. The relation must
-// permit the widened receiver, while dynamic emission must let Roslyn accept that assignment. Model
-// and text assertions distinguish Mist's conversion decision from a conversion the generated C#
-// chooses.
-
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -79,19 +73,6 @@ public sealed class UnknownCovariantWideningTests : ProgramModelProbe
     public void AStructGenericDoesNotWiden()
     {
         Assert.False(ConversionRelation.IsWithin(TypeOf("MyBox<int>"), TypeOf("MyBox<unknown>")));
-    }
-
-    [Fact]
-    public void AConstructionReachingUnknownIsSpelledDynamic()
-    {
-        Assert.Equal("dynamic", TypeNameEmitter.Emit(TypeOf("MyList<unknown>")));
-    }
-
-    [Fact]
-    public void NestingReachesTheRuleButABareUnknownStaysObject()
-    {
-        Assert.Equal("dynamic", TypeNameEmitter.Emit(TypeOf("MyList<MyList<unknown>>")));
-        Assert.Equal("object", TypeNameEmitter.Emit(TypeOf("unknown")));
     }
 
     /// <summary>

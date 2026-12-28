@@ -1,6 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
@@ -159,22 +156,6 @@ public sealed class RefStructDefaultCallTests
         return fragment.Built.Analyze(new RefStructPositionAnalyzer(), new ExpressionStatement(call)).Select(diagnostic => diagnostic.Number.Value);
     }
 
-    [Theory]
-    [InlineData("own", true)]
-    [InlineData("none", false)]
-    public void ABaseBodyCallingADefaultThatHashesThis_KeepsItsCopyWhereTheRefStructHasTheMember(string member, bool kept)
-    {
-        var called = Default("D", Extending("GetHashCode"));
-        var type = Structure(isRef: true);
-        type.BaseAbstractTypes.Clear();
-        var root = Structure(isRef: false);
-        type.BaseType = root;
-        root.MethodsList.Add(new Method("Go", Integer, [], DeclarationFragments.Public) { DeclaringType = root, Body = Calling(called) });
-        Hash(type, member);
-
-        Assert.Equal(kept, DefaultMemberDuplication.For(type, type.MethodsList).Exists(entry => ReferenceEquals(entry.Method, called) && entry.GeneratedName is not null));
-    }
-
     [Fact]
     public void ACallOfADefaultWhoseSlotAWithBlockMaps_IsRefusedToo()
     {
@@ -187,44 +168,6 @@ public sealed class RefStructDefaultCallTests
             [new MethodMapping(DeclarationFragments.Method(type, "Z", Integer), called, contract)], [], HandBuiltModel.Node(70)));
 
         AssertCall(called, type, refused: true);
-    }
-
-    [Fact]
-    public void ARefStructTakingSuchADefault_IsAdmittedAndAnswersItWithoutItsBody()
-    {
-        _ = Default("D", Using("stored"));
-        var type = Structure(isRef: true);
-
-        var answer = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList));
-
-        Assert.True(answer is { Explicit: true, Unreached: true });
-        Assert.Empty(fragment.Run(new RefStructPositionAnalyzer()));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AMappingNamingSuchADefault_IsAnsweredWithoutIt(bool mappedAway)
-    {
-        var called = Default("D", Using("stored"));
-        var type = Structure(isRef: true);
-        if(mappedAway)
-        {
-            type.BaseAbstractTypes.Clear();
-            type.BaseType = Structure(isRef: false);
-            type.ConformancesList.Add(new ConformanceDeclaration(type, contract, "Filling",
-                [new MethodMapping(DeclarationFragments.Method(type, "Z", Integer), called, contract)], [], HandBuiltModel.Node(60)));
-        }
-
-        var target = fragment.Abstract("ITarget");
-        type.ConformancesList.Add(new ConformanceDeclaration(type, target, "Filling",
-            [new MethodMapping(called, DeclarationFragments.Method(target, "E", Integer), target)], [], HandBuiltModel.Node(70)));
-        var writer = new CSharpWriter();
-
-        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
-
-        Assert.Contains("ITarget.E() => throw new", writer.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain(DefaultMemberDuplication.For(type, type.MethodsList), entry => entry.GeneratedName is not null);
     }
 
     private void AssertCall(Method called, StructType type, bool refused)

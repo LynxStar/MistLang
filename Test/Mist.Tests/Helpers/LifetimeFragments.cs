@@ -1,5 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -91,18 +89,6 @@ internal sealed partial class LifetimeFragments
     public Field Second { get; }
 
     public StructType Lease { get; }
-
-    public void AddSourceTypes(params DeclaredType[] types)
-    {
-        var assembly = Model.Model.AddSelfAssembly("Probe");
-        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
-        assembly.CompilationUnits.Add(unit);
-        foreach(var type in types)
-        {
-            type.Assembly = assembly;
-            unit.Types.Add(type);
-        }
-    }
 
     public StructType Coin()
     {
@@ -276,25 +262,9 @@ internal sealed partial class LifetimeFragments
             HandBuiltModel.Node(), elements, [.. elements.Select(_ => (string?)null)], Model.Interner.GetOrCreateTupleType([.. elements.Select(element => element.Type)]));
     }
 
-    public static string EmittedMethod(Method method, MemberType? owner = null)
-    {
-        var writer = new CSharpWriter();
-        BodyEmitter.ResetTemporaries();
-        BodyEmitter.EmitMethodBody(method, method.Body!, writer, new DiagnosticBag(), owner: owner);
-        return writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
-    }
-
     public LambdaExpression Lambda(Block body)
     {
         return new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, Model.Interner.GetOrCreateFunctionType([], Void));
-    }
-
-    public static string Emitted(Block body)
-    {
-        var writer = new CSharpWriter();
-        BodyEmitter.ResetTemporaries();
-        BodyEmitter.EmitBlock(body, writer, new DiagnosticBag());
-        return writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
     }
 
     private ClassType Disciplined(string name, SubstructuralDiscipline discipline, bool withDrop = true)

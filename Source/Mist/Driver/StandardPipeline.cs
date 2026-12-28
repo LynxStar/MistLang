@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
@@ -16,7 +15,7 @@ public sealed class StandardPipeline : ICompilationPipeline
     private readonly ICompilationProgressReporter progressReporter;
     private readonly Func<PipelineInput, ModelBuild> build;
     private readonly Func<IProgramModel, DiagnosticBag, AnalysisTimings, AnalysisPass> analyze;
-    private readonly Func<IProgramModel, AnalysisPass, Func<string, Type?>, PipelineInput, Emission> emit;
+    private readonly Func<IProgramModel, AnalysisPass, PipelineInput, Emission> emit;
 
     public StandardPipeline(
         ICompilationProgressReporter progressReporter,
@@ -29,7 +28,7 @@ public sealed class StandardPipeline : ICompilationPipeline
         ICompilationProgressReporter progressReporter,
         Func<PipelineInput, ModelBuild> build,
         Func<IProgramModel, DiagnosticBag, AnalysisTimings, AnalysisPass> analyze,
-        Func<IProgramModel, AnalysisPass, Func<string, Type?>, PipelineInput, Emission> emit)
+        Func<IProgramModel, AnalysisPass, PipelineInput, Emission> emit)
     {
         this.progressReporter = progressReporter;
         this.build = build;
@@ -83,7 +82,7 @@ public sealed class StandardPipeline : ICompilationPipeline
 
         var emitStopwatch = Stopwatch.StartNew();
         progressReporter.ReportStageStart("6", "Emit");
-        var emission = emit(programModel, analysis, built.ClrType, input);
+        var emission = emit(programModel, analysis, input);
         var emitElapsed = emitStopwatch.Elapsed;
         progressReporter.ReportStageComplete(
             "6", emitElapsed, StandardStageDetails.Emission(emission.FilesWritten, emission.Result.PrimaryOutputArtifactPath, emission.RuntimeAssetsDeployed));
@@ -91,10 +90,6 @@ public sealed class StandardPipeline : ICompilationPipeline
         return emission.Result;
     }
 
-    /// <summary>
-    /// The ambient types are created inside Stage 4 and live as long as the returned build, because emission
-    /// resolves CLR types through them.
-    /// </summary>
     private static ModelBuild Build(PipelineInput input, Func<PipelineInput, IAmbientTypeSource> ambientTypes)
     {
         var ambientProvider = ambientTypes(input);
@@ -107,7 +102,7 @@ public sealed class StandardPipeline : ICompilationPipeline
                 input.Diagnostics,
                 ambientProvider);
 
-            return new ModelBuild(programModel, ambientProvider.FindClrType, ambientProvider);
+            return new ModelBuild(programModel, ambientProvider);
         }
         catch
         {
@@ -139,24 +134,14 @@ public sealed class StandardPipeline : ICompilationPipeline
         return new AnalysisPass(graphs, refinements);
     }
 
-    private static Emission Emit(IProgramModel programModel, AnalysisPass analysis, Func<string, Type?> clrType, PipelineInput input)
+    private static Emission Emit(IProgramModel programModel, AnalysisPass analysis, PipelineInput input)
     {
-        if(input.Options.Pipeline == PipelineMode.Staged)
-        {
-            var censusPath = Environment.GetEnvironmentVariable("MIST_STAGED_CENSUS");
-            return StagedEmission.Emit(analysis.Graphs, (ProgramModelClass)programModel, input, censusPath, analysis.Refinements);
-        }
-
-        var emitter = new CSharpEmitterV2(
-            programModel, input.Options, input.ResolvedAssemblyPaths, input.Diagnostics, clrType,
-            input.ExternalAssemblies, input.ComposedProjects, input.RuntimeIdentifiers, input.RuntimeAssets, analysis.Refinements, analysis.Graphs);
-        var result = emitter.Emit();
-
-        return new Emission(result, emitter.EmittedFileCount, emitter.RuntimeAssetsDeployed);
+        var censusPath = Environment.GetEnvironmentVariable("MIST_STAGED_CENSUS");
+        return StagedEmission.Emit(analysis.Graphs, (ProgramModelClass)programModel, input, censusPath, analysis.Refinements);
     }
 }
 
-internal sealed record ModelBuild(IProgramModel? Model, Func<string, Type?> ClrType, IDisposable? Lifetime = null) : IDisposable
+internal sealed record ModelBuild(IProgramModel? Model, IDisposable? Lifetime = null) : IDisposable
 {
     public void Dispose()
     {

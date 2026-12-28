@@ -34,8 +34,7 @@ internal sealed record CSharpOutput(
             declarationOrigins: origins,
             frameworkReferences: Options.FrameworkReferences,
             runtimeIdentifiers: RuntimeIdentifiers,
-            runtimeAssets: RuntimeAssets,
-            allowEmptyLibrary: Options.Pipeline == PipelineMode.Staged);
+            runtimeAssets: RuntimeAssets);
 
         if(!compileResult.Succeeded)
         {

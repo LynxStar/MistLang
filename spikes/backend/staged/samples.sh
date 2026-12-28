@@ -27,10 +27,10 @@ projects = sorted(p.parent.relative_to(samples) for p in samples.rglob("mist.tom
                   and not {"out", "bin", "obj"}.intersection(p.relative_to(samples).parts))
 
 
-def run(project, command, pipeline):
-    directory = work / project / pipeline
+def run(project, command):
+    directory = work / project
     directory.mkdir(parents=True)
-    result = subprocess.run(["dotnet", cli, command, samples / project, "--quiet", "--pipeline", pipeline,
+    result = subprocess.run(["dotnet", cli, command, samples / project, "--quiet",
                              "--output", directory / "out", "--bin", directory / "bin"],
                             cwd=directory, capture_output=True)
     (directory / "stdout").write_bytes(result.stdout)
@@ -47,41 +47,25 @@ def message(result):
     return next(iter(text.splitlines()), f"exit {result.returncode}")
 
 
-def compare(project):
+def check(project):
     manifest = (samples / project / "mist.toml").read_text()
     command = "build" if 'output_type = "library"' in manifest else "run"
     if project == Path("Testing"):
         command = "test"
-    standard = run(project, command, "standard")
-    staged = run(project, command, "staged")
-    if staged.returncode:
-        first = message(staged)
-        if first.startswith(("MIST0003:", "CS")):
-            return "fails to compile", first
-        if first.startswith("MIST") and not first.startswith("MIST0423:"):
-            return "refused", first
-        return "differs", f"staged {first}"
-    if standard.returncode:
-        return "differs", f"standard {message(standard)}"
-    if command == "run" and staged.stdout != standard.stdout:
-        return "differs", "stdout"
-    return "matches", {"test": "tests pass", "build": "library builds", "run": ""}[command]
+    result = run(project, command)
+    if result.returncode:
+        return "failed", message(result)
+    return "passed", {"test": "tests pass", "build": "library builds", "run": ""}[command]
 
 
 with ThreadPoolExecutor(max_workers=4) as pool:
-    results = list(pool.map(compare, projects))
+    results = list(pool.map(check, projects))
 counts = Counter(status for status, _ in results)
-print("# Staged sample comparison\n")
-print(f"**{len(results)} projects** across both pipelines.\n")
-print("| matches | differs | refused | fails to compile |")
-print("| ---: | ---: | ---: | ---: |")
-print(f"| {counts['matches']} | {counts['differs']} | {counts['refused']} | {counts['fails to compile']} |\n")
-print("Run `spikes/backend/staged/samples.sh` with .NET 10 to regenerate this table. "
-      "Each executable must exit successfully with byte-identical stdout. "
-      "Libraries compare build success, except `Testing`, which runs `mist test`. "
-      "A shared entry-point refusal counts as refused. "
-      "The [census](CENSUS.md) covers `AllFeaturesV2` separately.\n")
-print("| Project | Staged result | First diagnostic or comparison |")
+print("# Standalone samples on the standard pipeline\n")
+print(f"**{len(results)} projects**. {counts['passed']} passed and {counts['failed']} failed.\n")
+print("Libraries build and `Testing` runs under `mist test`. "
+      "The Tier 6 test checks the composed output of `AllFeaturesV2` separately.\n")
+print("| Project | Result | Detail |")
 print("| --- | --- | --- |")
 for project, (status, detail) in zip(projects, results):
     cell = detail.replace("|", r"\|")

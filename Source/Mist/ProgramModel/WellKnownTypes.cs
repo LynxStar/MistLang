@@ -46,7 +46,7 @@ internal static class WellKnownTypes
 
     /// <summary>
     /// Like <see cref="Array"/>, the spans carry a dependent length, which the backend spells them
-    /// without -- see <c>LengthErasure</c>.
+    /// without.
     /// </summary>
     public static readonly WellKnownType Span = new("Span<,>", "Standard", Keyword: null);
 

@@ -40,9 +40,9 @@ Three decisions shape it, each stated with its alternative:
 | Scope | `ProgramModel/Model/Scopes/BodyScope.cs` | local functions declared beside locals; `MethodGroupResult` on lookup |
 | Binder | `ProgramModel/Construction/Binding/LocalFunctionBinder.cs` | signature at hoist time, body at the statement |
 | Binder | `BodyBinder.BindList`, `StatementBinder.BindStatement` | hoist pre-pass; dispatch |
-| Emitter | `Backends/CSharpTranspiler/Emitter/LocalFunctionEmitter.cs` | the C# local function |
-| Emitter | `BodyEmitter`, `MethodEmitter`, `ParameterEmitter`, `LocalNames` | dispatch; shared return-type spelling; name selector; renaming |
-| Lowering | `AsyncPromotion` | local functions join the retroactive scan |
+| Emitter | `Staged/Steps/BodyLowering.LocalFunctions.cs` | the local declaration and calls |
+| Emitter | `Staged/Facts/WaitFacts.cs`, `Staged/Waits/WaitAnalysis.cs` | waiting in each nested body |
+| Emitter | `Staged/Printing/SourcePrinter.cs` | named local functions and references |
 | Analysis | `BodyWalker`, `Flow/FlowGraphBuilder`, `Captures` | row; nested graph; own names |
 | Analysis | `DefiniteAssignmentAnalyzer`, `LocalFunctionReads` | call-site judgement |
 | Analysis | `OwnershipAnalyzer`, `RefinementAnalyzer`, `EscapeAnalyzer`, `PositionAnalyzer` | nested-graph and capture rows |
@@ -139,37 +139,15 @@ function-typed position converts through `MethodGroupConversion` to a `FunctionR
 
 ### 5. Emission
 
-`BodyEmitter.EmitStatement` dispatches to `LocalFunctionEmitter.Emit`:
+`BodyLowering.DeclareFunction` binds the method and its parameters to lowered
+locals and emits a declaration initialized by `MakeFunction`. A reference to
+the method uses the same local, including calls before the declaration.
 
-```
-[static ][async ]<return type> <name>(<parameters>)
-{
-    <body>
-}
-```
-
-- `static` iff `Modifiers.IsStatic`; `async` iff `AsyncPromotion.EmitsAsync(function)`; never an
-  accessibility modifier.
-- The return type is spelled by `MethodEmitter.EmitReturnType`, extracted from `EmitSignature` so
-  the two cannot disagree: the promoted task wrap, `void`, and the `ref` keyword.
-- Parameters through `ParameterEmitter.Emit` with a name selector, since a parameter may have been
-  renamed apart (below); the method path passes none and spells `Parameter.Name`.
-- The body through `BodyEmitter.EmitMethodBody`, which emits the owned-parameter drops and then the
-  block. `blockingAwaits` is false inside it whatever encloses it: a local function can be made
-  async on its own, so an await inside it is a real one even inside a sync lambda.
-- The name is spelled through `LocalNames.Of(Method)` here and at `MethodReferenceExpression` and
-  `FunctionReferenceExpression`, which is the whole of Req 7.6.
-
-**Renaming.** `LocalNames.Walk` gains a statement case: the function's name enters the current
-scope's names, its parameters are declared in a header scope, and its body walks under that. Local
-functions are collected beside locals and renamed by the same rule, exposed as `Of(Method)`; a type
-method is never in the map and spells as itself.
-
-**Async promotion.** `AsyncPromotion.Compute`'s retroactive scan enumerates local functions too --
-every `LocalFunctionStatement` under each method body and under a top-level statement body -- so a
-sync local function holding a task it must complete at scope exit is promoted. The propagation
-over `AwaitUses.Callers` already includes local functions, because their bodies were bound with
-`EnclosingMethod` set to them.
+`WaitFacts` includes nested bodies when it asks `MemberWaits` which functions
+wait. `WaitAnalysis` records suspension in the body that performs the work.
+`SourcePrinter` prints a named declaration for a lambda with a local result,
+including its parameter list, result passing mode and any `async` modifier.
+Names are reserved in the same scope as other locals.
 
 ### 6. Analysis
 

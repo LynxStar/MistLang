@@ -1,12 +1,5 @@
 // Tier 1 (Unit): how a constructed generic names itself. Definition and arguments are constructed
 // directly; nothing upstream runs.
-//
-// This has no observable effect on emitted output today, which is exactly why it needs a test of its
-// own. TypeNameEmitter and TypeDisplay both build their own spelling and strip the arity marker
-// independently, and the only other consumer -- the overload shadowing key in CandidateSet -- only
-// ever compares one of these names against another, so any format at all is self-consistent there.
-// A wrong name is therefore invisible until something new reports it, and by then the cause is a
-// long way from the symptom.
 
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;

@@ -1,9 +1,7 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -22,27 +20,6 @@ internal sealed partial class PurityFragments
         var parameter = new TypeParameter("T", 0, probe.Scope, probe);
         parameter.ConstraintsList.Add(new TypeConstraint(slots));
         return Indexability.Indexers(parameter);
-    }
-
-    public string EmittedOverloadedCall(string argument)
-    {
-        var shape = Contract("Shape");
-        var point = HandBuiltModel.Struct("Point");
-        var helper = HandBuiltModel.Class("Helper");
-        var parameter = new TypeParameter("K", 0, probe.Scope, probe);
-
-        var (bound, other, passed) = argument switch
-        {
-            "this of an abstract" => ((IMistType)shape, (IMistType)HandBuiltModel.Class("Square"), (Expression)new ThisExpression(Node(), shape)),
-            "this of a struct" => (point, HandBuiltModel.Struct("Point3"), new ThisExpression(Node(), point)),
-            _ => (UnknownType.Instance, integer, Ref(Input("x", parameter))),
-        };
-
-        var measure = Method(helper, "Measure", integer, PureStatic, Returning(Literal(integer, 1L)), Input("s", bound));
-        _ = Method(helper, "Measure", integer, Static, Returning(Literal(integer, 2L)), Input("s", other));
-        var writer = new CSharpWriter();
-        BodyEmitter.EmitBlock(HandBuiltModel.Block(new ExpressionStatement(Call(measure, null, 0, passed))), writer, new DiagnosticBag());
-        return writer.ToString();
     }
 
     private IReadOnlyList<Diagnostic> RoundFourDispatch(string name)

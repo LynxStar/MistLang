@@ -58,95 +58,6 @@ public sealed class YieldedArmOwnerTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("class", "MistOwnership.Taken(__e2 = selected, ref __e3)")]
-    [InlineData("struct", "ref MistOwnership.Lent(ref __e2, selected, ref __e3)")]
-    public void TheLoweringReleasesAYieldedBindingOnceAfterTheCall(string shape, string hold)
-    {
-        var (_, _, _, body) = Lending(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear), "owned-arm", "borrowed");
-
-        var emitted = Emitted(body);
-
-        Assert.DoesNotContain("selected.Drop()", emitted, StringComparison.Ordinal);
-        var held = emitted.IndexOf(hold, StringComparison.Ordinal);
-        var called = emitted.IndexOf("Sink.Touch(", StringComparison.Ordinal);
-        var released = emitted.IndexOf("__e2.Drop();", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < called && called < released, emitted);
-        Assert.Equal(released, emitted.LastIndexOf("__e2.Drop();", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("class", "MistOwnership.Taken(__e1 = selected, ref __e2)")]
-    [InlineData("struct", "ref MistOwnership.Lent(ref __e1, selected, ref __e2)")]
-    public void TheLoweringReleasesABindingOfAHeldSelectionOnceAfterTheCall(string shape, string hold)
-    {
-        var (_, _, _, body) = Lending(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear), "held-selection", "borrowed");
-
-        var emitted = Emitted(body);
-
-        Assert.DoesNotContain("selected.Drop()", emitted, StringComparison.Ordinal);
-        var held = emitted.IndexOf(hold, StringComparison.Ordinal);
-        var called = emitted.IndexOf("Sink.Touch(", StringComparison.Ordinal);
-        var released = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < called && called < released, emitted);
-        Assert.Equal(released, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("class", "MistOwnership.Taken(__e1 = selected, ref __e2)")]
-    [InlineData("struct", "ref MistOwnership.Lent(ref __e1, selected, ref __e2)")]
-    public void TheLoweringReleasesABindingOfAPropertyPatternOnceAfterTheCall(string shape, string hold)
-    {
-        var (_, _, _, body) = Lending(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear), "property-arm", "borrowed");
-
-        var emitted = Emitted(body);
-
-        Assert.DoesNotContain("selected.Drop()", emitted, StringComparison.Ordinal);
-        var held = emitted.IndexOf(hold, StringComparison.Ordinal);
-        var called = emitted.IndexOf("Sink.Touch(", StringComparison.Ordinal);
-        var released = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < called && called < released, emitted);
-        Assert.Equal(released, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("switch")]
-    [InlineData("coalesce")]
-    public void ASelectionOfAStructNestedInAnotherAssignsTheEnclosingReference(string enclosing)
-    {
-        var (_, _, _, body) = Lending(f.DisciplinedValue("struct", SubstructuralDiscipline.Linear), "owned-arm", "borrowed", enclosing: enclosing);
-
-        var emitted = Emitted(body);
-
-        var declared = emitted.IndexOf("scoped ref Value __e4 = ", StringComparison.Ordinal);
-        Assert.True(declared >= 0, emitted);
-        Assert.Equal(declared, emitted.LastIndexOf("scoped ref", StringComparison.Ordinal));
-        Assert.Contains("__e4 = ref MistOwnership.Lent(ref __e2, selected, ref __e3);", emitted, StringComparison.Ordinal);
-        Assert.Contains("__e4 = ref fallback;", emitted, StringComparison.Ordinal);
-        Assert.Contains("Sink.Touch(ref __e4);", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void AnAwaitInALaterArgumentReselectsTheHeldStructByTag()
-    {
-        var (_, _, _, body) = Lending(f.DisciplinedValue("struct", SubstructuralDiscipline.Linear), "owned-arm", "borrowed", awaited: true);
-
-        var emitted = Emitted(body);
-
-        Assert.DoesNotContain("scoped ref", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("selected.Drop()", emitted, StringComparison.Ordinal);
-        var held = emitted.IndexOf("MistOwnership.Taken(__e2 = selected, ref __e3)", StringComparison.Ordinal);
-        var awaitedAt = emitted.IndexOf("await pending", StringComparison.Ordinal);
-        var called = emitted.IndexOf("Sink.Touch(ref (__e4 == 0 ? ref __e2 : ref fallback), ", StringComparison.Ordinal);
-        var released = emitted.IndexOf("__e2.Drop();", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < awaitedAt && awaitedAt < called && called < released, emitted);
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
     [InlineData(true, OwnershipKind.Borrowed)]
     [InlineData(false, OwnershipKind.Borrowed)]
     [InlineData(true, OwnershipKind.Owned)]
@@ -162,22 +73,6 @@ public sealed class YieldedArmOwnerTests
         Assert.Equal(tier == OwnershipKind.Borrowed, LentValues.Of(new FlowGraphs(), call).Any(lent => ReferenceEquals(lent.Value, yielded)));
         Assert.Equal(tier == OwnershipKind.Owned, plan.HoldsOperand(yielded));
         Assert.True(PatternBindings.BindsScrutinee(new FlowGraphs(), arm));
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TheLoweringReleasesAYieldedBindingThatInheritsItsDropOnceAfterTheCall(bool moves)
-    {
-        var emitted = Emitted(HandBuiltModel.Block([Run(Derived(moves, OwnershipKind.Borrowed).Call)]));
-
-        var held = emitted.IndexOf("MistOwnership.Taken(__e1 = derived, ref __e2)", StringComparison.Ordinal);
-        var called = emitted.IndexOf("Sink.Touch(", StringComparison.Ordinal);
-        var released = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < called && called < released, emitted);
-        Assert.Equal(released, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
-        Assert.DoesNotContain("derived.Drop()", emitted, StringComparison.Ordinal);
     }
 
     private (InvocationExpression Call, SwitchArm Arm, LocalReferenceExpression Yielded) Derived(bool moves, OwnershipKind tier)

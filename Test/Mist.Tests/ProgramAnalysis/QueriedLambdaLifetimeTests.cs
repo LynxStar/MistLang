@@ -1,5 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -63,18 +61,6 @@ public sealed class QueriedLambdaLifetimeTests
         var inner = Call("Any", Source(sequence), Lambda(item), f.Boolean);
 
         Assert.Equal("None", Release(Call("Where", Source(query), Lambda(f.Local("outer", f.Shared), inner), sequence)));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AQueryOutsideAnyBodyKeepsItsLambdaAnExpression(bool queried)
-    {
-        var writer = new CSharpWriter();
-
-        BodyEmitter.EmitExpression(Call("Any", Source(queried ? query : sequence), Lambda(item), f.Boolean), writer, new DiagnosticBag());
-
-        Assert.Equal(!queried, writer.ToString().Contains("finally", StringComparison.Ordinal));
     }
 
     private string Release(Expression call)

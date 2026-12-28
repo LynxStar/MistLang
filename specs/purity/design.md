@@ -86,8 +86,8 @@ including positive values through `ulong.MaxValue`; `CharacterLiterals` decodes 
 for expressions and dependent arguments. Current unresolved obligations and historical closure
 evidence are recorded in Carbonek project MIST.
 
-`BodyEmitter.EmitLiteral` writes literals with the invariant culture, using `R` for `double`
-and `float` and decimal's invariant form with its `m`. Diagnostics format arguments invariantly,
+`SourcePrinter.Literal` writes literals with the invariant culture, using `R` for `double`
+and `float` and decimal's invariant form with its `M`. Diagnostics format arguments invariantly,
 Roslyn messages are taken in the invariant culture, and the CLI formats timing summaries
 invariantly, so a value quoted in build output reads the same on every machine.
 

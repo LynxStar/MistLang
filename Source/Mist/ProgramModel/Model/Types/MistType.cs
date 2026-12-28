@@ -19,8 +19,7 @@ internal abstract class MistType : IMistType
 
     /// <summary>
     /// A type that borrows its scope but has a qualified name of its own: a constructed generic,
-    /// qualified by its definition, and the emitter's sentinel markers, which are matched by fully
-    /// qualified name without ever being registered under one.
+    /// qualified by its definition.
     /// </summary>
     protected MistType(string name, string fullyQualifiedName, Scope scope, MistType? declaringType, bool isPlaceholder = false)
     {

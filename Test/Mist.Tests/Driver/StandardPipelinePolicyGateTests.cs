@@ -54,7 +54,7 @@ public sealed class StandardPipelinePolicyGateTests
 
         var pipeline = new StandardPipeline(
             new RecordingProgressReporter(),
-            _ => Ran("build", new ModelBuild(new ProgramModelClass(), _ => null)),
+            _ => Ran("build", new ModelBuild(new ProgramModelClass())),
             (_, bag, _) =>
             {
                 ran.Add("analyze");
@@ -65,7 +65,7 @@ public sealed class StandardPipelinePolicyGateTests
 
                 return new AnalysisPass(new FlowGraphs(), new SlotRefinements());
             },
-            (_, _, _, _) => Ran("emit", new Emission(new CompilerResult(true, null, []), 0)));
+            (_, _, _) => Ran("emit", new Emission(new CompilerResult(true, null, []), 0)));
 
         var options = new CompilerOptions("probe", [], new BackendId("csharp"), "out", "bin", "Probe", "Probe");
         var result = pipeline.Execute(new PipelineInput(new MistCompilation([]), [], options, diagnostics, resolution));

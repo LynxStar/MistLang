@@ -8,7 +8,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0736"),
         Title: "Unsupported staged construct",
         Template: "The staged pipeline cannot emit {construct}.",
-        Description: "The staged pipeline stops at the first construct it cannot translate. Use the standard pipeline to compile this program.",
+        Description: "The C# emitter stops at the first unsupported construct. Rewrite the named construct and compile again.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

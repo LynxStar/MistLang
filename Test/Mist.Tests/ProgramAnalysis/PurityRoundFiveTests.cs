@@ -131,35 +131,6 @@ public sealed class PurityRoundFiveTests
     }
 
     [Theory]
-    [InlineData("CopyTo")]
-    [InlineData("ToLower")]
-    public void ExtensionOnAnIntrinsicTypeShadowedByAHiddenClrInstanceMember(string name)
-    {
-        Assert.Contains($"Probe.ListExtensions_Probe_0.{name}(l)", new PurityFragments().EmittedExtensionCall(name), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ExtensionTheObjectsOwnMemberAnswers_KeepsTheInstanceSpelling()
-    {
-        Assert.Contains("l.Equals(1)", new PurityFragments().EmittedExtensionCall("Equals"), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("constructor", "((Shape)this)")]
-    [InlineData("indexer", "((Shape)this)")]
-    [InlineData("operator", "((Shape)this)")]
-    public void RestatedAbstractDefaultReResolvesThisInConstructorIndexerAndOperatorPositions(string position, string pinned)
-    {
-        Assert.Contains(pinned, new PurityFragments().EmittedPinnedThis(position), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void FlattenedStructBodyReResolvesThisInAUserImplicitConversion()
-    {
-        Assert.Contains("(Point)(this)", new PurityFragments().EmittedPinnedThis("conversion"), StringComparison.Ordinal);
-    }
-
-    [Theory]
     [InlineData("static-computed-property-of-a-noisy-type")]
     [InlineData("user-operator-of-a-noisy-type")]
     [InlineData("user-conversion-of-a-noisy-type")]

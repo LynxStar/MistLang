@@ -18,7 +18,7 @@ taskpolicy -a dotnet build Mist.slnx
 MIST_STAGED_CENSUS="$PWD/TestResults/staged-census/all.tsv" \
   DOTNET_USE_POLLING_FILE_WATCHER=1 \
   taskpolicy -a dotnet run --no-build --project Source/Mist.CLI -- \
-  build samples/AllFeaturesV2 --pipeline staged --quiet \
+  build samples/AllFeaturesV2 --quiet \
   --output "$PWD/TestResults/staged-census/out" \
   --bin "$PWD/TestResults/staged-census/bin"
 python3 spikes/backend/staged/measure.py TestResults/staged-census/all.tsv --top 9999

@@ -135,14 +135,6 @@ public sealed class PurityRoundThreeTests
         Refused("plain-function-made-ambient-under-a-pure-function-key", NoImplicitConversion, "pure func<");
     }
 
-    [Theory]
-    [InlineData(true, "MistContext.Push<MistContext.Pure<System.Func<")]
-    [InlineData(false, "MistContext.Push<System.Func<")]
-    public void ContextKeyingErasesPure_NoLongerFilesAPlainFunctionWhereAPureOneIsRead(bool pure, string key)
-    {
-        Assert.Contains(key, new PurityFragments().EmittedContextKey(pure), StringComparison.Ordinal);
-    }
-
     [Fact]
     public void ImplicitUserDefinedConversionsOfExpandedFormParamsElementsRunUnjudged()
     {

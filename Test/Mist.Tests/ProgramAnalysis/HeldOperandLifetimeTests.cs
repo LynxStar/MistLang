@@ -1,10 +1,7 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -133,27 +130,6 @@ public sealed class HeldOperandLifetimeTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AFreshPayloadOfALentResultEndsOnceWithItsStatementWhetherOrNotALaterArgumentPropagates(bool propagates)
-    {
-        var shapes = new ResultModel();
-        var argument = Argument("wrapped", f.New(1), shapes);
-        var frozen = new Parameter("r", argument.Type, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen));
-        var read = new Method("Read", f.Void, [frozen, new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var body = HandBuiltModel.Block(Run(f.Call(read, argument, Later(shapes, propagates))));
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
-
-        var emitted = Emitted(body);
-
-        var made = emitted.IndexOf("MistOwnership.Taken(__e1 = new Token(1), ref __e2)", StringComparison.Ordinal);
-        var ends = emitted.IndexOf("finally", StringComparison.Ordinal);
-        Assert.True(made >= 0 && made < ends && ends < emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal), emitted);
-        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
-        Assert.Equal(["lent r"], PurityJudge.ExitDrops(new FlowGraphs(), body, member: null).Select(exit => exit.Name));
-    }
-
-    [Theory]
     [InlineData("argument", true)]
     [InlineData("argument", false)]
     [InlineData("field", true)]
@@ -182,29 +158,6 @@ public sealed class HeldOperandLifetimeTests
 
         Assert.Equal(propagates, plan.HoldsOperand(fresh));
         Assert.Equal(propagates ? [new LifetimeMark(fresh, Owned: false, AtArgument: true)] : [], plan.MarksAfter(fresh, atArgument: true));
-    }
-
-    [Theory]
-    [InlineData("propagated")]
-    [InlineData("default")]
-    public void ARelevantValueIsHeldBeforeTheLaterOperandCanLeave(string made)
-    {
-        var shapes = new ResultModel();
-        var fresh = FreshRelevant(made, shapes);
-        var later = Later(shapes, propagates: true);
-        var body = HandBuiltModel.Block(Run(f.Call(Keeping(fresh.Type), fresh, later)));
-        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
-        plan.Cover(fresh);
-        plan.HoldOperand(fresh);
-        plan.Enter(fresh, Holding.Unowned);
-        plan.Owe(fresh);
-        plan.Mark(later, fresh, owned: false, atArgument: true);
-        using var active = LifetimeLowering.Enter(plan);
-
-        var emitted = Emitted(body);
-
-        var held = emitted.IndexOf("MistOwnership.Taken(", StringComparison.Ordinal);
-        Assert.True(held >= 0 && held < emitted.LastIndexOf(".IsSuccess", StringComparison.Ordinal), emitted);
     }
 
     [Fact]
@@ -272,89 +225,6 @@ public sealed class HeldOperandLifetimeTests
         Assert.True(plan.HoldsOperand(yielded));
         Assert.Equal([new LifetimeMark(yielded, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
-    }
-
-    [Theory]
-    [InlineData("call")]
-    [InlineData("construction")]
-    [InlineData("array")]
-    [InlineData("deconstruction")]
-    public void TheHeldOperandIsReleasedByItsStatementUnlessTheLaterOperandHandsItOn(string taker)
-    {
-        var body = HandBuiltModel.Block(Taking(taker, f.New(1), mayThrow: true).Statement);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
-
-        var emitted = Emitted(body);
-
-        var made = emitted.IndexOf("MistOwnership.Taken(__e1 = new Token(1), ref __e2)", StringComparison.Ordinal);
-        var handed = emitted.IndexOf("(), ref __e2)", StringComparison.Ordinal);
-        var release = emitted.IndexOf("finally\n{\n    if (__e2)\n    {\n        __e1.Drop();", StringComparison.Ordinal);
-        Assert.True(made >= 0 && made < handed && handed < release, emitted);
-        Assert.Contains("MistOwnership.Handed", emitted[made..handed], StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AStackOnlyOperandIsHeldOnlyWhereNothingSuspendsWhileItIsHeld(bool suspends)
-    {
-        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var keep = new Method("Keep", f.Void, [new Parameter("lease", f.Lease), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
-        { DeclaringType = f.Sink };
-        var fresh = f.Call(make);
-        Expression later = suspends ? Drop(f.Local("pending", f.Task)) : f.Call(f.Risky);
-        var body = HandBuiltModel.Block(Run(f.Call(keep, fresh, later)));
-        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
-        using var active = LifetimeLowering.Enter(plan);
-
-        var emitted = Emitted(body);
-
-        Assert.True(plan.HoldsOperand(fresh));
-        Assert.Equal(!suspends, emitted.Contains(".Drop();", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [InlineData("statement")]
-    [InlineData("return")]
-    [InlineData("declaration")]
-    [InlineData("condition")]
-    public void AStackOnlyOperandOfASuspendingBodyIsHeldForItsOwnExpression(string holder)
-    {
-        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var keep = new Method("Keep", f.Boolean, [new Parameter("lease", f.Lease), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
-        { DeclaringType = f.Sink };
-        var call = f.Call(keep, f.Call(make), f.Call(f.Risky));
-        Statement first = holder switch
-        {
-            "statement" => Run(call),
-            "return" => new ReturnStatement(call, f.Boolean, false),
-            "declaration" => Declare(f.Local("kept", f.Boolean), call),
-            _ => new IfStatement(call, HandBuiltModel.Block(Run(Drop(f.Local("inner", f.Task)))), null),
-        };
-        var body = HandBuiltModel.Block(first, Run(Drop(f.Local("pending", f.Task))));
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
-
-        var emitted = "";
-        BodyEmitter.WithCleanupAwaits(asynchronous: true, body, () => emitted = Emitted(body));
-
-        var ended = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
-        Assert.True(ended >= 0 && ended < emitted.IndexOf("await ", StringComparison.Ordinal), emitted);
-        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
-    }
-
-    [Fact]
-    public void ANamedLocalStoredInAnArrayIsHandedOnAtTheLastElementThatMayThrow()
-    {
-        var t = f.Local("t");
-        var later = f.Call(f.Make);
-        var body = HandBuiltModel.Block(Declare(t, f.New(1)), Run(f.Call(f.Risky)), Declare(f.Local("all", Array()), Literal(Ref(t), later)));
-        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
-        using var active = LifetimeLowering.Enter(plan);
-
-        var emitted = Emitted(body);
-
-        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
-        Assert.Contains("{ t, MistOwnership.Handed<Token>(Sink.Make(), ref __e1) }", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

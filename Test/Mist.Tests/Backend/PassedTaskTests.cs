@@ -1,12 +1,8 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -97,76 +93,6 @@ public sealed class PassedTaskTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true, "await __e1;")]
-    [InlineData(false, "if (__e1 is { IsCompleted: false } __e3) { await __e3; }")]
-    public void ATaskStartedAsAnArgumentIsHeldToItsScopesEnd(bool ignored, string release)
-    {
-        var callee = ignored ? Taking(pending) : Bodyless(pending);
-
-        var emitted = EmitSuspending(Run(f.Call(callee, Started("First"))), Run(f.Call(f.Risky)));
-
-        AssertInOrder(emitted, "var __e2 = false;", "try", "MistOwnership.Taken(__e1 = First(), ref __e2)", "Risky();", "finally", "if (__e2)", release);
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData(true, "await t;")]
-    [InlineData(false, "if (t is { IsCompleted: false } __e1) { await __e1; }")]
-    public void ALocalPassedOnIsStillAwaitedAtItsScopesEnd(bool ignored, string release)
-    {
-        var emitted = EmitSuspending(Declare(held, Started("First")), Run(f.Call(ignored ? Taking(pending) : Bodyless(pending), Ref(held))));
-
-        AssertInOrder(emitted, "t = First();", "try", "(t);", "finally", release);
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void ALocalItsCalleeStoresIsLeftToTheNewHolder()
-    {
-        var emitted = EmitSuspending(Declare(held, Started("First")), Run(f.Call(f.Storing(), Ref(held))));
-
-        Assert.DoesNotContain("await", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void AResultItsCalleeNeverReadsIsDroppedWithItsTask()
-    {
-        var local = f.Local("t", f.TaskOf(f.Shared));
-        var emitted = EmitSuspending(Declare(local, Started("Open", local.Type)), Run(f.Call(Taking(new Parameter("p", local.Type)), Ref(local))));
-
-        AssertInOrder(emitted, "Open()", "(await t)", ".Drop();");
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("ignored", "AtExit")]
-    [InlineData("awaited", "None")]
-    [InlineData("passed on", "None")]
-    [InlineData("awaited on one path", "Guarded")]
-    [InlineData("stored", "None")]
-    public void AMovedLinearTaskIsCompletedOnThePathsThatStillHoldIt(string use, string expected)
-    {
-        var linear = Owned("p", f.ValueTask);
-        Statement[] statements = use switch
-        {
-            "awaited" => [Run(DropOf(Ref(linear)))],
-            "passed on" => [Run(f.Call(Taking(Owned("q", f.ValueTask)), Ref(linear)))],
-            "awaited on one path" => [f.If(HandBuiltModel.Block(Run(DropOf(Ref(linear)))))],
-            "stored" => [Run(Store(new Field("Pending", f.ValueTask, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder }, Ref(linear)))],
-            _ => [],
-        };
-        var body = HandBuiltModel.Block(statements);
-        var method = f.Function("Keep", body, linear);
-
-        var released = DropInsertion.ReleasedParameters(method, body, LocalLifetimes.Plan(new FlowGraphs(), body, method));
-
-        Assert.Equal(expected, released.Count == 0 ? "None" : Assert.Single(released).Release.ToString());
-        Assert.Equal(expected != "None", PurityJudge.ExitDrops(new FlowGraphs(), body, method).Any(exit => exit is { Name: "p", IsAwait: true }));
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void AConstructorCompletesALinearTaskItsChainDoesNotTake(bool chained, bool completes)
@@ -183,26 +109,6 @@ public sealed class PassedTaskTests
         Assert.Equal(completes, LocalLifetimes.Plan(new FlowGraphs(), body, constructor).ReleaseOf(linear) is not LifetimeRelease.None);
     }
 
-    private static void AssertInOrder(string emitted, params string[] parts)
-    {
-        var from = 0;
-        foreach(var part in parts)
-        {
-            var at = emitted.IndexOf(part, from, StringComparison.Ordinal);
-            Assert.True(at >= 0, $"'{part}' is missing or out of order in:\n{emitted}");
-            from = at + part.Length;
-        }
-    }
-
-    private static string EmitSuspending(params Statement[] statements)
-    {
-        var emitted = "";
-        var body = HandBuiltModel.Block(statements);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
-        BodyEmitter.WithCleanupAwaits(asynchronous: true, body: null, () => emitted = Emitted(body));
-        return emitted;
-    }
-
     private Method Taking(Parameter parameter)
     {
         return f.Function("Take", HandBuiltModel.Block(), parameter);
@@ -216,14 +122,5 @@ public sealed class PassedTaskTests
     private Field Slot()
     {
         return new Field("Pending", f.Task, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
-    }
-
-    private InvocationExpression Started(string name, IMistType? type = null)
-    {
-        var method = new Method(name, type ?? f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [], method.ReturnType, method, [])
-        {
-            InAsyncContext = true,
-        };
     }
 }

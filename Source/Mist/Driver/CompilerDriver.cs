@@ -12,7 +12,7 @@ namespace Mist.Driver;
 
 /// <summary>
 /// Orchestrates Stages 1-3 (loading, lexing, parsing), then dispatches to
-/// the selected <see cref="ICompilationPipeline"/> for Stages 4-6.
+/// <see cref="StandardPipeline"/> for Stages 4-6.
 /// </summary>
 public sealed class CompilerDriver : ICompilerDriver
 {
@@ -51,11 +51,10 @@ public sealed class CompilerDriver : ICompilerDriver
 
     public CompilerResult Compile(CompilerOptions options)
     {
-        var pipeline = options.Pipeline switch
+        if(options.Pipeline != PipelineMode.Standard)
         {
-            PipelineMode.Standard or PipelineMode.Staged => standardPipeline,
-            _ => throw new InvalidOperationException($"Unknown pipeline: {options.Pipeline}."),
-        };
+            throw new InvalidOperationException($"Unknown pipeline: {options.Pipeline}.");
+        }
 
         var operation = options.DiagnosticOperation ?? new DiagnosticOperation();
         var allDiagnostics = new DiagnosticBag(operation);
@@ -119,7 +118,7 @@ public sealed class CompilerDriver : ICompilerDriver
             loadResult.ExternalAssemblies, loadResult.ComposedProjects,
             RidGraph.FallbackOrder(ridGraph, runtimeIdentifier), packages.RuntimeAssets);
 
-        var result = resolutionDiagnostics.JoinInto(pipeline.Execute(pipelineInput));
+        var result = resolutionDiagnostics.JoinInto(standardPipeline.Execute(pipelineInput));
         if(options.WarnOnMissingTestFrameworkPackage && result.Succeeded && TestFrameworkDetection.ShouldWarn(compilation.Units, rootPackages))
         {
             var warnings = new DiagnosticBag(operation);

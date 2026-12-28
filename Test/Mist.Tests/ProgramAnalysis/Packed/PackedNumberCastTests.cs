@@ -1,9 +1,5 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Packed;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -38,17 +34,6 @@ public sealed class PackedNumberCastTests
         {
             Assert.Contains(refusal, reason, StringComparison.Ordinal);
         }
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void ARefinedOperandKeepsEveryBitOfTheNumberItNarrows()
-    {
-        var word = Word();
-        var refined = refinements.Between(refinements.Int, 0L, 100000L);
-        var cast = new CastExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("number", refined)), word, [], word);
-
-        Assert.EndsWith("PackedFrom(unchecked((ulong)(number)) & 0xFFFFFFFFUL)", BodyEmitter.Render(cast, new DiagnosticBag()), StringComparison.Ordinal);
     }
 
     [Fact]

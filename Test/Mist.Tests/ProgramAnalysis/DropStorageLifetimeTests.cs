@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
@@ -248,28 +247,6 @@ public sealed class DropStorageLifetimeTests
         var body = HandBuiltModel.Block(holder);
 
         Assert.True(LocalLifetimes.Plan(new FlowGraphs(), body, f.HolderDrop(body), f.Holder).Replaces(write, out _));
-    }
-
-    [Theory]
-    [InlineData(true, false, "AtExit")]
-    [InlineData(false, false, "None")]
-    [InlineData(true, true, "None")]
-    public void AnAuthoredSetterDoesNotChangeWhatAnAutomaticGetterPasses(bool automaticGetter, bool returned, string release)
-    {
-        var type = f.Optional(f.Shared);
-        var getter = new PropertyAccessor { IsAuto = automaticGetter };
-        var property = new Property("Kept", type, default) { DeclaringType = f.Holder, Getter = getter, Setter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
-        f.Holder.PropertiesList.Add(property);
-        if(!automaticGetter)
-        {
-            getter.ExpressionBody = new BackingFieldReferenceExpression(HandBuiltModel.Node(), property);
-        }
-
-        var read = new PropertyReferenceExpression(HandBuiltModel.Node(), property);
-        var drop = f.HolderDrop(HandBuiltModel.Block(returned ? Return(read) : Run(f.Call(TakeShared(), read))));
-        var released = DropInsertion.ReleasedStorage(drop, f.Holder, LifetimePlan.Empty).Where(owed => ReferenceEquals(owed.Slot.Property, property));
-
-        Assert.Equal(release, released.Select(owed => owed.Release.ToString()).SingleOrDefault("None"));
     }
 
     [Fact]

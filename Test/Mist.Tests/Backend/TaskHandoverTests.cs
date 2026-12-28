@@ -1,6 +1,4 @@
 using System.Collections;
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -87,38 +85,6 @@ public sealed class TaskHandoverTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    [InlineData(true, null)]
-    [InlineData(false, null)]
-    public void IndependentCallsOfTheSameCalleeHandOnTheTaskOnEitherBranch(bool returns, bool? condition)
-    {
-        var target = returns ? Returning(new Parameter("q", f.Task)) : f.Storing();
-        Statement handover()
-        {
-            var call = f.Call(target, Ref(pending));
-            return returns ? Return(call) : Run(call);
-        }
-
-        Expression branch = condition.HasValue ? HandBuiltModel.Literal(f.Boolean, condition.Value) : f.Condition();
-        var body = returns
-            ? HandBuiltModel.Block(new IfStatement(branch, HandBuiltModel.Block(handover()), null), handover())
-            : HandBuiltModel.Block(new IfStatement(branch, HandBuiltModel.Block(handover()), HandBuiltModel.Block(handover())));
-        var callee = new Method("Both", returns ? f.Task : f.Void, [pending], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = body };
-        var call = f.Call(callee, Ref(held));
-
-        Assert.Equal(HeldTask.HandedOn, PassedTasks.Of(new FlowGraphs(), call, 0));
-        Assert.True(PassedTasks.MayHandOn(new FlowGraphs(), call, 0));
-        Assert.False(PassedTasks.Keeps(new FlowGraphs(), call, 0));
-        Assert.Empty(TaskHandovers.RecordedIn(new FlowGraphs(), callee));
-        Assert.DoesNotContain("await", EmitSuspending(returns ? Return(f.Call(callee, Started())) : Run(f.Call(callee, Started()))), StringComparison.Ordinal);
-        Assert.DoesNotContain("await", EmitSuspending(Declare(held, Started()), returns ? Return(call) : Run(call)), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
     [InlineData(false)]
     [InlineData(true)]
     public void RecursiveCallsDoNotHideAnIndependentHandover(bool mutual)
@@ -162,49 +128,6 @@ public sealed class TaskHandoverTests
         Assert.Equal(mutual ? HeldTask.Unread : HeldTask.HandedOn, PassedTasks.Of(new FlowGraphs(), call, 0));
         Assert.True(PassedTasks.MayHandOn(new FlowGraphs(), call, 0));
         Assert.All(bodies, body => Assert.InRange(body.Reads, 1, 20));
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("stored on one path", "= MistTasks.Stored(p);")]
-    [InlineData("returned on one path", "return MistTasks.Returned(p);")]
-    public void ARecordIsMadeWhereTheTaskIsHandedOn(string use, string record)
-    {
-        Assert.Contains(record, EmittedMethod(Callee(use)), StringComparison.Ordinal);
-        Assert.DoesNotContain("MistTasks", EmittedMethod(Callee("stored")), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("stored on one path", "is { } __e", "MistTasks.Kept(")]
-    [InlineData("awaited, then stored on one path", "is { IsCompleted: false } __e", "MistTasks.Kept(")]
-    public void ACallerAwaitsATaskNothingRecorded(string use, string test, string kept)
-    {
-        var started = EmitSuspending(Run(f.Call(Callee(use), Started())), Run(f.Call(f.Risky)));
-        var local = EmitSuspending(Declare(held, Started()), Run(f.Call(Callee(use), Ref(held))));
-
-        AssertInOrder(started, "try", "= MistTasks.Passed(First())", "Risky();", "finally", kept, test, "await");
-        AssertInOrder(local, "t = First();", "try", "MistTasks.Passed(t)", "finally", kept + "t)", test, "await");
-    }
-
-    private static void AssertInOrder(string emitted, params string[] parts)
-    {
-        var from = 0;
-        foreach(var part in parts)
-        {
-            var at = emitted.IndexOf(part, from, StringComparison.Ordinal);
-            Assert.True(at >= 0, $"'{part}' is missing or out of order in:\n{emitted}");
-            from = at + part.Length;
-        }
-    }
-
-    private static string EmitSuspending(params Statement[] statements)
-    {
-        var emitted = "";
-        var body = HandBuiltModel.Block(statements);
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(new FlowGraphs(), body));
-        BodyEmitter.WithCleanupAwaits(asynchronous: true, body: null, () => emitted = Emitted(body));
-        return emitted;
     }
 
     private static ExpressionStatement StoreIn(Field slot, Parameter parameter)

@@ -16,6 +16,21 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 {
     private readonly ImmutableArray<Token> tokens = stream.DefaultChannelTokens;
 
+    public static int? FindListEnd(TokenStream stream, int start)
+    {
+        var input = stream.DefaultChannelTokens;
+        foreach(var (close, kind) in AtListDepth(input, start + 1))
+        {
+            if(kind == TokenKind.GREATER_THAN
+                && ReadArgumentList(stream.Source, input, start, close) is not null)
+            {
+                return close + 1;
+            }
+        }
+
+        return null;
+    }
+
     public bool ReportIncomplete(int farthest)
     {
         for(var start = farthest; start >= 0; start--)
@@ -211,20 +226,22 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
     private ImmutableArray<SourceSpan> ReadExpressions(ImmutableArray<Token> input, int start, int close)
     {
+        var list = ReadArgumentList(stream.Source, input, start, close);
+        return list is null ? [] : [.. list.RecoveringTypeArguments.Prepend(list.RecoveringTypeArgument)
+            .OfType<ExpressionTypeArgumentRecoveringTypeArgumentNode>()
+            .Select(argument => argument.Span)];
+    }
+
+    private static RecoveringTypeArgumentListNode? ReadArgumentList(Storm.Runtime.SourceText source,
+        ImmutableArray<Token> input, int start, int close)
+    {
         // Mark exactly one candidate delimiter so the ordinary expression grammar can consume any earlier greater-than operators.
         var angle = input[close];
         var boundary = new Token((int)TokenKind.RIGHT_BRACE, angle.Span, angle.Start, angle.End, TokenChannel.Default, angle.Lexeme);
-        var trial = new TokenStream(stream.Source, [.. input.AsSpan()[start..close], boundary]);
+        var trial = new TokenStream(source, [.. input.AsSpan()[start..close], boundary]);
         var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
         var (list, end, _) = Grammar.Read(trial, Generated.MistParser.ParseRecoveringTypeArgumentList, trialDiagnostics);
-        if(list is null || trialDiagnostics.Entries.Count > 0 || end != close - start + 1)
-        {
-            return [];
-        }
-
-        return [.. list.RecoveringTypeArguments.Prepend(list.RecoveringTypeArgument)
-            .OfType<ExpressionTypeArgumentRecoveringTypeArgumentNode>()
-            .Select(argument => argument.Span)];
+        return trialDiagnostics.Entries.Count == 0 && end == close - start + 1 ? list : null;
     }
 
     private bool CanReadAsTypeArgumentList(int start, int close, ImmutableArray<SourceSpan> expressions, bool incomplete = false)

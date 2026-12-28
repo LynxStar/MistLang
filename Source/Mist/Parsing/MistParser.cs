@@ -150,10 +150,22 @@ public sealed partial class MistParser : IParser
 
             var (type, end, _) = Grammar.ReadAt(stream, i + 1, Generated.MistParser.ParseElementTypeRef);
             if(type is null or Generated.ResultlessFuncElementTypeRefElementTypeRefNode
-                { ResultlessFunctionType: Generated.BareKeywordFunctionTypeResultlessFunctionTypeNode }
-                || (type is Generated.NamedElementTypeRefElementTypeRefNode && end < tokens.Length && tokens[end].Kind == (int)TokenKind.LESS_THAN))
+                { ResultlessFunctionType: Generated.BareKeywordFunctionTypeResultlessFunctionTypeNode })
             {
                 continue;
+            }
+
+            if(type is Generated.NamedElementTypeRefElementTypeRefNode
+                && end < tokens.Length && tokens[end].Kind == (int)TokenKind.LESS_THAN)
+            {
+                var recoveredEnd = TypeArgumentRecovery.FindListEnd(stream, end);
+                if(recoveredEnd is not { } afterList || afterList >= tokens.Length
+                    || tokens[afterList].Kind != (int)TokenKind.LEFT_BRACKET)
+                {
+                    continue;
+                }
+
+                end = afterList;
             }
 
             if(end >= tokens.Length || tokens[end].Kind != (int)TokenKind.LEFT_BRACKET

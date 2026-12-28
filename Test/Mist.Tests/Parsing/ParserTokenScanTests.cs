@@ -87,6 +87,55 @@ public sealed class ParserTokenScanTests
         Assert.Equal(offsets[10], Assert.IsType<SourcePoint>(incomplete.Location).Offset);
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public void MalformedTypeArgumentsNeedAClosingAngleBeforeAnEmptySizeIsReported(
+        bool hasClosingAngle, bool hasSize, bool reportsEmptySize)
+    {
+        var (source, offsets, findings) = Scan(
+        [
+            (TokenKind.VAR, "var"), (TokenKind.IDENTIFIER, "x"), (TokenKind.EQUAL, "="),
+            (TokenKind.STACKALLOC, "stackalloc"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LESS_THAN, "<"),
+            (TokenKind.IDENTIFIER, "n"), (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "1"),
+            .. hasClosingAngle ? new[] { (TokenKind.GREATER_THAN, ">") } : [],
+            (TokenKind.LEFT_BRACKET, "["),
+            .. hasSize ? new[] { (TokenKind.INTEGER_LITERAL, "2") } : [],
+            (TokenKind.RIGHT_BRACKET, "]"), (TokenKind.SEMICOLON, ";"),
+        ]);
+
+        AssertRangesAt(source, findings, ParserDiagnostics.StackallocSize, reportsEmptySize ? [offsets[3]] : [], "stackalloc".Length);
+        var failure = Assert.Single(findings, finding => finding.Descriptor != ParserDiagnostics.StackallocSize);
+        if(hasSize)
+        {
+            Assert.Equal(ParserDiagnostics.ParseError, failure.Descriptor);
+            Assert.Equal(offsets[6], Assert.IsType<SourceRange>(failure.Location).Offset);
+        }
+        else
+        {
+            Assert.Equal(ParserDiagnostics.ParseIncomplete, failure.Descriptor);
+            Assert.Equal(offsets[7], Assert.IsType<SourcePoint>(failure.Location).Offset);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyLambdaParametersPreserveAbstractMemberMarkers(bool isProperty)
+    {
+        var (source, offsets, findings) = Scan(
+            (TokenKind.ABSTRACT, "abstract"), (TokenKind.IDENTIFIER, "A"), (TokenKind.LEFT_BRACE, "{"),
+            (TokenKind.INT, "int"), (TokenKind.IDENTIFIER, "Member"),
+            isProperty ? (TokenKind.SUCH_THAT, "=>") : (TokenKind.EQUAL, "="),
+            (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")"),
+            (TokenKind.SUCH_THAT, "=>"), (TokenKind.INTEGER_LITERAL, "1"),
+            (TokenKind.SEMICOLON, ";"), (TokenKind.RIGHT_BRACE, "}"));
+
+        AssertRangesAt(source, findings, ParserDiagnostics.AbstractPropertyDefault,
+            isProperty ? [offsets[5], offsets[8]] : [offsets[8]], "=>".Length);
+    }
+
     [Fact]
     public void NumericNamespaceSegmentIsRefusedAtTheLiteral()
     {

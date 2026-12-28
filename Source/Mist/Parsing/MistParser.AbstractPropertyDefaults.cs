@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
@@ -201,6 +203,13 @@ public sealed partial class MistParser
                     i = type.End - 1;
                     continue;
                 }
+
+                var close = FindClosingParenthesis(tokens, i);
+                if(close >= 0)
+                {
+                    i = close;
+                    continue;
+                }
             }
 
             if(kind is TokenKind.LEFT_PARENTHESIS or TokenKind.OPERATOR or TokenKind.ENUM
@@ -215,5 +224,28 @@ public sealed partial class MistParser
         }
 
         return (tokens.Length, markers);
+    }
+
+    private static int FindClosingParenthesis(ImmutableArray<Token> tokens, int open)
+    {
+        var depth = 1;
+        for(var i = open + 1; i < tokens.Length; i++)
+        {
+            switch((TokenKind)tokens[i].Kind)
+            {
+                case TokenKind.LEFT_PARENTHESIS:
+                    depth++;
+                    break;
+                case TokenKind.RIGHT_PARENTHESIS:
+                    if(--depth == 0)
+                    {
+                        return i;
+                    }
+
+                    break;
+            }
+        }
+
+        return -1;
     }
 }

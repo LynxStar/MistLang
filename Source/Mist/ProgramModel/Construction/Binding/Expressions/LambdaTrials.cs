@@ -30,7 +30,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
     {
         if(!stated.TryGetValue(lambda, out var types))
         {
-            types = ctx.Attempt(context, child => LambdaBinder.StatedParameterTypes(lambda.Lambda, child, context)).Bound;
+            types = ctx.Attempt(context, (child, builder) => LambdaBinder.StatedParameterTypes(lambda.Lambda, child, builder)).Bound;
             stated[lambda] = types;
         }
 
@@ -54,7 +54,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
         if(trial is null)
         {
-            trial = Try(lambda.Lambda, parameterTypes, isTarget: false, child => LambdaBinder.BindWithParameters(lambda.Lambda, parameterTypes, child, context), ctx, context);
+            trial = Try(lambda.Lambda, parameterTypes, isTarget: false, (child, builder) => LambdaBinder.BindWithParameters(lambda.Lambda, parameterTypes, child, builder), ctx, context);
             byParameters.Add((lambda, parameterTypes, trial));
         }
 
@@ -202,17 +202,17 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
     internal static LambdaReadings.Reading TryAgainst(
         UnboundLambdaExpression lambda, IMistType? target, BindingContext ctx, BuilderContext context)
     {
-        return Try(lambda.Lambda, [target], isTarget: true, child => BindAgainst(lambda, target, child, context), ctx, context);
+        return Try(lambda.Lambda, [target], isTarget: true, (child, builder) => BindAgainst(lambda, target, child, builder), ctx, context);
     }
 
     private static LambdaReadings.Reading Try(
-        LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, Func<BindingContext, Expression> bind, BindingContext ctx, BuilderContext context)
+        LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, Func<BindingContext, BuilderContext, Expression> bind, BindingContext ctx, BuilderContext context)
     {
-        return ctx.LambdaReadings.Try(lambda, given, isTarget, ctx, context, child =>
+        return ctx.LambdaReadings.Try(lambda, given, isTarget, ctx, context, (child, builder) =>
         {
             using(child.PushTargetType(null))
             {
-                return bind(child);
+                return bind(child, builder);
             }
         });
     }

@@ -23,7 +23,7 @@ internal static class IdentifierBinder
     {
         // An expression position admits every kind of member, so the request starts wide; the
         // scopes narrow it themselves on the way out of a static member or a nested type.
-        var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
+        var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node, context.Diagnostics));
 
         if(result is NotFoundResult && name.Length > 0 && char.IsAsciiDigit(name[^1])
             && ctx.Scope.Lookup(LookupRequest.Receiver(node)) is ReceiverResult { Type: MemberType owner })
@@ -98,7 +98,7 @@ internal static class IdentifierBinder
 
     internal static MethodGroupExpression? BindGroup(Storm.Runtime.SyntaxNode node, string name, BindingContext ctx, BuilderContext context)
     {
-        var found = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
+        var found = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node, context.Diagnostics));
 
         return found is not MethodGroupResult { Methods.Count: > 0 } group ? null
             : IsWrittenThrough(group, ctx) ? BindEnclosing(node, name, group, ctx, context) as MethodGroupExpression

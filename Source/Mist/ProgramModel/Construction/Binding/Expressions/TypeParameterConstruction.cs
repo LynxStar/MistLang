@@ -26,11 +26,11 @@ internal static class TypeParameterConstruction
         BindingContext ctx,
         BuilderContext context)
     {
-        return FlagsConstruction.Bind(parameter, argumentList, node, ctx, context, asWritten) ?? asWritten(ctx);
+        return FlagsConstruction.Bind(parameter, argumentList, node, ctx, context, asWritten) ?? asWritten(ctx, context);
 
-        (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) asWritten(BindingContext binding)
+        (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) asWritten(BindingContext binding, BuilderContext builder)
         {
-            return BindAsWritten(parameter, argumentList, node, binding, context);
+            return BindAsWritten(parameter, argumentList, node, binding, builder);
         }
     }
 
@@ -212,9 +212,9 @@ internal static class TypeParameterConstruction
     private static BindingAttempt<Expression> Trial(
         ExpressionNode expression, IMistType target, BindingContext ctx, BuilderContext context)
     {
-        return ctx.Attempt(context, child => ImplicitConversions.At(
-            ContextualExpressionTrials.BindAgainst(new UnboundContextualExpression(expression), target, child, context),
-            target, context.ProgramModel.TypeInterner, (child.Scope, context)), nestedScope: true);
+        return ctx.Attempt(context, (child, builder) => ImplicitConversions.At(
+            ContextualExpressionTrials.BindAgainst(new UnboundContextualExpression(expression), target, child, builder),
+            target, builder.ProgramModel.TypeInterner, (child.Scope, builder)), nestedScope: true);
     }
 
     private readonly record struct ArgumentCheck(bool Fits, ConversionEvidence Targeted, BindingAttempt<Expression>? Attempt);

@@ -23,19 +23,19 @@ internal static class StorageWriteRoots
 {
     public static IReadOnlyList<StorageWriteRoot> Gather(BuilderContext context, ISet<object> complete)
     {
-        return BindingAttempt.Probe(context, () =>
+        return BindingAttempt.Probe(context, trial =>
         {
             var roots = new List<StorageWriteRoot>();
-            foreach(var type in SourceMemberTypes(context.ProgramModel))
+            foreach(var type in SourceMemberTypes(trial.ProgramModel))
             {
-                GatherType(type, context, complete, roots);
+                GatherType(type, trial, complete, roots);
             }
 
-            foreach(var block in context.ProgramModel.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions))
+            foreach(var block in trial.ProgramModel.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions))
             {
                 if(block.DeclarationNode is not null)
                 {
-                    GatherBlock(block, context, complete, roots);
+                    GatherBlock(block, trial, complete, roots);
                 }
             }
 

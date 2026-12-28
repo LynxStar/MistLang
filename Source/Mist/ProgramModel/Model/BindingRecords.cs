@@ -3,11 +3,29 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Model;
 
-internal sealed class BindingRecords(TypeInterner interner)
+internal sealed class BindingRecords
 {
-    internal TypeInterner Interner { get; } = interner;
+    private readonly BindingRecords? parent;
+    private readonly object? probeOwner;
 
-    internal object? ProbeOwner { get; init; }
+    internal BindingRecords(TypeInterner interner)
+    {
+        Interner = interner;
+    }
+
+    internal BindingRecords(BindingRecords parent, object? probeOwner, bool isolateTypes)
+    {
+        this.parent = parent;
+        this.probeOwner = probeOwner;
+        Interner = isolateTypes ? parent.Interner.Isolated() : parent.Interner.Fork(Captures);
+    }
+
+    internal bool IsProbing(object owner)
+    {
+        return ReferenceEquals(probeOwner, owner) || parent?.IsProbing(owner) == true;
+    }
+
+    internal TypeInterner Interner { get; }
 
     internal List<SlotCapture> Captures { get; } = [];
 

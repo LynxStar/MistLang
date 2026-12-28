@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -28,7 +29,7 @@ public sealed class TrialCaptureListingTests
     public void IsolatingTrialTypesPreservesTheModelsConversionRules()
     {
         var original = Built.Interner;
-        var isolated = BindingAttempt.Probe(fragments.Builder, () => Built.Interner, isolateTypes: true);
+        var isolated = BindingAttempt.Probe(fragments.Builder, trial => trial.ProgramModel.TypeInterner, isolateTypes: true);
 
         Assert.NotSame(original, isolated);
         Assert.Same(original.Emitted, isolated.Emitted);
@@ -42,7 +43,7 @@ public sealed class TrialCaptureListingTests
     public void ATypeOverACaptureMadeInADroppedPassIsNotListed(bool isolateTypes, bool keepsTree, bool listed)
     {
         var (closing, union) = keepsTree
-            ? fragments.Binding.Attempt(fragments.Builder, _ => Bind()).RetainTree()
+            ? fragments.Binding.Attempt(fragments.Builder, (_, builder) => Bind(builder)).RetainTree()
             : BindingAttempt.Probe(fragments.Builder, Bind, isolateTypes);
 
         Assert.Equal(listed, Built.Interner.ConstructedTypes.Contains(closing));
@@ -61,8 +62,8 @@ public sealed class TrialCaptureListingTests
     [Fact]
     public void ATypeOverACaptureOfTheKeptTreeIsListedThoughADroppedPassSpellsItFirst()
     {
-        var kept = Capture();
-        var closing = BindingAttempt.Probe(fragments.Builder, () => Close(kept));
+        var kept = Capture(fragments.Builder);
+        var closing = BindingAttempt.Probe(fragments.Builder, trial => Close(kept, trial));
 
         Assert.Same(closing, Assert.Single(Built.Interner.ConstructedTypes));
     }
@@ -70,44 +71,60 @@ public sealed class TrialCaptureListingTests
     [Fact]
     public void ANestedPassKeepsDroppingAfterTheInnerOneEnds()
     {
-        var closing = BindingAttempt.Probe(fragments.Builder, () =>
+        var closing = BindingAttempt.Probe(fragments.Builder, trial =>
         {
-            _ = BindingAttempt.Probe(fragments.Builder, Capture);
-            return Close(Capture());
+            _ = BindingAttempt.Probe(trial, Capture);
+            return Close(Capture(trial), trial);
         });
 
         Assert.DoesNotContain(closing, Built.Interner.ConstructedTypes);
-        Assert.Contains(Close(Capture()), Built.Interner.ConstructedTypes);
+        Assert.Contains(Close(Capture(fragments.Builder)), Built.Interner.ConstructedTypes);
+    }
+
+    [Fact]
+    public void AnIndependentParentCaptureStaysListedWhileTheChildIsPending()
+    {
+        var held = BindingAttempt.Probe(fragments.Builder, trial =>
+        {
+            var capture = Capture(trial);
+            var dropped = Close(capture, trial);
+            var parent = Close(Capture(fragments.Builder));
+            Assert.Same(parent, Assert.Single(Built.Interner.ConstructedTypes));
+            Assert.Same(dropped, Close(capture));
+            return parent;
+        });
+
+        Assert.Same(held, Assert.Single(Built.Interner.ConstructedTypes));
     }
 
     [Fact]
     public void AKeptInnerCaptureWaitsForItsEnclosingAttempt()
     {
-        var outer = fragments.Binding.Attempt(fragments.Builder, child => child.Attempt(fragments.Builder, _ => Bind()).Apply());
+        var outer = fragments.Binding.Attempt(fragments.Builder, (child, trial) => child.Attempt(trial, (_, builder) => Bind(builder)).Apply());
 
         Assert.Empty(Built.Interner.ConstructedTypes);
         Assert.Empty(Built.Interner.UnionTypes);
-        var later = Close(Capture());
+        var later = Close(Capture(fragments.Builder));
         var (closing, union) = outer.Apply();
 
         Assert.Equal([closing, later], Built.Interner.ConstructedTypes);
         Assert.Same(union, Assert.Single(Built.Interner.UnionTypes));
     }
 
-    private (ConstructedType Closing, UnionType Union) Bind()
+    private (ConstructedType Closing, UnionType Union) Bind(BuilderContext builder)
     {
-        var closing = Close(Capture());
-        return (closing, (UnionType)Built.Interner.GetOrCreateUnionType([closing, Built.Type("Void")]));
+        var closing = Close(Capture(builder), builder);
+        return (closing, (UnionType)builder.ProgramModel.TypeInterner.GetOrCreateUnionType([closing, Built.Type("Void")]));
     }
 
-    private ConstructedType Close(SlotCapture capture)
+    private ConstructedType Close(SlotCapture capture, BuilderContext? builder = null)
     {
-        return Built.Interner.GetOrCreateConstructedType(cell, [capture.Value]);
+        return (builder ?? fragments.Builder).ProgramModel.TypeInterner.GetOrCreateConstructedType(cell, [capture.Value]);
     }
 
-    private SlotCapture Capture()
+    private SlotCapture Capture(BuilderContext builder)
     {
         var value = HandBuiltRefinements.Local(Built.Type("Int32"), "n", offset: 4);
-        return Assert.IsType<SlotCapture>(SlotValueBinder.Capture(value, size, "n", Built.Interner));
+        return Assert.IsType<SlotCapture>(SlotValueBinder.Capture(value, size, "n", builder.ProgramModel.TypeInterner));
     }
 }

@@ -277,7 +277,7 @@ internal static partial class PatternBinder
 
         var (enumName, variantName) = (qualifiedName[..lastDot], qualifiedName[(lastDot + 1)..]);
 
-        if(ctx.Scope.Lookup(new LookupRequest(enumName, MemberVisibility.None, node))
+        if(ctx.Scope.Lookup(new LookupRequest(enumName, MemberVisibility.None, node, context.Diagnostics))
             is not TypeResult { Type: EnumType enumType } found
             || enumType.MembersList.Find(member => member.Name == variantName) is not { } variant)
         {
@@ -301,15 +301,14 @@ internal static partial class PatternBinder
         }
 
         var owner = new QualifiedIdentifierNode { IDENTIFIER = named.Nested.IDENTIFIER, IDENTIFIERs = path, Origin = named.Nested.Origin, Span = named.Nested.Span };
-        var variant = ctx.Attempt(context, child => declared(closing(new SlotValueBinder(child, context)))).Bound;
+        var variant = ctx.Attempt(context, (child, builder) => declared(closing(child, builder, out _))).Bound;
 
         if(variant is null)
         {
             return null;
         }
 
-        var values = new SlotValueBinder(ctx, context);
-        var closed = closing(values);
+        var closed = closing(ctx, context, out var values);
 
         return new MemberAccessExpression(
             node, new TypeReferenceExpression(node, closed), variant.Name, closed, member: new EnumMemberResult(variant, EnumClosings.Declared(closed)!))
@@ -317,10 +316,11 @@ internal static partial class PatternBinder
             Captures = values.Captures,
         };
 
-        IMistType closing(SlotValueBinder slots)
+        IMistType closing(BindingContext binding, BuilderContext builder, out SlotValueBinder slots)
         {
-            return context.Resolver.WithValues(slots,
-                () => context.Resolver.ResolveNestedGeneric(named.Outer, named.OuterArgs, owner, null, ctx.Scope, node));
+            slots = new SlotValueBinder(binding, builder);
+            return builder.Resolver.WithValues(slots,
+                () => builder.Resolver.ResolveNestedGeneric(named.Outer, named.OuterArgs, owner, null, binding.Scope, node));
         }
 
         EnumMember? declared(IMistType type)

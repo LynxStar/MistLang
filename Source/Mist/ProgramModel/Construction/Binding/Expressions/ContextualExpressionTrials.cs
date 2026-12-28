@@ -19,7 +19,7 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
     {
         if(!outcomes.TryGetValue((expression, target), out var outcome))
         {
-            var trial = ctx.Attempt(context, child => BindAgainst(expression, target, child, context));
+            var trial = ctx.Attempt(context, (child, builder) => BindAgainst(expression, target, child, builder));
             var bound = trial.Bound;
             outcome = trial.Failed ? Outcome.Refused
                 : PriorFailure.Of(bound) ? Outcome.FailedEarlier

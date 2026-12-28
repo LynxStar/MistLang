@@ -57,19 +57,22 @@ internal static class ParenthesizedValue
 
     private static bool IsType(TypeReferenceNode type, BindingContext ctx, BuilderContext context)
     {
-        return ctx.Attempt(context, child => resolves(type.First, child) && type.SingleTypeRefs.All(part => resolves(part, child))).Bound;
-
-        bool resolves(SingleTypeRefNode part, BindingContext child)
+        return ctx.Attempt(context, (child, builder) =>
         {
-            return part switch
+            return resolves(type.First) && type.SingleTypeRefs.All(resolves);
+
+            bool resolves(SingleTypeRefNode part)
             {
-                ParenthesizedTypeRefSingleTypeRefNode nested => resolves(nested.Inner.First, child) && nested.Inner.SingleTypeRefs.All(inner => resolves(inner, child)),
-                NamedSingleTypeRefSingleTypeRefNode named => context.Resolver.ResolveNamed(named.Name, null, child.Scope, part) is not ErrorType,
-                NestedGenericSingleTypeRefSingleTypeRefNode generic => context.Resolver.ResolveNestedGeneric(
-                    generic.Outer, generic.OuterArgs, generic.Nested, generic.TypeArgs, child.Scope, part, generic.Continuation) is not ErrorType,
-                _ => throw new InvalidOperationException(),
-            };
-        }
+                return part switch
+                {
+                    ParenthesizedTypeRefSingleTypeRefNode nested => resolves(nested.Inner.First) && nested.Inner.SingleTypeRefs.All(resolves),
+                    NamedSingleTypeRefSingleTypeRefNode named => builder.Resolver.ResolveNamed(named.Name, null, child.Scope, part) is not ErrorType,
+                    NestedGenericSingleTypeRefSingleTypeRefNode generic => builder.Resolver.ResolveNestedGeneric(
+                        generic.Outer, generic.OuterArgs, generic.Nested, generic.TypeArgs, child.Scope, part, generic.Continuation) is not ErrorType,
+                    _ => throw new InvalidOperationException(),
+                };
+            }
+        }).Bound;
     }
 
     internal static bool CanBeValue(TypeReferenceNode type)

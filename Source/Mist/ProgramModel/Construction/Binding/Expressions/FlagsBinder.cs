@@ -148,7 +148,7 @@ internal static class FlagsBinder
 
     internal static EnumType? Compared(RelationalNode operand, BindingContext ctx, BuilderContext context)
     {
-        return Compared(ctx.Attempt(context, child => OperatorBinder.BindRelational(operand, child, context, out _), nestedScope: true).Bound, context);
+        return Compared(ctx.Attempt(context, (child, builder) => OperatorBinder.BindRelational(operand, child, builder, out _), nestedScope: true).Bound, context);
     }
 
     internal static string? Comparison(IMistType type, BuilderContext context)
@@ -259,7 +259,7 @@ internal static class FlagsBinder
             return null;
         }
 
-        var (natural, failed) = ctx.Attempt(context, child => ExpressionBinder.BindExpression(written, child, context), nestedScope: true);
+        var (natural, failed) = ctx.Attempt(context, (child, builder) => ExpressionBinder.BindExpression(written, child, builder), nestedScope: true);
 
         if(!MayCombine(natural, context) || (!failed && select(natural) is { } first && Answers(first, [natural], context)))
         {
@@ -318,7 +318,7 @@ internal static class FlagsBinder
 
     private static BindingAttempt<Expression> AsArray(ExpressionNode expression, BindingContext ctx, BuilderContext context)
     {
-        return ctx.Attempt(context, child => ContextualExpressionTrials.BindAgainst(new(expression), null, child, context), nestedScope: true);
+        return ctx.Attempt(context, (child, builder) => ContextualExpressionTrials.BindAgainst(new(expression), null, child, builder), nestedScope: true);
     }
 
     private static bool Answers<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BuilderContext context)

@@ -61,9 +61,8 @@ internal static class IndexTarget
             ctx.IndexReadings.Made(expression, enclosing, stands);
             if(stands)
             {
-                return (readings is not null
-                    ? ctx.IndexReadings.AsTried(readings, () => ExpressionBinder.BindExpression(expression, ctx, context))
-                    : ExpressionBinder.BindExpression(expression, ctx, context), null);
+                var binding = readings is null ? ctx : ctx.Replaying(readings);
+                return (ExpressionBinder.BindExpression(expression, binding, context), null);
             }
         }
 
@@ -175,7 +174,7 @@ internal static class IndexTarget
     private static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression deferred, BindingContext ctx, BuilderContext context)
     {
-        return ctx.Attempt(context, child => Indexability.Select(indexers, receiverType, deferred, context, child), nestedScope: true).Bound;
+        return ctx.Attempt(context, (child, builder) => Indexability.Select(indexers, receiverType, deferred, builder, child), nestedScope: true).Bound;
     }
 
     private static IndexReadings? PositionalReadings(
@@ -223,11 +222,11 @@ internal static class IndexTarget
 
     private static BindingAttempt<Expression> BindTrial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted)
     {
-        return ctx.Attempt(context, child =>
+        return ctx.Attempt(context, (child, builder) =>
         {
             using(child.PushTargetType(targeted ? ctx.TargetType : null, targeted && ctx.TargetTypeIsFailed, targeted ? ctx.TupleTargetElements : null))
             {
-                return ExpressionBinder.BindExpression(expression, child, context);
+                return ExpressionBinder.BindExpression(expression, child, builder);
             }
         }, nestedScope: true);
     }

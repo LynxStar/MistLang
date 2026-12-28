@@ -18,6 +18,11 @@ internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context
 
     public IReadOnlyList<SlotCapture> Captures => captures;
 
+    public ISlotValueBinder Fork(BuilderContext trial)
+    {
+        return new SlotValueBinder(ctx.Fork(out _), trial);
+    }
+
     public IMistType? Bind(QualifiedIdentifierNode name, TypeParameter slot)
     {
         var value = IdentifierBinder.BindName(name, name.IDENTIFIER.Lexeme, ctx, context);

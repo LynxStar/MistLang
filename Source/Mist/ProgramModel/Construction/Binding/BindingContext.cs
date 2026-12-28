@@ -179,8 +179,13 @@ internal sealed class BindingContext
         InLambda = enclosing.InLambda;
     }
 
-    internal BindingContext(BindingContext parent, bool nestedScope, bool replayIndexes)
-        : this(nestedScope ? new BodyScope(parent.Scope) : parent.Scope, null, parent)
+    internal BindingContext Replaying(IndexReadings trial)
+    {
+        return new BindingContext(this, Scope, IndexReadings.Replaying(trial));
+    }
+
+    private BindingContext(BindingContext parent, BodyScope scope, IndexReadings indexes)
+        : this(scope, null, parent)
     {
         IsOutsideBody = parent.IsOutsideBody;
         IsErrorPattern = parent.IsErrorPattern;
@@ -192,12 +197,23 @@ internal sealed class BindingContext
         WriteTargetNode = parent.WriteTargetNode;
         WriteAccess = parent.WriteAccess;
         IsOperand = parent.IsOperand;
+        IndexReadings = indexes;
+    }
+
+    internal BindingContext Fork(out BodyScope.Changes changes, bool nestedScope = false, bool replayIndexes = false)
+    {
+        changes = new BodyScope.Changes(Scope, nestedScope);
+        return new BindingContext(this, changes.Fork(), replayIndexes);
+    }
+
+    private BindingContext(BindingContext parent, BodyScope scope, bool replayIndexes)
+        : this(parent, scope, parent.IndexReadings.Fork(replayIndexes))
+    {
         ArithmeticFacts = new(parent.ArithmeticFacts);
         DecimalFacts = new(parent.DecimalFacts);
         IntegerConstants = new(parent.IntegerConstants);
         Flags = parent.Flags.Fork();
         Enums = parent.Enums.Fork();
-        IndexReadings = parent.IndexReadings.Fork(replayIndexes);
     }
 
     public FlagsReading Flags { get; }

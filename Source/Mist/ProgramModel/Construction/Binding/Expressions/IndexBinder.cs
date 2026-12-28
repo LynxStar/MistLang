@@ -31,7 +31,7 @@ internal static class IndexBinder
             return BindElement(node, receiver, ctx, context);
         }
 
-        var first = ctx.Attempt(context, child => child.Enums.Withhold(() => BindElement(node, receiver, child, context)), replayIndexes: true);
+        var first = ctx.Attempt(context, (child, builder) => child.Enums.Withhold(() => BindElement(node, receiver, child, builder)), replayIndexes: true);
         var (bound, wantsEnums) = first.Bound;
         return wantsEnums && (bound is ErrorExpression || PriorFailure.Of(bound) || first.Failed)
             ? BindElement(node, receiver, ctx, context)

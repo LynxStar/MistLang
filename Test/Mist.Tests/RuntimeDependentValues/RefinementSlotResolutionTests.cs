@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -134,6 +135,11 @@ public sealed class RefinementSlotResolutionTests
         public static readonly IMistType Value = UnknownType.Instance;
 
         public List<string> Bound { get; } = [];
+
+        public ISlotValueBinder Fork(BuilderContext trial)
+        {
+            return new Recording();
+        }
 
         public IMistType? Bind(QualifiedIdentifierNode name, TypeParameter slot)
         {

@@ -57,7 +57,7 @@ internal static class PackTypePositions
     {
         if(singleRef is not NamedSingleTypeRefSingleTypeRefNode { Pure: null, TypeArgs: null, ArrayRank: SizedArrayRankArrayRankSuffixNode sized } named
             || !named.Name.IDENTIFIERs.IsDefaultOrEmpty
-            || scope.Lookup(new LookupRequest(named.Name.IDENTIFIER.Lexeme, MemberVisibility.None, singleRef))
+            || scope.Lookup(new LookupRequest(named.Name.IDENTIFIER.Lexeme, MemberVisibility.None, singleRef, diagnostics))
                 is not VariableResult { Variable: { NarrowedPack: { } pack } narrowing }
             || ProvenLength(narrowing.Type) is not { } length
             || IntegerLiterals.Length(sized.Size.Lexeme) is not { } index)

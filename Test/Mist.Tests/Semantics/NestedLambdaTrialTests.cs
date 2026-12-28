@@ -1,5 +1,6 @@
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
@@ -80,12 +81,12 @@ public sealed class NestedLambdaTrialTests
         var bindings = 0;
         var wanted = new List<bool>();
 
-        _ = attempt(fragments.Binding, outer, enclosing =>
+        _ = attempt(fragments.Binding, fragments.Builder, outer, (enclosing, trial) =>
         {
             for(var i = 0; i < 2; i++)
             {
                 enclosing.Enums.WasWanted = false;
-                wanted.Add(enclosing.Flags.Withhold(() => attempt(enclosing, inner, child =>
+                wanted.Add(enclosing.Flags.Withhold(() => attempt(enclosing, trial, inner, (child, _) =>
                 {
                     bindings++;
                     child.Flags.WasWanted = true;
@@ -99,11 +100,11 @@ public sealed class NestedLambdaTrialTests
         Assert.Equal([true, true], wanted);
         Assert.True(fragments.Binding.Enums.WasWanted);
 
-        LambdaReadings.Reading attempt(BindingContext parent, LambdaExpressionNode lambda, Action<BindingContext> bind)
+        LambdaReadings.Reading attempt(BindingContext parent, BuilderContext builder, LambdaExpressionNode lambda, Action<BindingContext, BuilderContext> bind)
         {
-            return readings.Try(lambda, [null], isTarget: true, parent, fragments.Builder, child =>
+            return readings.Try(lambda, [null], isTarget: true, parent, builder, (child, trial) =>
             {
-                bind(child);
+                bind(child, trial);
                 return new ErrorExpression(lambda);
             });
         }

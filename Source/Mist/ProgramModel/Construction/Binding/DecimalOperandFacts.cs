@@ -56,7 +56,7 @@ internal static class DecimalOperandFacts
     {
         for(var current = scope; current is not null; current = current.Parent)
         {
-            if(current is BodyScope body && ctx.DecimalFacts.TryGetValue((body, local), out var held))
+            if(current is BodyScope body && ctx.DecimalFacts.TryGetValue((body.Identity, local), out var held))
             {
                 yield return held;
             }
@@ -67,7 +67,7 @@ internal static class DecimalOperandFacts
     {
         if(initializer is not null && RealRequirement.KindOf(local.Type) == RealKind.Decimal && !OperandFacts.IsMutable(ctx, local))
         {
-            ctx.DecimalFacts.Set((scope, local), For(ctx, scope, initializer));
+            ctx.DecimalFacts.Set((scope.Identity, local), For(ctx, scope, initializer));
         }
     }
 
@@ -82,6 +82,6 @@ internal static class DecimalOperandFacts
 
         var facts = ctx.DecimalFacts;
         var values = holds ? narrowed : narrowed.Not();
-        facts.Set((scope, local), facts.TryGetValue((scope, local), out var existing) ? existing.And(values) : values);
+        facts.Set((scope.Identity, local), facts.TryGetValue((scope.Identity, local), out var existing) ? existing.And(values) : values);
     }
 }

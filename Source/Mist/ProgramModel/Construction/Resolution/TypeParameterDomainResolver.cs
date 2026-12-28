@@ -27,10 +27,11 @@ internal sealed class TypeParameterDomainResolver
     private readonly List<(IMistType Domain, SyntaxNode Annotation)> unsettled = [];
     public bool IsSettled { get; private set; }
 
-    public TypeParameterDomainResolver(BuilderContext context, ScopeResolver resolver)
+    public TypeParameterDomainResolver(BuilderContext context, ScopeResolver resolver, bool isSettled = false)
     {
         this.context = context;
         this.resolver = resolver;
+        IsSettled = isSettled;
     }
 
     /// <param name="location">

@@ -17,7 +17,8 @@ public sealed class IndexReadingsTests
         trial.Made(first, target, true);
         trial.Made(second, target, false);
 
-        var taken = readings.AsTried(trial, () => (readings.Known(first, target), readings.Known(second, target), readings.Known(second, target)));
+        var replay = readings.Replaying(trial);
+        var taken = (replay.Known(first, target), replay.Known(second, target), replay.Known(second, target));
 
         Assert.Equal((true, false, null), taken);
     }
@@ -35,11 +36,12 @@ public sealed class IndexReadingsTests
         trial.Made(first, target, true);
         trial.Made(second, target, true);
 
-        var taken = readings.AsTried(trial, () => (
+        var replay = readings.Replaying(trial);
+        var taken = (
             asked == "another index"
-                ? readings.Known(BindingFragments.Expression(BindingFragments.Identifier("first")), target)
-                : readings.Known(first, HandBuiltModel.Class("Target")),
-            readings.Known(second, target)));
+                ? replay.Known(BindingFragments.Expression(BindingFragments.Identifier("first")), target)
+                : replay.Known(first, HandBuiltModel.Class("Target")),
+            replay.Known(second, target));
 
         Assert.Equal((null, null), taken);
     }
@@ -57,10 +59,11 @@ public sealed class IndexReadingsTests
         trial.Fork(replay: false).Made(inner, target, false);
         trial.Made(after, target, true);
 
-        var taken = readings.AsTried(trial, () => (
-            readings.Known(outer, target),
-            readings.Fork(replay: false).Known(after, target),
-            readings.Known(after, target)));
+        var replay = readings.Replaying(trial);
+        var taken = (
+            replay.Known(outer, target),
+            replay.Fork(replay: false).Known(after, target),
+            replay.Known(after, target));
 
         Assert.Equal((true, null, true), taken);
     }
@@ -76,7 +79,7 @@ public sealed class IndexReadingsTests
         trial.Made(followed, target, true);
         readings.Fork(replay: false).Fork(replay: false).Made(aside, target, false);
 
-        Assert.True(readings.AsTried(trial, () => readings.Known(followed, target)));
+        Assert.True(readings.Replaying(trial).Known(followed, target));
     }
 
     [Fact]
@@ -87,8 +90,9 @@ public sealed class IndexReadingsTests
         var index = BindingFragments.Expression(BindingFragments.Identifier("index"));
         var trial = readings.Fork(replay: false);
         trial.Made(index, target, true);
-        _ = readings.AsTried(trial, () => 0);
+        var replay = readings.Replaying(trial);
 
         Assert.Null(readings.Known(index, target));
+        Assert.True(replay.Known(index, target));
     }
 }

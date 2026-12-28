@@ -113,8 +113,8 @@ public sealed partial class StorageWriteSummaryTests
         var property = new Property("Item", Int32, DeclarationFragments.Public) { DeclaringType = box.Type, Setter = setter };
         var builder = fragments.Builder;
 
-        var trial = BindingAttempt.Probe(builder, () =>
-            BodyBinder.BindAccessorBodies(null, setter, new(Int32), [], false, property, box.Type.Scope, builder));
+        var trial = BindingAttempt.Probe(builder, child =>
+            BodyBinder.BindAccessorBodies(null, setter, new(Int32), [], false, property, box.Type.Scope, child));
         var bound = Assert.IsType<BoundAccessor>(trial.Setter);
         Assert.Same(bound.ValueParameter, Assert.IsType<LocalReferenceExpression>(bound.ExpressionBody).Local);
         Assert.Null(setter.ValueParameter);

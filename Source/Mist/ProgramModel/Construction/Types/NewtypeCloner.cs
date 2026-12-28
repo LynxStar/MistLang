@@ -17,19 +17,16 @@ internal static class NewtypeCloner
     public static void CloneAll(BuilderContext context)
     {
         var clones = new Dictionary<Newtype, DeclaredType?>();
-        var sources = new NewtypeSourceDeclarations(context);
         var placeholders = context.ProgramModel.TypesByFQN.Values
             .OfType<Newtype>()
             .Where(newtype => newtype.Assembly.HasMistSource)
             .ToList();
 
-        sources.Discover(() =>
+        var sources = NewtypeSourceDeclarations.ForDiscovery(context);
+        foreach(var newtype in placeholders)
         {
-            foreach(var newtype in placeholders)
-            {
-                _ = CloneOf(newtype, context, sources, clones, []);
-            }
-        });
+            _ = CloneOf(newtype, context, sources, clones, []);
+        }
     }
 
     public static void BindSources(IEnumerable<ConcreteType> clones, BuilderContext context)

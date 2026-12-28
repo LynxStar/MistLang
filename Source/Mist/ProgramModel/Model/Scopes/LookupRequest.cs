@@ -1,5 +1,6 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Types;
-using Storm.Runtime;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Model.Scopes;
 
@@ -11,10 +12,12 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// Where to place the one diagnostic resolution itself reports, import ambiguity. Null for lookups
 /// with no syntax behind them, such as resolving a CLR type parameter while projecting an assembly.
 /// </param>
+/// <param name="Diagnostics">The requesting binding owns errors even when the import belongs to a shared file scope.</param>
 internal readonly record struct LookupRequest(
     string Name,
     MemberVisibility Visibility,
-    SyntaxNode? LocationNode)
+    SyntaxNode? LocationNode,
+    DiagnosticBag? Diagnostics = null)
 {
     /// <summary>
     /// <c>this</c> is a keyword, so nothing can be declared under this name and no ordinary lookup

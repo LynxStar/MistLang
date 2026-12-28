@@ -21,7 +21,7 @@ internal static class FlagsConstruction
         Storm.Runtime.SyntaxNode node,
         BindingContext ctx,
         BuilderContext context,
-        Func<BindingContext, (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice)> asWritten)
+        Func<BindingContext, BuilderContext, (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice)> asWritten)
     {
         if(argumentList is null || parameter.HasInvalidConstraints || !HoldsLiteral(argumentList))
         {
@@ -36,7 +36,7 @@ internal static class FlagsConstruction
         }
 
         var overloads = ConstructorConstraintSelection.Overloads(parameter);
-        var second = ctx.Attempt(context, child => Choose(parameter, overloads, argumentList, node, child, context));
+        var second = ctx.Attempt(context, (child, builder) => Choose(parameter, overloads, argumentList, node, child, builder));
 
         var (bound, choice) = second.Bound;
         return (choice.FailureExpression is null || choice.Ambiguous.Count > 0)

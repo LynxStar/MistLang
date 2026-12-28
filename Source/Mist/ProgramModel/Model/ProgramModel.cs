@@ -15,20 +15,39 @@ namespace Mist.ProgramModel.Model;
 [SuppressMessage("Naming", "CA1724:Type names should not match namespaces", Justification = "Intentional - the class represents the concept that the namespace is named after")]
 public sealed class ProgramModel : IProgramModel
 {
-    private readonly Dictionary<string, MistNamespace> namespaces = [];
-    private readonly Dictionary<string, IMistType> typesByFQN = [];
-    private readonly Dictionary<string, IMistType> intrinsicsByClrName = [];
-    private readonly List<MistAssembly> assemblies = [];
-    private readonly Dictionary<string, MistAssembly> referencesByProjectPath = [];
+    private readonly Dictionary<string, MistNamespace> namespaces;
+    private readonly Dictionary<string, IMistType> typesByFQN;
+    private readonly Dictionary<string, IMistType> intrinsicsByClrName;
+    private readonly List<MistAssembly> assemblies;
+    private readonly Dictionary<string, MistAssembly> referencesByProjectPath;
 
     public ProgramModel()
     {
         // Neither is declared by a compilation unit, so both are bootstrapped rather than
         // discovered. They are shared instances because nothing distinguishes one
         // compilation's ambient or synthetic types from another's.
-        assemblies.Add(MistAssembly.Ambient);
-        assemblies.Add(MistAssembly.Synthetic);
-        attempts.Push(new BindingRecords(new TypeInterner()));
+        assemblies = [MistAssembly.Ambient, MistAssembly.Synthetic];
+        namespaces = [];
+        typesByFQN = [];
+        intrinsicsByClrName = [];
+        referencesByProjectPath = [];
+        ConformancesList = [];
+        Clones = new([]);
+        Records = new BindingRecords(new TypeInterner());
+    }
+
+    internal ProgramModel(ProgramModel parent, BindingRecords records)
+    {
+        assemblies = parent.assemblies;
+        SelfAssembly = parent.SelfAssembly;
+        StandardAssembly = parent.StandardAssembly;
+        namespaces = parent.namespaces;
+        typesByFQN = parent.typesByFQN;
+        intrinsicsByClrName = parent.intrinsicsByClrName;
+        referencesByProjectPath = parent.referencesByProjectPath;
+        ConformancesList = parent.ConformancesList;
+        Clones = parent.Clones;
+        Records = records;
     }
 
     public IReadOnlyList<MistAssembly> Assemblies => assemblies;
@@ -44,9 +63,7 @@ public sealed class ProgramModel : IProgramModel
 
     public IReadOnlyDictionary<string, IMistType> TypesByFQN => typesByFQN;
 
-    private readonly Stack<BindingRecords> attempts = new();
-
-    internal BindingRecords Records => attempts.Peek();
+    internal BindingRecords Records { get; }
 
     internal TypeInterner TypeInterner => Records.Interner;
 
@@ -64,27 +81,9 @@ public sealed class ProgramModel : IProgramModel
 
     internal TypeNamingRegistry TypeNamings => Records.TypeNamings;
 
-    internal CloneDerivation Clones { get; set; } = new([]);
+    internal CloneDerivation Clones { get; set; }
 
-    internal bool IsProbing(object owner)
-    {
-        return attempts.Any(frame => ReferenceEquals(frame.ProbeOwner, owner));
-    }
-
-    internal T Collect<T>(BindingRecords child, Func<T> bind)
-    {
-        attempts.Push(child);
-        try
-        {
-            return child.Interner.Collect(child.Captures, bind);
-        }
-        finally
-        {
-            _ = attempts.Pop();
-        }
-    }
-
-    internal List<ConformanceDeclaration> ConformancesList { get; } = [];
+    internal List<ConformanceDeclaration> ConformancesList { get; }
 
     IReadOnlyDictionary<string, IMistType> IProgramModel.TypesByFQN => typesByFQN;
 

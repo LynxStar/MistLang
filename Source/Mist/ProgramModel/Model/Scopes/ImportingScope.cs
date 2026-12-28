@@ -81,7 +81,7 @@ internal abstract class ImportingScope(Scope? parent, ProgramModel programModel,
             // terms.
             if(request.LocationNode is { } node)
             {
-                diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AmbiguousType, node, null, new NameValue(request.Name), new NameValue(matchedNamespace!), new NameValue(conflictNamespace));
+                (request.Diagnostics ?? diagnostics).ReportAtNodeTyped(ProgramModelDiagnostics.AmbiguousType, node, null, new NameValue(request.Name), new NameValue(matchedNamespace!), new NameValue(conflictNamespace));
             }
 
             return new TypeResult(Types.ErrorType.Instance);

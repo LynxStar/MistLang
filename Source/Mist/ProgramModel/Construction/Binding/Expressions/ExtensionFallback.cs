@@ -19,14 +19,14 @@ internal static class ExtensionFallback
 {
     internal static Expression Bind(
         SyntaxNode node, MethodGroupExpression group, ArgumentListNode? arguments, BindingContext ctx, BuilderContext context,
-        Func<MethodGroupExpression, BindingContext, Expression> bind)
+        Func<MethodGroupExpression, BindingContext, BuilderContext, Expression> bind)
     {
         var written = arguments?.GetAllExpressions() ?? [];
 
         if(!group.LessSpecific.Any(method => ValuePack.AcceptsCount(method.ParametersList, written.Length))
             && !(group.LessSpecific.Count > 0 && written.Any(HoldsSpread)))
         {
-            return bind(group, ctx);
+            return bind(group, ctx, context);
         }
 
         var readings = ctx.ExtensionReadings;
@@ -34,7 +34,7 @@ internal static class ExtensionFallback
 
         if(readings.Known(meeting) is { } known)
         {
-            return bind(known ? group : group.Widened(), ctx);
+            return bind(known ? group : group.Widened(), ctx, context);
         }
 
         var (decided, wantsEnums) = ctx.Enums.Withhold(decide);
@@ -49,13 +49,13 @@ internal static class ExtensionFallback
 
         (BindingAttempt<Expression> Kept, bool Specific, bool Answers) decide()
         {
-            var first = ctx.Attempt(context, child => bind(group, child));
+            var first = ctx.Attempt(context, (child, builder) => bind(group, child, builder));
             if(answers(first))
             {
                 return (first, true, true);
             }
 
-            var second = ctx.Attempt(context, child => bind(group.Widened(), child));
+            var second = ctx.Attempt(context, (child, builder) => bind(group.Widened(), child, builder));
             return answers(second) ? (second, false, true) : (first, true, false);
         }
 

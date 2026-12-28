@@ -12,19 +12,36 @@ namespace Mist.ProgramModel.Construction;
 internal sealed class BuilderContext
 {
     private readonly ProgramScope programScope;
-    private readonly Dictionary<MistAssembly, AssemblyScope> assemblyScopes = [];
+    private readonly Dictionary<MistAssembly, AssemblyScope> assemblyScopes;
 
     public BuilderContext(
         Model.ProgramModel programModel,
         DiagnosticBag diagnostics,
         IAmbientTypeProvider ambientProvider)
     {
+        assemblyScopes = [];
+        StorageWrites = new StorageWriteSummaries();
         ProgramModel = programModel;
         Diagnostics = diagnostics;
         AmbientProvider = ambientProvider;
         programScope = new ProgramScope(programModel);
         Resolver = new ScopeResolver(this);
         Domains = new TypeParameterDomainResolver(this, Resolver);
+        Bases = new BaseTypeResolver(this, Resolver);
+        Attributes = new AttributeBuilder(this);
+    }
+
+    internal BuilderContext(BuilderContext parent, object? probeOwner, bool isolateTypes = false)
+    {
+        var records = new BindingRecords(parent.ProgramModel.Records, probeOwner, isolateTypes);
+        ProgramModel = new Model.ProgramModel(parent.ProgramModel, records);
+        Diagnostics = parent.Diagnostics.Fork();
+        AmbientProvider = parent.AmbientProvider;
+        programScope = parent.programScope;
+        assemblyScopes = parent.assemblyScopes;
+        StorageWrites = parent.StorageWrites;
+        Resolver = new ScopeResolver(this, parent.Resolver);
+        Domains = new TypeParameterDomainResolver(this, Resolver, parent.Domains.IsSettled);
         Bases = new BaseTypeResolver(this, Resolver);
         Attributes = new AttributeBuilder(this);
     }
@@ -63,7 +80,7 @@ internal sealed class BuilderContext
 
     public AttributeBuilder Attributes { get; }
 
-    public StorageWriteSummaries StorageWrites { get; } = new();
+    public StorageWriteSummaries StorageWrites { get; }
 
     /// <summary>
     /// Collected in Phase 1 and judged by <see cref="UsingValidation"/>.

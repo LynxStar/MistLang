@@ -12,26 +12,32 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// not where staticness lives: a body can be many blocks deep and the request must narrow exactly once
 /// on the way out, which is the <see cref="MethodScope"/> above it.
 /// </summary>
-internal sealed class BodyScope(Scope parent) : Scope(parent)
+internal sealed class BodyScope : Scope
 {
-    private readonly List<State> layers = [new(null)];
+    private readonly BodyScope? source;
+    private readonly Changes? changes;
+    private State? state;
 
-    private State Current => layers[^1];
-
-    private State Writable
+    public BodyScope(Scope parent) : base(parent)
     {
-        get
-        {
-            if(layers.Count > 1 && ReferenceEquals(Current, layers[^2]))
-            {
-                layers[^1] = new State(Current);
-            }
-
-            return Current;
-        }
+        state = new State(null);
+        Identity = this;
     }
 
-    private sealed class State(State? source)
+    private BodyScope(Scope parent, BodyScope source, Changes changes) : base(parent)
+    {
+        this.source = source;
+        this.changes = changes;
+        Identity = source.Identity;
+    }
+
+    internal BodyScope Identity { get; }
+
+    private State Current => changes is null ? state! : changes.Read(source!);
+
+    private State Writable => changes is null ? state! : changes.Write(source!);
+
+    internal sealed class State(State? source)
     {
         internal Dictionary<string, LocalVariable> Locals { get; } = source is null
             ? [] : new(source.Locals);
@@ -55,54 +61,62 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
             ? [] : new(source.Rebound);
     }
 
-    // Scope identity keys operand facts. Fork contents on first write, including through an alias in an enclosing scope.
-    internal sealed class Changes
+    // A local function can put a signature scope between two bodies. Both bodies still belong to this attempt.
+    internal sealed class Changes(BodyScope root, bool nested)
     {
-        private readonly List<(BodyScope Scope, State State, bool Enclosing)> writes = [];
+        private readonly Dictionary<BodyScope, (BodyScope Target, State Value)> writes = new(ReferenceEqualityComparer.Instance);
 
-        internal T Collect<T>(BodyScope scope, Func<T> bind)
+        internal BodyScope Fork()
         {
-            for(Scope? current = scope; current is not null; current = current.Parent)
+            var view = (BodyScope)View(root)!;
+            return nested ? new BodyScope(view) : view;
+        }
+
+        private Scope? View(Scope? scope)
+        {
+            if(scope is null)
             {
-                if(current is BodyScope body)
-                {
-                    body.layers.Add(body.Current);
-                }
+                return null;
             }
 
-            try
+            var parent = View(scope.Parent);
+            return scope is BodyScope body ? new BodyScope(parent!, body, this)
+                : ReferenceEquals(parent, scope.Parent) ? scope : scope.WithParent(parent!);
+        }
+
+        internal State Read(BodyScope original)
+        {
+            return writes.TryGetValue(original.Identity, out var entry) ? entry.Value : original.Current;
+        }
+
+        internal State Write(BodyScope original)
+        {
+            if(!writes.TryGetValue(original.Identity, out var entry))
             {
-                return bind();
+                entry = (original, new State(original.Current));
+                writes.Add(original.Identity, entry);
             }
-            finally
-            {
-                for(Scope? current = scope; current is not null; current = current.Parent)
-                {
-                    if(current is BodyScope body)
-                    {
-                        var result = body.Current;
-                        body.layers.RemoveAt(body.layers.Count - 1);
-                        if(!ReferenceEquals(body.Current, result))
-                        {
-                            writes.Add((body, result, !ReferenceEquals(body, scope)));
-                        }
-                    }
-                }
-            }
+
+            return entry.Value;
         }
 
         internal void Apply()
         {
-            foreach(var (scope, state, enclosing) in writes)
+            foreach(var (target, value) in writes.Values)
             {
-                if(enclosing)
+                if(nested || !ReferenceEquals(target, root))
                 {
-                    scope.Writable.Forgotten.UnionWith(state.Forgotten);
-                    scope.Writable.Rebound.UnionWith(state.Rebound);
+                    var enclosing = target.Writable;
+                    enclosing.Forgotten.UnionWith(value.Forgotten);
+                    enclosing.Rebound.UnionWith(value.Rebound);
+                }
+                else if(target.changes is { } outer)
+                {
+                    outer.writes[target.Identity] = (target.source!, value);
                 }
                 else
                 {
-                    scope.layers[^1] = state;
+                    target.state = value;
                 }
             }
         }

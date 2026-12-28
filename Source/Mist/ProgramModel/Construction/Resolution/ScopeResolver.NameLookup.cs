@@ -49,7 +49,7 @@ internal sealed partial class ScopeResolver
             return UnknownType.Instance;
         }
 
-        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode) { ResolveBase = ResolveBase });
+        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode, context.Diagnostics) { ResolveBase = ResolveBase });
 
         switch(result)
         {
@@ -159,7 +159,7 @@ internal sealed partial class ScopeResolver
     private void ReportInheritedTypeAmbiguity(
         string stem, TypeArgumentListNode? typeArguments, TypeResult[] candidates, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        if(context.ProgramModel.IsProbing(this))
+        if(context.ProgramModel.Records.IsProbing(typeof(ScopeResolver)))
         {
             // Each candidate binds its own arguments, so expanding a nested ambiguity would repeat that work at every level.
             MarkResolutionFailure();
@@ -189,7 +189,11 @@ internal sealed partial class ScopeResolver
     private IReadOnlyList<IMistType> BindInheritedTypeDiagnosticArguments(
         IMistType candidate, TypeArgumentListNode syntax, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        return BindingAttempt.Probe(context, () => BindPack(candidate, ResolveTypeArguments(syntax, scope, candidate), node), probeOwner: this);
+        return BindingAttempt.Probe(context, trial =>
+        {
+            var resolver = ReferenceEquals(this, context.Resolver) ? trial.Resolver : new ScopeResolver(trial, this);
+            return resolver.BindPack(candidate, resolver.ResolveTypeArguments(syntax, scope, candidate), node);
+        }, probeOwner: typeof(ScopeResolver));
     }
 
     private static string? WrittenTypeArguments(TypeArgumentListNode? syntax)

@@ -147,7 +147,7 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
     {
         var ctx = new BindingContext(new BodyScope(new InitializerScope(scope)), returnType: null);
 
-        return ctx.Attempt(context, child => ContextualExpressionTrials.BindAgainst(literal, target, child, context), nestedScope: true);
+        return ctx.Attempt(context, (child, builder) => ContextualExpressionTrials.BindAgainst(literal, target, child, builder), nestedScope: true);
     }
 
     private EnumType? Shared(IEnumerable<IMistType> slots)

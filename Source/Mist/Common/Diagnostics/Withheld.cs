@@ -7,10 +7,12 @@ namespace Mist.Common.Diagnostics;
 public sealed class Withheld
 {
     private readonly DiagnosticBag parent;
+    private readonly DiagnosticOwnership? ownership;
 
-    internal Withheld(DiagnosticBag parent, ImmutableArray<Diagnostic> occurrences)
+    internal Withheld(DiagnosticBag parent, ImmutableArray<Diagnostic> occurrences, DiagnosticOwnership? ownership = null)
     {
         this.parent = parent;
+        this.ownership = ownership;
         Occurrences = occurrences;
     }
 
@@ -23,6 +25,11 @@ public sealed class Withheld
         if(Decided)
         {
             throw new InvalidOperationException("The withheld occurrences were already committed or discarded.");
+        }
+
+        if(ownership is not null)
+        {
+            parent.Absorb(ownership);
         }
 
         foreach(var occurrence in Occurrences)

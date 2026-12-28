@@ -53,6 +53,19 @@ internal sealed partial class ScopeResolver
         this.context = context;
     }
 
+    internal ScopeResolver(BuilderContext context, ScopeResolver parent) : this(context)
+    {
+        widestVariadicFamily = parent.widestVariadicFamily;
+        AliasTarget = parent.AliasTarget;
+        DomainCompleter = parent.DomainCompleter;
+        ResolveBase = parent.ResolveBase;
+        AbstractCompleter = parent.AbstractCompleter;
+        ConstraintCompleter = parent.ConstraintCompleter;
+        CompleteProjectionStorage = parent.CompleteProjectionStorage;
+        returnLength = parent.returnLength;
+        slotValues = parent.slotValues?.Fork(context);
+    }
+
     public IMistType Resolve(TypeReferenceNode typeRef, Scope scope)
     {
         if(typeRef.SingleTypeRefs.Length > 0)

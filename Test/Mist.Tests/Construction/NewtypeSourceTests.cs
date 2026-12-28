@@ -79,8 +79,8 @@ public sealed class NewtypeSourceTests
             },
         };
 
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
-        discovery.Discover(() => Assert.Same(inner, discovery.Find(source, fragments.Types)));
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
+        Assert.Same(inner, discovery.Find(source, fragments.Types));
     }
 
     [Fact]
@@ -106,9 +106,9 @@ public sealed class NewtypeSourceTests
                 Nested = Name("Leaf"),
             },
         };
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
 
-        discovery.Discover(() => Assert.Same(leaf, discovery.Find(source, fragments.Types)));
+        Assert.Same(leaf, discovery.Find(source, fragments.Types));
 
         var resolver = fragments.Builder.Resolver;
         alias.AliasedType = resolver.Resolve(alias.DeclarationNode.Type.First.Type, alias.Scope);
@@ -133,8 +133,8 @@ public sealed class NewtypeSourceTests
 
         var child = new ClassType("Derived", "Probe", fragments.Types, null, Body("Derived", "Base"));
         var nested = new ClassType("Nested", "Probe", child.Scope, child, Body("Nested"));
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
-        discovery.Discover(() => Assert.Same(point, discovery.Find(TypeName("Inherited"), nested.Scope)));
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
+        Assert.Same(point, discovery.Find(TypeName("Inherited"), nested.Scope));
         Assert.Null(child.BaseType);
     }
 
@@ -252,9 +252,9 @@ public sealed class NewtypeSourceTests
             TypeArgs = TypeArguments("String"),
         });
 
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
 
-        discovery.Discover(() => Assert.Same(inner, discovery.Find(source, fragments.Types)));
+        Assert.Same(inner, discovery.Find(source, fragments.Types));
         Assert.Null(identity.AliasedType);
     }
 
@@ -269,13 +269,10 @@ public sealed class NewtypeSourceTests
             Rest = new TupleTypeElementNode { Type = TypeName("String") },
         });
 
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
 
-        discovery.Discover(() =>
-        {
-            var tuple = Assert.IsType<TupleType>(discovery.Find(source, fragments.Types));
-            Assert.Equal([fragments.Built.Type("Int32"), fragments.Built.Type("String")], tuple.ElementTypes);
-        });
+        var tuple = Assert.IsType<TupleType>(discovery.Find(source, fragments.Types));
+        Assert.Equal([fragments.Built.Type("Int32"), fragments.Built.Type("String")], tuple.ElementTypes);
     }
 
     [Fact]

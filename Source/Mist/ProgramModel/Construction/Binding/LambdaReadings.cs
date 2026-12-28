@@ -28,9 +28,9 @@ internal sealed class LambdaReadings
 
     public Reading Try(
         LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, BindingContext ctx,
-        BuilderContext context, Func<BindingContext, Expression> bind)
+        BuilderContext context, Func<BindingContext, BuilderContext, Expression> bind)
     {
-        if(!context.ProgramModel.IsProbing(this))
+        if(!context.ProgramModel.Records.IsProbing(this))
         {
             return attempt();
         }

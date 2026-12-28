@@ -51,7 +51,7 @@ internal static partial class PatternBinder
         }
 
         var again = new BindingContext(new BodyScope(declared), returnType: null);
-        var own = again.Attempt(context, child => Predicate(refined.Declaration, child, context)).RetainTree();
+        var own = again.Attempt(context, (child, builder) => Predicate(refined.Declaration, child, builder)).RetainTree();
 
         return own ?? throw new InvalidOperationException($"ICE: the predicate of {refined.Name} bound where it is declared and not under a test of it.");
     }

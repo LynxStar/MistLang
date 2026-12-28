@@ -11,16 +11,32 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// n deep is tried 2^n times. An answer is taken only for the same index against the same target, and the first
 /// one that is not ends the taking.
 /// </summary>
-internal sealed class IndexReadings(bool collecting = true)
+internal sealed class IndexReadings
 {
-    private readonly List<Reading>? made = collecting ? [] : null;
+    private readonly List<Reading>? made;
     private ImmutableQueue<Reading> known = ImmutableQueue<Reading>.Empty;
 
     private readonly record struct Reading(ExpressionNode Index, IMistType Target, bool Stands);
 
+    public IndexReadings(bool collecting = true)
+    {
+        made = collecting ? [] : null;
+    }
+
+    private IndexReadings(List<Reading>? made, ImmutableQueue<Reading> known)
+    {
+        this.made = made;
+        this.known = known;
+    }
+
+    internal IndexReadings Replaying(IndexReadings trial)
+    {
+        return new IndexReadings(made, ImmutableQueue.CreateRange(trial.made!));
+    }
+
     internal IndexReadings Fork(bool replay)
     {
-        return replay ? new IndexReadings { known = known } : new IndexReadings();
+        return replay ? new IndexReadings([], known) : new IndexReadings();
     }
 
     internal void Absorb(IndexReadings child, bool replay)
@@ -47,20 +63,5 @@ internal sealed class IndexReadings(bool collecting = true)
     public void Made(ExpressionNode index, IMistType target, bool stands)
     {
         made?.Add(new Reading(index, target, stands));
-    }
-
-    public T AsTried<T>(IndexReadings trial, Func<T> binding)
-    {
-        var outer = known;
-        known = ImmutableQueue.CreateRange(trial.made!);
-
-        try
-        {
-            return binding();
-        }
-        finally
-        {
-            known = outer;
-        }
     }
 }

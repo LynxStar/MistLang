@@ -43,7 +43,7 @@ internal static class StatedMethodArguments
         else if(candidates.Any(candidate => !perCandidate.ContainsKey(candidate) && PackBinding.AbsorbingSlot(candidate.TypeParametersList) is not null)
             || perCandidate.Values.Any(resolved => resolved.Arguments.Any(argument => argument is SpreadType)))
         {
-            shared = ctx.Attempt(context, child => Resolve(stated, null, child, context));
+            shared = ctx.Attempt(context, (child, builder) => Resolve(stated, null, child, builder));
             common = shared.Bound;
             if(shared.Bound.Arguments.Any(argument => argument is SpreadType))
             {
@@ -205,7 +205,7 @@ internal static class StatedMethodArguments
 
             if(shape.Resolution is null)
             {
-                var attempt = ctx.Attempt(context, child => Resolve(stated, candidate.TypeParametersList, child, context));
+                var attempt = ctx.Attempt(context, (child, builder) => Resolve(stated, candidate.TypeParametersList, child, builder));
                 shape = (slots, new StatedResolution(attempt.Bound.Arguments, attempt.Bound.Captures, attempt));
                 shapes.Add(shape);
             }

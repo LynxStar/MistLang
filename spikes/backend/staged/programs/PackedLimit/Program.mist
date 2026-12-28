@@ -1,0 +1,6 @@
+public packed(65536) enum Wide { default None, First }
+
+public class Program
+{
+    public static void Main() { Console.WriteLine(Wide.First); }
+}

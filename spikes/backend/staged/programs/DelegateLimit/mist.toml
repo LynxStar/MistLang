@@ -1,0 +1,4 @@
+name = "DelegateLimit"
+
+[global_usings]
+namespaces = ["Standard"]

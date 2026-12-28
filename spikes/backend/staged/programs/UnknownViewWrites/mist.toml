@@ -1,0 +1,4 @@
+name = "UnknownViewWrites"
+
+[global_usings]
+namespaces = ["Standard"]

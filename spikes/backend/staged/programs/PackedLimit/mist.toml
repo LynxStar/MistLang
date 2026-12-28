@@ -1,0 +1,4 @@
+name = "PackedLimit"
+
+[global_usings]
+namespaces = ["Standard"]

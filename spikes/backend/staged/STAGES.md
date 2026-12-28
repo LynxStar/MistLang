@@ -27,7 +27,8 @@ what it releases, which body it calls and when it waits are language facts.
    `UnsupportedConstructException`. The driver reports one **MIST0736** naming
    it. The staged entry check can also report MIST0657 for an escaping
    reference rebind identified by `RefLocalScopes` before building bodies.
-   No fallback. Keep sources in memory until every file has printed.
+   Storage refusals with a specific diagnostic stop at stage 5 and report
+   that diagnostic once. No fallback. Keep sources in memory until every file has printed.
 7. Keep temporaries explicit in the steps. Decide folding in one place,
    `Cleanup/TemporaryFolding.cs`.
 
@@ -223,7 +224,8 @@ generic owner. Construction through a type parameter uses the constructor
 selected for the closed signature. A constraint call uses its implementation
 and a constrained accessor uses the closed conformance. A generic class
 view with `unknown` arguments is an interface. A compatible concrete
-closing supplies field getters and forwards the reached slots. When an
+closing supplies field getters and forwards the reached slots. Stage 5
+chooses which getters expose writable storage by reference. When an
 open body constructs the view,
 `ReachViewSlot` schedules its constructor, field initializers and reached
 implementations, including slots encountered before construction.
@@ -560,6 +562,11 @@ program carries these suspensions and both waiting sets into storage.
   wait and the start of work. A function type has one `FunctionStorage`. If
   the type waits, its values yield tasks. A synchronous CLR delegate keeps
   its nominal type, even when its Mist signature matches a structural function.
+  For a built-in `Func` or `Action` shape, `FunctionStorage` reports MIST0028
+  above 16 inputs.
+* `ViewFieldLayout` gives a view field a ref getter when the field has
+  compatible writable storage across the view's implementations. A
+  field reached through that getter retains its location at every depth.
 * A declaration has one `TypeLayout`. A struct has flat fields and a
   conversion to each ancestor. An abstract becomes an interface, and each
   slot binding supplies a pair of signatures for explicit forwarding. A
@@ -594,7 +601,8 @@ program carries these suspensions and both waiting sets into storage.
   nullable values, non-native enums and boxed comparison.
 * Packed regions carry byte offsets, component paths and validity ranges.
   Reading and writing use the same bit segments. Equality and hashing
-  observe the component values.
+  observe the component values. `FlagLayout` reports MIST0733 above 65,535
+  bytes for a packed enum whose values are stored in an array.
 * `Representation.Holds` answers how a type is held: `ByValue`,
   `ByReference` or `OnStackOnly`. Stage 6 asks nothing else of C#. Spans and
   ref structs are stack-only. An unresolved newtype has no storage answer.

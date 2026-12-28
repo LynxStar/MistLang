@@ -104,7 +104,7 @@ internal sealed record Representation(
             var waits = analysis.WaitingFunctions.Contains(function);
             return !waits && function.ClrDelegateType is { } nominal and not (ErrorType or NotProjectedType)
                 ? new FunctionStorage(represent(nominal), false)
-                : FunctionStorage.Choose([.. function.ParameterTypes.Select(represent).Select(Stored)], represent(function.ReturnType), waits);
+                : FunctionStorage.Choose([.. function.ParameterTypes.Select(represent).Select(Stored)], represent(function.ReturnType), waits, function, program);
         }
 
         CsType typeOf(IMistType type)
@@ -297,8 +297,17 @@ internal sealed record Representation(
                     }
                     : layout;
             }, Defaultability.ClosingComparer);
+        var views = program.Declarations.Where(view => view.IsView).Select(view =>
+        {
+            var layout = layouts[view.Type];
+            var implementations = program.Declarations.Where(item => ViewFieldLayout.Supplies(item, view)).Select(item => layouts[item.Type]);
+            return KeyValuePair.Create(view.Type, layout with
+            {
+                ViewFields = ViewFieldLayout.Choose(view, implementations, layout, types[view.Type], typeOf),
+            });
+        });
         return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures,
-            functions.ToImmutableDictionary(functions.Comparer), layouts)
+            functions.ToImmutableDictionary(functions.Comparer), layouts.SetItems(views))
         {
             Transfers = access.Transfers,
             Carriers = carriers.ToImmutableDictionary(carriers.Comparer),

@@ -60,6 +60,11 @@ internal static class StagedEmission
             var sources = StagedLocale.Add(SourcePrinter.Print(cleaned), input.Options.EffectivePlatform, input.Options.OutputType, StagedLocale.Runtime);
             return Compile(sources, input, model.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0));
         }
+        catch(StorageDiagnosticException refusal)
+        {
+            refusal.Report(diagnostics);
+            return new Emission(new CompilerResult(false, null, diagnostics.ToImmutableArray()), 0);
+        }
         catch(UnsupportedConstructException unsupported)
         {
             diagnostics.ReportTyped(BackendDiagnostics.UnsupportedStagedConstruct, new Absent(AbsenceReason.Unavailable), new TextValue(unsupported.Message));

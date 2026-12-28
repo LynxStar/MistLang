@@ -57,6 +57,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
     public CsNamed? Instance { get; init; }
 
+    public ImmutableArray<CsSignature> ViewFields { get; init; } = [];
+
     public ImmutableArray<StorageConstructor> Constructors { get; init; } = [];
 
     public PackedValueLayout? Packed { get; init; }
@@ -175,7 +177,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             {
                 Attributes = CsAttribute.Project(((EnumType)type.Declaration).DeclaredAttributesList, represent),
                 EnumDefault = enumeration.Default,
-                Flags = kind == CsKind.Struct && enumeration.Flags is { } flags ? FlagLayout.Choose(flags) : null,
+                Flags = kind == CsKind.Struct && enumeration.Flags is { } flags ? FlagLayout.Choose(type.Type, flags) : null,
             };
         }
 

@@ -1,0 +1,25 @@
+public struct Point { public int X; }
+public struct Segment { public Point Start; }
+public struct Figure { public Segment Edge; }
+
+public class Box<T>
+{
+    public Point At;
+    public Figure Shape;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var box = new Box<int>();
+        Box<unknown> view = box;
+        view.At.X = 1;
+        Console.WriteLine(box.At.X);
+        view.At.X += 2;
+        Console.WriteLine(view.At.X);
+        view.Shape.Edge.Start.X = 4;
+        view.Shape.Edge.Start.X += 5;
+        Console.WriteLine(box.Shape.Edge.Start.X);
+    }
+}

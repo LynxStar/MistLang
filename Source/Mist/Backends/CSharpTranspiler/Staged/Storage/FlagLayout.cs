@@ -1,18 +1,29 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
 internal sealed record FlagLayout(int Size, ImmutableArray<int> Offsets)
 {
-    public static FlagLayout Choose(FlagValues flags)
+    public static FlagLayout Choose(IMistType type, FlagValues flags)
     {
         var size = (flags.Width + 7) / 8;
-        if(size > ushort.MaxValue)
+        const int limit = ushort.MaxValue;
+        if(size > limit)
         {
-            throw new UnsupportedConstructException($"packed enum occupying {size} bytes");
+            var declaration = (EnumType)TypeClasses.Declaration(type);
+            SyntaxNode? member = declaration.MembersList.FirstOrDefault(item => item.FlagBits?.GetBitLength() == flags.Width)?.DeclarationNode;
+            var node = declaration.Packing?.LengthNode ?? member ?? declaration.DeclarationNode;
+            throw new StorageDiagnosticException(BackendDiagnostics.StorageTooLarge, node,
+                [DiagnosticSnapshot.Type(type), new QuantityValue(Int128.CreateSaturating(size)), new QuantityValue(limit),
+                    new EnumValue("a packed enum, whose values the backend keeps in an array")]);
         }
 
         var mask = flags.Mask.ToByteArray(isUnsigned: true);

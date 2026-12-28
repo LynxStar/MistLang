@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
 internal sealed record TaskStorage(CsType Type)
@@ -48,31 +46,6 @@ internal sealed record TaskStorage(CsType Type)
     public static CsExpression Start(CsLambda work)
     {
         return new CsCall(new CsMember(new CsTypeName(Task), "Run"), [work]);
-    }
-}
-
-/// <summary>
-/// A function type whose values may wait yields a task from every call, so each value of the type has one shape and a
-/// call through it is spelled without knowing which function is behind it.
-/// </summary>
-internal sealed record FunctionStorage(CsType Type, bool Waits)
-{
-    public static FunctionStorage Choose(ImmutableArray<CsType> parameters, CsType result, bool waits)
-    {
-        var yielded = waits ? TaskStorage.Of(result).Type : result;
-        var definition = new CsNamed("System", yielded is CsVoid ? "Action" : "Func");
-        var arguments = yielded is CsVoid ? parameters : [.. parameters, yielded];
-        return new FunctionStorage(arguments.IsEmpty ? definition : new CsConstructed(definition, arguments), waits);
-    }
-
-    public static CsCall Run(CsLambda work, CsType result, bool waits)
-    {
-        return new CsCall(new CsNew(Choose([], result, waits).Type, [work]), []);
-    }
-
-    public static CsExpression Call(CsExpression function, ImmutableArray<CsExpression> arguments)
-    {
-        return new CsCall(function, arguments);
     }
 }
 

@@ -13,15 +13,16 @@ internal sealed partial class TreeBuilder
 {
     private IEnumerable<CsMethod> ViewFields(ClosedType view, CsNamed? implementation)
     {
-        var contract = (CsNamed)representation.Types[view.Type];
-        foreach(var field in view.Fields.Where(field => !field.Declaration.Modifiers.IsStatic
-            && field.Declaration.Modifiers.Accessibility == Accessibility.Public))
+        foreach(var signature in representation.Layouts[view.Type].ViewFields)
         {
-            var name = field.Declaration.Name;
-            var signature = new CsSignature(contract, name, Representation.Stored(representation.Types[field.Type]), false, []);
-            var body = new CsBlock([new CsReturn(new CsMember(new CsThis(), name))]);
-            yield return new CsMethod(Accessibility.Public, signature, [], null, body, Getter: true,
-                Bodyless: implementation is null, Implements: implementation is null ? null : contract);
+            CsExpression field = new CsMember(new CsThis(), signature.Name);
+            if(signature.RefResult)
+            {
+                field = new CsReference(field, ArgumentPassing.Reference);
+            }
+
+            yield return new CsMethod(Accessibility.Public, signature, [], null, new CsBlock([new CsReturn(field)]),
+                Getter: true, Bodyless: implementation is null, Implements: implementation is null ? null : signature.Owner);
         }
     }
 

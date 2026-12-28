@@ -136,46 +136,44 @@ internal sealed partial class FlowGraphBuilder
         return Join(skipped);
     }
 
-    private FlowBlock Assignment(AssignmentExpression assignment, FlowBlock current)
+    private FlowBlock Assignment(SourceWrite write, FlowBlock current)
     {
-        return WithTarget(assignment.Target, current, block => Assign(assignment, block));
+        return WithTarget(write.Target, current, block => Assign(write, block));
     }
 
-    private FlowBlock Assign(AssignmentExpression assignment, FlowBlock current)
+    private FlowBlock Assign(SourceWrite write, FlowBlock current)
     {
-        if(!assignment.IsCoalescing)
+        if(write.Kind == WriteKind.Compound)
         {
-            if(StorageLocations.ReturnedReference(assignment.Target) is not null)
+            if(write.OldRead is { } read && !ReferenceEquals(write.Target, read))
             {
-                current.Steps.Add(Evaluate(assignment.Target));
+                current.Steps.Add(Evaluate(read));
             }
 
-            return Store(assignment, current);
+            current.Steps.Add(Run(write.Site));
+            return Store(write, current);
         }
 
-        current.Steps.Add(Evaluate(assignment.Target));
-        current.Steps.Add(Run(assignment));
-        var (present, absent) = Assumed(assignment.Target, Split(current), FlowStepKind.AssumePresence);
-        return Join(present, Store(assignment, absent));
-    }
-
-    private FlowBlock CompoundAssignment(CompoundAssignmentExpression compound, FlowBlock current)
-    {
-        if(!ReferenceEquals(compound.Target, compound.TargetRead))
+        if(!write.Coalescing)
         {
-            current.Steps.Add(Evaluate(compound.TargetRead));
+            if(StorageLocations.ReturnedReference(write.Target) is not null)
+            {
+                current.Steps.Add(Evaluate(write.Target));
+            }
+
+            return Store(write, current);
         }
 
-        current.Steps.Add(Run(compound));
-        current = Expression(compound.Value, current);
-        current.Steps.Add(Evaluate(compound));
-        return current;
+        current.Steps.Add(Evaluate(write.Target));
+        current.Steps.Add(Run(write.Site));
+        var (present, absent) = Assumed(write.Target, Split(current), FlowStepKind.AssumePresence);
+        return Join(present, Store(write, absent));
     }
 
-    private FlowBlock Store(AssignmentExpression assignment, FlowBlock current)
+    private FlowBlock Store(SourceWrite write, FlowBlock current)
     {
-        current = Expression(assignment.Value, current);
-        current.Steps.Add(Evaluate(assignment));
+        current = Expression(write.Operand, current);
+        current.Steps.Add(Evaluate(write.Site));
         return current;
     }
 

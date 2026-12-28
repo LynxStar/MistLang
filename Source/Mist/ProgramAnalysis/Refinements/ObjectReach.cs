@@ -141,7 +141,7 @@ internal sealed class ObjectReach
                 yield return initializer;
                 break;
 
-            case AssignmentExpression { IsCoalescing: false, Target: LocalReferenceExpression target } assignment when Holds(target.Local):
+            case AssignmentExpression when SourceWrite.Assignment(node) is { Coalescing: false, Target: LocalReferenceExpression target } assignment && Holds(target.Local):
                 yield return assignment.Target;
                 yield return assignment.Value;
                 break;

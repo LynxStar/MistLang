@@ -176,8 +176,7 @@ internal static class ReferenceReceivers
             SwitchExpression choice => choice.Arms.Any(arm => Lends(arm.Result, choice.Type)),
             CoalesceExpression coalesce => ReachesField(coalesce) || LendsPresent(coalesce) || Lends(coalesce.Right, coalesce.Type),
             MemberAccessExpression access when IsSelectedField(access) => LendsHolder(access.Receiver),
-            AssignmentExpression { IsCoalescing: false } assignment => IsDirect(assignment.Target) && Same(assignment.Target.Type, assignment.Type),
-            CompoundAssignmentExpression compound => IsDirect(compound.Target) && Same(compound.Target.Type, compound.Type),
+            var site when SourceWrite.Update(site) is { Coalescing: false } write => IsDirect(write.Target) && Same(write.Target.Type, site.Type),
             var leaf => IsDirect(leaf),
         };
     }
@@ -285,7 +284,7 @@ internal static class ReferenceReceivers
 
     private static IEnumerable<object> Evaluated(object node)
     {
-        return node is AssignmentExpression { IsCoalescing: false } assignment
+        return SourceWrite.Assignment(node) is { Coalescing: false } assignment
             ? BodyWalker.ChildrenOf(assignment.Target).Append(assignment.Value)
             : BodyWalker.ChildrenOf(node);
     }

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -8,14 +9,19 @@ internal sealed partial class FlowGraphBuilder
 {
     private FlowBlock Swap(SwapExpression swap, FlowBlock current)
     {
-        current = TargetParts(swap.Right, TargetParts(swap.Left, current));
+        foreach(var write in SourceWrite.Exchanges(swap))
+        {
+            current = TargetParts(write.Target, current);
+        }
+
         current.Steps.Add(Evaluate(swap));
         return current;
     }
 
     private FlowBlock Replace(ReplaceExpression replace, FlowBlock current)
     {
-        current = TargetParts(replace.Slot, Expression(replace.Value, current));
+        var write = SourceWrite.Of(replace);
+        current = TargetParts(write.Target, Expression(write.Value, current));
         current.Steps.Add(Evaluate(replace));
         return current;
     }

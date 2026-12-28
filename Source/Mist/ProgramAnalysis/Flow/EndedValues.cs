@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -172,7 +173,7 @@ internal static class EndedValues
 
         var nodes = remainder.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         var stored = initial is null
-            ? nodes.OfType<AssignmentExpression>().Where(assignment => !assignment.IsCoalescing && TaskHolders.Names(assignment.Target, local)).ToList() : [];
+            ? nodes.OfType<AssignmentExpression>().Select(SourceWrite.Of).Where(assignment => !assignment.Coalescing && TaskHolders.Names(assignment.Target, local)).ToList() : [];
         var ignored = nodes.SelectMany(node => PassedTasks.PassedBy(flowGraphs, node)).Count(passed => passed.Held is HeldTask.Unread && TaskHolders.Names(passed.Argument, local));
         return stored.TrueForAll(assignment => startsOwing(assignment.Value)) && nodes.Count(node => TaskHolders.Names(node, local)) == stored.Count + ignored;
 

@@ -57,7 +57,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
                 {
                     if(!state.CompoundInputs.ContainsKey(compound))
                     {
-                        var before = reading.Read(ref state, compound.Target);
+                        var before = reading.Read(ref state, SourceWrite.Of(compound).Target);
                         state = state with { CompoundInputs = state.CompoundInputs.SetItem(compound, before) };
                     }
                 }
@@ -101,10 +101,12 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
 
             case { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression readingTarget }:
                 // The target's getter runs before the right operand, so the facts it may end cannot serve that operand.
-                state = effects.MayWrite(readingTarget.Target) ? ForgetStructReceiver(state, readingTarget.Target) : state;
+                var access = SourceWrite.Of(readingTarget).Target;
+                state = effects.MayWrite(access) ? ForgetStructReceiver(state, access) : state;
                 return RememberCompoundPresence(state, readingTarget);
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
+                var update = SourceWrite.Of(compound);
                 var presence = CompoundPresence(state, compound);
                 var beforeCompound = state;
                 if(state.Bindings.Get(compound) is not null)
@@ -113,22 +115,23 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
                 }
 
                 var longForm = flowGraphs.Compounds.LongForm(compound);
-                var old = state.CompoundInputs.GetValueOrDefault(compound) ?? reading.Read(ref state, compound.Target);
-                var result = reading.Operation(ref state, (BinaryExpression)longForm.Value, old, reading.Evaluated(ref state, compound.Value));
+                var old = state.CompoundInputs.GetValueOrDefault(compound) ?? reading.Read(ref state, update.Target);
+                var result = reading.Operation(ref state, (BinaryExpression)longForm.Value, old, reading.Evaluated(ref state, update.Operand));
                 state = state with { Results = state.Results.SetItem(longForm.Value, result), CompoundInputs = state.CompoundInputs.Remove(compound) };
                 if(effects.MayWrite(compound))
                 {
-                    state = InvalidateFields(state, compound.Target);
+                    state = InvalidateFields(state, update.Target);
                 }
 
-                state = EndReached(EndPlaces(Assign(state, longForm), compound.Target), compound.Target);
-                state = StoreKnownPresence(state, BodyHolders.Named(compound.Target), presence, throughAlias: true, beforeCompound);
+                state = EndReached(EndPlaces(Assign(state, SourceWrite.Of(longForm)), update.Target), update.Target);
+                state = StoreKnownPresence(state, BodyHolders.Named(update.Target), presence, throughAlias: true, beforeCompound);
                 return Yielded(state, compound, longForm, old);
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 var beforeAssignment = state;
-                state = Assign(state, assignment);
-                state = effects.MayWrite(assignment) ? InvalidateFields(state, assignment.Target) : state;
+                var write = SourceWrite.Of(assignment);
+                state = Assign(state, write);
+                state = effects.MayWrite(assignment) ? InvalidateFields(state, write.Target) : state;
                 foreach(var (target, value) in Deconstructions.Pairs(assignment))
                 {
                     state = EndReached(EndPlaces(state, target), target);
@@ -199,12 +202,8 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
 
     private static FactState Yielded(FactState state, CompoundAssignmentExpression compound, AssignmentExpression longForm, Term old)
     {
-        var yielded = compound.IncrementForm switch
-        {
-            IncrementForm.Postfix => old,
-            IncrementForm.Prefix => state.Results.GetValueOrDefault(longForm),
-            _ => null,
-        };
+        var yielded = SourceWrite.Of(compound).Result == WriteResult.Old ? old
+            : compound.IncrementForm == IncrementForm.Prefix ? state.Results.GetValueOrDefault(longForm) : null;
 
         return yielded is null ? state : state with { Results = state.Results.SetItem(compound, yielded) };
     }
@@ -214,7 +213,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         var reads = new Dictionary<object, List<CompoundAssignmentExpression>>(ReferenceEqualityComparer.Instance);
         foreach(var compound in graph?.Blocks.SelectMany(block => block.Steps).Select(step => step.Node).OfType<CompoundAssignmentExpression>() ?? [])
         {
-            foreach(var node in BodyWalker.DescendantsAndSelf(compound.Value))
+            foreach(var node in BodyWalker.DescendantsAndSelf(SourceWrite.Of(compound).Operand))
             {
                 if(!reads.TryGetValue(node, out var list))
                 {
@@ -259,7 +258,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         return StorePresence(state, local, expression, throughAlias: false);
     }
 
-    private FactState Assign(FactState state, AssignmentExpression assignment)
+    private FactState Assign(FactState state, SourceWrite assignment)
     {
         if(assignment.Target is ThisExpression)
         {
@@ -267,20 +266,20 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         }
 
         var term = reading.Read(ref state, assignment.Value);
-        var known = KnowledgeOf(state, assignment.Value, assignment.Target.Type, assignment.IsCoalescing ? null : term);
+        var known = KnowledgeOf(state, assignment.Value, assignment.Target.Type, assignment.Coalescing ? null : term);
         if(reading.Holder(ref state, assignment.Target) is not { } holder)
         {
             return state;
         }
 
         var trusted = AssignmentHolds(ref state, assignment.Target.Type, term);
-        var value = (assignment is { IsCoalescing: false, Target: LocalReferenceExpression { Local: var stored } } ? Controlled(state, stored, term) : null)
+        var value = (assignment is { Coalescing: false, Target: LocalReferenceExpression { Local: var stored } } ? Controlled(state, stored, term) : null)
             ?? Shared(assignment.Target.Type, assignment.Value, term)
-            ?? reading.Fresh(ref state, assignment.Target.Type, RefinementFindings.Display(assignment.Target), assignment.Node, trusted);
-        state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder), Results = state.Results.SetItem(assignment, new Term(value)) };
+            ?? reading.Fresh(ref state, assignment.Target.Type, RefinementFindings.Display(assignment.Target), assignment.Site.Node, trusted);
+        state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder), Results = state.Results.SetItem(assignment.Site, new Term(value)) };
         state = EndAliases(state, holder);
         FactReading.CarryLength(ref state, term, assignment.Value.Type, value, assignment.Target.Type);
-        if(!assignment.IsCoalescing)
+        if(!assignment.Coalescing)
         {
             state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
             state = CarrySlots(state, term, assignment.Value, value, assignment.Target.Type);
@@ -559,7 +558,8 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
     private FactState Exchanged(FactState state, object exchange)
     {
         var before = state;
-        foreach(var (written, _) in SourceWrite.ExchangePairs(exchange))
+        var stores = SourceWrite.ExchangePairs(exchange).ToList();
+        foreach(var (written, _) in stores)
         {
             if(reading.Holder(ref state, written) is { } holder)
             {
@@ -578,10 +578,10 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         if(exchange is ReplaceExpression replace)
         {
             state = state with { Bindings = state.Bindings.Set(replace, flowGraphs.FactValues.Create(replace.Type, RefinementFindings.Display(replace), replace.Node)) };
-            state = RememberPayload(state, replace, PayloadTag(before, replace.Slot));
+            state = RememberPayload(state, replace, PayloadTag(before, SourceWrite.Of(replace).Target));
         }
 
-        foreach(var (target, value) in SourceWrite.ExchangePairs(exchange))
+        foreach(var (target, value) in stores)
         {
             if(reading.Holder(ref state, target) is { } stored)
             {

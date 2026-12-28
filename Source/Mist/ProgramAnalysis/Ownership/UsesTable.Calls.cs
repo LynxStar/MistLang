@@ -9,7 +9,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -179,10 +178,8 @@ internal static partial class UsesTable
         {
             var permitted = view.Taker(node) switch
             {
-                AssignmentExpression assignment => ReferenceEquals(assignment.Target, node),
-                SwapExpression => true,
-                ReplaceExpression replace => ReferenceEquals(replace.Slot, node),
                 IsPatternExpression { Pattern: TypeTestPattern pattern } => PermitsOverwrite(pattern, view),
+                Expression parent and not CompoundAssignmentExpression => SourceWrite.IsTarget(parent, node),
                 _ => false,
             };
 
@@ -233,35 +230,36 @@ internal static partial class UsesTable
 
         var made = new CallReceiver(Yielded(creation, view), creation, creation.Type);
 
-        if(node.MemberName is null)
+        var entry = new SourceInitializer(node);
+        if(entry.Collection)
         {
-            return node.Add is { ParametersList.Count: > 0 } add
+            return entry.Add is { ParametersList.Count: > 0 } add
                 ? CallOf(add, view.Signatures.Of(add), made,
-                    Arguments([node.Value], add.ParametersList, [], node.AddParameterTypes, add.SourceDeclaration?.ParametersList), node, view)
+                    Arguments([entry.Value], add.ParametersList, [], node.AddParameterTypes, add.SourceDeclaration?.ParametersList), node, view)
                 : [];
         }
 
-        if(node.Member is PropertyResult { Property: var property })
+        if(entry.Member is Property property)
         {
-            return CallOf(property, view.Signatures.OfSetter(property), made, [new CallArgument(node.Value, new Parameter("value", property.Type))], node, view);
+            return CallOf(property, view.Signatures.OfSetter(property), made, [new CallArgument(entry.Value, new Parameter("value", property.Type))], node, view);
         }
 
-        if(node.Member is not FieldResult { Field: var field })
+        if(entry.Member is not Field field)
         {
             return [];
         }
 
-        var value = Operand(node.Value, view);
+        var value = Operand(entry.Value, view);
         var slot = Field(node, made.Stands, LocalStoragePath.Keys(creation.Type, field), field.Type, view);
 
-        if(!HandsOwned(value, node.Value, view))
+        if(!HandsOwned(value, entry.Value, view))
         {
             return slot.As == StandsAs.Copy && !slot.Places.IsEmpty ? [new Call { Uses = Takes.Location(slot, UseAction.Write, node, view) }] : [];
         }
 
         return OwnedTypes.IsOwnedType(field.Type, view.Clones)
-            ? Takes.After([value], new Call { Uses = [.. MoveTo(value, node.Value, view, "store", $"in '{field.Name}'"), .. Takes.Location(slot, UseAction.Replace, node, view)] })
-            : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value, field, ValueName: ReportOperand.Name(node.Value))] }];
+            ? Takes.After([value], new Call { Uses = [.. MoveTo(value, entry.Value, view, "store", $"in '{field.Name}'"), .. Takes.Location(slot, UseAction.Replace, node, view)] })
+            : [new Call { Refused = [new RowRefusal(RowReason.Shared, entry.Value, field, ValueName: ReportOperand.Name(entry.Value))] }];
     }
 
     private static ImmutableArray<Call> CheckingCopy(CloneExpression node, BodyView view)

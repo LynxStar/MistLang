@@ -36,7 +36,7 @@ internal static class LentValues
             UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unary } argument => ([argument.Operand], unary.ParametersList),
             BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binary } argument => ([argument.Left, argument.Right], binary.ParametersList),
             CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false, ParametersList.Count: 2 } op } compound
-                => ([compound.Target, compound.Value], op.ParametersList),
+                => (SourceWrite.Of(compound).Operands, op.ParametersList),
             CastExpression { IsConditional: false, Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
                 => ([argument.Operand], [cast.SourceParameter]),
             ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
@@ -295,7 +295,7 @@ internal static class LentValues
                 InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
                 NewExpression or CloneExpression or InvocationExpression or ArrayLiteralExpression => true,
                 ReplaceExpression replace => !replace.DisplacesLoan,
-                CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
+                CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(SourceWrite.Of(compound).Target) is not null,
                 _ => IsConversionCall(leaf),
             };
         }

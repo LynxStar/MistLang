@@ -29,7 +29,7 @@ internal readonly record struct AppliedOperator(Expression Site, Method Method, 
     {
         BinaryExpression binary => [binary.Left, binary.Right],
         UnaryExpression unary => [unary.Operand],
-        CompoundAssignmentExpression compound => [compound.Target, compound.Value],
+        CompoundAssignmentExpression compound => SourceWrite.Of(compound).Operands,
         CastExpression cast => [cast.Operand],
         ImplicitConversionExpression conversion => [conversion.Operand],
         _ => throw new InvalidOperationException(),

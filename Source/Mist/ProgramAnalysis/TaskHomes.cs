@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -66,8 +67,8 @@ internal static class TaskHomes
                 => new TaskHome(TaskHomeKind.Holder, selection, tested),
             LocalDeclarationStatement { Local: { IsRef: false } local } declaration when ReferenceEquals(declaration.Initializer, current) && TaskResult.Awaits(local.Type)
                 => new TaskHome(TaskHomeKind.Holder, declaration, local),
-            AssignmentExpression { Target: LocalReferenceExpression { Local: { IsRef: false } local } } assignment
-                when ReferenceEquals(assignment.Value, current) && TaskResult.Awaits(local.Type) => new TaskHome(TaskHomeKind.Holder, assignment, local),
+            _ when SourceWrite.Assignment(parent) is { Target: LocalReferenceExpression { Local: { IsRef: false } local } } assignment
+                && ReferenceEquals(assignment.Value, current) && TaskResult.Awaits(local.Type) => new TaskHome(TaskHomeKind.Holder, assignment.Site, local),
             TupleLiteralExpression literal when Split(literal, current, parents) is var (split, target) => new TaskHome(TaskHomeKind.Holder, split, target),
             ExpressionStatement statement when Enclosing(statement, parents) is { } block => new TaskHome(TaskHomeKind.Block, block),
             _ => new TaskHome(TaskHomeKind.Escapes, parent),

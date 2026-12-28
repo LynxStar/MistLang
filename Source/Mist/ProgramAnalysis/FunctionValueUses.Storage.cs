@@ -160,7 +160,7 @@ internal sealed partial class FunctionValueUses
             result = Assign(result, target, sources, report);
         }
 
-        if(exchange is ReplaceExpression replace && Locations(state, replace.Slot) is { } original)
+        if(exchange is ReplaceExpression replace && Locations(state, SourceWrite.Of(replace).Target) is { } original)
         {
             result = Remember(result, exchange, ReadLocations(state, original));
         }

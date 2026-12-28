@@ -62,10 +62,11 @@ internal sealed partial class RefinementAnalyzer
 
         private Expression CompoundValue(ref FactState state, CompoundAssignmentExpression compound)
         {
-            var result = (BinaryExpression)context.Graphs.Compounds.LongForm(compound).Value;
-            var old = state.CompoundInputs.GetValueOrDefault(compound) ?? factReading.Read(ref state, compound.Target);
-            var term = factReading.Operation(ref state, result, old, factReading.Evaluated(ref state, compound.Value));
-            state = state with { Results = state.Results.SetItem(result, term).SetItem(compound.Target, old) };
+            var write = SourceWrite.Of(compound);
+            var result = (BinaryExpression)write.Computed(context.Graphs.Compounds);
+            var old = state.CompoundInputs.GetValueOrDefault(compound) ?? factReading.Read(ref state, write.Target);
+            var term = factReading.Operation(ref state, result, old, factReading.Evaluated(ref state, write.Operand));
+            state = state with { Results = state.Results.SetItem(result, term).SetItem(write.Target, old) };
             return result;
         }
 

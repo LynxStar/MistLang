@@ -93,7 +93,7 @@ internal static class StatementExits
             PropertySubpattern subpattern => PatternCalls.GetterOf(subpattern) is not null,
             ListPattern list => PatternCalls.Of(list).Any(),
             InterpolatedStringExpression text => text.Parts.Any(part => part is InterpolatedStringHole),
-            AssignmentExpression assignment => LocalLifetimes.IsTracked(flowGraphs, assignment.Target.Type),
+            AssignmentExpression assignment => LocalLifetimes.IsTracked(flowGraphs, SourceWrite.Of(assignment).Target.Type),
             IndexExpression index => !Lengths.IsSized(index.Receiver.Type),
             SpreadExpression spread => spread.Operand.Type is not ITupleType && !Lengths.IsSized(spread.Operand.Type),
             ArrayCreationExpression creation => DefaultLeaves(flowGraphs, creation.ElementType),

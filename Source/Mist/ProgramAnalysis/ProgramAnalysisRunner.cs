@@ -1,7 +1,7 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;

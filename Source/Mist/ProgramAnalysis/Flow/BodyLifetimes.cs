@@ -280,7 +280,7 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
     public ReplacementDuty? Replacement(AssignmentExpression assignment)
     {
         var before = plan.ConstructionBefore(assignment);
-        var type = Close(assignment.Target.Type);
+        var type = Close(SourceWrite.Of(assignment).Target.Type);
         return before != ConstructionFact.Empty && plan.Replaces(assignment, out var owner) && ValueEndings.OwesRelease(type)
             ? new(owner, before, OwnedTypes.IsReferenceStorage(type), InstallOnFailure: true) : null;
     }

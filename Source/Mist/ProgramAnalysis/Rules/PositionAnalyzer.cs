@@ -73,52 +73,32 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
             switch(node)
             {
-                case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:
-                    localWrite.Report(context, "assigned to");
-                    break;
+                case Expression update when SourceWrite.Update(update) is { } write:
+                    if(ReadonlyLocalReceivers.WriteThrough(write.Target) is { } localWrite)
+                    {
+                        localWrite.Report(context, "assigned to");
+                    }
+                    else if(write.Peer is null && StorageLocations.NotAssignable(write.Target) is { } reason)
+                    {
+                        ReportNotAssignable(context, write.Target, reason);
+                    }
+                    else if(write.Coalescing && PositionDecision.Coalescing(statementLevel.Contains(update)) is { } positional)
+                    {
+                        context.Report(positional, update.Node, [write.Target]);
+                    }
+                    else if(write.Target is LocalReferenceExpression target && PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned)
+                    {
+                        ReportReadonly(context, reassigned, update.Node, target, "reassigned");
+                    }
+                    else if(write.Target is not LocalReferenceExpression && PositionDecision.ReadonlyReference(write.Target) is { } through)
+                    {
+                        context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, update.Node, [write.Target], new NameValue(through), new EnumValue("assigned to"));
+                    }
+                    else if(HolderOf(context, write.Target, storage) is { } held)
+                    {
+                        held.Report(context, "assigned to");
+                    }
 
-                case AssignmentExpression assignment when SourceWrite.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
-                    ReportNotAssignable(context, assignment.Target, value);
-                    break;
-
-                case AssignmentExpression { IsCoalescing: true } coalescing when PositionDecision.Coalescing(statementLevel.Contains(coalescing)) is { } positional:
-                    context.Report(positional, coalescing.Node, [coalescing.Target]);
-                    break;
-
-                case AssignmentExpression { Target: LocalReferenceExpression target } assignment
-                    when PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned:
-                    ReportReadonly(context, reassigned, assignment.Node, target, "reassigned");
-                    break;
-
-                case AssignmentExpression { Target: not LocalReferenceExpression and var target } assignment
-                    when PositionDecision.ReadonlyReference(target) is { } through:
-                    context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
-                    break;
-
-                case AssignmentExpression { Target: var target } when HolderOf(context, target, storage) is { } held:
-                    held.Report(context, "assigned to");
-                    break;
-
-                case CompoundAssignmentExpression compound when ReadonlyLocalReceivers.WriteOf(compound) is { } localWrite:
-                    localWrite.Report(context, "assigned to");
-                    break;
-
-                case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
-                    ReportNotAssignable(context, compound.Target, value);
-                    break;
-
-                case CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound
-                    when PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned:
-                    ReportReadonly(context, reassigned, compound.Node, target, "reassigned");
-                    break;
-
-                case CompoundAssignmentExpression { Target: not LocalReferenceExpression and var target } compound
-                    when PositionDecision.ReadonlyReference(target) is { } through:
-                    context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, compound.Node, [target], new NameValue(through), new EnumValue("assigned to"));
-                    break;
-
-                case CompoundAssignmentExpression { Target: var target } when HolderOf(context, target, storage) is { } held:
-                    held.Report(context, "assigned to");
                     break;
 
                 case SwapExpression or ReplaceExpression:
@@ -129,20 +109,14 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
                     break;
 
-                case RefRebindStatement rebind when rebind.Local is { } rebound:
+                case LocalDeclarationStatement or RefRebindStatement when SourceBinding.Of(node) is { BindsReference: true } binding:
                     JudgeReference(
-                        context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, storage,
-                        () => ValueWrites.ThroughReference(context.Graphs, context.RootOf(rebind), rebind.Source));
+                        context, binding.Source, $"bound to ref local '{binding.Local.Name}'", writable: !binding.Local.IsReadonly, storage,
+                        () => ValueWrites.ThroughReference(context.Graphs, context.RootOf(node), binding.Source));
                     break;
 
                 case RefRebindStatement rebind when !context.HasFailure(rebind.Target):
                     context.Report(ProgramAnalysisDiagnostics.RefRebindRequiresLocal, rebind.Target.Node, [rebind.Target]);
-                    break;
-
-                case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
-                    JudgeReference(
-                        context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage,
-                        () => ValueWrites.ThroughReference(context.Graphs, context.RootOf(node), aliased));
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }

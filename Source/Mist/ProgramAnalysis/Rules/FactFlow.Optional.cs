@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -77,8 +78,9 @@ internal sealed partial class FactFlow
     // A lifted update uses the presence of the storage read before the right operand can change it.
     private static bool UsesLiftedUpdate(CompoundAssignmentExpression compound)
     {
-        return compound.TargetRead is LocalReferenceExpression { IsNarrowed: true } read
-            && OptionalUnion.ContainsVoid(compound.Target.Type)
+        var write = SourceWrite.Of(compound);
+        return write.OldRead is LocalReferenceExpression { IsNarrowed: true } read
+            && OptionalUnion.ContainsVoid(write.Target.Type)
             && Requirement.Unrefined(read.Type) is StructType or ConstructedType { Definition: StructType }
             && Requirement.Unrefined(compound.ResultType) is StructType or ConstructedType { Definition: StructType };
     }
@@ -86,7 +88,7 @@ internal sealed partial class FactFlow
     private FactState RememberCompoundPresence(FactState state, CompoundAssignmentExpression compound)
     {
         return UsesLiftedUpdate(compound)
-            && PresenceOf(state, compound.Target, holders.UnseenOptionalFills) is { Variables: [var presence] }
+            && PresenceOf(state, SourceWrite.Of(compound).Target, holders.UnseenOptionalFills) is { Variables: [var presence] }
             ? state with { Bindings = state.Bindings.Set(compound, presence) }
             : state;
     }
@@ -99,7 +101,7 @@ internal sealed partial class FactFlow
         }
 
         var left = state.Bindings.Get(compound) is { } input ? new Term(input) : null;
-        var right = PresenceOf(state, compound.Value, holders.UnseenOptionalFills);
+        var right = PresenceOf(state, SourceWrite.Of(compound).Operand, holders.UnseenOptionalFills);
         if(ProvesPresent(state, right) || ProvesPresence(state, left, Absent))
         {
             return left;

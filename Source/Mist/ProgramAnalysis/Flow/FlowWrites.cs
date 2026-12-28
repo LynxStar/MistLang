@@ -4,7 +4,6 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -16,7 +15,7 @@ internal sealed partial class FlowContent
 
     public IEnumerable<WriteAction> Actions(Expression expression)
     {
-        if(expression is CompoundAssignmentExpression or AssignmentExpression { IsCoalescing: true })
+        if(SourceWrite.Update(expression) is { OldRead: not null })
         {
             foreach(var action in new FlowStep(FlowStepKind.Run, expression).Content(this).Order)
             {
@@ -46,10 +45,10 @@ internal sealed partial class FlowContent
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } when SourceWrite.TakeOf(assignment) is { } take:
-                receiving[take] = PlaceOf(assignment.Target);
+                receiving[take] = PlaceOf(SourceWrite.Of(assignment).Target);
                 break;
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } value } local }
-                when SourceWrite.Unconverted(value) is ReplaceExpression { IsTake: true } take:
+                when SourceWrite.Taken(value) is { } take:
                 receiving[take] = LocalSlot(local, local.Local);
                 break;
         }
@@ -91,7 +90,7 @@ internal sealed partial class FlowContent
             return input;
         }
 
-        var source = input.Formal is { } formal && SlotBorrowArguments.IsSlotBorrow(formal) ? SlotBorrowArguments.Location(actual) : actual;
+        var source = ArgumentInput.Location(actual, input.Formal);
         var location = PlaceOf(source);
         if(input.Mode == InputMode.Lent && input.Target is { } target)
         {
@@ -175,17 +174,17 @@ internal sealed partial class FlowContent
         switch(node)
         {
             case AssignmentExpression { Target: TupleLiteralExpression } assignment:
-                return [.. Deconstructions.Stores(assignment).Select(pair => new FlowWrite(node, WriteKind.Assign, PlaceOf(pair.Target), pair.Value)
+                return [.. SourceWrite.Stores(assignment).Select(pair => new FlowWrite(node, WriteKind.Assign, PlaceOf(pair.Target), pair.Value)
                 {
                     Condition = WriteCondition.Recovery,
                     SourcePath = assignment.Value,
                 })];
 
             case AssignmentExpression assignment:
-                return [Update(assignment)];
+                return [Update(SourceWrite.Of(assignment))];
 
             case CompoundAssignmentExpression compound:
-                return [Update(compound)];
+                return [Update(SourceWrite.Of(compound))];
 
             case SwapExpression or ReplaceExpression:
                 return [.. SourceWrite.Exchanges(node).Select(CloseWrite)];
@@ -200,13 +199,8 @@ internal sealed partial class FlowContent
                 return [.. array.Elements.Select((element, position) => new FlowWrite(node, WriteKind.Initialize,
                     PlaceOf(array).Project(new(HopKind.Element, array, Close(array.ElementType), Position: position), Acquisition.Direct), element))];
 
-            case ObjectInitializerAssignment { IsTargetFailed: false, Add: null } entry:
-                var member = entry.Member switch
-                {
-                    FieldResult field => (object)field.Field,
-                    PropertyResult property => property.Property,
-                    _ => null,
-                };
+            case ObjectInitializerAssignment entry when new SourceInitializer(entry) is { Stores: true } initializer:
+                var member = initializer.Member;
                 var type = Close(entry.TargetType ?? entry.Value.Type);
                 var root = owners.GetValueOrDefault(entry) is not NewExpression receiver ? PlaceConstruction.Create(entry, new(RootKind.Fresh, entry, type), type, Acquisition.Copy) : PlaceOf(receiver);
                 var access = member is Property ? Acquisition.Accessor : Acquisition.Direct;
@@ -227,15 +221,15 @@ internal sealed partial class FlowContent
         };
     }
 
-    private FlowWrite Update(Expression expression)
+    private FlowWrite Update(SourceWrite write)
     {
-        if(updates.TryGetValue(expression, out var update))
+        if(updates.TryGetValue(write.Site, out var update))
         {
             return update;
         }
 
-        update = CloseWrite(SourceWrite.Update(expression)!.Value);
-        updates.Add(expression, update);
+        update = CloseWrite(write);
+        updates.Add(write.Site, update);
         return update;
     }
 
@@ -245,7 +239,11 @@ internal sealed partial class FlowContent
         var condition = write.Exchange ? WriteCondition.Reached : Guard(destination);
         return new(write.Site, write.Kind, destination, write.Value)
         {
-            Peer = write.Site is ReplaceExpression replace ? receiving.GetValueOrDefault(replace) : write.Peer is { } peer ? PlaceOf(peer) : null,
+            Peer = write.Site switch
+            {
+                ReplaceExpression replace => receiving.GetValueOrDefault(replace),
+                _ => write.Peer is { } peer ? PlaceOf(peer) : null,
+            },
             OldRead = write.Coalescing ? write.Storage : write.OldRead,
             Condition = write.Coalescing ? WriteCondition.Absent : condition,
             Result = write.Result,
@@ -259,9 +257,9 @@ internal sealed partial class FlowContent
 
     private IEnumerable<WriteAction> WriteOrder(FlowStep step, ImmutableArray<FlowWrite> writes)
     {
-        if(step is { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression or AssignmentExpression { IsCoalescing: true } })
+        if(step.Kind == FlowStepKind.Run && SourceWrite.Update(step.Node) is { OldRead: not null } update)
         {
-            var early = Update((Expression)step.Node);
+            var early = Update(update);
             yield return new(WritePhase.Acquire, early, Guard(early.Destination));
             yield return new(WritePhase.ReadOld, early, Guard(early.Destination));
             yield break;

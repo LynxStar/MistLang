@@ -68,17 +68,17 @@ internal static class ExchangeDecision
     /// </summary>
     public static bool IsByReference(object node)
     {
-        return node is SwapExpression swap && !InPackedStorage(swap.Left) && !InPackedStorage(swap.Right);
+        return node is SwapExpression && SourceWrite.Exchanged(node).All(target => !InPackedStorage(target));
     }
 
     public static IReadOnlyList<(Expression Operand, string Action, string Symbol)> Operands(object node)
     {
-        return node switch
+        return SourceWrite.Direct(node) switch
         {
-            SwapExpression swap => [(swap.Left, "swap", ":=:"), (swap.Right, "swap", ":=:")],
-            ReplaceExpression { IsTake: true } take => [(take.Slot, "take from", ":=")],
-            ReplaceExpression replace => [(replace.Slot, "replace", "=:")],
-            AssignmentExpression assignment when SourceWrite.TakeOf(assignment) is not null => [(assignment.Target, "take into", ":=")],
+            [var first, var second] => [(first.Target, "swap", ":=:"), (second.Target, "swap", ":=:")],
+            [{ Kind: WriteKind.TakeSource } take] => [(take.Target, "take from", ":=")],
+            [{ Kind: WriteKind.Replace } replace] => [(replace.Target, "replace", "=:")],
+            [{ Peer: not null } destination] => [(destination.Target, "take into", ":=")],
             _ => [],
         };
     }

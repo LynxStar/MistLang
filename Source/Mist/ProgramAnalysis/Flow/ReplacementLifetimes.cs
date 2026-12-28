@@ -25,13 +25,14 @@ internal static class ReplacementLifetimes
 
     public static bool Applies(FlowGraphs flowGraphs, AssignmentExpression assignment)
     {
-        return !assignment.IsCoalescing && (Ends(flowGraphs, assignment.Target.Type) || UsesLocationConstruction(flowGraphs, assignment.Target))
-            && (SourcePlace.Of(assignment.Target) is { Local: not null } or { Field: not null }
-                || ConstructorStorage(flowGraphs, assignment.Target) is not null
-                || (SourcePlace.Of(assignment.Target).Signature is { Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
-                    && (UsesLocationConstruction(flowGraphs, assignment.Target) || IsStackOwner(flowGraphs, assignment.Target.Type)))
-                || IsConstructionArrayElement(flowGraphs, assignment.Target))
-            && (!UninitializedStaticValue(assignment.Target) || UsesConstructionState(flowGraphs, assignment.Target));
+        var write = SourceWrite.Of(assignment);
+        return !write.Coalescing && (Ends(flowGraphs, write.Target.Type) || UsesLocationConstruction(flowGraphs, write.Target))
+            && (SourcePlace.Of(write.Target) is { Local: not null } or { Field: not null }
+                || ConstructorStorage(flowGraphs, write.Target) is not null
+                || (SourcePlace.Of(write.Target).Signature is { Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
+                    && (UsesLocationConstruction(flowGraphs, write.Target) || IsStackOwner(flowGraphs, write.Target.Type)))
+                || IsConstructionArrayElement(flowGraphs, write.Target))
+            && (!UninitializedStaticValue(write.Target) || UsesConstructionState(flowGraphs, write.Target));
     }
 
     public static Property? ConstructorStorage(FlowGraphs flowGraphs, Expression target)

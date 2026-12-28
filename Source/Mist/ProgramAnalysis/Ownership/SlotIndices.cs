@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
@@ -17,11 +18,11 @@ internal static class SlotIndices
             switch(step.Node)
             {
                 case ReplaceExpression { DisplacesLoan: true } replace:
-                    include(replace.Slot);
+                    include(SourceWrite.Of(replace).Target);
                     break;
-                case SwapExpression swap when BorrowedElements.DisplacedLoan(swap.Left) is not null:
-                    include(swap.Left);
-                    include(swap.Right);
+                case SwapExpression swap when SourceWrite.Sides(swap) is (var left, var right) && BorrowedElements.DisplacedLoan(left) is not null:
+                    include(left);
+                    include(right);
                     break;
             }
         }

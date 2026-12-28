@@ -1,7 +1,7 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -59,8 +59,8 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
         {
             { Kind: FlowStepKind.Bind, Variable: { IsKnownResultError: true } variable } => state.Add(variable),
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: var local, Initializer: { } value } } => Set(state, local, IsError(value, state)),
-            { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { Target: LocalReferenceExpression { Local: var local }, Value: var value } } => Set(state, local, IsError(value, state)),
-            { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression { Local: var local } } } => state.Remove(local),
+            { Kind: FlowStepKind.Evaluate } when SourceWrite.Update(step.Node) is { Target: LocalReferenceExpression target } write
+                => Set(state, target.Local, write.Kind != WriteKind.Compound && IsError(write.Value, state)),
             { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression } => Exchanged(state, step.Node),
             _ => state,
         };
@@ -68,7 +68,7 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
 
     private ImmutableHashSet<LocalVariable> Exchanged(ImmutableHashSet<LocalVariable> state, object exchange)
     {
-        var yielded = exchange is ReplaceExpression replace ? Set(state, Yielded(replace), IsError(replace.Slot, state)) : state;
+        var yielded = exchange is ReplaceExpression replace ? Set(state, Yielded(replace), IsError(SourceWrite.Of(replace).Target, state)) : state;
         return SourceWrite.ExchangePairs(exchange)
             .Where(store => store.Target is LocalReferenceExpression)
             .Aggregate(yielded, (exchanged, store) => Set(exchanged, ((LocalReferenceExpression)store.Target).Local, IsError(store.Value, state)));

@@ -25,7 +25,7 @@ internal readonly record struct SourceBinding(LocalVariable Local, Expression So
             return new(local, value, WriteKind.RefBind);
         }
 
-        return SourceWrite.Unconverted(value) is ReplaceExpression { IsTake: true } take
+        return SourceWrite.Taken(value) is { } take
             ? new(local, value, WriteKind.TakeDestination, take.Slot)
             : new(local, value, WriteKind.Initialize);
     }

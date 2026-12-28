@@ -10,6 +10,7 @@ internal readonly record struct SourceWrite(Expression Site, WriteKind Kind, Exp
     public bool Exchange => Kind is WriteKind.Swap or WriteKind.Replace or WriteKind.TakeSource;
     public Expression Storage => Site is AssignmentExpression && Target is SpreadExpression spread ? spread.Operand : Target;
     public Expression Operand => Site is CompoundAssignmentExpression compound ? compound.Value : Value;
+    public IReadOnlyList<Expression> Operands => [Target, Operand];
     public AccessDirection Direction => OldRead is null ? AccessDirection.Write : AccessDirection.ReadWrite;
 
     public Expression Computed(CompoundAssignments compounds)
@@ -38,6 +39,16 @@ internal readonly record struct SourceWrite(Expression Site, WriteKind Kind, Exp
             replace.Slot, replace.Value, replace.Slot, Result: WriteResult.Old);
     }
 
+    public static Expression? Yielded(object node)
+    {
+        return node switch
+        {
+            AssignmentExpression assignment when !assignment.IsCoalescing => Of(assignment).Value,
+            ReplaceExpression replace => Of(replace).OldRead,
+            _ => null,
+        };
+    }
+
     public static SourceWrite? Update(object? node)
     {
         return node switch
@@ -48,19 +59,40 @@ internal readonly record struct SourceWrite(Expression Site, WriteKind Kind, Exp
         };
     }
 
+    public static SourceWrite? Assignment(object? node)
+    {
+        return node is AssignmentExpression assignment ? Of(assignment) : null;
+    }
+
+    public static bool IsTarget(object? node, object child)
+    {
+        return node is not null && Direct(node).Any(write => ReferenceEquals(write.Target, child));
+    }
+
+    public static (Expression Left, Expression Right) Sides(SwapExpression swap)
+    {
+        return (swap.Left, swap.Right);
+    }
+
     public static IReadOnlyList<SourceWrite> Exchanges(object node)
     {
         return node switch
         {
-            SwapExpression swap => [Side(swap, swap.Left, swap.Right), Side(swap, swap.Right, swap.Left)],
+            SwapExpression swap => Swap(swap),
             ReplaceExpression replace => [Of(replace)],
             _ => [],
         };
     }
 
-    private static SourceWrite Side(SwapExpression swap, Expression target, Expression peer)
+    private static IReadOnlyList<SourceWrite> Swap(SwapExpression swap)
     {
-        return new(swap, WriteKind.Swap, target, peer, target, peer, WriteResult.None);
+        var (left, right) = Sides(swap);
+        return [side(left, right), side(right, left)];
+
+        SourceWrite side(Expression target, Expression peer)
+        {
+            return new(swap, WriteKind.Swap, target, peer, target, peer, WriteResult.None);
+        }
     }
 
     public static IReadOnlyList<SourceWrite> Direct(object node)
@@ -84,6 +116,11 @@ internal readonly record struct SourceWrite(Expression Site, WriteKind Kind, Exp
         return Direct(node);
     }
 
+    public static IEnumerable<(Expression Target, Expression Value)> Stores(object node)
+    {
+        return Leaves(node).Select(write => (write.Storage, write.Value));
+    }
+
     public static IEnumerable<Expression> Targets(object node)
     {
         return Leaves(node).Select(write => write.Target);
@@ -101,10 +138,15 @@ internal readonly record struct SourceWrite(Expression Site, WriteKind Kind, Exp
 
     public static ReplaceExpression? TakeOf(AssignmentExpression assignment)
     {
-        return Unconverted(assignment.Value) as ReplaceExpression is { IsTake: true } take ? take : null;
+        return Taken(assignment.Value);
     }
 
-    public static Expression Unconverted(Expression value)
+    public static ReplaceExpression? Taken(Expression value)
+    {
+        return Unconverted(value) is ReplaceExpression { IsTake: true } take ? take : null;
+    }
+
+    private static Expression Unconverted(Expression value)
     {
         return value is ImplicitConversionExpression conversion ? Unconverted(conversion.Operand) : value;
     }

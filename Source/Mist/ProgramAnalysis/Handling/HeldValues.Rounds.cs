@@ -98,11 +98,8 @@ internal sealed partial class HeldValues
     {
         return node switch
         {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
-            CompoundAssignmentExpression compound => [compound.Target],
-            SwapExpression or ReplaceExpression => SourceWrite.Exchanged(node),
-            LocalDeclarationStatement { Local.IsRef: true, Initializer: { } referent } => [referent],
-            RefRebindStatement rebind => [rebind.Source],
+            AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression => SourceWrite.Targets(node),
+            LocalDeclarationStatement or RefRebindStatement when SourceBinding.Exposure(node) is { } source => [source],
             _ => CalledMember.Of(node, enclosing, static _ => AccessDirection.Read).SelectMany(called => called.Arguments).Where(argument => argument.IsByWritableReference).Select(argument => argument.Value),
         };
     }

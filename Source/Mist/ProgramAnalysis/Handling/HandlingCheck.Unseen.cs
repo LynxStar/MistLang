@@ -64,7 +64,7 @@ internal sealed partial class HandlingCheck
 
     private IEnumerable<CalledMember> SettersAt(object node)
     {
-        return StoresAt(node).Select(store => values.SetterAt(store.Target, store.Value)).OfType<CalledMember>().Where(setter => setter.Member is PropertyAccessor { IsAuto: false });
+        return SourceWrite.Stores(node).Select(store => values.SetterAt(store.Target, store.Value)).OfType<CalledMember>().Where(setter => setter.Member is PropertyAccessor { IsAuto: false });
     }
 
     private IEnumerable<Held> Through(CalledMember called)

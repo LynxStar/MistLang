@@ -422,18 +422,19 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     {
         if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && ReplacementLifetimes.Applies(flowGraphs, assignment))
         {
-            var target = ReplacementLifetimes.UsesConstructionState(flowGraphs, assignment.Target) ? null : owners.TargetOf(assignment.Target);
+            var write = SourceWrite.Of(assignment);
+            var target = ReplacementLifetimes.UsesConstructionState(flowGraphs, write.Target) ? null : owners.TargetOf(write.Target);
             var holding = plan.ConstructionBefore(assignment) is ConstructionFact.Empty ? Holding.Unowned
                 : target is Field && owners.IsAliasable(target) && state.TryGetValue(target, out var slot) ? slot
-                : ReplacementLifetimes.UsesLocationConstruction(flowGraphs, assignment.Target) ? Holding.Owned
+                : ReplacementLifetimes.UsesLocationConstruction(flowGraphs, write.Target) ? Holding.Owned
                 : target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
-            var source = Operands.Unwrapped(assignment.Value);
-            var returnedField = (SourcePlace.Of(assignment.Target).Field is not null
-                    || ReplacementLifetimes.ConstructorStorage(flowGraphs, assignment.Target) is not null)
+            var source = Operands.Unwrapped(write.Value);
+            var returnedField = (SourcePlace.Of(write.Target).Field is not null
+                    || ReplacementLifetimes.ConstructorStorage(flowGraphs, write.Target) is not null)
                 && ((source is InvocationExpression resize && BorrowedElements.IsRelocation(resize.Method))
                     || (source is LocalReferenceExpression { Local: { Parameter: null } alias } && plan.Tiers.Of(alias) == Holder.Borrowed
-                        && OwnedTypes.IsReferenceStorage(assignment.Target.Type) && OwnedTypes.IsOwnedValue(assignment.Target.Type, flowGraphs.Clones)));
-            if(!returnedField && (target is null || !ReferenceEquals(Source(assignment.Value, state), target)))
+                        && OwnedTypes.IsReferenceStorage(write.Target.Type) && OwnedTypes.IsOwnedValue(write.Target.Type, flowGraphs.Clones)));
+            if(!returnedField && (target is null || !ReferenceEquals(Source(write.Value, state), target)))
             {
                 plan.Replace(assignment, target, holding);
             }

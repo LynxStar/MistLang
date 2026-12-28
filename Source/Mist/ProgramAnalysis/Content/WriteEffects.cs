@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Content;
@@ -28,13 +27,9 @@ internal static class WriteEffects
         };
         foreach(var input in inputs)
         {
-            if(input.Formal is { } parameter && SlotBorrowArguments.IsSlotBorrow(parameter))
+            if(input.MayWrite || (input.Formal is { } parameter && SlotBorrowArguments.IsSlotBorrow(parameter)))
             {
-                yield return SlotBorrowArguments.Location(input.Source);
-            }
-            else if(input.MayWrite)
-            {
-                yield return input.Source;
+                yield return ArgumentInput.Location(input.Source, input.Formal);
             }
         }
     }

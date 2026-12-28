@@ -36,21 +36,15 @@ internal static class IndexHandoffs
         return node switch
         {
             IndexExpression index when ParameterOf(index) is not null => [index.Index],
-            AssignmentExpression { IsCoalescing: false, Target: IndexExpression { Indexer.Modifiers.IsRef: false } stored } assignment
-                when ParameterOf(stored) is not null => [stored.Index, assignment.Value],
+            _ when SourceWrite.Assignment(node) is { Coalescing: false, Target: IndexExpression { Indexer.Modifiers.IsRef: false } stored } write
+                && ParameterOf(stored) is not null => [stored.Index, write.Value],
             _ => [],
         };
     }
 
     public static IndexExpression? Repeated(FlowGraphs flowGraphs, object node)
     {
-        var target = node switch
-        {
-            AssignmentExpression { IsCoalescing: true } assignment => assignment.Target,
-            CompoundAssignmentExpression compound => compound.Target,
-            _ => null,
-        };
-
+        var target = SourceWrite.Update(node) is { OldRead: not null } write ? write.Target : null;
         return target is IndexExpression { Indexer.Modifiers.IsRef: false } index && ParameterOf(index) is { } parameter && Receives(flowGraphs, parameter) ? index : null;
     }
 

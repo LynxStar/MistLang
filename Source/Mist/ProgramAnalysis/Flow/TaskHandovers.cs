@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -110,7 +111,7 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
     {
         return step.Kind is not FlowStepKind.Evaluate ? state
             : step.Node is Expression place && places.ContainsKey(place) ? state with { IsHanded = state.IsHanded || !state.IsReplaced }
-            : step.Node is AssignmentExpression { IsCoalescing: false } assignment && TaskHolders.Names(assignment.Target, Parameter) ? state with { IsReplaced = true }
+            : SourceWrite.Assignment(step.Node) is { Coalescing: false } assignment && TaskHolders.Names(assignment.Target, Parameter) ? state with { IsReplaced = true }
             : state;
     }
 
@@ -175,9 +176,9 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
         {
             ReturnStatement { Value: { } returned } => [(returned, Handover.Returned)],
             LambdaExpression { Result: { } result } => [(result, Handover.Returned)],
-            AssignmentExpression { Target: LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.IsRef: false } } } } => [],
-            AssignmentExpression assignment => [(assignment.Value, assignment.Target is LocalReferenceExpression ? Handover.Returned : Handover.Stored)],
-            ReplaceExpression replace => [(replace.Value, Handover.Stored)],
+            _ when SourceWrite.Assignment(node) is { Target: LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.IsRef: false } } } } => [],
+            _ when SourceWrite.Assignment(node) is { } assignment => [(assignment.Value, assignment.Target is LocalReferenceExpression ? Handover.Returned : Handover.Stored)],
+            ReplaceExpression replace => [(SourceWrite.Of(replace).Value, Handover.Stored)],
             NewExpression creation => creation.Initializer.Select(entry => (entry.Value, Handover.Stored)),
             _ => [],
         };

@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -134,25 +134,30 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                 return state;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
-                ObserveWithin(assignment.Target, state);
-                return Copy(state, Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => Assign(current, pair.Target, pair.Value, Of(pair.Value), assignment.IsCoalescing)), Deconstructions.Pairs(assignment), assignment.IsCoalescing);
+                var update = SourceWrite.Of(assignment);
+                ObserveWithin(update.Target, state);
+                var pairs = Deconstructions.Pairs(assignment).ToList();
+                return Copy(state, pairs.Aggregate(state, (current, pair) => Assign(current, pair.Target, pair.Value, Of(pair.Value), update.Coalescing)), pairs, update.Coalescing);
 
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
-                foreach(var written in SourceWrite.Exchanged(step.Node))
+                var stores = SourceWrite.ExchangePairs(step.Node).ToList();
+                foreach(var (target, _) in stores)
                 {
-                    ObserveWithin(written, state);
+                    ObserveWithin(target, state);
                 }
 
-                return Copy(state, SourceWrite.ExchangePairs(step.Node).Select(store => (store.Target, store.Value, Held: Of(store.Value))).ToList()
-                    .Aggregate(state, (current, store) => Assign(current, store.Target, store.Value, store.Held, mayKeep: false)), SourceWrite.ExchangePairs(step.Node));
+                return Copy(state, stores.Select(store => (store.Target, store.Value, Held: Of(store.Value))).ToList()
+                    .Aggregate(state, (current, store) => Assign(current, store.Target, store.Value, store.Held, mayKeep: false)), stores);
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
-                ObserveWithin(compound.Target, state);
-                return Copy(state, Assign(CallsAt(compound.Target).Aggregate(state, StoreThrough), compound.Target, compound, compound.Operator is null ? Held.Nothing : Of(compound), mayKeep: compound.Operator is null), [(compound.Target, compound)]);
+                var write = SourceWrite.Of(compound);
+                ObserveWithin(write.Target, state);
+                return Copy(state, Assign(CallsAt(write.Target).Aggregate(state, StoreThrough), write.Target, write.Value,
+                    compound.Operator is null ? Held.Nothing : Of(compound), mayKeep: compound.Operator is null), [(write.Target, write.Value)]);
 
-            case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind }:
-                Alias(local, rebind.Source);
-                return Set(state, local, Of(rebind.Source), mayKeep: true);
+            case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement } when SourceBinding.Of(step.Node) is { } binding:
+                Alias(binding.Local, binding.Source);
+                return Set(state, binding.Local, Of(binding.Source), mayKeep: true);
 
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer }, Variable: { } local }:
                 Declared(local);

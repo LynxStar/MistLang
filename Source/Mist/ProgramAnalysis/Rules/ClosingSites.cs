@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Generated;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -251,14 +252,14 @@ internal sealed class ClosingSites
                     MeetTuple(value, target, SlotMeeting.Fit with { Declared = target, TargetSite = ReturnSite(value, context.MemberOf(node)) }, interner);
                     break;
 
-                case AssignmentExpression assignment when HasTuple(assignment.Value) && StorageLocations.NotAssignable(assignment.Target) is null:
-                    MeetTuple(assignment.Value, StorageClosing.Assigned(assignment, interner), StorageClosing.Meeting(assignment.Target), interner);
+                case AssignmentExpression assignment when SourceWrite.Of(assignment) is { } write && HasTuple(write.Value) && StorageLocations.NotAssignable(write.Target) is null:
+                    MeetTuple(write.Value, StorageClosing.Assigned(assignment, interner), StorageClosing.Meeting(write.Target), interner);
                     break;
 
-                case ReplaceExpression replace when HasTuple(replace.Value) && !context.HasFailure(replace) && StorageLocations.NotAssignable(replace.Slot) is null:
+                case ReplaceExpression replace when SourceWrite.Of(replace) is { } replacement && HasTuple(replacement.Value) && !context.HasFailure(replace) && StorageLocations.NotAssignable(replacement.Target) is null:
                     // A replace evaluates its value before it evaluates the slot and declares the slot's captures.
                     replacements[replace] = [];
-                    MeetTuple(replace.Value, replace.Slot.Type, StorageClosing.Meeting(replace.Slot), interner, replacements[replace]);
+                    MeetTuple(replacement.Value, replacement.Target.Type, StorageClosing.Meeting(replacement.Target), interner, replacements[replace]);
                     break;
             }
         }

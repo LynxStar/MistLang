@@ -17,15 +17,16 @@ internal sealed class CompoundAssignments
 
     public static AssignmentExpression Expand(CompoundAssignmentExpression written)
     {
+        var write = SourceWrite.Of(written);
         return new AssignmentExpression(
             written.Node,
-            written.Target,
-            new BinaryExpression(written.Node, written.Target, written.OperatorKind, written.Value, written.ResultType)
+            write.Target,
+            new BinaryExpression(written.Node, write.Target, written.OperatorKind, write.Operand, written.ResultType)
             {
                 Operator = written.Operator,
                 OperatorClosing = written.OperatorClosing,
                 ParameterTypes = written.ParameterTypes,
             },
-            written.Target.Type);
+            write.Target.Type);
     }
 }

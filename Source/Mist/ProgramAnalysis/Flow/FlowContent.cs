@@ -196,7 +196,7 @@ internal sealed partial class FlowContent
                 {
                     Context = ContextBinding.TypesOf(target as Method, Close),
                 }],
-            CompoundAssignmentExpression compound => Access(compound.Target),
+            CompoundAssignmentExpression compound => Access(SourceWrite.Of(compound).Target),
             ForEachStatement loop => Enumeration(loop),
             PropertySubpattern sub when PatternCalls.GetterOf(sub) is { } property => [Getter(sub, property, Projection(sub))],
             ListPattern list when PatternCalls.CountOf(list) is { } count => [Getter(list, count, Projection(list))],

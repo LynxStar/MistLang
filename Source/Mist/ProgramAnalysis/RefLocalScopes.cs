@@ -63,7 +63,7 @@ internal sealed class RefLocalScopes
 
     public static RefLocalScopes Of(object root, CompoundAssignments? compounds = null)
     {
-        var rebinds = BodyWalker.DescendantsAndSelf(root).OfType<RefRebindStatement>().Where(node => node.Local is not null).ToList();
+        var rebinds = BodyWalker.DescendantsAndSelf(root).OfType<RefRebindStatement>().Select(SourceBinding.Of).OfType<SourceBinding>().ToList();
         if(rebinds.Count == 0)
         {
             return Empty;
@@ -125,10 +125,15 @@ internal sealed class RefLocalScopes
 
     public bool OutlivesSource(RefRebindStatement rebind)
     {
-        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && SourceDepth(rebind.Source) > depth;
+        return SourceBinding.Of(rebind) is { } binding && OutlivesSource(binding);
     }
 
-    private void Settle(List<RefRebindStatement> rebinds)
+    private bool OutlivesSource(SourceBinding binding)
+    {
+        return declarations.TryGetValue(binding.Local, out var depth) && SourceDepth(binding.Source) > depth;
+    }
+
+    private void Settle(List<SourceBinding> rebinds)
     {
         // An unscoped C# ref takes its escape scope from its initializer. A scoped ref uses its declaration scope.
         var previous = -1;
@@ -137,7 +142,7 @@ internal sealed class RefLocalScopes
             previous = scoped.Count;
             foreach(var rebind in rebinds)
             {
-                var local = rebind.Local!;
+                var local = rebind.Local;
                 if(initializers.TryGetValue(local, out var initializer) && !OutlivesSource(rebind)
                     && SourceDepth(rebind.Source) > SourceDepth(initializer))
                 {
@@ -283,9 +288,8 @@ internal sealed class RefLocalScopes
             ImplicitConversionExpression conversion => ValueDepth(conversion.Operand),
             CastExpression cast => ValueDepth(cast.Operand),
             AsExpression converted => ValueDepth(converted.Operand),
-            AssignmentExpression { IsCoalescing: false } assignment => ValueDepth(assignment.Value),
+            _ when SourceWrite.Yielded(expression) is { } yielded => ValueDepth(yielded),
             CompoundAssignmentExpression compound => ValueDepth(compounds?.LongForm(compound) ?? CompoundAssignments.Expand(compound)),
-            ReplaceExpression replace => ValueDepth(replace.Slot),
             SwitchExpression switched => Math.Min(
                 switched.Arms.Select(arm => ValueDepth(arm.Result)).DefaultIfEmpty().Max(), evaluations.GetValueOrDefault(switched)),
             _ => 0,

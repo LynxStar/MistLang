@@ -36,21 +36,21 @@ internal static class ValueTargets
                 yield return ValueTarget.Of(initializer, local.Local.Type);
                 break;
 
-            case RefRebindStatement rebind when rebind.Local is { } target
-                && StorageLocations.NotALocation(rebind.Source) is null:
-                yield return ValueTarget.Of(rebind.Source, target.Type, rebind.Target) with { RequiresIdentity = true };
+            case RefRebindStatement rebind when SourceBinding.Of(node) is { Local: var target, Source: var referent }
+                && StorageLocations.NotALocation(referent) is null:
+                yield return ValueTarget.Of(referent, target.Type, rebind.Target) with { RequiresIdentity = true };
                 break;
 
-            case ReplaceExpression { IsTake: false } replace when ExchangeDecision.NotReplaceable(replace.Slot) is null:
-                yield return ValueTarget.Of(replace.Value, BorrowedElements.ReplacementType(replace.Slot, replace.Value), replace.Slot);
+            case ReplaceExpression replacement when SourceWrite.Of(replacement) is { Kind: WriteKind.Replace } replace && ExchangeDecision.NotReplaceable(replace.Target) is null:
+                yield return ValueTarget.Of(replace.Value, BorrowedElements.ReplacementType(replace.Target, replace.Value), replace.Target);
                 break;
 
-            case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target) is null:
-                yield return ValueTarget.Of(assignment.Value, StorageLocations.AssignedType(assignment, interner), assignment.Target);
+            case AssignmentExpression assignment when SourceWrite.Of(assignment) is { } write && StorageLocations.NotAssignable(write.Target) is null:
+                yield return ValueTarget.Of(write.Value, StorageLocations.AssignedType(assignment, interner), write.Target);
                 break;
 
-            case CompoundAssignmentExpression { ResultType: not ErrorType } compound when StorageLocations.NotAssignable(compound.Target) is null:
-                yield return new ValueTarget(null, compound.ResultType, compound.Target.Type, compound.Node, [compound, compound.Target]);
+            case CompoundAssignmentExpression { ResultType: not ErrorType } compound when SourceWrite.Of(compound) is { Target: var location } && StorageLocations.NotAssignable(location) is null:
+                yield return new ValueTarget(null, compound.ResultType, location.Type, compound.Node, [compound, location]);
                 break;
 
             case ReturnStatement { Value: { } value, TargetType: { } target }:

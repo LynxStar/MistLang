@@ -150,7 +150,7 @@ internal sealed partial class FactFlow
                     var mayClear = value is null || MayBeVoid(value, state);
                     if(step.Node is CompoundAssignmentExpression compound && UsesLiftedUpdate(compound))
                     {
-                        if(!MayBeVoid(compound.Value, state))
+                        if(!MayBeVoid(SourceWrite.Of(compound).Operand, state))
                         {
                             continue;
                         }

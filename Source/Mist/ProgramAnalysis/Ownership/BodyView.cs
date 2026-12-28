@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -80,7 +81,7 @@ internal sealed record BodyView(FlowGraphs Graphs, Func<LocalVariable, Holder> T
         {
             _ = order.TryAdd(node, order.Count);
             trackedElementStores |= (node is InvocationExpression call && (call.Method?.SourceDeclaration ?? call.Method) is { EmptyStorageConditions.Count: > 0 })
-                || (node is AssignmentExpression { Target: IndexExpression { Indexer: null } index }
+                || (SourceWrite.Assignment(node)?.Target is IndexExpression { Indexer: null } index
                 && (BorrowedElements.In(index.Receiver.Type) || (index.Type is UnionType
                     && OwnedTypes.DroppableArrayElement(index.Receiver.Type, clones) is not null)));
 

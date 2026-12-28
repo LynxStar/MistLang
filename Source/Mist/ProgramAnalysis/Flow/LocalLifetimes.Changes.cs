@@ -58,29 +58,30 @@ internal sealed partial class LocalLifetimes
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
-                if(owners.TargetOf(assignment.Target) is { } target && state.ContainsKey(target))
+                var write = SourceWrite.Of(assignment);
+                if(owners.TargetOf(write.Target) is { } target && state.ContainsKey(target))
                 {
-                    if(Source(assignment.Value, state) is { } moved && !ReferenceEquals(moved, target))
+                    if(Source(write.Value, state) is { } moved && !ReferenceEquals(moved, target))
                     {
-                        yield return new(moved, false, assignment.Value);
+                        yield return new(moved, false, write.Value);
                     }
 
                     yield return new(target, true, assignment);
                 }
-                else if(Keeps(flowGraphs, assignment.Target, assignment.Value) && Source(assignment.Value, state) is { } stored)
+                else if(Keeps(flowGraphs, write.Target, write.Value) && Source(write.Value, state) is { } stored)
                 {
-                    yield return new(stored, false, assignment.Value);
+                    yield return new(stored, false, write.Value);
                 }
 
                 foreach(var held in IndexHandoffs.OperandsOf(assignment) is { Count: > 0 } indexed ? HeldOperands.At(flowGraphs, indexed, 0).Where(state.ContainsKey) : [])
                 {
-                    yield return new(held, false, assignment.Value);
+                    yield return new(held, false, write.Value);
                 }
 
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
-                when owners.TargetOf(compound.Target) is { } updated && state.ContainsKey(updated):
+                when owners.TargetOf(SourceWrite.Of(compound).Target) is { } updated && state.ContainsKey(updated):
                 yield return new(updated, true, compound);
                 break;
 
@@ -117,7 +118,8 @@ internal sealed partial class LocalLifetimes
 
                 break;
 
-            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace } when BorrowedElements.SelectLease(replace.Slot.Type, replace.Value) is null && Source(replace.Value, state) is { } replaced:
+            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replacement } when SourceWrite.Of(replacement) is { } replace
+                && BorrowedElements.SelectLease(replace.Target.Type, replace.Value) is null && Source(replace.Value, state) is { } replaced:
                 yield return new(replaced, false, replace.Value);
                 break;
 
@@ -163,12 +165,11 @@ internal sealed partial class LocalLifetimes
             }
         }
 
-        var written = node switch
+        var written = SourceWrite.Direct(node) switch
         {
-            AssignmentExpression { IsCoalescing: false } assignment => assignment.Target,
-            CompoundAssignmentExpression compound => compound.Target,
-            ReplaceExpression replace when owners.AliasableAt(replace.Slot) is LocalVariable => replace.Slot,
-            ReplaceExpression { IsTake: false } replace when owners.AliasableAt(replace.Slot) is Field or Property => replace.Slot,
+            [{ Kind: WriteKind.Assign or WriteKind.Compound or WriteKind.TakeDestination } write] => write.Target,
+            [{ Kind: WriteKind.Replace or WriteKind.TakeSource, Target: var target }] when owners.AliasableAt(target) is LocalVariable => target,
+            [{ Kind: WriteKind.Replace, Target: var target }] when owners.AliasableAt(target) is Field or Property => target,
             _ => null,
         };
         if(written is not null && owners.AliasableAt(written) is { } renewed && state.TryGetValue(renewed, out var before)
@@ -196,10 +197,10 @@ internal sealed partial class LocalLifetimes
 
     internal static bool Stores(FlowGraphs flowGraphs, ObjectInitializerAssignment entry)
     {
-        return entry.Member switch
+        return new SourceInitializer(entry).Member switch
         {
-            FieldResult { Field: var field } => Keeps(flowGraphs, field) || (!field.Modifiers.IsStatic && IsRelevant(flowGraphs, field.Type)),
-            PropertyResult { Property.Modifiers.IsStatic: false } => entry.TargetType is { } target && IsRelevant(flowGraphs, target),
+            Field field => Keeps(flowGraphs, field) || (!field.Modifiers.IsStatic && IsRelevant(flowGraphs, field.Type)),
+            Property { Modifiers.IsStatic: false } => entry.TargetType is { } target && IsRelevant(flowGraphs, target),
             _ => false,
         };
     }
@@ -243,8 +244,9 @@ internal sealed partial class LocalLifetimes
         {
             LocalDeclarationStatement { Initializer: { } initializer } declaration when owners.Owns(declaration.Local) => [new(initializer)],
             ReturnStatement { Value: { } returned } => [new(returned)],
-            ReplaceExpression { IsTake: false } replace when BorrowedElements.SelectLease(replace.Slot.Type, replace.Value) is null => [new(replace.Value)],
-            AssignmentExpression assignment when owners.TargetOf(assignment.Target) is not null || Keeps(flowGraphs, assignment.Target, assignment.Value) => [new(assignment.Value)],
+            ReplaceExpression replacement when SourceWrite.Of(replacement) is { Kind: WriteKind.Replace } replace
+                && BorrowedElements.SelectLease(replace.Target.Type, replace.Value) is null => [new(replace.Value)],
+            _ when SourceWrite.Assignment(node) is { } assignment && (owners.TargetOf(assignment.Target) is not null || Keeps(flowGraphs, assignment.Target, assignment.Value)) => [new(assignment.Value)],
             ArrayLiteralExpression literal => literal.Elements.Where(value => BorrowedElements.SelectLease(literal.ElementType, value) is null).Select(value => new TakenValue(value)),
             TupleDeconstructionStatement deconstruction => deconstruction.Targets.Where(target => !IsRelevant(flowGraphs, target.Type))
                 .Select(owners.ElementOf).OfType<Expression>().Select(element => new TakenValue(element)),
@@ -344,7 +346,7 @@ internal sealed partial class LocalLifetimes
     {
         return step.Kind == FlowStepKind.Evaluate && !callees.Contains(step.Node) && step.Node switch
         {
-            AssignmentExpression { Target: LocalReferenceExpression } => false,
+            _ when SourceWrite.Assignment(step.Node)?.Target is LocalReferenceExpression => false,
             Expression expression when owners.AliasableAt(expression) is Property => false,
             Expression expression => MayThrow(flowGraphs, expression),
             ReturnStatement or BreakStatement or LocalFunctionStatement or ObjectInitializerAssignment => false,

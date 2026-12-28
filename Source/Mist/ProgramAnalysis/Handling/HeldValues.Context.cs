@@ -1,6 +1,6 @@
-using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -224,12 +224,8 @@ internal sealed partial class HeldValues
 
                 break;
 
-            case LocalDeclarationStatement { Local.IsRef: true, Initializer: { } referent }:
+            case LocalDeclarationStatement or RefRebindStatement when SourceBinding.Exposure(node) is { } referent:
                 Share(referent);
-                break;
-
-            case RefRebindStatement rebind:
-                Share(rebind.Source);
                 break;
 
             case LocalDeclarationStatement { Local: { IsRef: false } declared, Initializer: { } initializer }:

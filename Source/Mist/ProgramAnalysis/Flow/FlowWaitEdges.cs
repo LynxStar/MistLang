@@ -47,7 +47,7 @@ internal sealed partial class FlowContent
             ListPattern list => Run(list).Concat(list.Elements.SelectMany(element => Element(list, element))),
             PropertySubpattern or NewExpression => Run(node),
             ForEachStatement loop => Enumeration(loop).Concat(Current(loop)).Concat(Disposal(loop)),
-            AssignmentExpression { Target: var target } when StorageLocations.ReturnedReference(target) is not null => Access(target),
+            _ when SourceWrite.Assignment(node) is { Target: var target } && StorageLocations.ReturnedReference(target) is not null => Access(target),
             FunctionReferenceExpression or InterpolatedStringHole => [],
             _ => Evaluate(node),
         };

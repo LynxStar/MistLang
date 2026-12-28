@@ -94,17 +94,9 @@ internal static class PackedInheritedBodies
             {
                 arguments(creation.Arguments, constructor.ParametersList, constructor);
             }
-            else if(node is LocalDeclarationStatement { Local.IsRef: true, Initializer: { } initializer })
+            else if(SourceBinding.Exposure(node) is { } exposed)
             {
-                reference(initializer, "bound to a ref local");
-            }
-            else if(node is RefRebindStatement rebound)
-            {
-                reference(rebound.Source, "bound to a ref local");
-            }
-            else if(node is ReturnStatement { IsRef: true, Value: { } value })
-            {
-                reference(value, "returned by ref");
+                reference(exposed, node is ReturnStatement ? "returned by ref" : "bound to a ref local");
             }
 
             var mutable = node is Expression expression
@@ -121,12 +113,7 @@ internal static class PackedInheritedBodies
                 }
             }
 
-            var target = node switch
-            {
-                AssignmentExpression assignment => assignment.Target,
-                CompoundAssignmentExpression compound => compound.Target,
-                _ => null,
-            };
+            var target = SourceWrite.Update(node)?.Target;
             if(target is not null && PackedComponents.Written(target, owner) is null
                 && StorageLocations.NotAssignable(target) is null
                 && PositionDecision.ReceiverSet(target) is { } receiver && describe(receiver) is { } packed

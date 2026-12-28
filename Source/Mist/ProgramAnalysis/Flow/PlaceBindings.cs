@@ -29,8 +29,8 @@ internal sealed class PlaceBindings(FlowContent content) : IFlowLattice<Bindings
         var solution = FlowSolution<Bindings>.Solve(graph, this, Bindings.Empty);
         solution.Replay((bindings, step) =>
         {
-            if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && SourceWrite.TakeOf(assignment) is { } take
-                && PlaceIdentity.SameLocation(assignment.Target, take.Slot, bindings))
+            if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && SourceWrite.Of(assignment) is { Target: var target, Peer: { } source }
+                && PlaceIdentity.SameLocation(target, source, bindings))
             {
                 _ = found.Add(assignment);
             }

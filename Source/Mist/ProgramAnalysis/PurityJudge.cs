@@ -128,19 +128,9 @@ internal static partial class PurityJudge
 
             var nodes = ScopeNodes(start).ToList();
 
-            foreach(var assignment in nodes.OfType<AssignmentExpression>())
+            foreach(var write in nodes.SelectMany(SourceWrite.Leaves))
             {
-                MarkWritten(assignment);
-            }
-
-            foreach(var compound in nodes.OfType<CompoundAssignmentExpression>())
-            {
-                MarkWritten(compound.Target, alsoRead: true);
-            }
-
-            foreach(var exchanged in nodes.SelectMany(SourceWrite.Exchanged))
-            {
-                MarkWritten(exchanged, alsoRead: true);
+                MarkWritten(write.Storage, write.OldRead is not null);
             }
 
             foreach(var node in nodes)
@@ -153,14 +143,6 @@ internal static partial class PurityJudge
             foreach(var exit in ExitDropEffects(origins.Graphs, root, origins.Member, nodes))
             {
                 _ = JudgeCall(exit.Drop, Origin.Own, $"drop '{exit.Name}' at scope exit", exit.At, []);
-            }
-        }
-
-        private void MarkWritten(AssignmentExpression assignment)
-        {
-            foreach(var (target, _) in Deconstructions.Stores(assignment))
-            {
-                MarkWritten(target, assignment.IsCoalescing);
             }
         }
 
@@ -198,7 +180,8 @@ internal static partial class PurityJudge
                     break;
 
                 case CompoundAssignmentExpression compound:
-                    JudgeAssignment(compound.Target, compound);
+                    var write = SourceWrite.Of(compound);
+                    JudgeAssignment(write.Target, write.Value);
 
                     if(AppliedOperator.Of(compound) is { Method: Operator compoundOperator })
                     {
@@ -322,7 +305,7 @@ internal static partial class PurityJudge
 
         private void JudgeAssignment(AssignmentExpression assignment)
         {
-            foreach(var (target, value) in Deconstructions.Stores(assignment))
+            foreach(var (target, value) in SourceWrite.Stores(assignment))
             {
                 JudgeAssignment(target, value);
             }

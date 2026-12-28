@@ -92,7 +92,7 @@ internal sealed class OriginSurvey
 
                     break;
 
-                case RefRebindStatement { Local: { } rebound } rebind:
+                case RefRebindStatement when SourceBinding.Of(node) is { Local: var rebound } rebind:
                     if(refTargets.TryGetValue(rebound, out var referents))
                     {
                         referents.Add(rebind.Source);
@@ -105,33 +105,20 @@ internal sealed class OriginSurvey
                     values[binding] = [ambient.Value];
                     break;
 
-                case AssignmentExpression assignment:
-                    foreach(var (target, value) in Deconstructions.Pairs(assignment))
+                case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
+                    foreach(var write in SourceWrite.Leaves(node))
                     {
-                        Assign(target, value);
+                        Assign(write.Target, write.Value);
                     }
 
-                    if(assignment.Target is TupleLiteralExpression written)
+                    if(SourceWrite.Assignment(node)?.Target is TupleLiteralExpression written)
                     {
                         targets.UnionWith(BodyWalker.DescendantsAndSelf(written));
                     }
 
-                    break;
-
-                case CompoundAssignmentExpression compound:
-                    Assign(compound.Target, compound);
-
-                    if(AppliedOperator.Dispatch(compound) is { } appliedCompound)
+                    if(node is CompoundAssignmentExpression compound && AppliedOperator.Dispatch(compound) is { } appliedCompound)
                     {
                         MarkHanded(appliedCompound.Operands, appliedCompound.Method.ParametersList);
-                    }
-
-                    break;
-
-                case SwapExpression or ReplaceExpression:
-                    foreach(var (target, value) in SourceWrite.ExchangePairs(node))
-                    {
-                        Assign(target, value);
                     }
 
                     break;

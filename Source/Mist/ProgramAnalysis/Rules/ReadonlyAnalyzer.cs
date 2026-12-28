@@ -162,11 +162,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         switch(node)
         {
             case AssignmentExpression assignment when SourceWrite.TakeOf(assignment) is { } take:
-                JudgeExchange([(assignment.Target, assignment.Value), .. SourceWrite.ExchangePairs(take)], frame, context, inference);
+                var destination = SourceWrite.Of(assignment);
+                JudgeExchange([(destination.Target, destination.Value), .. SourceWrite.ExchangePairs(take)], frame, context, inference);
                 break;
 
             case AssignmentExpression assignment:
-                foreach(var (target, value) in Deconstructions.Stores(assignment))
+                foreach(var (target, value) in SourceWrite.Stores(assignment))
                 {
                     JudgeAssignment(target, value, frame, context, inference);
                 }
@@ -185,7 +186,8 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                         new NameValue($"operator {compoundOperator.Symbol}"), new NameValue(frame.Describe()));
                 }
 
-                JudgeAssignment(compound.Target, compound, frame, context, inference);
+                var write = SourceWrite.Of(compound);
+                JudgeAssignment(write.Target, write.Value, frame, context, inference);
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false, Member: FieldResult { Field: { Modifiers.IsReadonly: true } initialized } } entry:

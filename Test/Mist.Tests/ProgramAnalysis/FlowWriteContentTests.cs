@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -83,13 +84,15 @@ public sealed class FlowWriteContentTests
         var actual = Read(new LocalVariable("captured", type));
         var call = Call(new Method("Change", type, [pack, suffix], default), Literal(type), Literal(type), actual);
         var nested = new Method("Nested", type, [], default) { Body = Block(new ExpressionStatement(call)) };
-        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(Block(new LocalFunctionStatement(nested, []))));
+        var root = Block(new LocalFunctionStatement(nested, []));
+        var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(root));
         var write = Only(body, call);
         Assert.Same(suffix, write.Input!.Formal);
         Assert.Equal(2, write.Input.Index);
         Assert.Equal(1, write.Input.Ordinal);
         Assert.Same(actual.Local, write.Destination.Root.Identity);
         Assert.Equal(WriteCondition.MayWrite, write.Condition);
+        Assert.Same(actual.Local, Assert.Single(UnseenWrites.Of(root, new CompoundAssignments())));
     }
 
     [Fact]

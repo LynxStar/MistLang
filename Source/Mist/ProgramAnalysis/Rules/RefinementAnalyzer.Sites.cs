@@ -32,12 +32,7 @@ internal sealed partial class RefinementAnalyzer
                 { Node: LocalDeclarationStatement { Local: SlotCapture } } => true,
                 { Node: LocalDeclarationStatement declaration } => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
                     || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),
-                { Node: AssignmentExpression assignment } => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.OwesThroughOperands(assignment.Value, assignment.Target.Type)
-                    || StorageClosing.OwesThrough(assignment.Target, StorageClosing.Assigned(assignment, context.Model.TypeInterner)),
-                { Node: CompoundAssignmentExpression compound } => Refined(compound.Target.Type) || compound.Target is IndexExpression
-                    || Operates((BinaryExpression)context.Graphs.Compounds.LongForm(compound).Value) || StorageClosing.OwesThrough(compound.Target, StorageClosing.Stored(compound.Target)),
-                { Node: SwapExpression or ReplaceExpression } => SourceWrite.Exchanged(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
-                    || SourceWrite.ExchangePairs(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || StorageClosing.OwesThrough(store.Target, store.Target.Type)),
+                { Node: AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression } => SourceWrite.Direct(step.Node).Any(NeedsStoreFacts),
                 { Node: BinaryExpression operation } => Operates(operation),
                 { Node: ReturnStatement returned } => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 { Node: IndexExpression } => true,
@@ -53,6 +48,24 @@ internal sealed partial class RefinementAnalyzer
                     || SlotIdentity.Owes(reference.ClosedReturnType, function.ReturnType) || reference.ClosedParameterTypes.Where((type, i) => SlotIdentity.OwesThrough(reference.Receiver, type, SlotIdentity.Declared(reference.Method, i), reference.ReceiverPath)).Any(),
                 _ => false,
             });
+        }
+
+        private bool NeedsStoreFacts(SourceWrite write)
+        {
+            var target = write.Target;
+            if(Refined(target.Type) || target is IndexExpression)
+            {
+                return true;
+            }
+
+            if(write.Kind == WriteKind.Compound)
+            {
+                return Operates((BinaryExpression)write.Computed(context.Graphs.Compounds)) || StorageClosing.OwesThrough(target, StorageClosing.Stored(target));
+            }
+
+            return SlotIdentity.OwesThroughOperands(write.Value, target.Type)
+                || StorageClosing.OwesThrough(target, write.Site is AssignmentExpression assignment
+                    ? StorageClosing.Assigned(assignment, context.Model.TypeInterner) : target.Type);
         }
 
         private void NeedExchanges(FactState state, Expression exchange, Lazy<ReplacementFacts> replacements)

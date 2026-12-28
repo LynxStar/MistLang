@@ -70,7 +70,7 @@ internal sealed class InstanceArrays
 
     public bool ExchangesOwnElements(object node)
     {
-        return node is SwapExpression { Left: IndexExpression { Indexer: null } left, Right: IndexExpression { Indexer: null } right }
+        return SourceWrite.Exchanges(node) is [{ Target: IndexExpression { Indexer: null } left }, { Target: IndexExpression { Indexer: null } right }]
             && ThisField(OriginSurvey.Unwrapped(left.Receiver)) is { } a && ThisField(OriginSurvey.Unwrapped(right.Receiver)) is { } b
             && ReferenceEquals(Declaration(a), Declaration(b)) && Controls(a);
     }
@@ -130,7 +130,7 @@ internal sealed class InstanceArrays
             case Expression expression when ArrayName(expression) is { } name:
                 UseReference(name, site);
                 break;
-            case AssignmentExpression assignment when FieldOf(assignment.Target) is { } field:
+            case AssignmentExpression when SourceWrite.Assignment(node) is { } assignment && FieldOf(assignment.Target) is { } field:
                 Store(field, assignment.Value, assignment.Target);
                 break;
             case ObjectInitializerAssignment { Member: FieldResult { Field: var field } } entry:
@@ -233,9 +233,9 @@ internal sealed class InstanceArrays
         return node switch
         {
             ExpressionStatement => Use.Discard,
-            AssignmentExpression assignment when use == Use.Discard && ReferenceEquals(child, assignment.Target) => Use.Store,
-            AssignmentExpression assignment when use == Use.Discard && Grows(assignment.Target, assignment.Value) => Use.Growth,
-            CompoundAssignmentExpression compound when ReferenceEquals(child, compound.Target) || ReferenceEquals(child, compound.TargetRead) => Use.Mutate,
+            _ when use == Use.Discard && ReferenceEquals(child, SourceWrite.Assignment(node)?.Target) => Use.Store,
+            _ when use == Use.Discard && SourceWrite.Assignment(node) is { } assignment && Grows(assignment.Target, assignment.Value) => Use.Growth,
+            _ when SourceWrite.Update(node) is { Kind: WriteKind.Compound } compound && (ReferenceEquals(child, compound.Target) || ReferenceEquals(child, compound.OldRead)) => Use.Mutate,
             SwapExpression or ReplaceExpression when child is Expression place && ArrayName(place) is null
                 && SourceWrite.Exchanged(node).Any(target => ReferenceEquals(child, target)) => Use.Mutate,
             ImplicitConversionExpression { Operator: null } => use,
@@ -256,7 +256,7 @@ internal sealed class InstanceArrays
         {
             LocalDeclarationStatement { Local: { IsRef: false, Parameter: null } local } declaration
                 when ReferenceEquals(child, declaration.Initializer) && IsArray(local.Type) => local,
-            AssignmentExpression assignment when use == Use.Discard && ReferenceEquals(child, assignment.Value) => ArrayName(assignment.Target),
+            _ when use == Use.Discard && SourceWrite.Assignment(node) is { } assignment && ReferenceEquals(child, assignment.Value) => ArrayName(assignment.Target),
             InvocationExpression { Method.Modifiers.IsStatic: true } call => ParameterAt(call.Method, call.Arguments, child),
             NewExpression creation => ParameterAt(creation.Constructor, creation.Arguments, child),
             _ => null,

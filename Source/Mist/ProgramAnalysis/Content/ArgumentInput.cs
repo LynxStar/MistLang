@@ -50,6 +50,11 @@ internal readonly record struct ArgumentInput(
 
     public bool MayWrite => Writable || LendsStorage;
 
+    public static Expression Location(Expression actual, Parameter? formal)
+    {
+        return formal is not null && SlotBorrowArguments.IsSlotBorrow(formal) ? SlotBorrowArguments.Location(actual) : actual;
+    }
+
     public static int Collected(int parameters, int arguments)
     {
         return arguments - (parameters - 1);

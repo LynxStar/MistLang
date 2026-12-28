@@ -4,7 +4,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -27,12 +26,9 @@ internal static class UnknownViewPlaces
     {
         return node switch
         {
-            AssignmentExpression assignment => Target(assignment.Target),
-            CompoundAssignmentExpression compound => Target(compound.Target),
+            _ when SourceWrite.Update(node) is { } write => Target(write.Target),
             SwapExpression or ReplaceExpression => SourceWrite.Exchanged(node).Select(place => new WrittenPlace(place)),
-            RefRebindStatement rebind => [new WrittenPlace(rebind.Source)],
-            LocalDeclarationStatement { Local.IsRef: true, Initializer: { } aliased } => [new WrittenPlace(aliased)],
-            ReturnStatement { IsRef: true, Value: { } returned } => [new WrittenPlace(returned)],
+            _ when SourceBinding.Exposure(node) is { } exposed => [new WrittenPlace(exposed)],
             NewExpression { Constructor: { } constructor } creation => Lent(creation.Arguments, constructor.ParametersList),
             InvocationExpression call => Lent(call.Arguments, call.Parameters ?? []).Concat(Called(flowGraphs, call)),
             _ => Called(flowGraphs, node as Expression),

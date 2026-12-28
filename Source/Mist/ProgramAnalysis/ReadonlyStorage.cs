@@ -163,17 +163,7 @@ internal static class ReadonlyStorage
     {
         return property is { Setter: { IsInit: false } setter, Modifiers.IsStatic: false }
             && (setter.IsAuto || new object?[] { setter.Body, setter.ExpressionBody }.OfType<object>().SelectMany(BodyWalker.DescendantsAndSelf)
-                .SelectMany(Written).Any(target => Operands.Unwrapped(target) is BackingFieldReferenceExpression));
-    }
-
-    private static IEnumerable<Expression> Written(object node)
-    {
-        return node switch
-        {
-            AssignmentExpression assignment => [assignment.Target],
-            CompoundAssignmentExpression compound => [compound.Target],
-            _ => SourceWrite.Exchanged(node),
-        };
+                .SelectMany(SourceWrite.Direct).Any(write => Operands.Unwrapped(write.Target) is BackingFieldReferenceExpression));
     }
 
     public static bool InheritsReadonly(IMistType? holder, MemberType? declaring)

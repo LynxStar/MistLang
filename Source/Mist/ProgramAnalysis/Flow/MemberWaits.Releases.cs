@@ -140,10 +140,11 @@ internal sealed partial class MemberWaits
 
                 if(value is AssignmentExpression assignment)
                 {
-                    var built = member.Declaration is Constructor && SourcePlace.Of(assignment.Target).ConstructedHere;
+                    var target = SourceWrite.Of(assignment).Target;
+                    var built = member.Declaration is Constructor && SourcePlace.Of(target).ConstructedHere;
                     if(built || (plan.Replaces(assignment, out _) && plan.ConstructionBefore(assignment) != ConstructionFact.Empty))
                     {
-                        end(assignment.Target.Type);
+                        end(target.Type);
                     }
                 }
 

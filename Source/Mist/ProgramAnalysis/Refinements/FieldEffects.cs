@@ -42,9 +42,8 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
             ObjectInitializerAssignment { IsTargetFailed: false } entry when AccessorSlot.Initialized(entry) is { Setter: { } setter } property =>
                 !ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
                 && (property.DeclaringType is AbstractType || (!setter.IsAuto && !property.Modifiers.IsIntrinsic)),
-            AssignmentExpression assignment => !KeepsAccess(AccessorSlot.Of(assignment.Target), writing: true),
-            CompoundAssignmentExpression compound => Writes(flowGraphs.Compounds.LongForm(compound), handed)
-                || Writes(flowGraphs.Compounds.LongForm(compound).Value, handed) || Writes(compound.Target, handed),
+            _ when SourceWrite.Update(node) is { } write => !KeepsAccess(AccessorSlot.Of(write.Target), writing: true)
+                || (write.Kind == WriteKind.Compound && (Writes(write.Computed(flowGraphs.Compounds), handed) || Writes(write.Target, handed))),
             _ => !KeepsAccess(AccessorSlot.Of(node), writing: false),
         };
     }

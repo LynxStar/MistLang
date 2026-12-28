@@ -16,11 +16,6 @@ internal static class Deconstructions
         return Pairs(write.Target, write.Value);
     }
 
-    public static IEnumerable<(Expression Target, Expression Value)> Stores(AssignmentExpression assignment)
-    {
-        return SourceWrite.Leaves(assignment).Select(write => (write.Storage, write.Value));
-    }
-
     private static IEnumerable<(Expression Target, Expression Value)> Pairs(Expression target, Expression value)
     {
         if(target is not TupleLiteralExpression tuple)

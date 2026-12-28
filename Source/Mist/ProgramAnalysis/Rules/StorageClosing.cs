@@ -13,7 +13,8 @@ internal static class StorageClosing
 {
     public static IMistType Assigned(AssignmentExpression assignment, TypeInterner interner)
     {
-        return assignment.IsCoalescing ? StorageLocations.AssignedType(assignment, interner) : Stored(assignment.Target);
+        var write = SourceWrite.Of(assignment);
+        return write.Coalescing ? StorageLocations.AssignedType(assignment, interner) : Stored(write.Target);
     }
 
     public static bool OwesThrough(Expression storage, IMistType type)

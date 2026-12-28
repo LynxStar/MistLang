@@ -111,18 +111,14 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
     {
         switch(node)
         {
-            case AssignmentExpression { Target: LocalReferenceExpression { Local.IsContextBound: true } target } assignment:
-                context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, assignment.Node, [target], new NameValue(target.Local.Name), new NameValue(""));
-                break;
-
-            case CompoundAssignmentExpression { Target: LocalReferenceExpression { Local.IsContextBound: true } target } compound:
-                context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, compound.Node, [target], new NameValue(target.Local.Name), new NameValue(""));
-                break;
-
-            case SwapExpression or ReplaceExpression:
-                foreach(var bound in SourceWrite.Exchanged(node).OfType<LocalReferenceExpression>().Where(written => written.Local.IsContextBound))
+            case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
+                foreach(var write in SourceWrite.Direct(node))
                 {
-                    context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, bound.Node, [bound], new NameValue(bound.Local.Name), new NameValue(""));
+                    if(write.Target is LocalReferenceExpression { Local.IsContextBound: true } target)
+                    {
+                        context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, write.Exchange ? target.Node : write.Site.Node,
+                            [target], new NameValue(target.Local.Name), new NameValue(""));
+                    }
                 }
 
                 break;

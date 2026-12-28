@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -40,12 +41,8 @@ internal static partial class UsesTable
                     return "pass";
                 case LocalDeclarationStatement { Local.IsRef: true }:
                     return "alias";
-                case AssignmentExpression assignment when ReferenceEquals(assignment.Target, value):
-                case CompoundAssignmentExpression compound when ReferenceEquals(compound.Target, value):
-                    return "assign";
-                case SwapExpression:
-                case ReplaceExpression replace when ReferenceEquals(replace.Slot, value):
-                    return "exchange";
+                case Expression parent when SourceWrite.IsTarget(parent, value):
+                    return SourceWrite.Update(parent) is null ? "exchange" : "assign";
                 case InvocationExpression invocation when !ReferenceEquals(invocation.Receiver, value):
                 case NewExpression or ImplicitConversionExpression or CastExpression:
                 case BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null }:

@@ -111,8 +111,8 @@ internal static class RefStructMembers
     public static IEnumerable<Use> Uses(IReadOnlyList<object> nodes)
     {
         var receivers = new UseReceivers(nodes);
-        var stored = nodes.OfType<AssignmentExpression>().Where(assignment => !assignment.IsCoalescing)
-            .SelectMany(Deconstructions.Pairs).Select(pair => pair.Target).ToHashSet(ReferenceEqualityComparer.Instance);
+        var stored = nodes.SelectMany(SourceWrite.Leaves).Where(write => write.OldRead is null)
+            .Select(write => write.Target).ToHashSet(ReferenceEqualityComparer.Instance);
 
         var matched = new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance);
         foreach(var (tested, value) in nodes.SelectMany(Matches))
@@ -172,9 +172,8 @@ internal static class RefStructMembers
         return node switch
         {
             InvocationExpression { Method: { } method } call => [new Use(method, null, call, Operands.ReceiverOf(call), null)],
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).SelectMany(pair => Accessed(pair.Target, isWritten: true)),
-            CompoundAssignmentExpression compound => Accessed(compound.Target, isWritten: true),
-            SwapExpression or ReplaceExpression => SourceWrite.Exchanged(node).SelectMany(target => Accessed(target, isWritten: true)),
+            AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression
+                => SourceWrite.Targets(node).SelectMany(target => Accessed(target, isWritten: true)),
             MemberAccessExpression or PropertyReferenceExpression => stored.Contains(node) ? [] : Accessed((Expression)node, isWritten: false),
             IndexExpression index => [.. stored.Contains(node) ? [] : Accessed(index, isWritten: false), .. Reads(index, new IndexCalls(index).Potential(), index.Receiver, null)],
             ObjectInitializerAssignment { Add: { } add } entry => [new Use(add, null, entry, null, receivers.Of(entry))],

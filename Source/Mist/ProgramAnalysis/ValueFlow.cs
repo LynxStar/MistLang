@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -156,7 +157,7 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
         }
 
         var named = step.Node is LocalReferenceExpression evaluated ? [evaluated]
-            : ValueNames.Stores(step.Node).SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>();
+            : SourceWrite.Targets(step.Node).SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>();
         foreach(var reference in named)
         {
             _ = reached.Add(reference);

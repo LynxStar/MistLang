@@ -22,16 +22,6 @@ internal readonly record struct HeldReceiver(string Description, bool ByConstrai
 
 internal static partial class ReadonlyLocalReceivers
 {
-    public static ReadonlyHit? WriteOf(Expression expression)
-    {
-        return expression switch
-        {
-            AssignmentExpression assignment => WriteThrough(assignment.Target),
-            CompoundAssignmentExpression compound => WriteThrough(compound.Target),
-            _ => null,
-        };
-    }
-
     public static ReadonlyHit? WriteThrough(Expression target)
     {
         var location = Operands.Unwrapped(target);

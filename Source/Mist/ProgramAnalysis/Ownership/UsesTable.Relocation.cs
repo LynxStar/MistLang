@@ -30,8 +30,8 @@ internal static partial class UsesTable
         if(StoragePlace(source, view) is { } place)
         {
             var field = BodyView.IsReceiver(place.Root) && place.Path is [Field { Modifiers.IsReadonly: false }];
-            if(field && taker is AssignmentExpression { IsCoalescing: false } assignment && ReferenceEquals(result, assignment.Value)
-                && !ResultIsUsed(assignment, view) && StoragePlace(assignment.Target, view) == place)
+            if(field && SourceWrite.Assignment(taker) is { Coalescing: false } assignment && ReferenceEquals(result, assignment.Value)
+                && !ResultIsUsed(assignment.Site, view) && StoragePlace(assignment.Target, view) == place)
             {
                 return [new Call { Uses = Takes.Location(Operand(source, view), UseAction.Borrow, source, view) }];
             }

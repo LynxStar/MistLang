@@ -141,7 +141,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     => state.Union(slots.Written(new LocalStoragePath(declared))),
                 { Kind: FlowStepKind.Run } when SourceWrite.Update(step.Node) is { Coalescing: true, Target: TupleLiteralExpression tuple }
                     => elements.Completed(state.Union(Written(tuple))),
-                { Kind: FlowStepKind.Evaluate } when SourceWrite.Direct(step.Node) is [ { Coalescing: false }, .. ] writes
+                { Kind: FlowStepKind.Evaluate } when SourceWrite.Direct(step.Node) is [{ Coalescing: false }, ..] writes
                     => elements.Completed(state.Union(writes.SelectMany(write => Written(write.Target)))),
                 { Kind: FlowStepKind.Evaluate, IsStorageReceiver: false, Node: Expression expression }
                     when LocalStoragePath.Of(expression) is { } read && slots.Tracks(read)

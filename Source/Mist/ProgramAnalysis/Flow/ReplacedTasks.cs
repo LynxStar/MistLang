@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis.Content;
 using Mist.Generated;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -71,7 +71,7 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 
         var nodes = statements.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         return nodes.Exists(node => TaskHolders.LentAt(node, holder).Any()
-                || (holder is Parameter && node is AssignmentExpression { IsCoalescing: true } assignment && TaskHolders.Names(assignment.Target, holder)))
+                || (holder is Parameter && SourceWrite.Assignment(node) is { Coalescing: true } assignment && TaskHolders.Names(assignment.Target, holder)))
             && !nodes.OfType<ReturnStatement>().Any(returned => returned.Value is { } value && Operands.Selected(value).Any(leaf => TaskHolders.Names(leaf, holder)));
     }
 
@@ -190,6 +190,6 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 
     private static bool Replaces(object node, object holder)
     {
-        return node is AssignmentExpression { IsCoalescing: false } assignment && TaskHolders.Names(assignment.Target, holder);
+        return SourceWrite.Assignment(node) is { Coalescing: false } assignment && TaskHolders.Names(assignment.Target, holder);
     }
 }

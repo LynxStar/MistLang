@@ -88,7 +88,7 @@ internal sealed partial class FlowGraphBuilder
                 RecordSite(declaration.Local.DeclarationNode, current);
                 current = Captured(declaration, current);
 
-                if(declaration.Initializer is { } initializer)
+                if(SourceBinding.Of(declaration) is { Source: var initializer })
                 {
                     current = Expression(initializer, current);
                 }
@@ -481,7 +481,7 @@ internal sealed partial class FlowGraphBuilder
                 }
 
             case AssignmentExpression assignment:
-                return Assignment(assignment, current);
+                return Assignment(SourceWrite.Of(assignment), current);
 
             case SwapExpression swap:
                 return Swap(swap, current);
@@ -490,7 +490,7 @@ internal sealed partial class FlowGraphBuilder
                 return Replace(replace, current);
 
             case CompoundAssignmentExpression compound:
-                return WithTarget(compound.Target, current, block => CompoundAssignment(compound, block));
+                return Assignment(SourceWrite.Of(compound), current);
 
             case CoalesceExpression coalesce:
                 {

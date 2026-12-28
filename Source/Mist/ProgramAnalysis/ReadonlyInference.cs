@@ -175,9 +175,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
                 static (node, previous) => (previous.Current, node, previous.Deferred || node is LambdaExpression or LocalFunctionStatement));
             foreach(var (node, position) in visited)
             {
-                var readsTarget = position.Parent is not AssignmentExpression assignment
-                    || !ReferenceEquals(node, assignment.Target)
-                    || SourceWrite.Access(assignment).HasFlag(AccessDirection.Read);
+                var readsTarget = SourceWrite.Assignment(position.Parent) is not { OldRead: null } write || !ReferenceEquals(node, write.Target);
                 if(Writes(node, readsTarget, origins, member, callees)
                     || (!position.Deferred && node is AsyncBlockExpression block && ExitWrites(block.Body, member, callees)))
                 {
@@ -204,9 +202,9 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
     {
         return Triggers(node, member, callees) || node switch
         {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Any(pair => Writes(pair.Target, origins, member) || StoresUnowned(origins, pair.Target, pair.Value, cloneDerivation)),
-            SwapExpression or ReplaceExpression => SourceWrite.ExchangePairs(node).Any(pair => Writes(pair.Target, origins, member) || StoresUnowned(origins, pair.Target, pair.Value, cloneDerivation)),
-            CompoundAssignmentExpression compound => Writes(compound.Target, origins, member)
+            AssignmentExpression or SwapExpression or ReplaceExpression => SourceWrite.Leaves(node)
+                .Any(write => Writes(write.Target, origins, member) || StoresUnowned(origins, write.Target, write.Value, cloneDerivation)),
+            CompoundAssignmentExpression compound => Writes(SourceWrite.Of(compound).Target, origins, member)
                 || (AppliedOperator.Dispatch(compound) is { Method: var compoundOperator } && Unproven(compoundOperator, callees)),
             ObjectInitializerAssignment { IsTargetFailed: false } entry => StoresUnowned(origins, entry, cloneDerivation) || EntryWrites(entry, callees),
             IndexExpression index => IndexWrites(index, readsTarget, origins, callees),

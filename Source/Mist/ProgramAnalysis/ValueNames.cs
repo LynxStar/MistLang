@@ -39,8 +39,14 @@ internal sealed class ValueNames
 
         foreach(var node in Nodes)
         {
-            written.UnionWith(Stores(node));
-            read.UnionWith(node is AssignmentExpression { IsCoalescing: false } ? [] : Stores(node));
+            foreach(var write in SourceWrite.Leaves(node))
+            {
+                _ = written.Add(write.Target);
+                if(write.OldRead is not null)
+                {
+                    _ = read.Add(write.Target);
+                }
+            }
         }
 
         if(body.Value is Parameter or LocalVariable)
@@ -72,16 +78,6 @@ internal sealed class ValueNames
     public static object KeyOf(object holder)
     {
         return (holder as LocalVariable)?.Parameter ?? holder;
-    }
-
-    public static IEnumerable<Expression> Stores(object node)
-    {
-        return node switch
-        {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
-            CompoundAssignmentExpression compound => [compound.Target],
-            _ => SourceWrite.Exchanged(node),
-        };
     }
 
     public bool Reads(object access)
@@ -205,10 +201,10 @@ internal sealed class ValueNames
         return node switch
         {
             LocalDeclarationStatement { Local: var local, Initializer: { } initial } => [(local, local.IsRef ? PlaceOf(initial) : SharedOf(initial))],
-            RefRebindStatement { Local: { } reference, Source: var source } => [(reference, PlaceOf(source))],
+            RefRebindStatement when SourceBinding.Of(node) is { } binding => [(binding.Local, PlaceOf(binding.Source))],
             AssignmentExpression assignment => Stored(Deconstructions.Pairs(assignment)),
             IsPatternExpression { Pattern.Binding: { } bound, Scrutinee: var tested } => [(bound, SharedOf(tested))],
-            InvocationExpression { Parameters: { } parameters } call => Filled(call.Arguments, parameters),
+            InvocationExpression { Parameters: not null } call => Filled(call),
             _ => Stored(SourceWrite.ExchangePairs(node)),
         };
     }
@@ -292,10 +288,9 @@ internal sealed class ValueNames
             .Select(store => (((LocalReferenceExpression)store.Target).Local, SharedOf(store.Value)));
     }
 
-    private static IEnumerable<(LocalVariable, object?)> Filled(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
+    private static IEnumerable<(LocalVariable, object?)> Filled(InvocationExpression call)
     {
-        return ArgumentInput.Bind(arguments, parameters)
-            .Where(input => input.IsOutput && input.Source is LocalReferenceExpression { Local.IsRef: false })
-            .Select(input => (((LocalReferenceExpression)input.Source).Local, (object?)null));
+        return ArgumentInput.Outputs(call).OfType<LocalReferenceExpression>().Where(reference => !reference.Local.IsRef)
+            .Select(reference => (reference.Local, (object?)null));
     }
 }

@@ -199,7 +199,7 @@ internal sealed class LifetimeOwners
                     owners.Scope(scope);
                     break;
 
-                case RefRebindStatement { Local: { } rebound }:
+                case RefRebindStatement when SourceBinding.Of(node) is { Local: var rebound }:
                     _ = owners.references.Remove(rebound);
                     break;
 

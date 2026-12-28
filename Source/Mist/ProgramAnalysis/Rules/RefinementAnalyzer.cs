@@ -165,8 +165,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: SlotMeeting.Fit with { Alike = declaration.Local.IsRef, Declared = declaration.Local.Type, TargetSite = declaration.Local.DeclarationNode });
                     break;
 
-                case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind }
-                    when StorageLocations.NotALocation(rebind.Source) is null:
+                case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement }
+                    when SourceBinding.Of(step.Node) is { Local: var local } rebind && StorageLocations.NotALocation(rebind.Source) is null:
                     Need(state, rebind.Source, local.Type, rebind.Source,
                         meeting: SlotMeeting.Fit with { Alike = true, Declared = local.Type, TargetSite = local.DeclarationNode });
                     break;
@@ -184,10 +184,10 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }
-                    when StorageLocations.NotAssignable(assignment.Target) is null:
-                    Need(state, assignment.Value, StorageClosing.Assigned(assignment, context.Model.TypeInterner), assignment.Value, onConstraint: RefinementFindings.Display(assignment.Target), meeting: StorageClosing.Meeting(assignment.Target));
+                    when SourceWrite.Of(assignment) is { } write && StorageLocations.NotAssignable(write.Target) is null:
+                    Need(state, write.Value, StorageClosing.Assigned(assignment, context.Model.TypeInterner), write.Value, onConstraint: RefinementFindings.Display(write.Target), meeting: StorageClosing.Meeting(write.Target));
 
-                    if(!assignment.IsCoalescing && assignment.Target is IndexExpression written)
+                    if(!write.Coalescing && write.Target is IndexExpression written)
                     {
                         NeedIndex(state, written);
                     }
@@ -195,14 +195,14 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
-                    when StorageLocations.NotAssignable(compound.Target) is null:
+                    when SourceWrite.Of(compound) is { Target: var location } && StorageLocations.NotAssignable(location) is null:
                     var result = CompoundValue(ref state, compound);
-                    if(NeedOperands(state, (BinaryExpression)result, stored: compound.Target))
+                    if(NeedOperands(state, (BinaryExpression)result, stored: location))
                     {
-                        Need(state, result, StorageClosing.Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: StorageClosing.Meeting(compound.Target), plain: PlainEntry.None);
+                        Need(state, result, StorageClosing.Stored(location), compound, onConstraint: RefinementFindings.Display(location), meeting: StorageClosing.Meeting(location), plain: PlainEntry.None);
                     }
 
-                    if(compound.Target is IndexExpression incremented)
+                    if(location is IndexExpression incremented)
                     {
                         NeedIndex(state, incremented);
                     }

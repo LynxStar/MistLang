@@ -109,7 +109,7 @@ internal static partial class UsesTable
         var local = node.Local;
         var place = Named(node, new Place(local), view);
 
-        if(node.Initializer is not { } initializer)
+        if(SourceBinding.Of(node) is not { Source: var initializer } binding)
         {
             return Lends(view.HolderOf(place)) is not null && LocalTiers.Applies(local, view.HolderOf(place), view.Clones, name => BoundFromLease(name, view))
                 ? [RefusedAt(RowReason.LeaseOfUnownedValue, node, local, place)]
@@ -122,7 +122,7 @@ internal static partial class UsesTable
         }
 
         var value = Operand(initializer, view);
-        var bound = local.IsRef && Aliasing(local, place, value, initializer, view) is { } alias
+        var bound = binding.BindsReference && Aliasing(local, place, value, initializer, view) is { } alias
             ? Takes.After([value], alias)
             : Bound(local, value, HandsOwned(value, initializer, view), initializer, node, view);
         ImmutableArray<Call> held = BindsPendingTask(local, view) ? [new Call { Uses = [new Use(place, view.HolderOf(place), UseAction.LiveView, node, local)] }] : [];
@@ -137,17 +137,17 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Rebinding(RefRebindStatement node, BodyView view)
     {
-        if(node.Local is not { } local)
+        if(SourceBinding.Of(node) is not { Local: var local, Source: var source })
         {
             return [];
         }
 
-        var value = Operand(node.Source, view);
-        var call = LenderOf(node.Source, view) is { } lender
-            ? RefusedAt(EscapingTask(node.Source, lender, "alias"))
-            : !local.IsReadonly && NamesOwnedLocation(value, node.Source, view)
-                ? RefusedAt(RowReason.OwnedLocationAliasedByRef, node.Source, local, Named(node, new Place(local), view))
-                : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, node.Source, view, local) : [] };
+        var value = Operand(source, view);
+        var call = LenderOf(source, view) is { } lender
+            ? RefusedAt(EscapingTask(source, lender, "alias"))
+            : !local.IsReadonly && NamesOwnedLocation(value, source, view)
+                ? RefusedAt(RowReason.OwnedLocationAliasedByRef, source, local, Named(node, new Place(local), view))
+                : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, source, view, local) : [] };
         return Takes.After([value], call);
     }
 

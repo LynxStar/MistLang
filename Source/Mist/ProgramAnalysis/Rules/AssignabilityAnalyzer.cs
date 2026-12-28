@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -34,11 +35,12 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
                     break;
 
-                case SwapExpression swap when ExchangeDecision.NotAnOperand(swap.Left, byReference: true) is null && ExchangeDecision.NotAnOperand(swap.Right, byReference: true) is null
-                    && Assignability.JudgeSwap(swap.Left.Type, swap.Right.Type) is { } differ:
+                case SwapExpression swap when SourceWrite.Sides(swap) is (var left, var right)
+                    && ExchangeDecision.NotAnOperand(left, byReference: true) is null && ExchangeDecision.NotAnOperand(right, byReference: true) is null
+                    && Assignability.JudgeSwap(left.Type, right.Type) is { } differ:
                     context.Refuse(
-                        swap, differ, [swap.Left, swap.Right],
-                        RefinementFindings.Snapshot(swap.Left.Type), RefinementFindings.Snapshot(swap.Right.Type));
+                        swap, differ, [left, right],
+                        RefinementFindings.Snapshot(left.Type), RefinementFindings.Snapshot(right.Type));
                     break;
 
                 case ImplicitConversionExpression conversion when Assignability.JudgeSelection(conversion.AmbiguousOperators.Count) is { } ambiguity:

@@ -115,7 +115,7 @@ internal static class TaskHolders
 
     private static bool IsAssigned(object holder, object scope)
     {
-        return BodyWalker.DescendantsAndSelf(scope).Any(node => node is AssignmentExpression assignment && Names(assignment.Target, holder));
+        return BodyWalker.DescendantsAndSelf(scope).Any(node => SourceWrite.Assignment(node) is { } assignment && Names(assignment.Target, holder));
     }
 
     private static bool IsHandedOn(FlowGraphs flowGraphs, LocalVariable local, object scope)
@@ -135,7 +135,7 @@ internal static class TaskHolders
         var settled = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach(var node in PurityJudge.ScopeNodes(scope))
         {
-            if(node is AssignmentExpression { IsCoalescing: false } assignment && IsStarted(assignment.Value))
+            if(SourceWrite.Assignment(node) is { Coalescing: false } assignment && IsStarted(assignment.Value))
             {
                 _ = settled.Add(assignment.Target);
             }

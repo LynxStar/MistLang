@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -180,14 +181,15 @@ internal sealed partial class FunctionValueUses(FlowGraphs flowGraphs,
                 }
 
                 return AfterWrite(Store(state, binding, bound), report);
-            case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind }:
+            case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement } when SourceBinding.Of(step.Node) is { Local: var local } rebind:
                 return BindAlias(state, local, rebind.Source);
             case { Kind: FlowStepKind.Run, Node: AssignmentExpression coalescing }:
-                return Remember(state, coalescing, ValueOf(state, coalescing.Target));
+                return Remember(state, coalescing, ValueOf(state, SourceWrite.Of(coalescing).Target));
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
-                var assigned = ValueOf(state, assignment.Value);
+                var write = SourceWrite.Of(assignment);
+                var assigned = ValueOf(state, write.Value);
                 state = Remember(state, assignment, assigned);
-                return AfterWrite(Assign(state, assignment.Target, assigned, report), report);
+                return AfterWrite(Assign(state, write.Target, assigned, report), report);
             case { Kind: FlowStepKind.Evaluate, Node: TupleLiteralExpression tuple }:
                 var elements = tuple.Elements.SelectMany((element, position) => Embed(ValueOf(state, element), position));
                 return Remember(state, tuple, elements.ToImmutableHashSet());

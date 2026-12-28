@@ -38,7 +38,7 @@ internal static class ValueWrites
     {
         var returned = new ReturnedNames();
         var names = new ValueNames(flowGraphs, new ValueBody(root, local, true), returned);
-        return names.Nodes.Where(node => ValueNames.Stores(node).Any(names.IsPlace)
+        return names.Nodes.Where(node => SourceWrite.Targets(node).Any(names.IsPlace)
             || Calls(node, names).Any(called => called is not { } next || Reaches(flowGraphs, next, returned)));
     }
 
@@ -59,7 +59,7 @@ internal static class ValueWrites
 
             foreach(var node in names.Nodes)
             {
-                if(ValueNames.Stores(node).Any(names.IsPlace))
+                if(SourceWrite.Targets(node).Any(names.IsPlace))
                 {
                     return true;
                 }

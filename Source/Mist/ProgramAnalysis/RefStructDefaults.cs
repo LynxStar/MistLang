@@ -179,7 +179,7 @@ internal static class RefStructDefaults
             MethodGroupExpression group => group.Receiver,
             FunctionReferenceExpression reference => reference.Receiver,
             IndexExpression index => index.Receiver,
-            AssignmentExpression { Target: ThisExpression self } => self,
+            _ when SourceWrite.Assignment(node)?.Target is ThisExpression self => self,
             CloneExpression clone => clone.Source,
             ForEachStatement loop => loop.Collection,
             ExpressionStatement statement => statement.Expression,

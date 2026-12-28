@@ -137,7 +137,7 @@ internal sealed partial class HandlingCheck(FlowGraphs flowGraphs, object member
 
     private IEnumerable<HandlingUse> Stores(object node)
     {
-        foreach(var (target, value) in StoresAt(node))
+        foreach(var (target, value) in SourceWrite.Stores(node))
         {
             if(Written(target) is { } written)
             {
@@ -161,17 +161,6 @@ internal sealed partial class HandlingCheck(FlowGraphs flowGraphs, object member
                 yield return new HandlingUse(HandlingKind.Kept, HeldBy(value), value.Node, target.Node, value, PlaceOf(target)) { IsInOwnInstance = values.StoragesOf(target).Count > 0 };
             }
         }
-    }
-
-    private static IEnumerable<(Expression Target, Expression Value)> StoresAt(object node)
-    {
-        return node switch
-        {
-            AssignmentExpression assignment => Deconstructions.Stores(assignment),
-            SwapExpression or ReplaceExpression => SourceWrite.ExchangePairs(node),
-            CompoundAssignmentExpression compound => [(compound.Target, compound)],
-            _ => [],
-        };
     }
 
     private HandlingUse? Written(Expression target)
@@ -199,13 +188,8 @@ internal sealed partial class HandlingCheck(FlowGraphs flowGraphs, object member
 
     private IEnumerable<HandlingUse> References(object node)
     {
-        var referenced = node switch
-        {
-            LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } referent } => referent,
-            RefRebindStatement { Local.IsReadonly: false } rebind => rebind.Source,
-            ReturnStatement { IsRef: true, Value: { } value, TargetType: not null } => value,
-            _ => null,
-        };
+        var referenced = node is ReturnStatement { TargetType: not null } || SourceBinding.Of(node) is { BindsReference: true, Local.IsReadonly: false }
+            ? SourceBinding.Exposure(node) : null;
 
         return referenced is not null && Written(referenced) is { } written ? [written] : [];
     }

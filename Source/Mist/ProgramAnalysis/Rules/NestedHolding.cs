@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -79,7 +80,7 @@ internal sealed record NestedHolding(SlotCapture Own, bool Returned, string Elem
                 case LocalDeclarationStatement { Local.IsRef: false } declaration when ReferenceEquals(declaration.Initializer, value):
                     return (HeldAt.Initializer, null);
 
-                case AssignmentExpression assignment when ReferenceEquals(assignment.Value, value):
+                case AssignmentExpression assignment when ReferenceEquals(SourceWrite.Of(assignment).Value, value):
                     return (HeldAt.Assignment, null);
 
                 case ReturnStatement returned when ReferenceEquals(returned.Value, value):

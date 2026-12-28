@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -17,14 +18,14 @@ internal sealed partial class LocalLifetimes
     private static void PlanConstruction(FlowGraphs flowGraphs, object root, FlowGraph graph, LifetimePlan plan)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root).ToArray();
-        var assignments = nodes.OfType<AssignmentExpression>().Where(assignment => ReplacementLifetimes.UsesLocationConstruction(flowGraphs, assignment.Target)).ToArray();
+        var assignments = nodes.OfType<AssignmentExpression>().Select(SourceWrite.Of).Where(assignment => ReplacementLifetimes.UsesLocationConstruction(flowGraphs, assignment.Target)).ToArray();
         if(assignments.Length == 0)
         {
             return;
         }
 
         var direct = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        foreach(var assignment in assignments.Where(assignment => !assignment.IsCoalescing))
+        foreach(var assignment in assignments.Where(assignment => !assignment.Coalescing))
         {
             _ = direct.Add(assignment.Target);
             _ = direct.Add(assignment.Value);
@@ -51,9 +52,9 @@ internal sealed partial class LocalLifetimes
             FlowSolution<ConstructionFacts>.Solve(body, lattice, ConstructionFacts.Empty).Replay((state, step) =>
             {
                 if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }
-                    && ReplacementLifetimes.UsesLocationConstruction(flowGraphs, assignment.Target))
+                    && SourceWrite.Of(assignment) is { Target: var target } && ReplacementLifetimes.UsesLocationConstruction(flowGraphs, target))
                 {
-                    plan.RecordConstruction(assignment, ConstructionFlow.Read(state, assignment.Target));
+                    plan.RecordConstruction(assignment, ConstructionFlow.Read(state, target));
                 }
             });
 
@@ -82,7 +83,7 @@ internal sealed partial class LocalLifetimes
             {
                 { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration }
                     => Write(flowGraphs, state, declaration.Local, Read(state, declaration.Initializer)),
-                { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false, Target: LocalReferenceExpression target } assignment }
+                { Kind: FlowStepKind.Evaluate } when SourceWrite.Assignment(step.Node) is { Coalescing: false, Target: LocalReferenceExpression target } assignment
                     => Write(flowGraphs, state, target.Local, Read(state, assignment.Value)),
                 _ => state,
             };

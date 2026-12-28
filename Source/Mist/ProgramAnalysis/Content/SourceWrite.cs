@@ -6,6 +6,7 @@ namespace Mist.ProgramAnalysis.Content;
 internal readonly record struct SourceWrite(Expression Site, WriteKind Kind, Expression Target, Expression Value,
     Expression? OldRead = null, Expression? Peer = null, WriteResult Result = WriteResult.New)
 {
+    public bool Recovery => Site is AssignmentExpression && Target is TupleLiteralExpression;
     public bool Coalescing => Kind == WriteKind.Coalescing;
     public bool Exchange => Kind is WriteKind.Swap or WriteKind.Replace or WriteKind.TakeSource;
     public Expression Storage => Site is AssignmentExpression && Target is SpreadExpression spread ? spread.Operand : Target;

@@ -30,6 +30,8 @@ internal sealed record StepContent(ImmutableArray<MemberRun> Runs)
 
     public ImmutableArray<FlowWrite> Writes { get; init; } = [];
 
+    public SourceWrite? Recovery { get; init; }
+
     public ImmutableArray<WriteAction> Order { get; init; } = [];
 
     public PatternReads? Pattern { get; init; }

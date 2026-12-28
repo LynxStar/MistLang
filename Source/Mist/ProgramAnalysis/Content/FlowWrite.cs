@@ -52,6 +52,7 @@ internal enum WritePhase
 internal sealed record FlowWrite(object Site, WriteKind Kind, FlowPlace Destination, Expression? Incoming = null)
 {
     public Expression? Operand => Site is CompoundAssignmentExpression compound && Kind == WriteKind.Compound ? compound.Value : Incoming;
+    public SourceWrite? Source { get; init; }
     public Expression? OldRead { get; init; }
     public FlowPlace? Peer { get; init; }
     public FlowPlace? Referent { get; init; }

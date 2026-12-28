@@ -54,9 +54,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            if(node is ExpressionStatement { Expression: AssignmentExpression { IsCoalescing: true } assignment })
+            if(node is ExpressionStatement statement)
             {
-                _ = statementLevel.Add(assignment);
+                _ = statementLevel.Add(statement.Expression);
             }
             else if(node is LocalFunctionStatement { Function.Modifiers.ReturnsReadonlyRef: true } function)
             {
@@ -64,51 +64,24 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             }
         }
 
+        var content = FlowContent.Open();
         foreach(var node in context.Nodes)
         {
-            if(node is Expression called && UnknownViewReferences.LostWrite(context.Graphs, called) is { } lost)
+            if(node is Expression called)
             {
-                context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, called.Node, [called], new NameValue(lost.Copy), new EnumValue($"the receiver of '{lost.Member}', which writes to it"));
+                if(UnknownViewReferences.LostWrite(context.Graphs, called) is { } lost)
+                {
+                    context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, called.Node, [called], new NameValue(lost.Copy), new EnumValue($"the receiver of '{lost.Member}', which writes to it"));
+                }
+
+                foreach(var destination in content.Destinations(called))
+                {
+                    JudgeDestination(context, destination, statementLevel.Contains(called), storage);
+                }
             }
 
             switch(node)
             {
-                case Expression update when SourceWrite.Update(update) is { } write:
-                    if(ReadonlyLocalReceivers.WriteThrough(write.Target) is { } localWrite)
-                    {
-                        localWrite.Report(context, "assigned to");
-                    }
-                    else if(write.Peer is null && StorageLocations.NotAssignable(write.Target) is { } reason)
-                    {
-                        ReportNotAssignable(context, write.Target, reason);
-                    }
-                    else if(write.Coalescing && PositionDecision.Coalescing(statementLevel.Contains(update)) is { } positional)
-                    {
-                        context.Report(positional, update.Node, [write.Target]);
-                    }
-                    else if(write.Target is LocalReferenceExpression target && PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned)
-                    {
-                        ReportReadonly(context, reassigned, update.Node, target, "reassigned");
-                    }
-                    else if(write.Target is not LocalReferenceExpression && PositionDecision.ReadonlyReference(write.Target) is { } through)
-                    {
-                        context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, update.Node, [write.Target], new NameValue(through), new EnumValue("assigned to"));
-                    }
-                    else if(HolderOf(context, write.Target, storage) is { } held)
-                    {
-                        held.Report(context, "assigned to");
-                    }
-
-                    break;
-
-                case SwapExpression or ReplaceExpression:
-                    foreach(var written in SourceWrite.Exchanged(node))
-                    {
-                        JudgeExchanged(context, (Expression)node, written, storage);
-                    }
-
-                    break;
-
                 case LocalDeclarationStatement or RefRebindStatement when SourceBinding.Of(node) is { BindsReference: true } binding:
                     JudgeReference(
                         context, binding.Source, $"bound to ref local '{binding.Local.Name}'", writable: !binding.Local.IsReadonly, storage,
@@ -189,29 +162,34 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeExchanged(AnalysisContext context, Expression exchange, Expression written, StorageCheck storage)
+    private static void JudgeDestination(AnalysisContext context, SourceWrite write, bool statement, StorageCheck storage)
     {
-        var action = exchange switch
-        {
-            SwapExpression => "swapped",
-            ReplaceExpression { IsTake: true } => "taken from",
-            _ => "replaced",
-        };
-
-        if(written is LocalReferenceExpression target)
-        {
-            if(PositionDecision.Reassignment(target.Local, context.MemberOf(exchange), context.Model.Clones) is { } reassigned)
-            {
-                ReportReadonly(context, reassigned, written.Node, target, action);
-            }
-        }
-        else if(ReadonlyLocalReceivers.WriteThrough(written) is { } localWrite)
+        var written = write.Target;
+        var action = PositionDecision.WriteAction(write.Kind);
+        var at = write.Exchange ? written.Node : write.Site.Node;
+        if(ReadonlyLocalReceivers.WriteThrough(written) is { } localWrite)
         {
             localWrite.Report(context, action);
         }
+        else if(!write.Exchange && write.Peer is null && StorageLocations.NotAssignable(written) is { } reason)
+        {
+            ReportNotAssignable(context, written, reason);
+        }
+        else if(write.Coalescing && PositionDecision.Coalescing(statement) is { } positional)
+        {
+            context.Report(positional, at, [written]);
+        }
+        else if(written is LocalReferenceExpression target)
+        {
+            var member = context.MemberOf(write.Exchange ? write.Site : target);
+            if(PositionDecision.Reassignment(target.Local, member, context.Model.Clones) is { } reassigned)
+            {
+                ReportReadonly(context, reassigned, at, target, write.Exchange ? action : "reassigned");
+            }
+        }
         else if(PositionDecision.ReadonlyReference(written) is { } through)
         {
-            context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, written.Node, [written], new NameValue(through), new EnumValue(action));
+            context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, at, [written], new NameValue(through), new EnumValue(action));
         }
         else
         {

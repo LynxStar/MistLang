@@ -13,6 +13,23 @@ internal sealed partial class FlowContent
     private readonly Dictionary<ReplaceExpression, FlowPlace> receiving = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, FlowWrite> updates = new(ReferenceEqualityComparer.Instance);
 
+    public OrderedWrite WriteAt(FlowStep step)
+    {
+        var described = step.Kind switch
+        {
+            FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.Bind => true,
+            FlowStepKind.Run => SourceWrite.Update(step.Node) is { OldRead: not null },
+            FlowStepKind.Evaluate => SourceUse.Of(step.Node).WritesDirectly,
+            _ => false,
+        };
+        return new(step, described ? step.Content(this) : null);
+    }
+
+    public IEnumerable<SourceWrite> Destinations(Expression site)
+    {
+        return WriteAt(new FlowStep(FlowStepKind.Evaluate, site)).Destinations;
+    }
+
     public IEnumerable<WriteAction> Actions(Expression expression)
     {
         if(SourceWrite.Update(expression) is { OldRead: not null })
@@ -31,7 +48,7 @@ internal sealed partial class FlowContent
 
     public bool IsDestination(object parent, Expression child)
     {
-        if(parent is not (AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression or SwapExpression or RefRebindStatement))
+        if(parent is not RefRebindStatement && !SourceUse.Of(parent).WritesDirectly)
         {
             return false;
         }
@@ -66,7 +83,8 @@ internal sealed partial class FlowContent
         var effects = description.Runs.Where(run => run.Kind != RunKind.Deferred)
             .SelectMany(run => run.Inputs).Where(input => input.Location is not null)
             .Select(input => Passed(step.Node, input));
-        var writes = DirectWrites(step, place);
+        var update = step.Kind is FlowStepKind.Run or FlowStepKind.Evaluate ? SourceWrite.Update(step.Node) : null;
+        var writes = DirectWrites(step, place, update);
         return description with
         {
             Place = place,
@@ -79,7 +97,8 @@ internal sealed partial class FlowContent
                 _ => null,
             } : null,
             Writes = [.. effects, .. writes],
-            Order = [.. WriteOrder(step, writes)],
+            Recovery = update is { Recovery: true } ? update : null,
+            Order = [.. WriteOrder(step, writes, update)],
         };
     }
 
@@ -121,7 +140,7 @@ internal sealed partial class FlowContent
         return new(site, WriteKind.Argument, input.Location!) { Input = input, Condition = condition };
     }
 
-    private ImmutableArray<FlowWrite> DirectWrites(FlowStep step, FlowPlace? place)
+    private ImmutableArray<FlowWrite> DirectWrites(FlowStep step, FlowPlace? place, SourceWrite? update)
     {
         var node = step.Node;
         switch(step.Kind)
@@ -163,30 +182,31 @@ internal sealed partial class FlowContent
                 }];
 
             case FlowStepKind.Evaluate:
-                return EvaluatedWrites(node);
+                return EvaluatedWrites(node, update);
             default:
                 return [];
         }
     }
 
-    private ImmutableArray<FlowWrite> EvaluatedWrites(object node)
+    private ImmutableArray<FlowWrite> EvaluatedWrites(object node, SourceWrite? update)
     {
+        if(update is { } write)
+        {
+            if(!write.Recovery)
+            {
+                return [Update(write)];
+            }
+
+            return [.. SourceWrite.Stores(node).Select(pair => new FlowWrite(node, WriteKind.Assign, PlaceOf(pair.Target), pair.Value)
+            {
+                Condition = WriteCondition.Recovery,
+                SourcePath = write.Value,
+            })];
+        }
+
         switch(node)
         {
-            case AssignmentExpression { Target: TupleLiteralExpression } assignment:
-                return [.. SourceWrite.Stores(assignment).Select(pair => new FlowWrite(node, WriteKind.Assign, PlaceOf(pair.Target), pair.Value)
-                {
-                    Condition = WriteCondition.Recovery,
-                    SourcePath = assignment.Value,
-                })];
-
-            case AssignmentExpression assignment:
-                return [Update(SourceWrite.Of(assignment))];
-
-            case CompoundAssignmentExpression compound:
-                return [Update(SourceWrite.Of(compound))];
-
-            case SwapExpression or ReplaceExpression:
+            case Expression when SourceUse.Of(node).Rearranges:
                 return [.. SourceWrite.Exchanges(node).Select(CloseWrite)];
 
             case RefRebindStatement rebind when SourceBinding.Of(node) is { } binding:
@@ -239,6 +259,7 @@ internal sealed partial class FlowContent
         var condition = write.Exchange ? WriteCondition.Reached : Guard(destination);
         return new(write.Site, write.Kind, destination, write.Value)
         {
+            Source = write,
             Peer = write.Site switch
             {
                 ReplaceExpression replace => receiving.GetValueOrDefault(replace),
@@ -255,11 +276,11 @@ internal sealed partial class FlowContent
         return destination.Hops.Any(hop => hop.Conditional) ? WriteCondition.Present : WriteCondition.Reached;
     }
 
-    private IEnumerable<WriteAction> WriteOrder(FlowStep step, ImmutableArray<FlowWrite> writes)
+    private IEnumerable<WriteAction> WriteOrder(FlowStep step, ImmutableArray<FlowWrite> writes, SourceWrite? update)
     {
-        if(step.Kind == FlowStepKind.Run && SourceWrite.Update(step.Node) is { OldRead: not null } update)
+        if(step.Kind == FlowStepKind.Run && update is { OldRead: not null } read)
         {
-            var early = Update(update);
+            var early = Update(read);
             yield return new(WritePhase.Acquire, early, Guard(early.Destination));
             yield return new(WritePhase.ReadOld, early, Guard(early.Destination));
             yield break;

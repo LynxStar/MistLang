@@ -15,6 +15,17 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class PositionDecision
 {
+    public static string WriteAction(WriteKind kind)
+    {
+        return kind switch
+        {
+            WriteKind.Swap => "swapped",
+            WriteKind.TakeSource => "taken from",
+            WriteKind.Replace => "replaced",
+            _ => "assigned to",
+        };
+    }
+
     public static MistDiagnostic? Coalescing(bool statementPosition)
     {
         return statementPosition ? null : ProgramAnalysisDiagnostics.CoalescingAssignmentNotAStatement;

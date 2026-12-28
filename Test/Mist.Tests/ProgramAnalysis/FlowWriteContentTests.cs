@@ -49,6 +49,8 @@ public sealed class FlowWriteContentTests
         var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [actual], type, method, [type]) { WrittenRef = [true] };
         var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(Block(declaration, new ExpressionStatement(call))));
         Assert.Empty(body.Of(declaration).Writes);
+        Assert.True(body.WriteAt(new FlowStep(FlowStepKind.Declare, declaration, local)).Uninitialized);
+        Assert.Same(actual, Assert.Single(body.WriteAt(new FlowStep(FlowStepKind.Evaluate, call)).Outputs));
         Assert.Same(local, body.Of(declaration).Place!.Root.Identity);
         var write = Only(body, call);
         Assert.Equal(WriteKind.Argument, write.Kind);
@@ -142,6 +144,13 @@ public sealed class FlowWriteContentTests
         Assert.Same(op, steps[1].Runs[0].Member);
         Assert.Same(target, write.OldRead);
         Assert.Same(update, write.Incoming);
+        var early = body.WriteAt(new FlowStep(FlowStepKind.Run, update));
+        var late = body.WriteAt(new FlowStep(FlowStepKind.Evaluate, update));
+        Assert.Same(target, Assert.Single(early.OldReads).Target);
+        Assert.Empty(early.Stores);
+        Assert.Empty(late.OldReads);
+        Assert.Same(target, late.ComputedTarget);
+        Assert.Same(update, Assert.Single(late.Stores).Value);
         Assert.Equal(form == IncrementForm.Postfix ? WriteResult.Old : WriteResult.New, write.Result);
         var path = Only(body, store).Destination;
         Assert.Same(local, path.Root.Identity);
@@ -353,6 +362,52 @@ public sealed class FlowWriteContentTests
     }
 
     [Fact]
+    public void BothOldReadsPrecedeBothStoresAndEachStoreReceivesTheOppositeValue()
+    {
+        var left = Read(new LocalVariable("a", type));
+        var right = Read(new LocalVariable("b", type));
+        var swap = new SwapExpression(Node(), left, right, model.Type("Void"));
+        var step = new FlowStep(FlowStepKind.Evaluate, swap);
+        var body = FlowContent.Open();
+        var write = body.WriteAt(step);
+
+        Assert.Equal([WritePhase.Acquire, WritePhase.Acquire, WritePhase.ReadOld, WritePhase.ReadOld,
+            WritePhase.Store, WritePhase.Store, WritePhase.TransferState], step.Content(body).Order.Select(action => action.Phase));
+        Assert.Equal([left, right], write.OldReads.Select(read => read.OldRead));
+        Assert.Equal([(left, right), (right, left)], write.Stores.Select(store => (store.Target, store.Value)));
+        Assert.Null(write.ReturnedOld);
+    }
+
+    [Fact]
+    public void TheReturnedValueAndTheIncomingValueOfAReplaceHaveDifferentSources()
+    {
+        var slot = Read(new LocalVariable("slot", type));
+        var value = Literal(type);
+        var replace = new ReplaceExpression(Node(), slot, value, type);
+        var write = FlowContent.Open().WriteAt(new FlowStep(FlowStepKind.Evaluate, replace));
+
+        Assert.Same(replace, write.ReturnedOld?.Site);
+        Assert.Same(slot, write.ReturnedOld?.Value);
+        Assert.Same(value, Assert.Single(write.Stores).Value);
+    }
+
+    [Fact]
+    public void TheWrittenSpreadSurvivesStorageSelectionEvenWithoutAGraph()
+    {
+        var slot = Read(new LocalVariable("slot", type));
+        var spread = new SpreadExpression(Node(), slot, type);
+        var assignment = new AssignmentExpression(Node(), spread, Literal(type), type);
+        var site = Assert.Single(FlowContent.Open().Destinations(assignment));
+        var graph = FlowGraphBuilder.Build(assignment);
+        var step = graph.Entry.Steps.Single(step => step.Kind == FlowStepKind.Evaluate && step.Node == assignment);
+        var store = Assert.Single(new FlowContent(CloneDerivation.Empty, graph).WriteAt(step).Stores);
+
+        Assert.Equal(site, store);
+        Assert.Same(spread, store.Target);
+        Assert.Same(slot, store.Storage);
+    }
+
+    [Fact]
     public void RecoveryKeepsCandidateLeavesWithoutAnExecutableStore()
     {
         var left = Read(new LocalVariable("a", type));
@@ -364,6 +419,8 @@ public sealed class FlowWriteContentTests
         var body = new FlowContent(CloneDerivation.Empty, FlowGraphBuilder.Build(assignment));
         var answer = body.Of(assignment);
         Assert.Empty(answer.Order);
+        Assert.Empty(body.WriteAt(new FlowStep(FlowStepKind.Evaluate, assignment)).Stores);
+        Assert.Same(target, Assert.Single(body.Destinations(assignment)).Target);
         Assert.Equal([left, right], answer.Writes.Select(write => write.Destination.Site));
         Assert.All(answer.Writes, write =>
         {

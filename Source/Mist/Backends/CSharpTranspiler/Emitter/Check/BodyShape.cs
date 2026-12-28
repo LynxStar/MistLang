@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Emitter.Facts;
 using Mist.Backends.CSharpTranspiler.Emitter.Requests;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
-using Convert = Mist.Backends.CSharpTranspiler.Emitter.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter.Check;
 
@@ -13,13 +12,6 @@ namespace Mist.Backends.CSharpTranspiler.Emitter.Check;
 /// </summary>
 internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> report)
 {
-    private enum Use
-    {
-        Value,
-        Location,
-        Holder,
-    }
-
     public void Check(LoweredBody body)
     {
         foreach(var parameter in body.Parameters)
@@ -77,8 +69,8 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
             case Store store:
                 Written(store.Target, site);
-                Operand(store.Target, Use.Location, site);
-                Operand(store.Value, store.Rebind ? Use.Location : Use.Value, site);
+                Operand(store.Target, OperandRole.Location, site);
+                Operand(store.Value, store.Rebind ? OperandRole.Location : OperandRole.Value, site);
                 break;
 
             case Evaluate evaluate:
@@ -91,7 +83,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
                 break;
 
             case Branch branch:
-                Operand(branch.Condition, Use.Value, site);
+                Operand(branch.Condition, OperandRole.Value, site);
                 break;
 
             case Break or Continue:
@@ -110,13 +102,13 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
                 if(returned.Value is { } value)
                 {
-                    Operand(value, returned.ByReference ? Use.Location : Use.Value, site);
+                    Operand(value, returned.ByReference ? OperandRole.Location : OperandRole.Value, site);
                 }
 
                 break;
 
             case Release released:
-                Operand(released.Target, Use.Location, site);
+                Operand(released.Target, OperandRole.Location, site);
                 break;
 
             case Suspend wait:
@@ -135,113 +127,13 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
     private void Operation(Operation operation, string site)
     {
         var name = operation.GetType().Name;
-        Closed(operation.Type, $"{name} in {site}");
-        switch(operation)
+        var operationSite = $"{name} in {site}";
+        Closed(operation.Type, operationSite);
+        if(!OperationInputs.Visit(operation, input => Input(input, site),
+            target => Target(target.Key, target.Receiver, operationSite),
+            type => Closed(type, operationSite), function: nested => Function(nested, site)))
         {
-            case StorageDefault:
-                break;
-
-            case Copy copy:
-                Operand(copy.Value, Use.Value, site);
-                break;
-
-            case Read read:
-                Operand(read.Place, Use.Location, site);
-                break;
-
-            case UnaryOperation unary:
-                Operand(unary.Operand, Use.Value, site);
-                break;
-
-            case BinaryOperation binary:
-                Operand(binary.Left, Use.Value, site);
-                Operand(binary.Right, Use.Value, site);
-                break;
-
-            case Call call:
-                if(call.Receiver is { } receiver)
-                {
-                    Operand(receiver, Use.Holder, site);
-                }
-
-                Target(call.Target, call.Receiver, $"{name} in {site}");
-                Arguments(call.Arguments, site);
-                break;
-
-            case Attempt attempt:
-                Operand(attempt.Function, Use.Value, site);
-                foreach(var argument in attempt.Arguments)
-                {
-                    Operand(argument, Use.Value, site);
-                }
-
-                break;
-
-            case Invoke invoke:
-                Operand(invoke.Function, Use.Value, site);
-                Arguments(invoke.Arguments, site);
-                break;
-
-            case MakeFunction made:
-                Function(made.Function, site);
-                break;
-
-            case Start started:
-                Function(started.Work, site);
-                break;
-
-            case GetProperty get:
-                if(get.Receiver is { } holder)
-                {
-                    Operand(holder, Use.Holder, site);
-                }
-
-                Target(get.Target, get.Receiver, $"{name} in {site}");
-                break;
-
-            case Construct construct:
-                if(construct.Target is { } constructor)
-                {
-                    Target(constructor, null, $"{name} in {site}");
-                }
-
-                Arguments(construct.Arguments, site);
-                break;
-
-            case Convert convert:
-                Operand(convert.Value, Use.Value, site);
-                break;
-
-            case Clone clone:
-                Operand(clone.Value, Use.Value, site);
-                if(clone.Target is { } copyTarget)
-                {
-                    Target(copyTarget, clone.Value, $"{name} in {site}");
-                }
-
-                break;
-
-            case Test test:
-                Operand(test.Value, Use.Value, site);
-                Closed(test.Tested, $"{name} in {site}");
-                break;
-
-            case AllocateArray allocation:
-                Closed(allocation.Element, $"{name} in {site}");
-                Operand(allocation.Size, Use.Value, site);
-                break;
-
-            case RangeOffset offset:
-                Operand(offset.Range, Use.Value, site);
-                Operand(offset.Length, Use.Value, site);
-                break;
-
-            case ArrayLength length:
-                Operand(length.Array, Use.Value, site);
-                break;
-
-            default:
-                throw new InvalidOperationException($"BodyShape has no row for the operation {name}.");
+            throw new InvalidOperationException($"BodyShape has no row for the operation {name}.");
         }
     }
 
@@ -249,12 +141,21 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
     {
         foreach(var argument in arguments)
         {
+            Input(OperandInput.Passed(argument), site);
+        }
+    }
+
+    private void Input(OperandInput input, string site)
+    {
+        if(input.Argument is { } argument)
+        {
             Closed(argument.Slot, $"an argument in {site}");
-            Operand(argument.Value, argument.Passing == ArgumentPassing.Value ? Use.Value : Use.Location, site);
-            if(argument.Passing is ArgumentPassing.Reference or ArgumentPassing.Output)
-            {
-                Written(argument.Value, site);
-            }
+        }
+
+        Operand(input.Value, input.Role, site);
+        if(input.Argument?.Passing is ArgumentPassing.Reference or ArgumentPassing.Output)
+        {
+            Written(input.Value, site);
         }
     }
 
@@ -266,23 +167,18 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
         }
     }
 
-    private void Operand(Operand operand, Use use, string site)
+    private void Operand(Operand operand, OperandRole use, string site)
     {
-        StepWalk.WalkParts(operand, (part, role) => CheckPart(part, role switch
-        {
-            StepWalk.Part.Holder => Use.Holder,
-            StepWalk.Part.Value => Use.Value,
-            _ => use,
-        }, site), part =>
+        StepWalk.WalkParts(operand, (part, role) => CheckPart(part, role, site), part =>
         {
             if(part is StaticPlace storage)
             {
                 Closed(storage.Holder, $"a static place in {site}");
             }
-        });
+        }, use);
     }
 
-    private void CheckPart(Operand operand, Use use, string site)
+    private void CheckPart(Operand operand, OperandRole use, string site)
     {
         Closed(operand.Type, $"an operand in {site}");
         if(operand is Constant { Kind: ConstantKind.TypeObject, Value: IMistType referent })
@@ -293,7 +189,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
         switch(operand)
         {
             case Constant or LocalValue:
-                if(use == Use.Location)
+                if(use == OperandRole.Location)
                 {
                     report(BodyRule.SettledOperands, $"{site} needs a place and is given a value");
                 }
@@ -327,9 +223,9 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
         }
     }
 
-    private void Read(Place place, Use use, string site)
+    private void Read(Place place, OperandRole use, string site)
     {
-        if(use == Use.Value)
+        if(use == OperandRole.Value)
         {
             report(BodyRule.SettledOperands, $"{site} takes a {place.GetType().Name} as a value; a Read must bind it first");
         }

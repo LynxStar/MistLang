@@ -156,26 +156,13 @@ internal static class StepWalk
 
     public static IEnumerable<Operand>? DirectOperands(Operation? operation)
     {
-        return operation switch
+        if(operation is null)
         {
-            null or StorageDefault or MakeFunction or Start => [],
-            Copy copy => [copy.Value],
-            Read read => [read.Place],
-            UnaryOperation unary => [unary.Operand],
-            BinaryOperation binary => [binary.Left, binary.Right],
-            Call call => call.Arguments.Select(argument => argument.Value).Prepend(call.Receiver).OfType<Operand>(),
-            Attempt attempt => [attempt.Function, .. attempt.Arguments],
-            Invoke invoke => invoke.Arguments.Select(argument => argument.Value).Prepend(invoke.Function),
-            GetProperty get => get.Receiver is { } receiver ? [receiver] : [],
-            Construct construct => construct.Arguments.Select(argument => argument.Value),
-            Convert convert => [convert.Value],
-            Clone clone => [clone.Value],
-            Test test => [test.Value],
-            AllocateArray allocation => [allocation.Size],
-            RangeOffset offset => [offset.Range, offset.Length],
-            ArrayLength length => [length.Array],
-            _ => null,
-        };
+            return [];
+        }
+
+        var operands = new List<Operand>();
+        return OperationInputs.Visit(operation, input => operands.Add(input.Value)) ? operands : null;
     }
 
     public static LoweredLocal? LocalOf(Operand operand)
@@ -195,14 +182,7 @@ internal static class StepWalk
         return parts;
     }
 
-    internal enum Part
-    {
-        Root,
-        Holder,
-        Value,
-    }
-
-    public static void WalkParts(Operand? operand, Action<Operand, Part> visit, Action<Operand>? leave = null, Part role = Part.Root)
+    public static void WalkParts(Operand? operand, Action<Operand, OperandRole> visit, Action<Operand>? leave = null, OperandRole role = OperandRole.Value)
     {
         if(operand is null)
         {
@@ -213,31 +193,31 @@ internal static class StepWalk
         switch(operand)
         {
             case MemberPlace member:
-                WalkParts(member.Holder, visit, leave, Part.Holder);
+                WalkParts(member.Holder, visit, leave, OperandRole.Holder);
                 break;
 
             case PayloadPlace payload:
-                WalkParts(payload.Optional, visit, leave, Part.Holder);
+                WalkParts(payload.Optional, visit, leave, OperandRole.Holder);
                 break;
 
             case StaticPlace storage:
                 foreach(var key in storage.Keys)
                 {
-                    WalkParts(key, visit, leave, Part.Value);
+                    WalkParts(key, visit, leave, OperandRole.Value);
                 }
 
                 break;
 
             case ElementPlace element:
-                WalkParts(element.Holder, visit, leave, Part.Value);
-                WalkParts(element.Index, visit, leave, Part.Value);
+                WalkParts(element.Holder, visit, leave, OperandRole.Value);
+                WalkParts(element.Index, visit, leave, OperandRole.Value);
                 break;
 
             case ChosenPlace chosen:
-                WalkParts(chosen.Choice, visit, leave, Part.Value);
+                WalkParts(chosen.Choice, visit, leave, OperandRole.Value);
                 foreach(var place in chosen.Places)
                 {
-                    WalkParts(place, visit, leave, Part.Holder);
+                    WalkParts(place, visit, leave, OperandRole.Holder);
                 }
 
                 break;

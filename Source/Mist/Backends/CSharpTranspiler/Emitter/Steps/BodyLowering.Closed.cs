@@ -4,7 +4,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
-using Convert = Mist.Backends.CSharpTranspiler.Emitter.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter.Steps;
 
@@ -99,129 +98,56 @@ internal sealed partial class BodyLowering
 
     private void CheckClosed(Operation? operation)
     {
-        CheckClosed(operation?.Type, operation?.Origin);
-        switch(operation)
+        if(operation is null)
         {
-            case Copy copy:
-                CheckClosed(copy.Value);
-                break;
-
-            case Read read:
-                CheckClosed(read.Place);
-                break;
-
-            case UnaryOperation unary:
-                CheckClosed(unary.Operand);
-                break;
-
-            case BinaryOperation binary:
-                CheckClosed(binary.Left);
-                CheckClosed(binary.Right);
-                break;
-
-            case Call call:
-                _ = calls.TryAdd(call.Target, Site(call.Origin));
-                CheckClosed(call.Receiver);
-                CheckClosed(call.Target.Owner, call.Origin);
-                foreach(var argument in call.Target.Arguments)
-                {
-                    if(argument is not (UnknownValueType or LiftedType))
-                    {
-                        CheckClosed(argument, call.Origin);
-                    }
-                }
-
-                foreach(var argument in call.Arguments)
-                {
-                    CheckClosed(argument.Value);
-                }
-
-                break;
-
-            case GetProperty get:
-                _ = calls.TryAdd(get.Target, Site(get.Origin));
-                CheckClosed(get.Receiver);
-                CheckClosed(get.Target.Owner, get.Origin);
-                break;
-
-            case AllocateArray allocation:
-                CheckClosed(allocation.Element, allocation.Origin);
-                CheckClosed(allocation.Size);
-                break;
-
-            case RangeOffset offset:
-                CheckClosed(offset.Range);
-                CheckClosed(offset.Length);
-                break;
-
-            case ArrayLength length:
-                CheckClosed(length.Array);
-                break;
-
-            case Construct construct:
-                if(construct.Target is { } constructor)
-                {
-                    _ = calls.TryAdd(constructor, Site(construct.Origin));
-                }
-                else if(TypeClasses.IsView(construct.Type))
-                {
-                    var owner = (ClassType)TypeClasses.Declaration(construct.Type);
-                    _ = calls.TryAdd(new MethodKey(facts.Values.Implicit(owner), construct.Type, []), Site(construct.Origin));
-                }
-
-                foreach(var argument in construct.Arguments)
-                {
-                    CheckClosed(argument.Value);
-                }
-
-                break;
-
-            case Convert convert:
-                CheckClosed(convert.Value);
-                break;
-
-            case Clone clone:
-                if(clone.Target is { } target)
-                {
-                    _ = calls.TryAdd(target, Site(clone.Origin));
-                }
-
-                CheckClosed(clone.Value);
-                break;
-
-            case Attempt attempt:
-                CheckClosed(attempt.Function);
-                foreach(var argument in attempt.Arguments)
-                {
-                    CheckClosed(argument);
-                }
-
-                break;
-
-            case Invoke invoke:
-                CheckClosed(invoke.Function);
-                foreach(var argument in invoke.Arguments)
-                {
-                    CheckClosed(argument.Value);
-                }
-
-                break;
-
-            case MakeFunction or Start when StepWalk.FunctionOf(operation) is { } function:
-                CheckClosed(function.Result);
-                foreach(var parameter in function.Parameters)
-                {
-                    CheckClosed(parameter.Type);
-                }
-
-                CheckClosed(function.Block);
-                break;
-
-            case Test test:
-                CheckClosed(test.Value);
-                CheckClosed(test.Tested, test.Origin);
-                break;
+            return;
         }
+
+        var origin = operation.Origin;
+        CheckClosed(operation.Type, origin);
+        _ = OperationInputs.Visit(operation, input => CheckClosed(input.Value),
+            target => Discover(target, origin), type => CheckClosed(type, origin),
+            type => DiscoverImplicit(type, origin), CheckClosed);
+    }
+
+    private void Discover(TargetInput target, object? origin)
+    {
+        _ = calls.TryAdd(target.Key, Site(origin));
+        if(target.Discovered is TargetTypes.Owner or TargetTypes.OwnerAndArguments)
+        {
+            CheckClosed(target.Key.Owner, origin);
+        }
+
+        if(target.Discovered == TargetTypes.OwnerAndArguments)
+        {
+            foreach(var argument in target.Key.Arguments)
+            {
+                if(argument is not (UnknownValueType or LiftedType))
+                {
+                    CheckClosed(argument, origin);
+                }
+            }
+        }
+    }
+
+    private void DiscoverImplicit(IMistType type, object? origin)
+    {
+        if(TypeClasses.IsView(type))
+        {
+            var owner = (ClassType)TypeClasses.Declaration(type);
+            _ = calls.TryAdd(new MethodKey(facts.Values.Implicit(owner), type, []), Site(origin));
+        }
+    }
+
+    private void CheckClosed(LoweredFunction function)
+    {
+        CheckClosed(function.Result);
+        foreach(var parameter in function.Parameters)
+        {
+            CheckClosed(parameter.Type);
+        }
+
+        CheckClosed(function.Block);
     }
 
     private void CheckClosed(Operand? operand)

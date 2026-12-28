@@ -24,19 +24,22 @@ public sealed class ConstituentVoidReachTests
     [InlineData("property-and-list", "None")]
     [InlineData("property-or-list", "None")]
     [InlineData("property-or-absence", "Whole")]
-    [InlineData("failed-property", "Read")]
-    [InlineData("failed-list", "Read")]
-    [InlineData("not-property", "Read")]
+    [InlineData("failed-property", "Unknown")]
+    [InlineData("failed-list", "Unknown")]
+    [InlineData("not-property", "Unknown")]
     [InlineData("absence", "Whole")]
     [InlineData("type-test", "None")]
     [InlineData("constant", "None")]
     [InlineData("comparison", "None")]
     [InlineData("tuple", "None")]
     [InlineData("catch-all", "Whole")]
-    [InlineData("regex", "Read")]
+    [InlineData("regex", "Unknown")]
     public void AbsenceIsReachedOnlyByAPatternThatMayHoldIt(string kind, string reach)
     {
-        Assert.Equal(reach, ConstituentCoverage.Of(Build(kind), h.Built.Type("Void"), h.Built.Interner).ToString());
+        var absent = h.Built.Type("Void");
+        var optional = new UnionType([h.String, absent]);
+
+        Assert.Equal(reach, PatternReading.Of(Build(kind), optional).Reach(absent, h.Built.Interner).ToString());
     }
 
     [Theory]
@@ -45,7 +48,7 @@ public sealed class ConstituentVoidReachTests
     [InlineData("list")]
     public void AStructuralPatternLeavesAPresentConstituentToBeRead(string kind)
     {
-        Assert.Equal(ConstituentReach.Read, ConstituentCoverage.Of(Build(kind), h.String, h.Built.Interner));
+        Assert.Equal(ConstituentReach.Read, PatternReading.Of(Build(kind), h.String).Reach(h.String, h.Built.Interner));
     }
 
     [Theory]
@@ -68,6 +71,46 @@ public sealed class ConstituentVoidReachTests
 
         Assert.Equal(["void"], Missing(wide, Build("typed-property"), integer));
         Assert.Null(ExhaustivenessAnalyzer.Finding(Switch(new UnionType([h.String, h.Int]), Build("typed-property"), integer)));
+    }
+
+    [Fact]
+    public void AnOptionalPropertyKeepsTheMemberAndLeavesAbsenceUnmatched()
+    {
+        var absent = h.Built.Type("Void");
+        var optional = new UnionType([h.String, absent]);
+        var reading = Assert.IsType<PatternReading.Properties>(PatternReading.Of(Build("typed-property"), optional));
+        var member = Assert.Single(reading.Members);
+
+        Assert.Same(h.String, reading.Target?.Type);
+        Assert.Same(((PropertyResult)member.Part.Member).Property, member.Storage);
+        Assert.Same(h.Int, member.Value.Input);
+        Assert.Equal(ConstituentReach.Read, reading.Reach(h.String, h.Built.Interner));
+        Assert.Equal(ConstituentReach.None, reading.Reach(absent, h.Built.Interner));
+    }
+
+    [Fact]
+    public void ASelectedTupleCoversItsArmAlternativeButItsPartsStillNeedChecksInsideAProduct()
+    {
+        var node = HandBuiltModel.Node();
+        var pair = new TupleType([h.Int, h.Bool]);
+        var input = new UnionType([h.String, pair]);
+        var text = new TypeTestPattern(node, h.String, null, h.String);
+        var selected = new TuplePattern(node, [h.Compare(h.Int, ComparisonKind.Equal, 1), new CatchAllPattern(node, h.Bool, null)], pair, null, null)
+        {
+            Constituent = pair,
+            CorrelatedInput = input,
+        };
+        var choice = new DisjunctionPattern(node, input, [text, new DisjunctionPattern(node, input, [selected, text])]);
+        var alternatives = PatternReading.Of(choice, input).Alternatives().ToList();
+
+        Assert.Equal([text, selected, text], alternatives.Select(arm => arm.Source));
+        Assert.Equal(ConstituentReach.Whole, alternatives[1].Reach(pair, h.Built.Interner));
+        Assert.Equal(ConstituentReach.None, alternatives[1].Reach(h.String, h.Built.Interner));
+
+        var outer = new TupleType([input, h.Bool]);
+        var nested = new TuplePattern(node, [selected, new CatchAllPattern(node, h.Bool, null)], outer, null, null);
+        var product = Assert.IsType<PatternReading.Tuple>(PatternReading.Of(nested, outer));
+        Assert.Equal(ConstituentReach.Read, product.Elements[0].Reach(pair, h.Built.Interner));
     }
 
     private static IReadOnlyList<string>? Missing(IMistType scrutinee, params Pattern[] patterns)

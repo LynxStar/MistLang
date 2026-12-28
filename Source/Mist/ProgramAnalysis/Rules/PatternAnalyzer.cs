@@ -465,55 +465,41 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static void JudgeUnreachable(AnalysisContext context, SwitchExpression switchExpression)
     {
-        var covering = new List<Pattern>();
+        var covering = new List<PatternReading>();
 
         foreach(var arm in switchExpression.Arms)
         {
-            if(ArmFinding(covering, arm.Pattern, switchExpression.Scrutinee.Type, context.Model.TypeInterner) is { } descriptor)
+            var reading = PatternReading.Of(arm.Pattern, switchExpression.Scrutinee.Type);
+            if(ArmFinding(covering, reading, context.Model.TypeInterner) is { } descriptor)
             {
                 context.Report(descriptor, arm.Node, [switchExpression.Scrutinee]);
             }
 
             if(arm.Guard is null)
             {
-                covering.Add(arm.Pattern);
+                covering.Add(reading);
             }
         }
     }
 
     internal static MistDiagnostic? ArmFinding(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
     {
-        if(later is CatchAllPattern)
+        return ArmFinding([.. earlier.Select(pattern => PatternReading.Of(pattern, input))], PatternReading.Of(later, input), interner);
+    }
+
+    private static MistDiagnostic? ArmFinding(IReadOnlyList<PatternReading> earlier, PatternReading later, TypeInterner interner)
+    {
+        if(later is PatternReading.CatchAll)
         {
-            return earlier.Any(pattern => pattern is CatchAllPattern) ? ProgramAnalysisDiagnostics.SwitchArmUnreachable : null;
+            return earlier.Any(pattern => pattern is PatternReading.CatchAll) ? ProgramAnalysisDiagnostics.SwitchArmUnreachable : null;
         }
 
-        return (FlagPatterns.Type(input) is not null && MatchedValues.IsEmpty(later, input))
-                || earlier.Any(pattern => Covers(pattern, later, input, interner)) || MatchedValues.Covered(earlier, later, input)
-                || NarrowedArms.Covered(earlier, later, input, interner)
+        return (FlagPatterns.Type(later.Input) is not null && MatchedValues.IsEmpty(later.Source, later.Input))
+                || earlier.Any(pattern => pattern.Covers(later, interner))
+                || MatchedValues.Covered(earlier.Select(pattern => pattern.Source), later.Source, later.Input)
+                || NarrowedArms.Covered(earlier, later, interner)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;
-    }
-
-    private static bool Covers(Pattern earlier, Pattern later, IMistType input, TypeInterner interner)
-    {
-        return earlier switch
-        {
-            CatchAllPattern => true,
-            TypeTestPattern { Refinement: null } wide when later is TypeTestPattern narrow && MatchedSpaces.SameConstituent(narrow.Constituent, wide.Constituent)
-                => IsAlways(
-                    ConversionClassifier.Normalized(narrow.NarrowedType, interner),
-                    ConversionClassifier.Normalized(wide.NarrowedType, interner)),
-            ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } first } wide }
-                when later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } second } narrow }
-                => SameConstant(first, second) && (!HoldsSeveralTypes(input, interner) || ConversionRelation.IsIdentity(narrow.Type, wide.Type)),
-            _ => false,
-        };
-    }
-
-    private static bool HoldsSeveralTypes(IMistType input, TypeInterner interner)
-    {
-        return Requirement.Unrefined(OptionalLifting.NonVoidPortion(input, interner)) is UnknownType or TypeParameter or UnionType;
     }
 
     /// <summary>
@@ -541,13 +527,6 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             : ConversionRelation.Bases(narrow);
 
         return visited.Add(narrow.FullyQualifiedName) && wider.Any(type => IsAlways(type, wide, visited));
-    }
-
-    private static bool SameConstant(object first, object second)
-    {
-        return IntegralConstant.Of(first) is { } left && IntegralConstant.Of(second) is { } right
-            ? left == right
-            : Equals(first, second);
     }
 
     private static bool Possible(IMistType input, IMistType tested, TypeInterner? interner)

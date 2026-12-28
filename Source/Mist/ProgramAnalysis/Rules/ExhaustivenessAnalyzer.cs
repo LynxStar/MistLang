@@ -1,9 +1,7 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -12,7 +10,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Report only proven missing values. <see cref="FiniteCoverage"/> gives no verdict for an unreadable arm;
 /// on unbounded inputs only guarded, constant or narrower-type arms prove a gap, since finitely many cannot cover it.
 /// For unions, a guarded arm covers no constituent (switch-expressions Requirement 6.5), and each constituent is
-/// judged as a scrutinee of its own over the arms <see cref="ConstituentCoverage"/> finds reaching it.
+/// judged as a scrutinee of its own over the arms <see cref="PatternReading"/> finds reaching it.
 /// A type test covers the constituent's type, or is read for the part its refinement admits. One that does
 /// neither covers nothing alone, and beside other arms leaves the constituent unjudged, since it may hold what they miss.
 /// Constant arms alone prove a gap only in a string, an unsigned 64-bit or a real type, which has more values than any switch has arms.
@@ -60,91 +58,48 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
             return null;
         }
 
-        var unguarded = Flatten(arms.Where(arm => arm.Guard is null).Select(arm => arm.Pattern)).ToList();
+        var unguarded = arms.Where(arm => arm.Guard is null)
+            .SelectMany(arm => PatternReading.Of(arm.Pattern, scrutinee).Alternatives()).ToList();
 
-        if(unguarded.Any(pattern => CoversAll(pattern, scrutinee)))
+        if(unguarded.Exists(pattern => pattern.CoversAllAt(scrutinee)))
         {
             return null;
         }
 
-        return scrutinee switch
-        {
-            UnionType union
-                => MissingUnion(union, unguarded, interner),
-            _ => FiniteCoverage.Missing(scrutinee, unguarded, interner) ?? (OnlyBounded(arms, scrutinee) ? ["_"] : null),
-        };
+        return scrutinee is UnionType union
+            ? [.. union.Constituents.Where(constituent => Misses(constituent, unguarded, interner)).Select(TypeDisplay.Mist)]
+            : FiniteCoverage.Remaining(scrutinee, unguarded, interner) ?? (unguarded.TrueForAll(Bounded) ? ["_"] : null);
     }
 
-    private static IReadOnlyList<string> MissingUnion(UnionType union, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
+    private static bool Misses(IMistType constituent, IReadOnlyList<PatternReading> patterns, TypeInterner? interner)
     {
-        return [.. union.Constituents.Where(constituent => Misses(constituent, patterns, interner)).Select(TypeDisplay.Mist)];
-    }
-
-    private static bool Misses(IMistType constituent, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
-    {
-        var reading = new List<Pattern>();
+        var reading = new List<PatternReading>();
 
         foreach(var pattern in patterns)
         {
-            var reach = pattern switch
+            switch(pattern.Reach(constituent, interner))
             {
-                TuplePattern { Constituent: { } selected }
-                    => ReferenceEquals(selected, constituent) || ConversionRelation.IsIdentity(selected, constituent) ? ConstituentReach.Whole : ConstituentReach.None,
-                _ => ConstituentCoverage.Of(pattern, constituent, interner),
-            };
+                case ConstituentReach.Whole:
+                    return false;
 
-            if(reach == ConstituentReach.Whole)
-            {
-                return false;
-            }
-
-            if(reach == ConstituentReach.Read)
-            {
-                reading.Add(pattern);
+                case ConstituentReach.Read or ConstituentReach.Unknown:
+                    reading.Add(pattern);
+                    break;
             }
         }
 
-        if(FiniteCoverage.Missing(constituent, reading, interner, held: true) is { } missing)
+        if(FiniteCoverage.Remaining(constituent, reading, interner, held: true) is { } missing)
         {
             return missing.Count > 0;
         }
 
-        var untested = reading.Where(pattern => pattern is not TypeTestPattern).ToList();
-
-        return untested.Count == 0 || (untested.Count == reading.Count && FiniteCoverage.IsUnbounded(constituent) && untested.TrueForAll(FiniteCoverage.IsConstant));
+        return reading.TrueForAll(pattern => pattern is PatternReading.TypeCheck)
+            || (FiniteCoverage.IsUnbounded(constituent) && reading.TrueForAll(pattern => pattern.IsConstant));
     }
 
-    internal static bool CoversAll(Pattern pattern, IMistType scrutinee)
+    private static bool Bounded(PatternReading pattern)
     {
-        return pattern is CatchAllPattern
-            || (pattern is TypeTestPattern { Refinement: null } test
-                && (ConversionRelation.IsIdentity(test.NarrowedType, scrutinee)
-                    || (ConversionClassifier.AgreesUpToProof(scrutinee, test.NarrowedType) && !SlotIdentity.Compares(scrutinee, test.NarrowedType))));
-    }
-
-    private static bool OnlyBounded(IReadOnlyList<SwitchArm> arms, IMistType scrutinee)
-    {
-        return arms.All(arm => arm.Guard is not null
-            || Flatten([arm.Pattern]).All(pattern => FiniteCoverage.IsConstant(pattern)
-                || (pattern is TypeTestPattern test && SlotIdentity.Compares(scrutinee, test.NarrowedType))
-                || FiniteCoverage.TestsNarrower(scrutinee, pattern)));
-    }
-
-    private static IEnumerable<Pattern> Flatten(IEnumerable<Pattern> patterns)
-    {
-        foreach(var pattern in patterns)
-        {
-            if(pattern is DisjunctionPattern disjunction)
-            {
-                foreach(var operand in Flatten(disjunction.Operands))
-                {
-                    yield return operand;
-                }
-            }
-            else
-            {
-                yield return pattern;
-            }
-        }
+        return pattern.IsConstant || (pattern is PatternReading.TypeCheck check && SlotIdentity.Compares(pattern.Input, check.Test.NarrowedType))
+            || FiniteCoverage.TestsNarrower(pattern.Input, pattern);
     }
 }

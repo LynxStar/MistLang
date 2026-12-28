@@ -3,9 +3,9 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
+using static Mist.ProgramAnalysis.Rules.PatternReading;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -21,43 +21,37 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal static class NarrowedArms
 {
-    public static bool Covered(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
+    public static bool Covered(IReadOnlyList<PatternReading> earlier, PatternReading later, TypeInterner interner)
     {
-        if(later.IsFailed)
-        {
-            return false;
-        }
-
-        if(later is DisjunctionPattern every)
-        {
-            return every.Operands.All(operand => Covered(earlier, operand, input, interner));
-        }
-
-        return Enum.GetValues<Judged>().Any(judged => Covered(earlier, later, Narrowed(later, input, new Pass(judged, interner))));
+        return later.Alternatives(keepFailed: true).All(arm => !arm.Source.IsFailed &&
+            Enum.GetValues<Judged>().Any(judged => Covered(earlier, arm, Narrowed(arm, new Pass(judged, interner)))));
     }
 
-    private static bool Covered(IReadOnlyList<Pattern> earlier, Pattern later, Within? within)
+    private static bool Covered(IReadOnlyList<PatternReading> earlier, PatternReading later, Within? within)
     {
         return within is not null && MatchedValues.Covered(
-            earlier.SelectMany(Alternatives).Select(pattern => within.Read(pattern, Reading.Covering)).OfType<Pattern>(), within.Read(later, Reading.Judged) ?? later, within.Target);
+            earlier.SelectMany(arm => arm.Alternatives()).Select(pattern => within.Project(pattern, Reading.Covering)).OfType<Pattern>(),
+            within.Project(later, Reading.Judged) ?? later.Source, within.Target);
     }
 
-    private static Within? Narrowed(Pattern later, IMistType input, Pass pass)
+    private static Within? Narrowed(PatternReading later, Pass pass)
     {
-        if(later is TuplePattern { TestedType: null, Constituent: null, OpenPack: null, CorrelatedInput: null } tuple)
+        if(later is PatternReading.Tuple { CanNarrow: true } tuple)
         {
-            return Elements(input) is { } types && types.Count == tuple.Elements.Count ? Narrowed(tuple.Elements, types, pass) : null;
+            return Narrowed(tuple.Elements, pass);
         }
 
-        if(later is ListPattern list && pass.Judged is not Judged.Constants)
+        if(later is Sequence sequence && pass.Judged is not Judged.Constants)
         {
-            return Row.Of(list) is { } row ? Narrowed(row.Patterns, row.Types, pass, row) : null;
+            return sequence.Positions is { } row ? Narrowed(row.Elements, pass, row) : null;
         }
+
+        var input = later.Input;
 
         if(input is TypeParameter parameter)
         {
-            if(pass.Judged is Judged.KnownTypes || (pass.Judged is Judged.Constants && later is not ComparisonPattern)
-                || Target(later, input) is not var (named, _) || named is UnionType or UnknownType or ErrorType || OptionalUnion.IsVoid(named))
+            if(pass.Judged is Judged.KnownTypes || (pass.Judged is Judged.Constants && later is not Comparison)
+                || later.Target is not var (named, _) || named is UnionType or UnknownType or ErrorType || OptionalUnion.IsVoid(named))
             {
                 return null;
             }
@@ -67,18 +61,18 @@ internal static class NarrowedArms
 
         var members = Members(later, pass);
 
-        return Target(later, input) is var (target, constituent) && !ReferenceEquals(target, input) && target is not (UnionType or UnknownType or ErrorType)
+        return later.Target is var (target, constituent) && !ReferenceEquals(target, input) && target is not (UnionType or UnknownType or ErrorType)
             ? new Within(target, constituent, pass.Interner) { Members = members }
             : members.Count > 0 ? new Within(input, null, pass.Interner) { Members = members } : null;
     }
 
-    private static Dictionary<object, Within> Members(Pattern later, Pass pass)
+    private static Dictionary<object, Within> Members(PatternReading later, Pass pass)
     {
         var members = new Dictionary<object, Within>(ReferenceEqualityComparer.Instance);
 
         foreach(var member in Subpatterns(later, pass))
         {
-            if(MatchedSpaces.Storage(member.Member) is { } storage && Narrowed(member, pass) is { } within)
+            if(member.Storage is { } storage && Narrowed(member, pass) is { } within)
             {
                 _ = members.TryAdd(storage, within);
             }
@@ -87,27 +81,26 @@ internal static class NarrowedArms
         return members;
     }
 
-    private static Within? Narrowed(PropertySubpattern member, Pass pass)
+    private static Within? Narrowed(Member member, Pass pass)
     {
-        return pass.Judged is not Judged.Constants || member.MemberType is TypeParameter ? Narrowed(member.Pattern, member.MemberType, pass)
-            : Members(member.Pattern, pass) is { Count: > 0 } members ? new Within(member.MemberType, null, pass.Interner) { Members = members }
+        return pass.Judged is not Judged.Constants || member.Value.Input is TypeParameter ? Narrowed(member.Value, pass)
+            : Members(member.Value, pass) is { Count: > 0 } members ? new Within(member.Value.Input, null, pass.Interner) { Members = members }
             : null;
     }
 
-    private static IEnumerable<PropertySubpattern> Subpatterns(Pattern pattern, Pass pass)
+    private static IEnumerable<Member> Subpatterns(PatternReading pattern, Pass pass)
     {
         return pattern switch
         {
-            PropertyPattern property => property.Subpatterns,
-            ConjunctionPattern every when pass.Judged is not Judged.Constants => every.Operands.SelectMany(operand => Subpatterns(operand, pass)),
+            Properties property => property.Members,
+            Intersection every when pass.Judged is not Judged.Constants => every.Operands.SelectMany(operand => Subpatterns(operand, pass)),
             _ => [],
         };
     }
 
-    private static Within? Narrowed(
-        IReadOnlyList<Pattern> elements, IReadOnlyList<IMistType> types, Pass pass, Row? row = null)
+    private static Within? Narrowed(IReadOnlyList<PatternReading> elements, Pass pass, Row? row = null)
     {
-        var positions = elements.Zip(types, (element, type) => (Within: Narrowed(element, type, pass), Type: type)).ToList();
+        var positions = elements.Select(element => (Within: Narrowed(element, pass), Type: element.Input)).ToList();
 
         return positions.TrueForAll(position => position.Within is null)
             ? null
@@ -118,45 +111,6 @@ internal static class NarrowedArms
             };
     }
 
-    private static IReadOnlyList<IMistType>? Elements(IMistType input)
-    {
-        return Requirement.Unrefined(input) switch
-        {
-            INamedTupleType named => named.Underlying.ElementTypes,
-            ITupleType tuple => tuple.ElementTypes,
-            _ => null,
-        };
-    }
-
-    private static (IMistType Type, IMistType? Constituent)? Target(Pattern later, IMistType input)
-    {
-        if(input is UnknownType or TypeParameter && later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression literal })
-        {
-            return (literal.Type, null);
-        }
-
-        return Head(later) is { Refinement: null, TestsAbsence: false, IsFailed: false, TupleSlotConstituents.Count: < 2 } head
-            && Requirement.Refined(head.NarrowedType) is null
-                ? (head.NarrowedType, head.Constituent)
-                : null;
-    }
-
-    private static TypeTestPattern? Head(Pattern pattern)
-    {
-        return pattern switch
-        {
-            TypeTestPattern test => test,
-            PropertyPattern property => property.TypeTest,
-            ConjunctionPattern conjunction => Head(conjunction.Operands[0]),
-            _ => null,
-        };
-    }
-
-    private static IEnumerable<Pattern> Alternatives(Pattern pattern)
-    {
-        return pattern is DisjunctionPattern any ? any.Operands.SelectMany(Alternatives) : [pattern];
-    }
-
     private enum Judged
     {
         Constants,
@@ -165,36 +119,6 @@ internal static class NarrowedArms
     }
 
     private sealed record Pass(Judged Judged, TypeInterner Interner);
-
-    private sealed record Row(IReadOnlyList<Pattern> Patterns, IReadOnlyList<IMistType> Types, int Prefix, bool IsOpen)
-    {
-        public static Row? Of(ListPattern list)
-        {
-            var elements = list.Elements.Where(element => !element.IsSlice).ToList();
-            var slices = list.Elements.Where(element => element.IsSlice).ToList();
-            var types = elements.Select(element => element.ScrutineeType).OfType<IMistType>().ToList();
-
-            return list is { IsFailed: false, Reads: null, Slice: null } && types.Count == elements.Count
-                && slices.Count < 2 && slices.TrueForAll(slice => slice.Subpattern is null or CatchAllPattern)
-                    ? new Row([.. elements.Select(element => element.Subpattern).OfType<Pattern>()], types,
-                        list.Elements.TakeWhile(element => !element.IsSlice).Count(), slices.Count > 0)
-                    : null;
-        }
-
-        public IReadOnlyList<Pattern>? Under(Row judged)
-        {
-            var free = judged.Patterns.Count - Patterns.Count;
-            var fits = !IsOpen ? !judged.IsOpen && free == 0
-                : free >= 0 && (!judged.IsOpen || (Prefix <= judged.Prefix && Patterns.Count - Prefix <= judged.Patterns.Count - judged.Prefix));
-
-            return !fits ? null
-                : [
-                    .. Patterns.Take(Prefix),
-                    .. Enumerable.Range(Prefix, free).Select(position => new CatchAllPattern(judged.Patterns[position].Node, judged.Types[position], null)),
-                    .. Patterns.Skip(Prefix),
-                ];
-        }
-    }
 
     /// <summary>
     /// How much of an arm a reading has to keep. An earlier arm may drop an alternative that cannot be read, since it then
@@ -224,18 +148,19 @@ internal static class NarrowedArms
 
         public bool IsWhole { get; init; }
 
-        public Pattern? Read(Pattern pattern, Reading reading)
+        public Pattern? Project(PatternReading pattern, Reading reading)
         {
-            return IsWhole ? target is TypeParameter && pattern is not CatchAllPattern && reading is not Reading.Judged ? null : pattern
-                : Positions is { } positions ? Read(pattern, positions, reading)
-                : Read(pattern, tested, reading);
+            return IsWhole ? target is TypeParameter && pattern is not CatchAll && reading is not Reading.Judged ? null : pattern.Source
+                : Positions is { } positions ? Project(pattern, positions, reading)
+                : Project(pattern, tested, reading);
         }
 
-        private Pattern? ReadPosition(Pattern pattern, Reading reading)
+        private Pattern? ProjectPosition(PatternReading pattern, Reading reading)
         {
-            return IsWhole || reading is not Reading.Covering || pattern is not DisjunctionPattern ? Read(pattern, reading)
-                : Alternatives(pattern).Select(each => Read(each, reading)).OfType<Pattern>().Where(IsReadable).ToList() is { Count: > 0 } read ? new DisjunctionPattern(pattern.Node, target, read)
-                : null;
+            return IsWhole || reading is not Reading.Covering || pattern is not Choice ? Project(pattern, reading)
+                : pattern.Alternatives().Select(each => Project(each, reading)).OfType<Pattern>().Where(IsReadable).ToList() is { Count: > 0 } read
+                    ? new DisjunctionPattern(pattern.Source.Node, target, read)
+                    : null;
         }
 
         private bool IsReadable(Pattern pattern)
@@ -243,52 +168,53 @@ internal static class NarrowedArms
             return MatchedValues.Covered([pattern], pattern, target);
         }
 
-        private Pattern? Read(Pattern pattern, IReadOnlyList<Within> positions, Reading reading)
+        private Pattern? Project(PatternReading pattern, IReadOnlyList<Within> positions, Reading reading)
         {
-            return pattern is CatchAllPattern ? pattern
+            return pattern is CatchAll ? pattern.Source
                 : ElementsOf(pattern) is { } matched && matched.Count == positions.Count
-                    && All(matched.Zip(positions, (element, position) => position.ReadPosition(element, reading))) is { } elements
-                        ? new TuplePattern(pattern.Node, elements, target, null, null)
+                    && All(matched.Zip(positions, (element, position) => position.ProjectPosition(element, reading))) is { } elements
+                        ? new TuplePattern(pattern.Source.Node, elements, target, null, null)
                         : null;
         }
 
-        private IReadOnlyList<Pattern>? ElementsOf(Pattern pattern)
+        private IReadOnlyList<PatternReading>? ElementsOf(PatternReading pattern)
         {
-            return Row is { } judged ? pattern is ListPattern list ? Row.Of(list)?.Under(judged) : null
-                : pattern is TuplePattern { OpenPack: null, CorrelatedInput: null, IsFailed: false } tuple ? tuple.Elements : null;
+            return Row is { } judged ? (pattern as Sequence)?.Positions?.Under(judged)
+                : pattern is PatternReading.Tuple { CanProject: true } tuple ? tuple.Elements : null;
         }
 
-        private Pattern? Read(Pattern pattern, IMistType? constituent, Reading reading)
+        private Pattern? Project(PatternReading pattern, IMistType? constituent, Reading reading)
         {
             return pattern switch
             {
-                CatchAllPattern => pattern,
-                TypeTestPattern test => Read(test, constituent),
-                PropertyPattern { TypeTest: { } head } property => Read(head, constituent) is { } test ? Read(property, test, reading) : null,
-                PropertyPattern property => constituent is null ? Read(property, test: null, reading) : null,
-                ComparisonPattern comparison => IsTarget(comparison.NarrowedType is UnknownType or TypeParameter ? comparison.Bound.Type : comparison.NarrowedType) ? pattern : null,
-                NegatedPattern negated => Read(negated.Operand, constituent, reading is Reading.Judged ? reading : Reading.Exact) is { } operand ? new NegatedPattern(negated.Node, target, operand) : null,
-                ConjunctionPattern conjunction => Read(conjunction, constituent, reading),
-                DisjunctionPattern any => All(any.Operands.Select(operand => Read(operand, constituent, reading))) is { } operands
-                    ? new DisjunctionPattern(any.Node, target, operands)
+                CatchAll => pattern.Source,
+                TypeCheck check => Project(check.Test, constituent),
+                Properties { Head: { } head } property => Project(head, constituent) is { } test ? Project(property, test, reading) : null,
+                Properties property => constituent is null ? Project(property, test: null, reading) : null,
+                Comparison comparison => IsTarget(comparison.ComparedType) ? pattern.Source : null,
+                Complement negated => Project(negated.Operand, constituent, reading is Reading.Judged ? reading : Reading.Exact) is { } operand
+                    ? new NegatedPattern(pattern.Source.Node, target, operand) : null,
+                Intersection conjunction => Project(conjunction, constituent, reading),
+                Choice any => All(any.Operands.Select(operand => Project(operand, constituent, reading))) is { } operands
+                    ? new DisjunctionPattern(pattern.Source.Node, target, operands)
                     : null,
                 _ => null,
             };
         }
 
-        private PropertyPattern? Read(PropertyPattern property, TypeTestPattern? test, Reading reading)
+        private PropertyPattern? Project(Properties property, TypeTestPattern? test, Reading reading)
         {
             var subpatterns = new List<PropertySubpattern>();
 
-            foreach(var member in property.Subpatterns)
+            foreach(var member in property.Members)
             {
-                if(MatchedSpaces.Storage(member.Member) is not { } storage || !Members.TryGetValue(storage, out var within))
+                if(member.Storage is not { } storage || !Members.TryGetValue(storage, out var within))
                 {
-                    subpatterns.Add(member);
+                    subpatterns.Add(member.Part);
                 }
-                else if(within.ReadPosition(member.Pattern, reading) is { } pattern)
+                else if(within.ProjectPosition(member.Value, reading) is { } pattern)
                 {
-                    subpatterns.Add(member with { Pattern = pattern, MemberType = within.Target });
+                    subpatterns.Add(member.Part with { Pattern = pattern, MemberType = within.Target });
                 }
                 else
                 {
@@ -296,23 +222,24 @@ internal static class NarrowedArms
                 }
             }
 
-            return new PropertyPattern(property.Node, test is null ? property.NarrowedType : target, subpatterns, null, test) { IsFailed = property.IsFailed };
+            var source = property.Source;
+            return new PropertyPattern(source.Node, test is null ? source.NarrowedType : target, subpatterns, null, test) { IsFailed = source.IsFailed };
         }
 
-        private ConjunctionPattern? Read(ConjunctionPattern conjunction, IMistType? constituent, Reading reading)
+        private ConjunctionPattern? Project(Intersection conjunction, IMistType? constituent, Reading reading)
         {
             var operands = new List<Pattern?>();
 
-            foreach(var operand in ConjunctionConstants.Narrowed(conjunction.Operands, tested => tested is not TypeParameter, _ => true))
+            foreach(var operand in conjunction.NarrowedOperands())
             {
-                operands.Add(Read(operand, constituent, reading));
-                constituent = Head(operand) is null ? constituent : null;
+                operands.Add(Project(operand, constituent, reading));
+                constituent = operand.Head is null ? constituent : null;
             }
 
-            return All(operands) is { } read ? new ConjunctionPattern(conjunction.Node, target, read) : null;
+            return All(operands) is { } read ? new ConjunctionPattern(conjunction.Source.Node, target, read) : null;
         }
 
-        private TypeTestPattern? Read(TypeTestPattern test, IMistType? constituent)
+        private TypeTestPattern? Project(TypeTestPattern test, IMistType? constituent)
         {
             if(test.IsFailed || test.TestsAbsence || !MatchedSpaces.SameConstituent(test.Constituent, constituent))
             {

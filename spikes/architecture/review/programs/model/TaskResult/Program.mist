@@ -1,0 +1,6 @@
+using Standard;
+class Program {
+    static async int One() { return 1; }
+    static async int First() { return await Task<int>.WhenAny([One()]); }
+    public static void Main() { Console.WriteLine(First()); }
+}

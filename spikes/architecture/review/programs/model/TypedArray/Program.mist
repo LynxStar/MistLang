@@ -1,0 +1,6 @@
+using Standard;
+class Program {
+    static void Show(params byte[] xs) { Console.WriteLine(xs.Length); }
+    static void Show<T>(string x) { }
+    public static void Main() { Show([1, 2]); }
+}

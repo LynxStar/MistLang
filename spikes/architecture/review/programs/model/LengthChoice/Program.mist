@@ -1,0 +1,6 @@
+using Standard;
+class Program {
+    static void Show<N: ZeroOrPositiveInt>(int[N] a) { Console.WriteLine(a.Length); }
+    static void Show<T>(T a) { Console.WriteLine("generic"); }
+    public static void Main() { int n = 2; Show<n>([1, 2]); }
+}

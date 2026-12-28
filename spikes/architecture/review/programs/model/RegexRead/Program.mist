@@ -1,0 +1,4 @@
+using Standard;
+regex r = new regex("x");
+Console.WriteLine(r.Pattern);
+Console.WriteLine(r.IsFullMatch("yx"));

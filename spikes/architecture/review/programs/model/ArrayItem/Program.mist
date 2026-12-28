@@ -1,0 +1,6 @@
+using Standard;
+type Row = int[];
+class Program {
+    static void Count(params Row[] rows) { Console.WriteLine(rows.Length); }
+    public static void Main() { int[] a = [1, 2]; Count(a); }
+}

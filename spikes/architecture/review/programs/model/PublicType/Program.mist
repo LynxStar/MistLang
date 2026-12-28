@@ -1,0 +1,9 @@
+using Standard;
+class Box { public class N {} }
+class Data { public int N = 2; }
+class Program {
+    static Data Box = new Data();
+    static void Pick<N: int>(int x) { Console.WriteLine("value"); }
+    static void Pick<T>(string x) { }
+    public static void Main() { Pick<Box.N>(1); }
+}

@@ -1,0 +1,1 @@
+var x = stackalloc (int, int)[1];

@@ -1,0 +1,6 @@
+using Standard;
+class Program {
+    static async int One() { return 1; }
+    static async int Count() { var a = await Task<int>.WhenAll([One()]); return a.Length; }
+    public static void Main() { Console.WriteLine(Count()); }
+}

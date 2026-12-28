@@ -1,0 +1,2 @@
+type Small = byte?;
+var n = new Small(200 + 200);

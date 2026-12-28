@@ -1,0 +1,5 @@
+using Standard;
+class Program {
+    static void Take(byte | string v) { Console.WriteLine("taken"); }
+    public static void Main() { int i = 0; Take(i + 1); }
+}

@@ -9,7 +9,9 @@ namespace CSharpInteropV2;
 
 public sealed class Bucket : System.Collections.Generic.List<int>
 {
-    public Bucket(int capacity) : base(capacity) { }
+    public Bucket(int capacity) : base(capacity)
+    {
+    }
 }
 
 public class Program

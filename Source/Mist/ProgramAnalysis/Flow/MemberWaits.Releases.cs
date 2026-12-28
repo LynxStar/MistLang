@@ -110,12 +110,10 @@ internal sealed partial class MemberWaits
 
                 break;
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement local }:
-                if(plan.ReleaseOf(local) != LifetimeRelease.None ||
-                    (!local.Local.IsRef && TaskResult.IsTask(member.Closing.Apply(local.Local.Type, null))
-                        && !BodyLifetimes.UsedTask(plan, local.Local)
-                        && plan.Narrowed(local.Local, LifetimeRelease.AtExit) != LifetimeRelease.None))
+                var type = member.Closing.Apply(local.Local.Type, null);
+                if(BodyLifetimes.Local(local, type, plan).IsOwed)
                 {
-                    end(local.Local.Type);
+                    End(node, type);
                 }
 
                 foreach(var loan in LentValues.LoanedBy(flowGraphs, local, plan.Tiers))

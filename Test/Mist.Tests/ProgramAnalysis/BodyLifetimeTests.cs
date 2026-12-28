@@ -165,16 +165,33 @@ public sealed class BodyLifetimeTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AnUnreadTaskEndsAtExitAndAUsedOneIsDistinguished(bool used)
+    public void OnlyTheUnreadTaskEndsAtExit(bool used)
     {
         var pending = Declare(f.Local("pending", f.Task), null);
         var plan = Plan(pending);
         plan.HoldTask(pending.Local, used ? HeldTask.Read : HeldTask.Unread);
 
         var hold = Read(f.Function("Wait", Block(pending)), plan).Local(pending);
-        Assert.Equal(used, hold.UsedTask);
-        Assert.Equal(LifetimeRelease.AtExit, hold.Release);
+        Assert.Equal(used ? LifetimeRelease.None : LifetimeRelease.AtExit, hold.Release);
         Assert.False(hold.Acquired);
+    }
+
+    [Theory]
+    [InlineData(nameof(HeldTask.Watched))]
+    [InlineData(nameof(HeldTask.HandedOn))]
+    public void AUsedTaskNeedsNoGuardBeforeItsInitializerEvenWithAnEvaluationLoan(string usage)
+    {
+        var receiver = f.New(1);
+        var pending = Declare(f.Local("pending", f.Task), Fresh(f.Task));
+        var plan = Plan(pending);
+        plan.HoldTask(pending.Local, System.Enum.Parse<HeldTask>(usage));
+        var sources = new LoanSources(_ => [], _ => [receiver], _ => [], _ => []);
+        var reading = Read(f.Function("Wait", Block(pending)), plan, sources: sources);
+
+        Assert.Equal([receiver], reading.Loans.At(pending.Initializer!).Evaluation);
+        var hold = reading.Local(pending);
+        Assert.Equal(LifetimeRelease.None, hold.Release);
+        Assert.False(hold.BeforeInitializer);
     }
 
     [Fact]
@@ -189,7 +206,7 @@ public sealed class BodyLifetimeTests
         var sources = new LoanSources(_ => [], _ => [receiver, argument], _ => [argument, receiver], _ => [receiver]);
         var reading = Read(f.Function("Make", Block(local)), plan, sources: sources);
 
-        Assert.Equal(new LocalHold(LifetimeRelease.Guarded, true, false, false), reading.Local(local));
+        Assert.Equal(new LocalHold(LifetimeRelease.Guarded, true, false), reading.Local(local));
         Assert.Equal([argument], reading.Loans.At(initial).Scope);
         Assert.Equal([receiver], reading.Loans.At(initial).Evaluation);
         Assert.True(reading.Loans.Lends(argument));

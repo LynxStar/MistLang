@@ -86,21 +86,25 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
         return releases.Closed(Close(target.Type), plan.ReleaseOf(target), target.Type);
     }
 
-    public static bool UsedTask(LifetimePlan plan, LocalVariable local)
+    public static LifetimeRelease Local(LocalDeclarationStatement declaration, IMistType type, LifetimePlan plan)
     {
-        return plan.TaskOf(local) is HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn;
+        var local = declaration.Local;
+        if(local.IsRef || !TaskResult.IsTask(OwnedTypes.Unwrapped(type)))
+        {
+            return plan.ReleaseOf(declaration);
+        }
+
+        return plan.TaskOf(local) is HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn
+            ? LifetimeRelease.None : plan.Narrowed(local, LifetimeRelease.AtExit);
     }
 
     public LocalHold Local(LocalDeclarationStatement declaration)
     {
         var written = declaration.Local.Type;
         var type = Close(written);
-        var task = TaskResult.IsTask(OwnedTypes.Unwrapped(type));
-        var used = task && UsedTask(plan, declaration.Local);
-        var release = releases.Planned(written, type) ? releases.Closed(type, task
-            ? plan.Narrowed(declaration.Local, LifetimeRelease.AtExit) : plan.ReleaseOf(declaration), written) : LifetimeRelease.None;
-        var late = release != LifetimeRelease.None && declaration.Initializer is { } initial && Loans.At(initial).Evaluation.Count > 0;
-        return new(late ? LifetimeRelease.Guarded : release, late, !late && declaration.Initializer is not null, used);
+        var release = releases.Planned(written, type) ? releases.Closed(type, Local(declaration, type, plan), written) : LifetimeRelease.None;
+        var late = release.IsOwed && declaration.Initializer is { } initial && Loans.At(initial).Evaluation.Count > 0;
+        return new(late ? LifetimeRelease.Guarded : release, late, !late && declaration.Initializer is not null);
     }
 
     private IMistType Close(IMistType type)

@@ -15,7 +15,7 @@ internal readonly record struct EntryHold(object Owner, LifetimeRelease Release,
 
 internal sealed record PatternHold(Pattern Pattern, LocalVariable Binding, object? Source, LifetimeRelease Release, bool Resumes);
 
-internal readonly record struct LocalHold(LifetimeRelease Release, bool BeforeInitializer, bool Acquired, bool UsedTask);
+internal readonly record struct LocalHold(LifetimeRelease Release, bool BeforeInitializer, bool Acquired);
 
 internal readonly record struct StorageHold(InstanceStorage Slot, IMistType Type, LifetimeRelease Release);
 

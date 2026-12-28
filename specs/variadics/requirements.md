@@ -250,6 +250,7 @@ The design defines a dedicated `MIST_VAR_* (historical scheme)` diagnostic range
 5. THE Program_Model_Builder SHALL count a Value_Level_Params as a value-side `params` parameter for the purpose of the at-most-one-`params`-per-value-parameter-list rule defined in Requirement 7, so that a value-parameter list may not contain a Value_Level_Params together with any other value-side `params` parameter (whether a Value_Pack or another Value_Level_Params), subject to diagnostic MIST0405 when violated.
 6. THE Backend SHALL emit a Value_Level_Params parameter as a C# `params T[]` array parameter so that the callee receives a real array.
 7. IF a method with a Value_Level_Params parameter `params T[] xs` is invoked with a trailing argument that is not assignable to the element type `T`, THEN THE Type_Checker SHALL reject the invocation with a type error indicating that the argument is not assignable to `T` and SHALL NOT bind `xs`.
+8. The rules for invoking a method with a Value_Level_Params parameter also apply to the arguments of an indexer access, including reads, writes and compound assignments.
 
 ### Requirement 14: Call-Site Pack Inference
 

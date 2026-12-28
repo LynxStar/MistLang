@@ -1,122 +1,219 @@
-// A member name may be qualified by one closing of an abstract (explicit-closing-implementations
-// Requirement 1), and the qualifier is a name with arguments, not a type.
-
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
-using Mist.Lexing;
+using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
+using MistLexer = Mist.Lexing.MistLexer;
+using MistParser = Mist.Parsing.MistParser;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests;
 
-[Trait("Tier", "1")]
 public sealed class ClosingQualifierParseTests
 {
     [Theory]
-    [InlineData("int IA<1>.Size() { return 17; }", "IA", "1", "Size")]
-    [InlineData("string IG<int>.Name() { return \"for int\"; }", "IG", "int", "Name")]
-    [InlineData("string IG<List<string>>.Name() { return \"\"; }", "IG", "List<string>", "Name")]
-    [InlineData("string IPair<int, string>.Name() { return \"\"; }", "IPair", "int, string", "Name")]
-    [InlineData("int ISized.Size() { return 3; }", "ISized", "", "Size")]
-    [InlineData("T IPick.Pick<T>(T value) { return value; }", "IPick", "", "Pick")]
-    [InlineData("async Task<int> IWork.Run() { return 1; }", "IWork", "", "Run")]
-    public void AQualifiedMethodNamesItsClosingAndKeepsItsName(string member, string abstractName, string arguments, string name)
+    [Trait("Tier", "2")]
+    [InlineData("IA", "1", "Size")]
+    [InlineData("IG", "int", "Name")]
+    [InlineData("IG", "List<string>", "Name")]
+    [InlineData("IPair", "int, string", "Name")]
+    [InlineData("ISized", "", "Size")]
+    [InlineData("IPick", "", "Pick")]
+    [InlineData("IWork", "", "Run")]
+    [InlineData(null, "", "Size")]
+    public void MethodProjectionPutsTheClosingBeforeTheMemberName(string? owner, string arguments, string name)
     {
-        var root = Parse(member);
-        var method = Assert.Single(Descendants(root).OfType<Generated.MethodDeclarationNode>());
+        var method = new MethodDeclarationNode
+        {
+            ReturnType = BindingFragments.TypeName("int"),
+            Name = BindingFragments.Token(name),
+            Closing = Closing(owner, arguments),
+            Body = new CallableNoBodyCallableBodyNode(),
+        };
 
-        Assert.NotNull(method.Closing);
-        Assert.Equal(abstractName, method.Closing.AbstractName.Lexeme);
-        Assert.Equal(arguments.Length > 0, method.Closing.AbstractTypeArgs is not null);
-        Assert.Equal(name, method.Name.Lexeme);
-        Assert.Contains(arguments.Length > 0 ? $"{abstractName}<{arguments}>.{name}" : $"{abstractName}.{name}", MistPrettyPrinter.Print(root), StringComparison.Ordinal);
+        var tree = MistPropertyGenerator.MakeClassWithMembers("Probe", [new MethodMemberMemberDeclarationNode { Method = method }]);
+        Assert.Contains($"int {QualifiedName(owner, arguments, name)}();", MistPrettyPrinter.Print(tree), StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("int IP.Count { get; set; }", "IP", "Count")]
-    [InlineData("string IP<int>.Label { get { return label; } set { label = value; } }", "IP", "Label")]
-    public void AQualifiedBlockPropertyNamesItsClosing(string member, string abstractName, string name)
+    [Trait("Tier", "2")]
+    [InlineData(false, "IP", "", "Count")]
+    [InlineData(false, "IP", "int", "Label")]
+    [InlineData(true, "IP", "2", "Count")]
+    [InlineData(false, null, "", "Count")]
+    [InlineData(true, null, "", "Count")]
+    public void PropertyProjectionUsesTheClosingForEitherBodyForm(bool expressionBody, string? owner, string arguments, string name)
     {
-        var property = Assert.Single(Descendants(Parse(member)).OfType<Generated.BlockPropertyPropertyDeclarationNode>());
+        var type = BindingFragments.TypeName("int");
+        var token = BindingFragments.Token(name);
+        var closing = Closing(owner, arguments);
+        PropertyDeclarationNode property = expressionBody
+            ? new ExpressionBodiedPropertyPropertyDeclarationNode
+            {
+                Type = type,
+                Name = token,
+                Closing = closing,
+                Body = MistAstGenerator.MakeIdentifierExpr("number"),
+            }
+            : new BlockPropertyPropertyDeclarationNode
+            {
+                Type = type,
+                Name = token,
+                Closing = closing,
+                Accessors = [new AutoGetAccessorAccessorDeclarationNode()],
+            };
 
-        Assert.Equal(abstractName, property.Closing?.AbstractName.Lexeme);
-        Assert.Equal(name, property.Name.Lexeme);
+        var tree = MistPropertyGenerator.MakeClassWithMembers("Probe", [new PropertyMemberMemberDeclarationNode { Property = property }]);
+        var body = expressionBody ? "=> number;" : "{ get; }";
+        Assert.Contains($"int {QualifiedName(owner, arguments, name)} {body}", MistPrettyPrinter.Print(tree), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void AQualifiedExpressionPropertyNamesItsClosing()
+    [Trait("Tier", "4")]
+    public void SourceToMethodAstDistinguishesQualifiersFromTypeAndMethodArguments()
     {
-        var root = Parse("int IP<2>.Count => 3;");
-        var property = Assert.Single(Descendants(root).OfType<Generated.ExpressionBodiedPropertyPropertyDeclarationNode>());
-
-        Assert.Equal("IP", property.Closing?.AbstractName.Lexeme);
-        Assert.NotNull(property.Closing?.AbstractTypeArgs);
-        Assert.Equal("Count", property.Name.Lexeme);
-        Assert.Contains("IP<2>.Count", MistPrettyPrinter.Print(root), StringComparison.Ordinal);
+        AssertSourceMembers(
+            ("int IA<1>.Size() { return 17; }", "IA", "Size", true),
+            ("string IG<int>.Name() { return \"int\"; }", "IG", "Name", true),
+            ("string IG<List<string>>.Name() { return \"\"; }", "IG", "Name", true),
+            ("string IPair<int, string>.Name() { return \"\"; }", "IPair", "Name", true),
+            ("int ISized.Size() { return 3; }", "ISized", "Size", false),
+            ("T IPick.Pick<T>(T value) { return value; }", "IPick", "Pick", false),
+            ("async Task<int> IWork.Run() { return 1; }", "IWork", "Run", false));
     }
 
-    [Theory]
-    [InlineData("public int Size() { return 17; }")]
-    [InlineData("public List<int> Size() { return []; }")]
-    [InlineData("public int Count { get; set; }")]
-    [InlineData("public int Count => 3;")]
-    [InlineData("public System.Int32 Size() { return 17; }")]
-    public void AnUnqualifiedMemberHasNoClosing(string member)
+    [Fact]
+    [Trait("Tier", "4")]
+    public void SourceToPropertyAstDistinguishesTheClosingFromThePropertyType()
     {
-        var nodes = Descendants(Parse(member)).ToList();
-
-        Assert.Empty(nodes.OfType<Generated.ClosingQualifierNode>());
-        _ = Assert.Single(nodes, node => node is Generated.MethodDeclarationNode or Generated.PropertyDeclarationNode);
+        AssertSourceMembers(
+            ("int IP.Count { get; set; }", "IP", "Count", false),
+            ("string IP<int>.Label { get { return label; } set { label = value; } }", "IP", "Label", true),
+            ("int IP<2>.Count => 3;", "IP", "Count", true));
     }
 
-    [Theory]
-    [InlineData("int IA<1>.Size() { return 17; }")]
-    [InlineData("string IG<List<string>>.Name() { return \"\"; }")]
-    [InlineData("T IPick.Pick<T>(T value) { return value; }")]
-    [InlineData("int IP.Count { get; set; }")]
-    [InlineData("int IP<2>.Count => 3;")]
-    public void PrintingAQualifiedMemberAndParsingItBackIsTheSameTree(string member)
+    [Fact]
+    [Trait("Tier", "4")]
+    public void SourceToUnqualifiedMemberAstKeepsOrdinaryGenericAndDottedReturnTypes()
     {
-        var first = Parse(member);
-        var printed = MistPrettyPrinter.Print(first);
-        var diagnostics = new DiagnosticBag();
-        var second = new MistParser().Parse(new MistLexer().Lex(new SourceText("printed.mist", printed), diagnostics), diagnostics).Root;
+        AssertSourceMembers(
+            ("public int Size() { return 17; }", null, "Size", false),
+            ("public List<int> Size() { return []; }", null, "Size", false),
+            ("public int Count { get; set; }", null, "Count", false),
+            ("public int Count => 3;", null, "Count", false),
+            ("public System.Int32 Size() { return 17; }", null, "Size", false));
+    }
 
-        Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.NotNull(second);
+    [Fact]
+    [Trait("Tier", "4")]
+    public void QualifiedMemberSyntaxSurvivesThePrintToParserBoundary()
+    {
+        var first = Parse("""
+            public class Probe : IA<1>
+            {
+                int IA<1>.Size() { return 17; }
+                string IG<List<string>>.Name() { return ""; }
+                T IPick.Pick<T>(T value) { return value; }
+                int IP.Count { get; set; }
+                int IP<2>.Count => 3;
+            }
+            """);
+        var second = Parse(MistPrettyPrinter.Print(first));
+
         Assert.Equal(Shape(first), Shape(second));
-        Assert.Equal(Qualifiers(first), Qualifiers(second));
+        Assert.Equal(Members(first), Members(second));
     }
 
-    private static string Qualifiers(Storm.Runtime.SyntaxNode node)
+    private static void AssertSourceMembers(params (string Source, string? Owner, string Name, bool HasArguments)[] cases)
     {
-        return string.Join(";", Descendants(node).OfType<Generated.ClosingQualifierNode>().Select(closing => closing.AbstractName.Lexeme));
+        var root = Parse($"public class Probe {{ {string.Join(" ", cases.Select(item => item.Source))} }}");
+
+        Assert.Equal(cases.Select(item => (item.Owner, item.Name, item.HasArguments)), Members(root));
     }
 
-    private static string Shape(Storm.Runtime.SyntaxNode node)
+    private static SyntaxNode Parse(string source)
     {
-        return $"{node.GetType().Name}({string.Join(",", node.Children().Where(child => child is not null).Select(Shape))})";
-    }
-
-    private static Storm.Runtime.SyntaxNode Parse(string member)
-    {
-        var source = new SourceText("probe.mist", $"public class Probe : IA<1> {{ {member} }}");
+        var text = new SourceText("probe.mist", source);
         var diagnostics = new DiagnosticBag();
-        var result = new MistParser().Parse(new MistLexer().Lex(source, diagnostics), diagnostics);
+        var root = new MistParser().Parse(new MistLexer().Lex(text, diagnostics), diagnostics).Root;
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.NotNull(result.Root);
-        return result.Root;
+        Assert.NotNull(root);
+        return root;
     }
 
-    private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)
+    private static IEnumerable<(string? Owner, string Name, bool HasArguments)> Members(SyntaxNode root)
+    {
+        foreach(var node in Descendants(root))
+        {
+            var (name, closing) = node switch
+            {
+                MethodDeclarationNode method => (method.Name.Lexeme, method.Closing),
+                BlockPropertyPropertyDeclarationNode property => (property.Name.Lexeme, property.Closing),
+                ExpressionBodiedPropertyPropertyDeclarationNode property => (property.Name.Lexeme, property.Closing),
+                _ => (null, null),
+            };
+            if(name is not null)
+            {
+                yield return (closing?.AbstractName.Lexeme, name, closing?.AbstractTypeArgs is not null);
+            }
+        }
+    }
+
+    private static string Shape(SyntaxNode node)
+    {
+        return $"{node.GetType().Name}({string.Join(",", node.Children().OfType<SyntaxNode>().Select(Shape))})";
+    }
+
+    private static ClosingQualifierNode? Closing(string? owner, string arguments)
+    {
+        if(owner is null)
+        {
+            return null;
+        }
+
+        var typeArgs = arguments switch
+        {
+            "" => null,
+            "1" or "2" => new TypeArgumentListNode
+            {
+                TypeArgument = new IntegerLiteralTypeArgumentTypeArgumentNode { Literal = BindingFragments.Token(arguments) },
+            },
+            "List<string>" => new TypeArgumentListNode
+            {
+                TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode
+                {
+                    Type = new TypeReferenceNode
+                    {
+                        First = new NamedSingleTypeRefSingleTypeRefNode
+                        {
+                            Name = BindingFragments.Name("List"),
+                            TypeArgs = BindingFragments.TypeArguments("string"),
+                        },
+                    },
+                },
+            },
+            "int, string" => BindingFragments.TypeArguments("int", "string"),
+            _ => BindingFragments.TypeArguments(arguments),
+        };
+        return new ClosingQualifierNode { AbstractName = BindingFragments.Token(owner), AbstractTypeArgs = typeArgs };
+    }
+
+    private static string QualifiedName(string? owner, string arguments, string name)
+    {
+        return owner is null ? name : arguments.Length == 0 ? $"{owner}.{name}" : $"{owner}<{arguments}>.{name}";
+    }
+
+    private static IEnumerable<SyntaxNode> Descendants(SyntaxNode node)
     {
         yield return node;
 
-        foreach(var child in node.Children().Where(child => child is not null))
+        foreach(var child in node.Children().OfType<SyntaxNode>())
         {
-            foreach(var descendant in Descendants(child))
+            foreach(var nested in Descendants(child))
             {
-                yield return descendant;
+                yield return nested;
             }
         }
     }

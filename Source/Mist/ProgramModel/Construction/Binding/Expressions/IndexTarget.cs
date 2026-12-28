@@ -57,7 +57,7 @@ internal static class IndexTarget
         {
             var known = ctx.IndexReadings.Known(expression, enclosing);
             var readings = known is null ? PositionalReadings(expression, receiverType, parameterType, ctx, context) : null;
-            var stands = known ?? readings is not null;
+            var stands = known ?? (readings is not null);
             ctx.IndexReadings.Made(expression, enclosing, stands);
             if(stands)
             {

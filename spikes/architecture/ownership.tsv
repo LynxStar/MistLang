@@ -1,0 +1,699 @@
+kind	key	group	method	home	question_or_class	test_links	case_commits	hashes	tiers	methods	count	detail
+answer	state	state	general	Ownership/OwnershipTable.cs:StateAllows:51 Ownership/OwnershipTable.cs:HolderAllows:56 Ownership/OwnershipTable.cs:Lent:68 Ownership/OwnershipTable.cs:Granted:79 Ownership/OwnershipTable.cs:Lends:91 Ownership/OwnershipTable.cs:Receiver:103	Allowed action and resulting grant from state, holder, path depth and receiver level	T058	1	00d0a41be	-	-	-	-
+answer	judge	judge	general	Ownership/OwnershipWalk.cs:Judge:19 Ownership/OwnershipWalk.cs:Beside:177 Ownership/Place.cs:Field:20 Ownership/Place.cs:IsAncestorOf:25	Conflict with a parent, child or another use in the call from moved marks and live grants	T049 T117 T059	1	320140ad4	-	-	-	-
+answer	flow	flow	general	Ownership/OwnershipState.cs:Join:41 Ownership/OwnershipState.cs:HoldsNoValue:36 Ownership/OwnershipState.cs:Ending:79 Ownership/OwnershipState.cs:Starting:219 Ownership/OwnershipState.cs:After:233 Ownership/OwnershipWalk.cs:Step:190 Ownership/BodyCheck.cs:Walk:155	Possible moves and loans, definite absence and refusals at each reachable step from incoming paths	T059 T115 T117 T118	0	-	-	-	-	-
+answer	resume	resume	mixed	Ownership/OwnershipState.cs:Continuing:67 Ownership/OwnershipState.cs:After:233 Ownership/UsesTable.Selections.cs:Arming:33 Ownership/UsesTable.Patterns.cs:Binding:104	Resume a temporary on failed guard from binding, guard, pending handoff and next arm	T036 T076 T095	3	21fdb53ea 8e5f38037 87d63274d	-	-	-	-
+answer	level	level	general	Ownership/Levels.cs:OfMethod:12 Ownership/Levels.cs:OfDrop:17 Ownership/Levels.cs:OfAbstractMember:22 Ownership/Levels.cs:OfGetter:27 Ownership/Levels.cs:OfSetter:37 Ownership/Levels.cs:OfArgument:42 Ownership/SignaturePass.cs:LevelOf:220 Ownership/BodyCheck.cs:Proved:206	Minimum receiver and parameter actions from uses, written tiers and promises	T040 T068 T031	0	-	-	-	-	-
+answer	proof	proof	general	Ownership/SignaturePass.cs:Rise:114 Ownership/SignaturePass.cs:Check:164 Ownership/SignaturePass.cs:IsStale:174 Ownership/SignaturePass.cs:Raise:186 Ownership/Signatures.cs:Recording:41 Ownership/MemberSignature.cs:ChecksAs:38	Which bodies to recheck from recorded signature requests and current answers	T070	0	-	-	-	-	-
+answer	roots	roots	mixed	Ownership/SignaturePass.Bodies.cs:Shape:49 Ownership/SignaturePass.Bodies.cs:Enter:105 Ownership/SignaturePass.Bodies.cs:Declare:170 Ownership/SignaturePass.Bodies.cs:Total:221 Ownership/SignaturePass.Bodies.cs:Runs:295 Ownership/Signatures.cs:Of:21 Ownership/Signatures.cs:OfGetter:26 Ownership/Signatures.cs:OfSetter:31 Ownership/Signatures.cs:OfRoot:36	Find member, accessor and root signatures from declarations, fillers, initializers and chained bodies	T071 T072 T028	2	f1aefa4ed c60c4f764	-	-	-	-
+answer	fresh	fresh	mixed	Ownership/UsesTable.Fresh.cs:ReturnFreshness:15 Ownership/UsesTable.Fresh.cs:Creates:48 Ownership/SignaturePass.cs:Fall:139	Every selected return creates a fresh value from expression kind and called member freshness	T067 T034 T094	0	-	-	-	-	-
+answer	local	local	general	Ownership/BodyTiers.cs:Record:68 Ownership/BodyTiers.cs:Settle:118 Ownership/BodyTiers.cs:Charge:145 Ownership/BodyTiers.cs:TierOf:215 Ownership/BodyTiers.cs:Charged:244 Ownership/BodyCheck.cs:Check:67	Infer local tier or first failure from all lenders and the uses that made a trial fail	T029 T030 T032	0	-	-	-	-	-
+answer	tiers	tiers	mixed	Ownership/LocalTiers.cs:Of:33 Ownership/LocalTiers.cs:Applies:44 Ownership/LocalTiers.cs:TracksLease:49 Ownership/LocalTiers.cs:IsLoan:75 Ownership/LocalTiers.cs:IsView:80 Ownership/OwnershipResults.cs:TierOf:121	Effective loan, storage and with view from type, written or inferred tier and bound lease	T041 T042 T043 T096	1	37bf40d41	-	-	-	-
+answer	answers	answers	general	Ownership/OwnershipResults.cs:Of:116 Ownership/OwnershipResults.cs:RunsClone:136 Ownership/OwnershipResults.cs:Takes:146 Ownership/OwnershipResults.cs:Under:151 Ownership/OwnershipCheckAnalyzer.cs:Analyze:14	Checked bodies, clone execution and scope ownership from final annotations and source root	T028 T055 T048	0	-	-	-	-	-
+answer	rows	rows	general	Ownership/UsesTable.Others.cs:Others:8 Ownership/UsesTable.cs:Operand:22 Ownership/UsesTable.cs:Of:27 Ownership/UsesTable.cs:RowOf:47 Ownership/Row.cs:For:12 Ownership/BodyView.cs:Over:73 Ownership/BodyView.cs:HolderOf:127 Ownership/Takes.cs:By:16 Ownership/Takes.cs:Location:21 Ownership/Takes.cs:After:28	Operand, delayed calls and step uses from registered row, holder, parent and source order	T033 T057 T087	3	3abb2f6cc 59a31b749 c52996c4e	-	-	-	-
+answer	place	place	mixed	Ownership/UsesTable.Places.cs:Located:64 Ownership/UsesTable.Places.cs:LentStorage:79 Ownership/UsesTable.Places.cs:Field:100 Ownership/UsesTable.Places.cs:Accessed:110 Ownership/UsesTable.Places.cs:ElementRead:174 Ownership/LenderStorage.cs:Of:12 Ownership/LenderStorage.cs:Position:56	Place or copy from receiver path, tracked lease, field identity and array offset	T106 T107 T096	1	fbe0e5978	-	-	-	-
+answer	call	call	mixed	Ownership/UsesTable.Calling.cs:CallOf:41 Ownership/UsesTable.Calling.cs:Receive:214 Ownership/UsesTable.Calling.cs:Pass:287 Ownership/UsesTable.Calling.cs:Arguments:419 Ownership/UsesTable.Calls.cs:Invoking:123 Ownership/UsesTable.Calls.cs:Indexing:174 Ownership/UsesTable.Calls.cs:Constructing:210 Ownership/UsesTable.Calls.cs:Initializing:224 Ownership/UsesTable.Roots.cs:Chaining:21	Sequence and simultaneous uses from target signature, argument slots, receiver, result and earlier calls	T079 T080 T081 T082 T083 T110 T016	3	6e3fcfc12 242335c6e 48ec905a7	-	-	-	-
+answer	copy	copy	mixed	Ownership/UsesTable.Calls.cs:IsCloneCall:18 Ownership/UsesTable.Calls.cs:CheckingCopy:265 Ownership/UsesTable.Calls.cs:Cloned:272 Ownership/UsesTable.Calls.cs:Converted:289 Ownership/UsesTable.Calls.cs:Converting:304 Ownership/OwnershipResults.cs:RunsClone:136	Clone, move or transparent conversion from source lease, destination and conversion method	T086 T046 T047 T041	0	-	-	-	-	-
+answer	context	context	general	Ownership/BodyCheck.cs:Proved:206 Ownership/SignaturePass.cs:Raise:186 Ownership/UsesTable.Context.cs:ContextArguments:40 Ownership/UsesTable.Context.cs:InContext:186 Ownership/UsesTable.Context.cs:ReadAt:219 Ownership/UsesTable.Context.cs:ReadTogether:253	Read tier and witness from clauses, called signatures, type substitutions and active installations	T031 T037 T066 T069 T072 T084 T085 T091	1	c60c4f764	-	-	-	-
+answer	install	install	mixed	Ownership/UsesTable.Context.cs:WithExit:83 Ownership/UsesTable.Context.cs:TakesValue:113 Ownership/UsesTable.Context.cs:Installing:125 Ownership/UsesTable.Context.cs:PlaceOf:161 Ownership/UsesTable.cs:Marked:40 Ownership/OwnershipResults.cs:Takes:146	Whether with takes, lends, restores or consumes from source, reads and Drop	T042 T085 T041	1	6e3435e19	-	-	-	-
+answer	drops	drops	general	Ownership/UsesTable.Context.cs:Drops:283 Ownership/UsesTable.Ends.cs:DropReads:171 Ownership/UsesTable.Ends.cs:DropReading:185	Possible drops and their context reads from ReleaseCalls, signatures and definite absence	T091 T093	3	6a9caf12d ef400e267 760c285bd	-	-	-	-
+answer	end	end	mixed	Ownership/UsesTable.Ends.cs:Ends:22 Ownership/UsesTable.Ends.cs:Leaving:65 Ownership/UsesTable.Ends.cs:Closed:109 Ownership/UsesTable.Ends.cs:EndingArm:123 Ownership/UsesTable.Ends.cs:Finished:137 Ownership/UsesTable.Ends.cs:Ending:166	Names, temporary ends and releases from flow exit, statement, selected owner and taken places	T092 T093 T075 T094	1	6bef26a60	-	-	-	-
+answer	nested	nested	mixed	Ownership/UsesTable.Nested.cs:Lifting:50 Ownership/UsesTable.Nested.cs:Spawning:98 Ownership/UsesTable.Nested.cs:Naming:132 Ownership/UsesTable.Nested.cs:Kept:199 Ownership/UsesTable.Nested.cs:Capture:206 Ownership/BodyCheck.cs:Walk:155 Ownership/BodyCheck.cs:Needed:255	Outer needs, task grants and forbidden captures from nested signature, lift and local scope	T031 T044 T099 T100 T101 T061	3	24079a366 526bd887d d7a924a0f	-	-	-	-
+answer	pending	pending	shapes	Ownership/UsesTable.Calling.cs:HoldOf:160 Ownership/UsesTable.Calling.cs:BindsPendingTask:178 Ownership/UsesTable.Calling.cs:Lender:183 Ownership/UsesTable.Declarations.cs:LenderOf:65 Ownership/UsesTable.Declarations.cs:PendingLender:72 Ownership/UsesTable.TaskReports.cs:EscapingTask:9 Ownership/UsesTable.TaskReports.cs:EscapingThrough:21	First holder and escape action from task producer, enclosing uses and grants	T114 T037 T081 T100 T078	1	526bd887d	-	-	-	-
+answer	declare	declare	mixed	Ownership/UsesTable.Declarations.cs:Declaring:107 Ownership/UsesTable.Declarations.cs:Rebinding:138 Ownership/UsesTable.Declarations.cs:Aliasing:154 Ownership/UsesTable.Declarations.cs:Bound:171 Ownership/UsesTable.Declarations.cs:Deconstructing:213 Ownership/UsesTable.Declarations.cs:SharedTarget:266 Ownership/UsesTable.Declarations.cs:Returned:297 Ownership/UsesTable.Declarations.cs:Failing:322 Ownership/UsesTable.Declarations.cs:Iterating:341	Ownership transfer or alias from declared local, ref, tuple position, return target and iteration	T088 T089 T016 T047 T096	3	5269611b0 14c80247b 3cf268bf9	-	-	-	-
+answer	store	store	mixed	Ownership/UsesTable.Stores.cs:GatheringTuple:88 Ownership/UsesTable.Stores.cs:Gathering:104 Ownership/UsesTable.Stores.cs:Assigning:133 Ownership/UsesTable.Stores.cs:AssignmentOperand:182 Ownership/UsesTable.Stores.cs:RefuseAssignmentValue:187 Ownership/UsesTable.Stores.cs:Storing:194 Ownership/UsesTable.Stores.cs:SharingStorage:297 Ownership/UsesTable.Stores.cs:Setting:333 Ownership/UsesTable.Stores.cs:Swapping:361 Ownership/UsesTable.Stores.cs:Replacing:398	Consume, share, exchange or reject assignment result from write projection, actual storage and target tier	T026 T060 T062 T074 T077 T097 T111 T112 T113	9	9dea1995b 7686ee8eb b35d764b9 9076bcc7d 2a9981e46 23d5bc460 a028798a9 6812b5b64 f6d177ad9	-	-	-	-
+answer	choose	choose	mixed	Ownership/UsesTable.Selections.cs:Either:22 Ownership/UsesTable.Selections.cs:SwitchFieldOwner:55 Ownership/UsesTable.Selections.cs:Chosen:72 Ownership/UsesTable.Selections.cs:BoundTo:91 Ownership/OwnershipResults.cs:SwitchFieldOwner:141	Places and leases handed out by an arm or coalesce from alternatives, own binding and held field owner	T039 T075 T108 T109	3	4680152a5 6bef26a60 b50d54432	-	-	-	-
+answer	pattern	pattern	mixed	Ownership/UsesTable.Patterns.cs:Matching:68 Ownership/UsesTable.Patterns.cs:Moving:78 Ownership/UsesTable.Patterns.cs:Binding:104 Ownership/UsesTable.Patterns.cs:PatternLender:388 Ownership/UsesTable.Patterns.cs:Scrutinee:431 Ownership/UsesTable.Patterns.cs:MemberRead:458 Ownership/UsesTable.Patterns.cs:WritablePatternReceiver:513 Ownership/UsesTable.Patterns.cs:Counting:573 Ownership/UsesTable.Patterns.cs:ReadingItem:597 Ownership/OwnershipResults.cs:PatternLenderOf:126 Ownership/OwnershipResults.cs:WritablePatternReceiverOf:131	Binding owner, lender, writable receiver and implied calls from scrutinee, path, accessor and pattern mode	T063 T075 T104 T105 T102	4	e39c605c6 0c0aa3ab1 066d75a50 d3929b5a1	-	-	-	-
+answer	route	route	shapes	Ownership/UsesTable.Patterns.cs:SharedBy:155 Ownership/UsesTable.Patterns.cs:Leaves:171 Ownership/UsesTable.Patterns.cs:Yielded:184 Ownership/UsesTable.Patterns.cs:Carried:201 Ownership/UsesTable.Patterns.cs:CanBe:228 Ownership/UsesTable.Patterns.cs:Covers:302 Ownership/UsesTable.PatternEntries.cs:Entered:25 Ownership/UsesTable.PatternEntries.cs:Passes:88 Ownership/UsesTable.PatternEntries.cs:Spelt:158 Ownership/UsesTable.PatternEntries.cs:Derives:223 Ownership/UsesTable.PatternEntries.cs:Varies:233	Can a pattern hand an owned value to an ordinary name given conversions, tuple entry, bounds and emitted contracts	T102 T103	8	aa5388daa aec663e6e 17c232b4f 63ac05d96 34557bea0 045b1eb94 aadbcdf20 5988072f2	-	-	-	-
+answer	guard	guard	shapes	Ownership/UsesTable.RetainedElements.cs:ElementLocation:31 Ownership/UsesTable.RetainedElements.cs:SlotNumber:43 Ownership/UsesTable.RetainedElements.cs:IndexKey:54 Ownership/UsesTable.RetainedElements.cs:RequireStorage:87 Ownership/UsesTable.RetainedElements.cs:SlotFactsOnBranch:104 Ownership/UsesTable.RetainedElements.cs:InvalidatesSlotFacts:125 Ownership/SlotIndices.cs:Resolve:12	Can a store rely on an earlier test from slot key, branch, intervening steps and known index	T038 T064 T061	0	-	-	-	-	-
+answer	retain	retain	mixed	Ownership/UsesTable.RetainedElements.cs:CaptureElement:156 Ownership/UsesTable.RetainedElements.cs:ArrayEntries:207 Ownership/UsesTable.RetainedElements.cs:RetainIn:272 Ownership/UsesTable.RetainedElements.cs:Outlives:324 Ownership/UsesTable.RetainedElements.cs:Destination:347 Ownership/UsesTable.RetainedElements.cs:SameStorageHolder:380 Ownership/UsesTable.Calling.cs:CallOf:41 Ownership/UsesTable.Relocation.cs:Relocating:13	Retention and restoration duties from declarations, enclosing scopes, receiver capture and assignment target	T027 T060 T061 T064	1	eda2a4a80	-	-	-	-
+answer	loan	loan	general	Ownership/OwnershipState.Slots.cs:TryChangeSlots:14 Ownership/OwnershipState.Slots.cs:RewriteSlots:65 Ownership/OwnershipState.cs:ForwardLoan:84 Ownership/OwnershipState.cs:OriginatesAt:102 Ownership/OwnershipState.cs:CarriesLoan:130 Ownership/OwnershipState.cs:TryReturnField:136 Ownership/OwnershipState.cs:BoundResult:156 Ownership/OwnershipState.cs:TryTransferRetained:183 Ownership/OwnershipWalk.cs:Run:78	Does every path keep the promised lender through swaps, returns, moves, aliases and growth	T038 T065 T027	1	68e7dab72	-	-	-	-
+answer	report	report	mixed	Ownership/OwnershipReports.cs:Of:31 Ownership/OwnershipReports.cs:Once:96 Ownership/OwnershipReports.cs:Walked:114 Ownership/OwnershipReports.cs:Rowed:248 Ownership/OwnershipReports.cs:SyntaxOf:385 Ownership/OwnershipReports.cs:Spell:412 Ownership/OwnershipReports.cs:Needs:452 Ownership/OwnershipCheckAnalyzer.cs:Reported:35 Ownership/ReportOperand.cs:Name:8	Descriptor, location, arguments, related move and suppression from refusal, witness and prior failures	T045 T048 T050 T051 T052 T053 T054 T056 T078 T090 T098 T114	8	1e2428103 6e3fcfc12 242335c6e f6d177ad9 4c706ee63 e0a1965db 675b57460 3fac99842	-	-	-	-
+answer	slot	slot	general	Ownership/OwnershipReports.cs:CloneSlotLevel:60 Ownership/OwnershipReports.cs:SlotLevel:65 Ownership/OwnershipReports.cs:SlotLevel:70	Filler compatible with ordinary or clone slot from offered and required receiver levels	T035 T073	0	-	-	-	-	-
+answer	type	type	mixed	OwnedTypes.cs:IsValue:37 OwnedTypes.cs:IsReferenceStorage:42 OwnedTypes.cs:IsValueHolder:52 OwnedTypes.cs:IsStructStorage:57 OwnedTypes.cs:IsOwnedType:64 OwnedTypes.cs:IsCopyable:123 OwnedTypes.cs:IsOwnedValue:128 OwnedTypes.cs:TakesTier:133 OwnedTypes.cs:IsLendableComposite:138 OwnedTypes.cs:Restricted:156	Owned type, restricted value, copyable or lendable and storage form from declarations, parts and clone facts	T019 T025 T096	1	bd923b3d0	-	-	-	-
+answer	discipline	discipline	general	OwnedTypes.cs:IsDrop:264 OwnedTypes.cs:ConstrainedOwned:269 OwnedTypes.cs:CanBeLinear:277 OwnedTypes.cs:ProjectionOrigin:322 OwnedTypes.cs:CanCarryLinear:336 OwnedTypes.cs:DisciplineOf:352 OwnedTypes.cs:DeclaredDiscipline:386 OwnedTypes.cs:AdmitsDiscipline:410 OwnedTypes.cs:UndroppedTuple:415 OwnedTypes.cs:Holdable:425	Discipline, possible linear duty, tuple restriction and holdability from constraints and parts	T019 T025 T018 T023	1	249e92cfd	-	-	-	-
+answer	storage	storage	mixed	OwnedSlots.cs:OwnedSlot:17 OwnedSlots.cs:IsOwned:27 OwnedSlots.cs:IsOwned:33 OwnedTypes.cs:ReadOf:76 OwnedTypes.cs:ArrayRead:107 OwnedTypes.cs:OwnedArrayElement:112 OwnedTypes.cs:DroppableArrayElement:117 OwnedTypes.cs:MayRetain:225 OwnedTypes.cs:RetainedBackingFields:248	Owned slot, element read mode, droppable element and retention from field provenance and element type	T022 T019 T064 T060	1	eda2a4a80	-	-	-	-
+answer	field	field	general	Rules/OwnedFieldTypes.cs:Of:12 Rules/OwnedFieldTypes.cs:WhyRefused:28 Rules/OwnedFieldTypes.cs:OrdinaryHolds:35 Rules/OwnedFieldTypeAnalyzer.cs:Analyze:12 Rules/OwnedFieldTypeAnalyzer.cs:Remedy:47	Field admission and remedy from actual holder and each declared storage type	T018 T019 T116 T015 T060	1	9092cb056	-	-	-	-
+answer	composite	composite	general	Rules/OwnedFieldTypes.cs:CompositeRefusal:40 Rules/OwnedFieldTypes.cs:LiteralRefusal:73 Rules/OwnedFieldTypes.cs:OpenAliasRefusal:80 Rules/OwnedCompositeAnalyzer.cs:Analyze:15	Bad union or tuple constituent from written application, literal, alias or later closing	T013 T014	5	d1719149a 6d63fb295 451582a23 d1d5415c9 6b782cd96	-	-	-	-
+answer	generic	generic	mixed	Rules/OwnedTypeArguments.cs:Slot:32 Rules/OwnedTypeArguments.cs:Element:52 Rules/OwnedTypeArguments.cs:Expansion:74 Rules/OwnedTypeArguments.cs:NeverOwned:86 Rules/OwnedTypeArguments.cs:DemandOf:173 Rules/OwnedTypeArguments.cs:Walk:244 Rules/OwnedTypeArgumentAnalyzer.cs:Analyze:19 Rules/OwnedTypeArgumentAnalyzer.cs:JudgeClosedArrays:98 Rules/OwnedTypeArgumentAnalyzer.cs:Judge:164 Rules/OwnedTypeArgumentAnalyzer.cs:TaskResult:234	Argument or element admission from slot demand, packs, aliases, task results and open or closed uses	T023 T024	4	cb84e7f90 0677dd05b fc867c9f4 2dcd85bc7	-	-	-	-
+answer	frame	frame	mixed	FrameScopes.cs:Value:22 FrameScopes.cs:Referent:49 FrameScopes.cs:Destination:70 Flow/FrameLifetimes.cs:ScrutineesIn:20 Flow/FrameLifetimes.cs:Join:45 Flow/FrameLifetimes.cs:Transfer:65 Rules/EscapeAnalyzer.Frames.cs:JudgeFrameStep:52 Rules/EscapeAnalyzer.Frames.cs:JudgeLent:128 Rules/EscapeAnalyzer.Frames.cs:WritesReceiver:165	Shortest storage, referent, destination and writable exposures from frame locals, signatures and writes	T003 T004 T005 X139	6	50abc7ea1 50eea180a 9d85a4211 0c950e35f 1e19f5ad7 5b6737e60	-	-	-	-
+answer	capture	capture	mixed	Rules/EscapeAnalyzer.cs:Analyze:14 Rules/EscapeAnalyzer.cs:JudgeCaptures:45	Frame capture from closure kind, ownership, ref struct or alias and enclosing names	T001 T118 T044	1	1ff540657	-	-	-	-
+answer	path	path	general	Flow/LocalStoragePath.cs:Of:17 Flow/LocalStoragePath.cs:Keys:29 Flow/LocalAssignmentSlots.cs:Tracks:43 Flow/LocalAssignmentSlots.cs:Required:48 Flow/LocalAssignmentSlots.cs:Written:64 Flow/LocalAssignmentSlots.cs:Expand:123	Local path and required or written slots from field keys, type and local tree	X119 X120 X121	1	e2071db90	-	-	-	-
+answer	reads	reads	general	LocalFunctionReads.cs:Of:18 LocalFunctionReads.cs:Functions:70 LocalFunctionReads.cs:Entered:107	Captured paths a local function can read from nested flow and entered calls	X122	0	-	-	-	-	-
+answer	origin	origin	shapes	Origins.cs:Of:86 Origins.cs:OfStorage:140 Origins.cs:ThroughStorage:164 Origins.cs:Through:207 Origins.cs:OfCaptures:298 Origins.cs:IsVerifiedClone:444 Origins.Referents.cs:ReceiverLevel:114 Origins.Referents.cs:OfLocal:119 Origins.Referents.cs:OfReferent:156	Own, frozen or external expression, storage and capture from aliases, receiver level and scope	X124 X126 X127 X128	5	a123e0aa9 4475a3709 65a2f001e c52996c4e c5d48c2a3	-	-	-	-
+answer	escape	escape	mixed	OriginSurvey.cs:Read:71 OriginSurvey.cs:SpreadEscapes:222 OriginSurvey.cs:Sources:254 OriginSurvey.cs:Leaks:268 OriginSurvey.cs:Assign:286 OriginSurvey.cs:BindPattern:308 OriginSurvey.cs:MarkHanded:389 OriginSurvey.cs:MarkEscaped:400 Origins.Referents.cs:ReferentsOf:16 Origins.Referents.cs:Escapes:77	Possible referents, handoffs and escapes from assignments, patterns, stores and captures	X123 X125 X151	2	4475a3709 65a2f001e	-	-	-	-
+answer	unchangeable	unchangeable	mixed	Origins.cs:IsUnchangeable:355 Origins.cs:HoldsNothingChangeable:383 Origins.cs:Shares:420	Can contents change or be shared from type, readonly fields and closed components	X124 X126 T019	0	-	-	-	-	-
+answer	names	names	general	Rules/HeldNames.cs:Of:15 Rules/HeldNames.cs:ForSlot:20 Rules/HeldNames.cs:Of:51	Diagnostic name from current holders and spellings at use	T002	2	107c3eb4c 69d463923	-	-	-	-
+answer	track	track	mixed	Flow/LocalLifetimes.cs:IsTracked:81 Flow/LocalLifetimes.cs:IsRelevant:104 Flow/LocalLifetimes.cs:EndsRelevant:144 Flow/LocalLifetimes.cs:RunsKnownDrop:150 Flow/LocalLifetimes.cs:IsScoped:164 Flow/LifetimeOwners.cs:Owns:384 Flow/LifetimeOwners.cs:AutomaticallyDrops:390 Flow/LifetimeOwners.cs:RelevantOwner:403 Flow/OwnedReceivers.cs:Of:15 Flow/OwnedReceivers.cs:Takes:33	Track owner, aliasable value or consuming receiver from discipline, Drop and tier	T020 T041 T000 X143 X154	4	6c03d391d 45ffdc577 b4fd0d36b a6a480f07	-	-	-	-
+answer	home	home	mixed	Flow/LifetimeOwners.cs:Of:80 Flow/LifetimeOwners.cs:OwnerOf:341 Flow/LifetimeOwners.cs:TargetOf:373 Flow/LifetimeOwners.cs:IsView:414 Flow/LifetimeOwners.cs:Declare:490 Flow/LifetimeOwners.cs:Scope:511	Where an obligation lives from scope, alias, storage, method inputs and with binding	T010 T041 T042 X143 X159	4	1dc896d80 8f4e5b0bf a4071fd63 9f8d599a4	-	-	-	-
+answer	temporary	temporary	shapes	Flow/LentValues.cs:ReadonlyTemporary:22 Flow/LentValues.cs:Of:30 Flow/LentValues.cs:HeldReceiver:70 Flow/LentValues.cs:HeldReceiversAt:129 Flow/LentValues.cs:Once:135 Flow/LentValues.cs:InitializerReceiver:206 Flow/LentValues.cs:Kept:230 Flow/LentValues.cs:Fresh:285 Flow/LentValues.cs:Roots:341 Flow/LentValues.cs:ResultCarrierOf:363 Flow/LentValues.cs:HeldScrutinee:398	Temporary lender or receiver and its end from argument form, full expression, result and selection	T043 T075 X140 X141 X144 X161	20	a28890be7 2513ea243 00bf527d8 97eb2aa6b 0daa9575a 7fcb51f18 fdfd1a3b4 4fd195cf0 0e30a3254 01b57f877 4e8f6b368 9ecd07441 b9287e2de c2e4b2181 736211238 69b0b7ece d6f37577c f812d418f be9dfb43f 221026d4b	-	-	-	-
+answer	operand	operand	shapes	Flow/HeldOperands.cs:Of:16 Flow/HeldOperands.cs:Exposed:28 Flow/HeldOperands.cs:Taken:39 Flow/HeldOperands.cs:At:69 Flow/HeldOperands.cs:HeldValue:81 Flow/HeldOperands.cs:ElementLeaves:101 Flow/HeldOperands.cs:HeldLeaf:125 Flow/LocalLifetimes.Changes.cs:Hands:233 Flow/LocalLifetimes.Changes.cs:Settled:294	Held operand and last risky evaluation from taking position, selected leaves and later exits	T007 T008 T009 T020 X142 X149 X156 X157	9	d35a9afc6 5a8fafbcf 513819794 31546da35 6a9c7331e c9f924b76 e20c2cb1f a7c508d6f 21232ebac	-	-	-	-
+answer	change	change	mixed	Flow/LocalLifetimes.Changes.cs:Changes:20 Flow/LocalLifetimes.Changes.cs:AliasableChanges:155 Flow/LocalLifetimes.Changes.cs:Keeps:182 Flow/LocalLifetimes.Changes.cs:HandedOn:225 Flow/LocalLifetimes.Changes.cs:Taken:241 Flow/LocalLifetimes.Swaps.cs:Swapped:10 Flow/LocalLifetimes.cs:Transfer:303 Flow/LocalLifetimes.cs:Record:421	Which obligations change and when from owner, handoff, write and exchange effects	T000 T009 T020 X142 X143 X153	7	e96a9781b 50ebd2628 96fa2c269 863066950 e4bfdae0f c4bdebacc bc4af20ae	-	-	-	-
+answer	construction	construction	general	Flow/LocalLifetimes.Construction.cs:PlanConstruction:18 Flow/LocalLifetimes.Construction.cs:Join:70 Flow/LocalLifetimes.Construction.cs:Transfer:80 Flow/LocalLifetimes.Construction.cs:Read:92 Flow/LifetimePlan.cs:AcquiredAt:301	Never, always or possibly constructed and first acquisition from entry, successful stores and joins	T000 T011 X148	1	c5addffdb	-	-	-	-
+answer	release	release	general	Flow/LocalLifetimes.cs:Plan:187 Flow/LocalLifetimes.cs:Solve:370 Flow/LocalLifetimes.cs:Settle:399 Flow/LifetimePlan.cs:ReleaseOf:167 Flow/LifetimePlan.cs:Narrowed:181 Flow/LifetimePlan.cs:NeedsFlag:256 Flow/LifetimePlan.cs:ReleaseAt:264 Flow/LifetimePlan.cs:MarksAfter:281 Flow/LifetimePlan.cs:Gates:296 Flow/LifetimePlan.cs:Settle:400 Content/LifetimeAnswers.cs:IsOwned:66	Scope and local release, flags, gates and marks from replayed holdings and exits	T000 T011 T012 T041 X143 X150 X152 X154	1	1a6764640	-	-	-	-
+answer	exit	exit	general	Flow/LifetimeExits.cs:Leaving:11 Flow/LifetimeExits.cs:Failure:16 Flow/LifetimeExits.cs:Fail:26 Flow/LifetimeExits.cs:Include:40 Flow/LifetimeExits.cs:CanFail:63 Flow/LocalLifetimes.Changes.cs:MayThrow:345	What remains at return or failure from incoming, failed and gated holdings	T009 X150 X156	0	-	-	-	-	-
+answer	discard	discard	mixed	Flow/LifetimePlan.cs:ReleaseOfSelection:71 Flow/LifetimePlan.cs:RepeatAt:92 Flow/LifetimePlan.cs:DiscardAt:107 Flow/LifetimePlan.cs:End:119 Flow/LifetimePlan.cs:EndsPayload:192 Flow/LifetimePlan.cs:HoldsOperand:245 Flow/LifetimePlan.ArgumentSelections.cs:DeferSelection:49 Flow/LifetimePlan.Swaps.cs:SwappedAt:10	Statement or selected release, repeated access, payload and swap from discarded sites and delayed choices	T012 T008 X149 X155 X158 X160	5	8c82032ba 6b037388d 2290d0516 635fc1cbc 4b8f54888	-	-	-	-
+answer	binding	binding	mixed	Flow/LifetimeOwners.cs:Bind:554 Flow/LifetimeOwners.cs:TransferSelection:611 Flow/LifetimeOwners.cs:Alias:643 Flow/LifetimePlan.Patterns.cs:EndsOnFailure:80 Flow/LifetimePlan.Patterns.cs:AwaitsPatternExit:96 Flow/LifetimePlan.Patterns.cs:Bind:106 Flow/LocalLifetimes.YieldedLeaves.cs:LendYieldedLeaves:7	Pattern release and handoff from temporary, alternatives, binding owner and guard failure	T010 T036 T075 T076 X145 X146 X147	13	51bca3855 0932adc44 04e5a0c2a 1e5518b37 55196d085 f1fdbfe0c 045f42b0c 6de6978c8 d12ea6752 dfc87ae2d 6bef26a60 3f3127335 7824d5ad4	-	-	-	-
+answer	taskhome	taskhome	shapes	TaskHomes.cs:Of:34 TaskHomes.cs:Forwarding:78 TaskHomes.cs:WhenAll:99 TaskHomes.cs:IsLinear:161	Task home and linearity from wrappers, await, split, assignment, discard and WhenAll	X138	0	-	-	-	-	-
+answer	task	task	mixed	Flow/TaskElements.cs:MayBeTask:14 Flow/TaskHolders.cs:Following:20 Flow/TaskHolders.cs:IsStarted:60 Flow/TaskHolders.cs:Reading:95 Flow/TaskHolders.cs:MayBeRead:133 Flow/TaskHandovers.cs:RecordedIn:65 Flow/TaskHandovers.cs:Resolve:74 Flow/TaskHandovers.cs:IsHandedOnEveryPath:93 Flow/TaskHandovers.cs:Stored:173 Flow/TaskHandovers.cs:Carried:187 Flow/LifetimePlan.cs:TaskOf:216 Flow/LifetimePlan.cs:MayHandOn:224	Task observation and transfer on some or all paths from actual arguments, callee flow, replacement and forwarding	T000 X138	5	821f340c1 50cf7e541 6a266b49e 43e72a13c f54b6bcfb	-	-	-	-
+answer	called	called	mixed	Handling/CalledMember.cs:RunsAtOnce:47 Handling/CalledMember.cs:Of:61 Handling/CalledMember.cs:ClosedAt:122 Handling/CalledMember.cs:Implied:135 Handling/CalledMember.cs:Setting:152 Handling/CalledMember.cs:Chaining:187 Handling/HeldValues.Implied.cs:ImpliedCalls:44	What runs, where, with which substitution and immediate callback from target, setter, implicit call and foreign names	X129 X135	2	55d0d93cf 9da9d664b	-	-	-	-
+answer	changeable	changeable	mixed	Handling/Changeability.cs:Of:18 Handling/Changeability.cs:Narrowed:29 Handling/Changeability.cs:Closed:44 Handling/Changeability.cs:Judge:66 Handling/ForeignReads.cs:Left:23 Handling/ForeignReads.cs:ReadingOf:37	Which inputs can change from type, closing and foreign reading policy	X130 X131	1	9349c05be	-	-	-	-
+answer	held	held	mixed	Handling/HeldValues.cs:Of:93 Handling/HeldValues.cs:StoragesOf:122 Handling/HeldValues.cs:HomeOf:138 Handling/HeldValues.cs:Reached:171 Handling/HeldValues.cs:Resulting:260 Handling/HeldValues.cs:Relate:319 Handling/HeldValues.Flow.cs:Apply:128 Handling/HeldValues.Instance.cs:LinkedTo:27 Handling/HeldValues.Instance.cs:StoreThrough:114	Which sources reach storage, results and instance parts from aliases, flow and mapped signatures	X132 X136	1	b572222e8	-	-	-	-
+answer	ambient	ambient	mixed	Handling/HeldValues.Context.cs:InContext:35 Handling/HeldValues.Context.cs:HeldIn:73 Handling/HeldValues.Context.cs:RelateContext:189 Handling/HandlingCheck.Context.cs:PassesContext:12 Handling/HandlingCheck.Context.cs:MisusedByChain:34 Handling/HandlingCheck.Context.cs:DropsContext:51 Handling/HandlingCheck.Context.cs:DropsInContext:70	Context offered and misused at direct calls, chains and drops from active scopes and signatures	X134 X135	1	41431f108	-	-	-	-
+answer	runs	runs	mixed	Handling/HeldValues.Functions.cs:RunFunctions:95 Handling/HeldValues.Functions.cs:Run:121 Handling/HeldValues.Functions.cs:RunOthers:236 Handling/HeldValues.Kept.cs:RunSurely:55 Handling/HeldValues.Order.cs:Move:66 Handling/HeldValues.Order.cs:BodyOnInstance:78 Handling/HeldValues.Kept.cs:OnInstance:39 Handling/HeldValues.Reads.cs:SolveNested:58 Handling/HeldValues.Rounds.cs:FindLoose:34 Handling/HeldValues.Summaries.cs:Solve:263 Handling/HeldValues.Summaries.cs:Entering:328 Handling/HeldValues.Sure.cs:MayReplace:176	What runs can see and replace from callback, context, earlier rounds, captured locals and followed bodies	T006 X135 X136 X137	9	c6b98f5cd 8b32a5b0e 11f253873 939fa7a4f 86cf29564 93c8b3e5b b8667b93d bc65ff584 28b3e3fc7	-	-	-	-
+answer	handling	handling	mixed	Handling/HandlingSignatures.cs:Of:26 Handling/HandlingSignatures.cs:UsesIn:33 Handling/HandlingSignatures.cs:Prove:67 Handling/HandlingSignatures.cs:Publish:139 Handling/HeldValues.cs:HeldValues:37 Handling/Held.cs:MisusesOf:77 Handling/HandlingCheck.cs:At:41 Handling/HandlingCheck.cs:Changes:90 Handling/HandlingCheck.cs:Stores:138 Handling/HandlingCheck.cs:PassesArguments:202 Handling/HandlingCheck.Unseen.cs:UnseenAt:30	Misuses, returned sources, stored links and unseen exposures from per-body holdings, use kind and ordered replay	X132 X133 X134 X136	3	5c18ede47 de842f49c c7c0c9af6	-	-	-	-
+answer	promise	promise	general	Handling/HandlingPromises.cs:HoldsReadonlyVariable:56 Handling/HandlingPromises.cs:IsPromised:61 Handling/HandlingPromises.cs:JudgeAnswers:71 Handling/HandlingPromises.cs:JudgeClosings:105 Handling/HandlingPromises.cs:PromiseThrough:148 Handling/HandlingSignatures.cs:FormattedBy:41	Broken slot answer or generic promise from marked variable, filler misuse and closing	X133 X131	0	-	-	-	-	-
+diagnostic	MIST0227	judge	general	Ownership/OwnershipWalk.cs:Judge:19 Ownership/OwnershipWalk.cs:Beside:177 Ownership/OwnershipReports.cs:Moved:128 Ownership/OwnershipReports.cs:Paired:229	UseAfterMove — Overlapping move, earlier site and sibling operands	T026 T036 T048 T049 T054 T074 T115 T117 T118	4	87d63274d e0a1965db 3fac99842 320140ad4	-	-	-	OwnershipReports:131 OwnershipReports:133 OwnershipReports:235 / T026@2=3(10) T036@2=14(1,12) T048@3=1(3) T054@1=5(1,25,32,34,41) T074@2=4(1) T115@2=10(4,7,8) T117@2=15(1) T118@2=67(1,2,3,4,14)
+diagnostic	MIST0229	judge	general	Ownership/OwnershipWalk.cs:Judge:19 Ownership/OwnershipWalk.cs:Beside:177 Ownership/OwnershipReports.cs:Walked:114 Ownership/OwnershipReports.cs:Paired:229	LeaseViolation — Outstanding grant, requested action or simultaneous grant	T049 T051 T054 T059 T075 T115 T117	2	4c706ee63 675b57460	-	-	-	OwnershipReports:121 OwnershipReports:240 OwnershipReports:244 / T051@1=2(7,12) T054@1=8(3,26,33,35,36,37,41,42) T075@2=2(2,3) T115@2=1(5) T117@2=7(1)
+diagnostic	MIST0230	call	general	Ownership/UsesTable.Calling.cs:Pass:287 Ownership/OwnershipReports.cs:Held:151	IncompatibleLend — Parameter grant and offered holder	T053 T054	0	-	-	-	-	OwnershipReports:210 / T053@1=2(2) T054@1=1(8)
+diagnostic	MIST0231	level	general	Ownership/UsesTable.Calling.cs:Receive:214 Ownership/OwnershipReports.cs:Held:151	ThisTierMismatch — Called receiver level and actual tier	T048 T054 T068	0	-	-	-	-	OwnershipReports:179 OwnershipReports:180 / T048@3=1(1) T054@1=1(4)
+diagnostic	MIST0232	level	general	Ownership/BodyCheck.cs:Proved:206 Ownership/OwnershipReports.cs:Held:151	ThisTierInsufficient — Written this level and demanded action	T048 T053	0	-	-	-	-	OwnershipReports:198 / T048@3=1(5) T053@1=2(1)
+diagnostic	MIST0237	field	general	Rules/OwnedFieldTypes.cs:Of:12 Rules/OwnedFieldTypeAnalyzer.cs:Analyze:12	OwnedFieldType — Nonholdable storage in owned type	T018 T019 T116	0	-	-	-	-	OwnedFieldTypeAnalyzer:38 / T116@2=1(3)
+diagnostic	MIST0265	frame	mixed	FrameScopes.cs:Value:22 Rules/EscapeAnalyzer.Frames.cs:JudgeReturned:120	StackSpanReturned — Returned stack-backed span	T003 T004 T118 X139	1	9d85a4211	-	-	-	EscapeAnalyzer.Frames:124 / T003@2=11(1,2,3,4,6,19,23) T118@2=2(8)
+diagnostic	MIST0266	frame	mixed	FrameScopes.cs:Destination:70 Rules/EscapeAnalyzer.Frames.cs:JudgeStored:98	StackSpanStored — Span source and wider store destination	T003 T004 T005	1	50abc7ea1	-	-	-	EscapeAnalyzer.Frames:115 / T003@2=21(7,8,10,17,22)
+diagnostic	MIST0267	frame	mixed	FrameScopes.cs:Value:22 Rules/EscapeAnalyzer.Frames.cs:JudgeLent:128 Rules/EscapeAnalyzer.Frames.cs:WritesReceiver:165	StackSpanPassed — Span passed beside writable longer-lived location	T003 T004	1	5b6737e60	-	-	-	EscapeAnalyzer.Frames:159 / T003@2=4(11,12,20)
+diagnostic	MIST0268	frame	mixed	FrameScopes.cs:Referent:49 Rules/EscapeAnalyzer.Frames.cs:JudgeFrameStep:52	RefReturnEscapes — Returned reference to frame storage	T003 T004 X139	3	50eea180a 0c950e35f 1e19f5ad7	-	-	-	EscapeAnalyzer.Frames:65 / T003@2=11(13,24)
+diagnostic	MIST0269	capture	mixed	Rules/EscapeAnalyzer.cs:JudgeCaptures:45 Rules/EscapeAnalyzer.cs:Why:78 Ownership/UsesTable.Nested.cs:Capture:206 Ownership/OwnershipReports.cs:Captured:307	CapturedBinding — Named frame reference, owned binding or loan and closure	T001 T044 T056 T099 T118	3	1ff540657 24079a366 d7a924a0f	-	-	-	OwnershipReports:316 OwnershipReports:327 OwnershipReports:343 EscapeAnalyzer:68 / T044@2=9(1,4) T056@1=5(4,7,13,15) T099@2=6(1) T118@2=1(8)
+diagnostic	MIST0479	install	general	Ownership/UsesTable.Context.cs:Installing:125 Ownership/UsesTable.cs:Marked:40 Ownership/OwnershipReports.cs:Held:151	InstalledValueConsumed — Installed root and forbidden consuming action	T054 T085	0	-	-	-	-	OwnershipReports:173 / T054@1=6(5,14,15,16)
+diagnostic	MIST0486	store	mixed	Ownership/UsesTable.Calls.cs:Initializing:224 Ownership/UsesTable.Stores.cs:SharingStorage:297 Ownership/OwnershipReports.cs:Rowed:248	OwnedValueInNonOwningField — Shared destination resolving to a field	T026 T056 T062	1	f6d177ad9	-	-	-	OwnershipReports:253 / T026@2=40(1,2,3,4,5,6,8,12) T056@1=1(1) T062@2=6(1)
+diagnostic	MIST0506	copy	general	Ownership/UsesTable.Calls.cs:CheckingCopy:265 Ownership/OwnershipReports.cs:Rowed:248	NotClonable — Actual copy call and unavailable field clone	T046	0	-	-	-	-	OwnershipReports:264 OwnershipReports:265 / T046@2=4(1)
+diagnostic	MIST0508	declare	mixed	Ownership/UsesTable.Calling.cs:MoveTo:387 Ownership/OwnershipReports.cs:Escaped:216	LentReferenceEscapes — Move of lease and consuming destination	T016 T047 T050 T054 T098	1	4680152a5	-	-	-	OwnershipReports:223 OwnershipReports:226 / T047@2=2(1) T050@1=1(4) T054@1=2(11,21)
+diagnostic	MIST0509	call	mixed	Ownership/UsesTable.Calling.cs:Pass:287 Ownership/OwnershipReports.cs:PassedByRef:522	OwnedPassedByRef — Owned binding or field passed by bare ref	T056 T080 T083	1	242335c6e	-	-	-	OwnershipReports:526 OwnershipReports:539 / T056@1=3(17,18,19) T080@2=6(8) T083@2=5(2)
+diagnostic	MIST0531	field	general	Rules/OwnedFieldTypes.cs:OrdinaryHolds:35 Rules/OwnedFieldTypeAnalyzer.cs:Analyze:12	OwnedValueInOrdinaryType — Ordinary holder of owned value	T015 T018 T116	1	9092cb056	-	-	-	OwnedFieldTypeAnalyzer:25 / T116@2=1(1)
+diagnostic	MIST0532	composite	general	Rules/OwnedFieldTypes.cs:CompositeRefusal:40 Rules/OwnedCompositeAnalyzer.cs:Analyze:15 Rules/OwnedCompositeAnalyzer.cs:Report:71	OwnedCompositeMember — Invalid neighbour of owned member	T013 T014	5	d1719149a 6d63fb295 451582a23 d1d5415c9 6b782cd96	-	-	-	OwnedCompositeAnalyzer:74 / T014@2=9(1,2,3,4,5,7)
+diagnostic	MIST0536	generic	general	Rules/OwnedTypeArguments.cs:DemandOf:173 Rules/OwnedTypeArguments.cs:OwnedValue:422 Rules/OwnedTypeArgumentAnalyzer.cs:JudgeSlot:152	OwnedValueTypeArgument — Owned argument for unrestricted parameter	T023 T024	0	-	-	-	-	OwnedTypeArguments:424 / T023@1=47(2,3,4,8,9,11,13,15,18,19,20,21,24,25,26,27,28,29,30,31,32,36) T024@2=18(1,3,4,7,8,9,11,12,13,15,16,17)
+diagnostic	MIST0537	generic	general	Rules/OwnedTypeArguments.cs:DemandOf:173 Rules/OwnedTypeArguments.cs:NotHoldable:427 Rules/OwnedTypeArgumentAnalyzer.cs:JudgeSlot:152	TypeArgumentNotHoldable — Nonholdable argument for restricted position	T023	0	-	-	-	-	OwnedTypeArguments:430 / T023@1=12(10,11,12,18,19,24,36,37)
+diagnostic	MIST0538	generic	mixed	Rules/OwnedTypeArguments.cs:Element:52 Rules/OwnedTypeArgumentAnalyzer.cs:Judge:164 Rules/OwnedTypeArgumentAnalyzer.cs:Element:250	OwnedValueElement — Owned function or stack element, array exemption today	T023 T024	0	-	-	-	-	OwnedTypeArguments:65 / T023@1=7(16,18,26,31) T024@2=3(5,10)
+diagnostic	MIST0543	fresh	mixed	Ownership/UsesTable.Fresh.cs:ReturnFreshness:15 Ownership/OwnershipReports.cs:CloneReturns:41	CloneReturnNotFresh — Ordinary Clone or slot filler and nonfresh returns	T034 T048 T050 T094	0	-	-	-	-	OwnershipReports:57 / T034@1=5(1,3) T034@2=1(4) T048@3=1(6) T050@1=2(6) T094@2=2(1)
+diagnostic	MIST0544	slot	general	Ownership/OwnershipReports.cs:CloneSlotLevel:60 Ownership/OwnershipReports.cs:SlotLevel:70	CloneSlotReceiverLevel — Clone slot and filler receiver levels	T035	0	-	-	-	-	OwnershipReports:62 / T035@1=6(1)
+diagnostic	MIST0568	declare	mixed	Ownership/UsesTable.Declarations.cs:Declaring:107 Ownership/UsesTable.Declarations.cs:Bound:171 Ownership/OwnershipReports.cs:Rowed:248	LeaseOfUnownedValue — Lease with missing source or unowned temporary	T030 T050 T056 T089 T108	0	-	-	-	-	OwnershipReports:291 OwnershipReports:292 / T050@1=1(3) T056@1=1(35)
+diagnostic	MIST0569	local	general	Ownership/BodyTiers.cs:Charge:145 Ownership/OwnershipReports.cs:NoTierFits:36	NoTierFits — First refusal after the weakest tier	T030 T048 T050 T054	0	-	-	-	-	OwnershipReports:38 / T048@3=1(2) T050@1=3(2) T054@1=1(48)
+diagnostic	MIST0570	judge	general	Ownership/OwnershipWalk.cs:Judge:19 Ownership/OwnershipReports.cs:Held:151	WriteThroughReadingLease — Field mutation under a reading lease	T016 T054	0	-	-	-	-	OwnershipReports:186 / T016@2=2(5) T054@1=10(9,10)
+diagnostic	MIST0576	call	mixed	Ownership/UsesTable.Calling.cs:Pass:287 Ownership/UsesTable.Stores.cs:Storing:194 Ownership/OwnershipReports.cs:Rowed:248	NotAnOwningSlot — Temporary or this as slot, or projected property overwrite	T056 T060 T080	1	b35d764b9	-	-	-	OwnershipReports:266 OwnershipReports:268 / T056@1=1(16)
+diagnostic	MIST0584	judge	general	Ownership/OwnershipWalk.cs:Judge:19 Ownership/OwnershipReports.cs:Held:151	MoveOutOfOwningSlot — Field depth or borrowed ref and move	T047 T054 T074	1	00d0a41be	-	-	-	OwnershipReports:168 / T047@2=1(1) T054@1=5(6,12,13,23,24) T074@2=1(1)
+diagnostic	MIST0591	pattern	mixed	Ownership/UsesTable.Patterns.cs:Binding:104 Ownership/UsesTable.Patterns.cs:BindsMember:426 Ownership/OwnershipReports.cs:Rowed:248	OwnedMemberBoundByPattern — Owned member bound by subpattern	T056 T102 T104 T105	0	-	-	-	-	OwnershipReports:275 OwnershipReports:276 / T056@1=1(26)
+diagnostic	MIST0592	pattern	mixed	Ownership/UsesTable.Patterns.cs:Moving:78 Ownership/OwnershipReports.cs:Held:151	MovingPatternSourceNotOwner — Moving test or tuple pattern and nonowner root	T050 T054	0	-	-	-	-	OwnershipReports:157 / T050@1=1(7) T054@1=2(20,22)
+diagnostic	MIST0596	call	general	Ownership/UsesTable.Calling.cs:Receive:214 Ownership/OwnershipReports.cs:ForeignReceiver:347	ClrMemberOnOwnedValue — No receiver level on foreign member	T056 T078 T080	0	-	-	-	-	OwnershipReports:349 OwnershipReports:356 OwnershipReports:357 / T056@1=1(27) T078@2=2(1)
+diagnostic	MIST0597	call	general	Ownership/UsesTable.Calling.cs:CallOf:41 Ownership/OwnershipReports.cs:Rowed:248	ClrResultUnproven — Foreign result without trusted contract	T056 T080 T081	0	-	-	-	-	OwnershipReports:284 OwnershipReports:285 / T056@1=1(31)
+diagnostic	MIST0598	call	general	Ownership/UsesTable.Calling.cs:Pass:287 Ownership/OwnershipReports.cs:Rowed:248	ObligationPassedToClr — Selected argument with obligation crossing CLR boundary	T056 T078 T080	0	-	-	-	-	OwnershipReports:280 OwnershipReports:282 / T056@1=3(28,29,30) T078@2=1(3)
+diagnostic	MIST0601	pending	mixed	Ownership/UsesTable.Calling.cs:CallOf:41 Ownership/UsesTable.Nested.cs:Lifting:50 Ownership/UsesTable.Nested.cs:Spawning:98 Ownership/UsesTable.Declarations.cs:PendingLender:72 Ownership/UsesTable.TaskReports.cs:EscapingTask:9 Ownership/UsesTable.TaskReports.cs:EscapingThrough:21 Ownership/OwnershipReports.cs:Rowed:248	PendingTaskEscapes — Pending lender and first holder, escape or capture	T037 T044 T056 T078 T081 T086 T089 T100 T114	1	526bd887d	-	-	-	OwnershipReports:287 OwnershipReports:289 OwnershipReports:597 / T037@1=1(2) T044@2=4(2) T056@1=2(32,33) T078@2=3(2)
+diagnostic	MIST0614	declare	mixed	Ownership/UsesTable.Declarations.cs:Rebinding:138 Ownership/UsesTable.Declarations.cs:Aliasing:154 Ownership/UsesTable.Declarations.cs:Returned:297 Ownership/OwnershipReports.cs:Rowed:248	OwnedLocationAliasedByRef — Ref alias or return reaches owned storage	T056 T089	1	3cf268bf9	-	-	-	OwnershipReports:270 / T056@1=2(22,23)
+diagnostic	MIST0615	call	general	Ownership/UsesTable.Calling.cs:Receive:214 Ownership/UsesTable.Calling.cs:Pass:287 Ownership/OwnershipReports.cs:Rowed:248	RefResultOutlivesFieldGrant — Ref result from a field receiver or argument	T056 T080	1	48ec905a7	-	-	-	OwnershipReports:273 OwnershipReports:274 / T056@1=2(24,25)
+diagnostic	MIST0616	judge	general	Ownership/OwnershipWalk.cs:Judge:19 Ownership/OwnershipReports.cs:Held:151	HolderTierInsufficient — Remaining action beyond holder tier	T054	0	-	-	-	-	OwnershipReports:212 / T054@1=1(19)
+diagnostic	MIST0617	declare	general	Ownership/UsesTable.Declarations.cs:Bound:171 Ownership/OwnershipReports.cs:Held:151	IncompatibleLocalLend — Local grant and offered holder	T052 T089	0	-	-	-	-	OwnershipReports:211 / T052@1=1(2)
+diagnostic	MIST0618	level	general	Ownership/BodyCheck.cs:Proved:206 Ownership/OwnershipReports.cs:Held:151	EffectiveThisTierInsufficient — Effective receiver level and enclosing member	T050 T052 T053	0	-	-	-	-	OwnershipReports:203 / T050@1=5(1) T052@1=1(1) T053@1=2(3)
+diagnostic	MIST0619	call	shapes	Ownership/UsesTable.Stores.cs:Stores:25 Ownership/UsesTable.Patterns.cs:Supplied:620 Ownership/OwnershipReports.cs:ForeignReceiver:347	ImplicitClrUseOnOwnedValue — Implicit foreign formatter or list access	T052 T104	0	-	-	-	-	OwnershipReports:354 OwnershipReports:355 / T052@1=2(3)
+diagnostic	MIST0620	context	general	Ownership/UsesTable.Context.cs:ContextArguments:40 Ownership/OwnershipReports.cs:Held:151	ContextReadTierInsufficient — Read through a member beyond held tier	T050 T054 T085	0	-	-	-	-	OwnershipReports:162 OwnershipReports:565 / T050@1=3(5) T054@1=1(18)
+diagnostic	MIST0621	route	mixed	Ownership/UsesTable.Stores.cs:Sharing:73 Ownership/UsesTable.Stores.cs:Shares:83 Ownership/UsesTable.Calling.cs:Pass:287 Ownership/UsesTable.Calls.cs:Converting:304 Ownership/UsesTable.Context.cs:Installing:125 Ownership/UsesTable.Declarations.cs:SharedTarget:266 Ownership/UsesTable.Patterns.cs:SharedBy:155 Ownership/OwnershipReports.cs:Shared:490	OwnedValueShared — Owned source and ordinary nonfield destination including pattern route	T045 T056 T062 T078 T083 T084 T088 T090 T102 T103 T113	11	aa5388daa aec663e6e 17c232b4f 63ac05d96 34557bea0 045b1eb94 5269611b0 aadbcdf20 6e3435e19 14c80247b 5988072f2	-	-	-	OwnershipReports:494 OwnershipReports:499 / T045@2=7(1,2) T056@1=3(2,3) T062@2=3(2) T078@2=1(4) T083@2=1(3) T084@2=1(4) T088@2=1(11) T102@2=1(5) T113@2=1(8)
+diagnostic	MIST0622	store	general	Ownership/UsesTable.Stores.cs:Storing:194 Ownership/OwnershipReports.cs:Rowed:248	LeaseNameReassigned — Target is a lease name	T056 T088 T096 T112 T113	0	-	-	-	-	OwnershipReports:294 OwnershipReports:295 / T056@1=2(36,37)
+diagnostic	MIST0623	call	mixed	Ownership/UsesTable.Calling.cs:Pass:287 Ownership/OwnershipReports.cs:PassedByRef:522	ValuePassedByBareRef — Other owned ref operand and holder	T050 T056 T080 T083	0	-	-	-	-	OwnershipReports:551 / T050@1=2(8) T056@1=2(20) T080@2=4(8) T083@2=5(1,2)
+diagnostic	MIST0624	nested	mixed	Ownership/UsesTable.Nested.cs:Naming:132 Ownership/UsesTable.Nested.cs:Kept:199 Ownership/OwnershipReports.cs:Captured:307	CapturedValue — Captured receiver, context or temporary	T044 T056 T099 T100	1	d7a924a0f	-	-	-	OwnershipReports:330 / T044@2=3(3) T056@1=9(6,8,9,10,11,12,13,14) T100@2=3(26,27)
+diagnostic	MIST0625	store	mixed	Ownership/UsesTable.Stores.cs:RefuseAssignmentValue:187 Ownership/UsesTable.Ends.cs:ResultIsUsed:53 Ownership/OwnershipReports.cs:Rowed:248	AssignmentValueUsed — Used assignment result of owned type	T077 T088	2	23d5bc460 a028798a9	-	-	-	OwnershipReports:256 OwnershipReports:257 / -
+diagnostic	MIST0657	frame	general	Rules/EscapeAnalyzer.Frames.cs:JudgeFrames:17	RefRebindEscapes — Rebind source shorter than alias	X139	0	-	-	-	-	EscapeAnalyzer.Frames:25 / X139@2=24(4,5,7,8,9,10)
+diagnostic	MIST0680	storage	mixed	Ownership/UsesTable.Calls.cs:Indexing:174 Ownership/UsesTable.Declarations.cs:Iterating:341 Ownership/UsesTable.Stores.cs:Storing:194 Ownership/OwnershipReports.cs:Rowed:248	OwnedArrayElementAccess — Restricted read, overwrite or enumeration	T113	0	-	-	-	-	OwnershipReports:260 OwnershipReports:261 / -
+diagnostic	MIST0681	retain	mixed	Ownership/UsesTable.RetainedElements.cs:RetainedRefusal:26 Ownership/UsesTable.RetainedElements.cs:RetainIn:272 Ownership/UsesTable.Relocation.cs:Relocating:13 Ownership/UsesTable.Calling.cs:CallOf:41 Ownership/UsesTable.Declarations.cs:Returned:297 Ownership/UsesTable.Stores.cs:Storing:194 Ownership/UsesTable.Stores.cs:Swapping:361 Ownership/UsesTable.Stores.cs:Replacing:398 Ownership/OwnershipWalk.cs:Run:78 Ownership/OwnershipWalk.cs:Step:190 Ownership/OwnershipReports.cs:Rowed:248	RetainedArrayLease — Missing slot, holder, lifetime, ancestry or restoration proof	T027 T038 T054 T060 T061 T064 T065	2	68e7dab72 eda2a4a80	-	-	-	OwnershipReports:258 / -
+diagnostic	MIST0695	slot	general	Ownership/OwnershipReports.cs:SlotLevel:65 Ownership/OwnershipReports.cs:SlotLevel:70	SlotReceiverLevel — Slot level and required level	T073	0	-	-	-	-	OwnershipReports:67 / T073@1=8(1)
+test	T000	change	-	DropStorageLifetimeTests.cs	DropStorageLifetimeTests	-	-	-	2=45	13	45	1,2,3,4,5,6,7,8,10,11,12,13,14 / 2@2 20@2 2@2 2@2 1@2 2@2 1@2 2@2 2@2 1@2 3@2 5@2 2@2
+test	T000	task	-	DropStorageLifetimeTests.cs	DropStorageLifetimeTests	-	-	-	2=8	1	8	9 / 8@2
+test	T001	capture	-	EscapeCaptureDecisionTests.cs	EscapeCaptureDecisionTests	-	-	-	1=9	4	9	all / 3@1 2@1 2@1 2@1
+test	T002	names	-	Facts/HeldNamesTests.cs	HeldNamesTests	-	-	-	1=6	6	6	all / 1@1 1@1 1@1 1@1 1@1 1@1
+test	T003	frame	-	FrameEscapeSiteTests.cs	FrameEscapeSiteTests	-	-	-	2=57	24	57	all / 3@2 1@2 1@2 1@2 1@2 1@2 4@2 8@2 1@2 6@2 1@2 2@2 6@2 4@2 1@2 1@2 2@2 1@2 2@2 1@2 1@2 1@2 2@2 5@2
+test	T004	frame	-	FrameScopeDecisionTests.cs	FrameScopeDecisionTests	-	-	-	1=57	14	57	all / 6@1 4@1 1@1 2@1 6@1 6@1 8@1 7@1 9@1 4@1 1@1 1@1 1@1 1@1
+test	T005	frame	-	FrameStoreScopeTests.cs	FrameStoreScopeTests	-	-	-	2=21	4	21	all / 9@2 6@2 2@2 4@2
+test	T006	runs	-	HeldFunctionWorkTests.cs	HeldFunctionWorkTests	-	-	-	2=12	4	12	all / 3@2 3@2 1@2 5@2
+test	T007	operand	-	HeldOperandDecisionTests.cs	HeldOperandDecisionTests	-	-	-	1=4	1	4	all / 4@1
+test	T008	operand	-	HeldOperandLifetimeTests.cs	HeldOperandLifetimeTests	-	-	-	2=53	12	53	all / 4@2 4@2 4@2 15@2 7@2 6@2 1@2 1@2 4@2 4@2 1@2 2@2
+test	T009	exit	-	LifetimeExitTests.cs	LifetimeExitTests	-	-	-	2=4	4	4	all / 1@2 1@2 1@2 1@2
+test	T010	home	-	LifetimeOwnersDecisionTests.cs	LifetimeOwnersDecisionTests	-	-	-	2=5	3	5	all / 1@2 2@2 2@2
+test	T011	construction	-	LifetimePlanAcquisitionTests.cs	LifetimePlanAcquisitionTests	-	-	-	1=2	2	2	all / 1@1 1@1
+test	T012	discard	-	LifetimePlanDecisionTests.cs	LifetimePlanDecisionTests	-	-	-	1=1 2=1	2	2	all / 1@2 1@1
+test	T013	composite	-	OwnedCompositeDecisionTests.cs	OwnedCompositeDecisionTests	-	-	-	1=19 2=12	16	31	all / 1@1 3@1 1@1 3@1 1@1 2@1 4@1 2@1 4@2 2@2 1@2 2@2 1@2 2@1 1@2 1@2
+test	T014	composite	-	OwnedCompositeTests.cs	OwnedCompositeTests	-	-	-	2=14	11	14	all / 1@2 2@2 1@2 2@2 1@2 1@2 2@2 1@2 1@2 1@2 1@2
+test	T015	rules	-	OwnedDeclarationAdviceTests.cs	OwnedDeclarationAdviceTests	-	-	-	1=41	8	41	1,2,3,5,6,7,8,9 / 1@1 15@1 5@1 3@1 3@1 7@1 3@1 4@1
+test	T015	field	-	OwnedDeclarationAdviceTests.cs	OwnedDeclarationAdviceTests	-	-	-	1=2	1	2	4 / 2@1
+test	T016	declare	-	OwnedDestinationDecisionTests.cs	OwnedDestinationDecisionTests	-	-	-	2=14	6	14	all / 3@2 3@2 4@2 1@2 2@2 1@2
+test	T017	effects	-	OwnedFieldCloneEffectTests.cs	OwnedFieldCloneEffectTests	-	-	-	2=8	3	8	all / 4@2 2@2 2@2
+test	T018	field	-	OwnedFieldTypeDecisionTests.cs	OwnedFieldTypeDecisionTests	-	-	-	1=46	10	46	all / 21@1 10@1 3@1 1@1 6@1 1@1 1@1 1@1 1@1 1@1
+test	T019	type	-	OwnedJudgmentAgreementTests.cs	OwnedJudgmentAgreementTests	-	-	-	1=76	9	76	all / 11@1 4@1 2@1 31@1 8@1 5@1 9@1 2@1 4@1
+test	T020	track	-	OwnedReceiverTests.cs	OwnedReceiverTests	-	-	-	1=6 2=14	5	20	all / 6@1 8@2 2@2 2@2 2@2
+test	T021	rules	-	OwnedReturnConformanceTests.cs	OwnedReturnConformanceTests	-	-	-	3=5	2	5	all / 3@3 2@3
+test	T022	storage	-	OwnedSlotDecisionTests.cs	OwnedSlotDecisionTests	-	-	-	1=16	3	16	all / 9@1 4@1 3@1
+test	T023	generic	-	OwnedTypeArgumentDecisionTests.cs	OwnedTypeArgumentDecisionTests	-	-	-	1=168	37	168	all / 8@1 9@1 7@1 2@1 3@1 5@1 6@1 1@1 1@1 12@1 7@1 1@1 2@1 1@1 1@1 21@1 20@1 8@1 7@1 2@1 2@1 1@1 5@1 3@1 1@1 3@1 1@1 2@1 1@1 4@1 4@1 4@1 3@1 1@1 2@1 3@1 4@1
+test	T024	generic	-	OwnedTypeArgumentSiteTests.cs	OwnedTypeArgumentSiteTests	-	-	-	2=32	18	32	all / 1@2 1@2 1@2 2@2 1@2 1@2 3@2 2@2 3@2 2@2 2@2 2@2 2@2 1@2 1@2 2@2 3@2 2@2
+test	T025	type	-	OwnedTypeJudgmentTests.cs	OwnedTypeJudgmentTests	-	-	-	1=72	10	72	all / 4@1 24@1 14@1 4@1 1@1 8@1 7@1 5@1 4@1 1@1
+test	T026	store	-	OwnedValueStoreTests.cs	OwnedValueStoreTests	-	-	-	2=75	14	75	all / 9@2 3@2 3@2 6@2 6@2 3@2 6@2 5@2 2@2 3@2 12@2 5@2 2@2 10@2
+test	T027	retain	-	Ownership/ArrayRelocationTests.cs	ArrayRelocationTests	-	-	-	2=10	3	10	all / 2@2 4@2 4@2
+test	T028	answers	-	Ownership/AssembledCheckAnswersTests.cs	AssembledCheckAnswersTests	-	-	-	2=1	1	1	1 / 1@2
+test	T028	level	-	Ownership/AssembledCheckAnswersTests.cs	AssembledCheckAnswersTests	-	-	-	2=4	1	4	2 / 4@2
+test	T028	roots	-	Ownership/AssembledCheckAnswersTests.cs	AssembledCheckAnswersTests	-	-	-	1=2 2=1	3	3	3,4,5 / 1@1 1@1 1@2
+test	T029	local	-	Ownership/BodyCheckChargeTests.cs	BodyCheckChargeTests	-	-	-	2=9	6	9	all / 1@2 1@2 3@2 1@2 2@2 1@2
+test	T030	local	-	Ownership/BodyCheckInferenceTests.cs	BodyCheckInferenceTests	-	-	-	2=26	20	26	all / 1@2 4@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 2@2 1@2 1@2 1@2 3@2 1@2 1@2 1@2
+test	T031	level	-	Ownership/BodyCheckProofTests.cs	BodyCheckProofTests	-	-	-	2=24	19	24	all / 3@2 1@2 1@2 1@2 2@2 1@2 2@2 1@2 1@2 1@2 1@2 1@2 2@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T032	local	-	Ownership/BodyCheckRowsTests.cs	BodyCheckRowsTests	-	-	-	2=13	10	13	all / 2@2 1@2 1@2 1@2 1@2 1@2 3@2 1@2 1@2 1@2
+test	T033	rows	-	Ownership/BodyViewTests.cs	BodyViewTests	-	-	-	2=6	6	6	all / 1@2 1@2 1@2 1@2 1@2 1@2
+test	T034	fresh	-	Ownership/CloneReturnReportsTests.cs	CloneReturnReportsTests	-	-	-	1=9 2=1	4	10	all / 3@1 4@1 2@1 1@2
+test	T035	slot	-	Ownership/CloneSlotLevelTests.cs	CloneSlotLevelTests	-	-	-	1=6	1	6	all / 6@1
+test	T036	resume	-	Ownership/GuardedOwningSwitchTests.cs	GuardedOwningSwitchTests	-	-	-	2=39	13	39	all / 8@2 3@2 1@2 3@2 4@2 1@2 2@2 1@2 1@2 5@2 2@2 6@2 2@2
+test	T037	context	-	Ownership/ImplicitConstructionReadTests.cs	ImplicitConstructionReadTests	-	-	-	1=1 2=1	2	2	all / 1@2 1@1
+test	T038	loan	-	Ownership/IndexedLoanTests.cs	IndexedLoanTests	-	-	-	2=10	6	10	all / 2@2 4@2 1@2 1@2 1@2 1@2
+test	T039	choose	-	Ownership/LeasedSelectionTests.cs	LeasedSelectionTests	-	-	-	2=20	7	20	all / 6@2 4@2 2@2 5@2 1@2 1@2 1@2
+test	T040	level	-	Ownership/LevelsTests.cs	LevelsTests	-	-	-	1=35	7	35	all / 5@1 3@1 1@1 7@1 8@1 1@1 10@1
+test	T041	tiers	-	Ownership/LocalTiersPlanTests.cs	LocalTiersPlanTests	-	-	-	2=12	7	12	all / 1@2 2@2 2@2 2@2 2@2 2@2 1@2
+test	T042	tiers	-	Ownership/LocalTiersResultsTests.cs	LocalTiersResultsTests	-	-	-	2=3	3	3	all / 1@2 1@2 1@2
+test	T043	tiers	-	Ownership/LocalTiersTests.cs	LocalTiersTests	-	-	-	1=20	9	20	all / 1@1 3@1 2@1 1@1 2@1 6@1 2@1 1@1 2@1
+test	T044	nested	-	Ownership/NestedCaptureReachabilityTests.cs	NestedCaptureReachabilityTests	-	-	-	2=16	4	16	all / 5@2 4@2 3@2 4@2
+test	T045	report	-	Ownership/OwnedSharedDestinationReportsTests.cs	OwnedSharedDestinationReportsTests	-	-	-	2=7	2	7	all / 1@2 6@2
+test	T046	copy	-	Ownership/OwnedStructCopyReportsTests.cs	OwnedStructCopyReportsTests	-	-	-	2=4	1	4	all / 4@2
+test	T047	declare	-	Ownership/OwnedStructReturnTests.cs	OwnedStructReturnTests	-	-	-	2=4	1	4	all / 4@2
+test	T048	answers	-	Ownership/OwnershipCheckAnalyzerTests.cs	OwnershipCheckAnalyzerTests	-	-	-	3=7	7	7	all / 1@3 1@3 1@3 1@3 1@3 1@3 1@3
+test	T049	judge	-	Ownership/OwnershipJudgeTests.cs	OwnershipJudgeTests	-	-	-	1=21	18	21	all / 1@1 1@1 4@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1
+test	T050	report	-	Ownership/OwnershipReportDecisionTests.cs	OwnershipReportDecisionTests	-	-	-	1=23	12	23	all / 5@1 3@1 1@1 1@1 3@1 2@1 1@1 2@1 1@1 2@1 1@1 1@1
+test	T051	report	-	Ownership/OwnershipReportLocationTests.cs	OwnershipReportLocationTests	-	-	-	1=17	17	17	all / 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1
+test	T052	report	-	Ownership/OwnershipReportMissingTests.cs	OwnershipReportMissingTests	-	-	-	1=4	3	4	all / 1@1 1@1 2@1
+test	T053	report	-	Ownership/OwnershipReportThisTests.cs	OwnershipReportThisTests	-	-	-	1=6	3	6	all / 2@1 2@1 2@1
+test	T054	report	-	Ownership/OwnershipReportsTests.cs	OwnershipReportsTests	-	-	-	1=58	48	58	all / 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 8@1 2@1 1@1 1@1 1@1 3@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1
+test	T055	answers	-	Ownership/OwnershipResultsTests.cs	OwnershipResultsTests	-	-	-	2=3	3	3	all / 1@2 1@2 1@2
+test	T056	report	-	Ownership/OwnershipRowReportsTests.cs	OwnershipRowReportsTests	-	-	-	1=41	38	41	all / 1@1 2@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 2@1 1@1 1@1 1@1 1@1 1@1 1@1 2@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1
+test	T057	rows	-	Ownership/OwnershipSeamTests.cs	OwnershipSeamTests	-	-	-	1=8	8	8	all / 1@1 1@1 1@1 1@1 1@1 1@1 1@1 1@1
+test	T058	state	-	Ownership/OwnershipTableTests.cs	OwnershipTableTests	-	-	-	1=42	10	42	all / 5@1 14@1 1@1 4@1 1@1 10@1 1@1 1@1 4@1 1@1
+test	T059	flow	-	Ownership/OwnershipWalkTests.cs	OwnershipWalkTests	-	-	-	2=21	20	21	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 2@2 1@2 1@2
+test	T060	store	-	Ownership/ProjectedStorageTests.cs	ProjectedStorageTests	-	-	-	1=9 2=10	6	19	all / 2@1 3@1 3@2 4@1 3@2 4@2
+test	T061	retain	-	Ownership/ReceiverCaptureTests.cs	ReceiverCaptureTests	-	-	-	2=27	12	27	all / 3@2 2@2 2@2 2@2 3@2 1@2 3@2 3@2 2@2 4@2 1@2 1@2
+test	T062	store	-	Ownership/RefAliasStoreReportTests.cs	RefAliasStoreReportTests	-	-	-	2=9	2	9	all / 6@2 3@2
+test	T063	pattern	-	Ownership/ResultPayloadMatchTests.cs	ResultPayloadMatchTests	-	-	-	2=6	4	6	all / 2@2 1@2 1@2 2@2
+test	T064	retain	-	Ownership/RetainedArrayElementTests.cs	RetainedArrayElementTests	-	-	-	2=16	9	16	all / 4@2 1@2 1@2 1@2 2@2 3@2 1@2 1@2 2@2
+test	T065	loan	-	Ownership/RetainedProvenanceTests.cs	RetainedProvenanceTests	-	-	-	1=10	8	10	all / 1@1 1@1 1@1 1@1 1@1 1@1 2@1 2@1
+test	T066	context	-	Ownership/SignaturePassContextTests.cs	SignaturePassContextTests	-	-	-	2=26	20	26	all / 1@2 1@2 2@2 1@2 2@2 1@2 1@2 1@2 1@2 1@2 1@2 2@2 1@2 4@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T067	fresh	-	Ownership/SignaturePassFreshTests.cs	SignaturePassFreshTests	-	-	-	2=12	3	12	all / 10@2 1@2 1@2
+test	T068	level	-	Ownership/SignaturePassLevelTests.cs	SignaturePassLevelTests	-	-	-	2=34	17	34	all / 5@2 1@2 2@2 2@2 1@2 1@2 4@2 1@2 1@2 1@2 1@2 8@2 1@2 2@2 1@2 1@2 1@2
+test	T069	context	-	Ownership/SignaturePassReadThroughTests.cs	SignaturePassReadThroughTests	-	-	-	1=1 2=3	4	4	all / 1@2 1@1 1@2 1@2
+test	T070	proof	-	Ownership/SignaturePassRecheckTests.cs	SignaturePassRecheckTests	-	-	-	1=1 2=2	3	3	all / 1@2 1@2 1@1
+test	T071	roots	-	Ownership/SignaturePassRootTests.cs	SignaturePassRootTests	-	-	-	2=3	3	3	all / 1@2 1@2 1@2
+test	T072	roots	-	Ownership/SignaturePassSlotAndChainTests.cs	SignaturePassSlotAndChainTests	-	-	-	2=8	3	8	all / 4@2 1@2 3@2
+test	T073	slot	-	Ownership/SlotLevelDecisionTests.cs	SlotLevelDecisionTests	-	-	-	1=9	2	9	all / 8@1 1@1
+test	T074	store	-	Ownership/StoredProjectionOwnershipTests.cs	StoredProjectionOwnershipTests	-	-	-	2=8	1	8	all / 8@2
+test	T075	choose	-	Ownership/SwitchFieldLifetimeTests.cs	SwitchFieldLifetimeTests	-	-	-	2=9	6	9	all / 2@2 1@2 1@2 1@2 2@2 2@2
+test	T076	resume	-	Ownership/TemporaryHandoffDecisionTests.cs	TemporaryHandoffDecisionTests	-	-	-	1=3 2=5	3	8	all / 3@1 3@2 2@2
+test	T077	store	-	Ownership/UsesTableAssignmentValueTests.cs	UsesTableAssignmentValueTests	-	-	-	1=28	8	28	all / 12@1 3@1 3@1 2@1 3@1 3@1 1@1 1@1
+test	T078	report	-	Ownership/UsesTableBoundReportTests.cs	UsesTableBoundReportTests	-	-	-	2=7	4	7	all / 2@2 3@2 1@2 1@2
+test	T079	call	-	Ownership/UsesTableCallOrderTests.cs	UsesTableCallOrderTests	-	-	-	2=7	7	7	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T080	call	-	Ownership/UsesTableCallRowsTests.cs	UsesTableCallRowsTests	-	-	-	2=36	29	36	all / 1@2 1@2 1@2 1@2 1@2 1@2 2@2 6@2 1@2 1@2 2@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T081	call	-	Ownership/UsesTableCallSeamTests.cs	UsesTableCallSeamTests	-	-	-	2=8	8	8	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T082	call	-	Ownership/UsesTableCallTaskReportDecisionTests.cs	UsesTableCallTaskReportDecisionTests	-	-	-	2=4	3	4	all / 2@2 1@2 1@2
+test	T083	call	-	Ownership/UsesTableCallingDecisionTests.cs	UsesTableCallingDecisionTests	-	-	-	2=12	6	12	all / 3@2 5@2 1@2 1@2 1@2 1@2
+test	T084	context	-	Ownership/UsesTableContextDecisionTests.cs	UsesTableContextDecisionTests	-	-	-	2=6	5	6	all / 1@2 1@2 2@2 1@2 1@2
+test	T085	context	-	Ownership/UsesTableContextRowsTests.cs	UsesTableContextRowsTests	-	-	-	2=33	33	33	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T086	copy	-	Ownership/UsesTableCopyRowsTests.cs	UsesTableCopyRowsTests	-	-	-	2=16	16	16	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T087	rows	-	Ownership/UsesTableCoverageTests.cs	UsesTableCoverageTests	-	-	-	1=1	1	1	all / 1@1
+test	T088	declare	-	Ownership/UsesTableDeclarationDecisionTests.cs	UsesTableDeclarationDecisionTests	-	-	-	2=26	14	26	all / 3@2 1@2 2@2 5@2 2@2 1@2 1@2 1@2 1@2 4@2 1@2 1@2 2@2 1@2
+test	T089	declare	-	Ownership/UsesTableDeclarationRowsTests.cs	UsesTableDeclarationRowsTests	-	-	-	2=19	19	19	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T090	report	-	Ownership/UsesTableDestinationReportsTests.cs	UsesTableDestinationReportsTests	-	-	-	2=19	12	19	all / 1@2 2@2 1@2 2@2 2@2 3@2 2@2 2@2 1@2 1@2 1@2 1@2
+test	T091	drops	-	Ownership/UsesTableDropsLookupTests.cs	UsesTableDropsLookupTests	-	-	-	2=44	41	44	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 4@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T092	end	-	Ownership/UsesTableEndDecisionTests.cs	UsesTableEndDecisionTests	-	-	-	2=3	3	3	all / 1@2 1@2 1@2
+test	T093	end	-	Ownership/UsesTableEndsTests.cs	UsesTableEndsTests	-	-	-	2=23	23	23	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T094	fresh	-	Ownership/UsesTableFreshRootDecisionTests.cs	UsesTableFreshRootDecisionTests	-	-	-	2=2	1	2	1 / 2@2
+test	T094	end	-	Ownership/UsesTableFreshRootDecisionTests.cs	UsesTableFreshRootDecisionTests	-	-	-	2=2	2	2	2,3 / 1@2 1@2
+test	T095	resume	-	Ownership/UsesTableGuardedMovingPatternTests.cs	UsesTableGuardedMovingPatternTests	-	-	-	2=3	3	3	all / 1@2 1@2 1@2
+test	T096	tiers	-	Ownership/UsesTableLendableCompositeTests.cs	UsesTableLendableCompositeTests	-	-	-	2=30	9	30	all / 5@2 5@2 3@2 4@2 4@2 4@2 1@2 2@2 2@2
+test	T097	store	-	Ownership/UsesTableLiteralRowsTests.cs	UsesTableLiteralRowsTests	-	-	-	2=8	8	8	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T098	report	-	Ownership/UsesTableMoveDestinationTests.cs	UsesTableMoveDestinationTests	-	-	-	2=16	1	16	all / 16@2
+test	T099	nested	-	Ownership/UsesTableNestedDecisionTests.cs	UsesTableNestedDecisionTests	-	-	-	2=11	4	11	all / 6@2 3@2 1@2 1@2
+test	T100	nested	-	Ownership/UsesTableNestedRowsTests.cs	UsesTableNestedRowsTests	-	-	-	2=33	32	33	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 2@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T101	nested	-	Ownership/UsesTableNestedWalkTests.cs	UsesTableNestedWalkTests	-	-	-	2=8	8	8	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T102	pattern	-	Ownership/UsesTablePatternDecisionTests.cs	UsesTablePatternDecisionTests	-	-	-	2=2	2	2	1,2 / 1@2 1@2
+test	T102	route	-	Ownership/UsesTablePatternDecisionTests.cs	UsesTablePatternDecisionTests	-	-	-	2=71	14	71	3,4,5,6,7,8,9,10,11,12,13,14,15,16 / 6@2 1@2 1@2 1@2 3@2 1@2 9@2 4@2 6@2 1@2 6@2 15@2 11@2 6@2
+test	T103	route	-	Ownership/UsesTablePatternRouteTests.cs	UsesTablePatternRouteTests	-	-	-	2=66	11	66	all / 10@2 6@2 12@2 9@2 6@2 2@2 2@2 2@2 9@2 6@2 2@2
+test	T104	pattern	-	Ownership/UsesTablePatternRowsTests.cs	UsesTablePatternRowsTests	-	-	-	2=38	38	38	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T105	pattern	-	Ownership/UsesTablePatternWalkTests.cs	UsesTablePatternWalkTests	-	-	-	2=8	8	8	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T106	place	-	Ownership/UsesTablePlaceDecisionTests.cs	UsesTablePlaceDecisionTests	-	-	-	2=3	3	3	all / 1@2 1@2 1@2
+test	T107	place	-	Ownership/UsesTablePlaceRowsTests.cs	UsesTablePlaceRowsTests	-	-	-	2=16	16	16	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T108	choose	-	Ownership/UsesTableSelectionDecisionTests.cs	UsesTableSelectionDecisionTests	-	-	-	2=2	2	2	all / 1@2 1@2
+test	T109	choose	-	Ownership/UsesTableSelectionRowsTests.cs	UsesTableSelectionRowsTests	-	-	-	2=15	15	15	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T110	call	-	Ownership/UsesTableSpreadArgumentTests.cs	UsesTableSpreadArgumentTests	-	-	-	2=3	2	3	all / 2@2 1@2
+test	T111	store	-	Ownership/UsesTableStoreAndTupleValueTests.cs	UsesTableStoreAndTupleValueTests	-	-	-	1=6	5	6	all / 1@1 1@1 1@1 2@1 1@1
+test	T112	store	-	Ownership/UsesTableStoreDecisionTests.cs	UsesTableStoreDecisionTests	-	-	-	1=8	5	8	all / 3@1 1@1 2@1 1@1 1@1
+test	T113	store	-	Ownership/UsesTableStoreRowsTests.cs	UsesTableStoreRowsTests	-	-	-	2=29	26	29	all / 4@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+test	T114	pending	-	Ownership/UsesTableTaskEscapeReportsTests.cs	UsesTableTaskEscapeReportsTests	-	-	-	2=38	1	38	all / 38@2
+test	T115	flow	-	OwnershipDecisionTests.cs	OwnershipDecisionTests	-	-	-	2=33	9	33	all / 12@2 4@2 2@2 4@2 1@2 2@2 2@2 4@2 2@2
+test	T116	field	-	OwnershipDeclarationReportTests.cs	OwnershipDeclarationReportTests	-	-	-	2=4	3	4	1,2,3 / 1@2 1@2 2@2
+test	T116	rules	-	OwnershipDeclarationReportTests.cs	OwnershipDeclarationReportTests	-	-	-	2=5	3	5	4,5,6 / 1@2 1@2 3@2
+test	T117	flow	-	OwnershipMoveAndLoanTests.cs	OwnershipMoveAndLoanTests	-	-	-	2=24	2	24	all / 22@2 2@2
+test	T118	flow	-	OwnershipRefusalTests.cs	OwnershipRefusalTests	-	-	-	2=91	10	91	1,2,3,4,5,6,7,13,14,15 / 48@2 2@2 8@2 8@2 8@2 6@2 8@2 1@2 1@2 1@2
+test	T118	rules	-	OwnershipRefusalTests.cs	OwnershipRefusalTests	-	-	-	2=42	5	42	8,9,10,11,12 / 34@2 4@2 2@2 1@2 1@2
+related	X119	other	-	LocalStorageDecisionTests.cs	LocalStorageDecisionTests	-	-	-	1=11	5	11	all / 1@1 1@1 2@1 1@1 6@1
+related	X120	other	-	LocalStorageFlowTests.cs	LocalStorageFlowTests	-	-	-	2=38	11	38	all / 7@2 10@2 4@2 3@2 2@2 1@2 1@2 2@2 6@2 1@2 1@2
+related	X121	other	-	LocalStorageReceiverBoundaryTests.cs	LocalStorageReceiverBoundaryTests	-	-	-	1=1	1	1	all / 1@1
+related	X122	other	-	LocalFunctionReadsDecisionTests.cs	LocalFunctionReadsDecisionTests	-	-	-	2=5	4	5	all / 2@2 1@2 1@2 1@2
+related	X123	other	-	OriginSurveyDecisionTests.cs	OriginSurveyDecisionTests	-	-	-	1=6 2=11	4	17	all / 6@1 2@2 2@2 7@2
+related	X124	other	-	OriginsClassificationTests.cs	OriginsClassificationTests	-	-	-	2=19	3	19	all / 7@2 4@2 8@2
+related	X125	other	-	OriginsEscapeTests.cs	OriginsEscapeTests	-	-	-	2=25	11	25	all / 5@2 2@2 2@2 2@2 2@2 2@2 4@2 2@2 2@2 1@2 1@2
+related	X126	other	-	OriginsOwnedValueTests.cs	OriginsOwnedValueTests	-	-	-	1=7	3	7	all / 1@1 2@1 4@1
+related	X127	other	-	OriginsSlotTests.cs	OriginsSlotTests	-	-	-	1=4	1	4	all / 4@1
+related	X128	other	-	ReplaceOriginTests.cs	ReplaceOriginTests	-	-	-	1=3	2	3	all / 1@1 2@1
+related	X129	other	-	CalledMemberTests.cs	CalledMemberTests	-	-	-	1=8	3	8	all / 6@1 1@1 1@1
+related	X130	other	-	ForeignReadsTests.cs	ForeignReadsTests	-	-	-	1=15	5	15	all / 7@1 1@1 3@1 1@1 3@1
+related	X131	other	-	ReadonlyValueChangeabilityTests.cs	ReadonlyValueChangeabilityTests	-	-	-	1=13	3	13	all / 11@1 1@1 1@1
+related	X132	other	-	ReadonlyValueUseTests.cs	ReadonlyValueUseTests	-	-	-	2=135	27	135	all / 21@2 21@2 1@2 1@2 1@2 1@2 1@2 1@2 2@2 1@2 1@2 2@2 2@2 1@2 12@2 13@2 14@2 16@2 1@2 14@2 2@2 1@2 1@2 1@2 1@2 1@2 1@2
+related	X133	other	-	ReadonlyValuePromiseTests.cs	ReadonlyValuePromiseTests	-	-	-	2=12	7	12	all / 2@2 2@2 1@2 1@2 2@2 2@2 2@2
+related	X134	other	-	ReadonlyAmbientValueTests.cs	ReadonlyAmbientValueTests	-	-	-	2=100	7	100	all / 35@2 9@2 36@2 7@2 6@2 4@2 3@2
+related	X135	other	-	ReadonlyFunctionRunTests.cs	ReadonlyFunctionRunTests	-	-	-	2=93	13	93	all / 4@2 2@2 10@2 7@2 4@2 2@2 9@2 1@2 4@2 2@2 34@2 8@2 6@2
+related	X136	other	-	ReadonlyFunctionValueTests.cs	ReadonlyFunctionValueTests	-	-	-	2=29	3	29	all / 10@2 17@2 2@2
+related	X137	other	-	ReadonlyFunctionValueInferenceTests.cs	ReadonlyFunctionValueInferenceTests	-	-	-	2=5	2	5	all / 2@2 3@2
+related	X138	other	-	PendingTaskDecisionTests.cs	PendingTaskDecisionTests	-	-	-	1=11	8	11	all / 1@1 1@1 1@1 1@1 1@1 1@1 1@1 4@1
+related	X139	other	-	RefRebindAnalysisTests.cs	RefRebindAnalysisTests	-	-	-	2=31	10	31	all / 4@2 1@2 1@2 2@2 4@2 1@2 4@2 4@2 8@2 2@2
+related	X140	other	-	LentTemporaryTests.cs	LentTemporaryTests	-	-	-	1=58	19	58	all / 2@1 3@1 7@1 4@1 1@1 1@1 1@1 1@1 2@1 8@1 2@1 7@1 1@1 1@1 2@1 3@1 1@1 3@1 8@1
+related	X141	other	-	LentArmTemporaryTests.cs	LentArmTemporaryTests	-	-	-	1=6	6	6	all / 1@1 1@1 1@1 1@1 1@1 1@1
+related	X142	other	-	LocalLifetimeDecisionTests.cs	LocalLifetimeDecisionTests	-	-	-	2=10	5	10	all / 4@2 2@2 1@2 1@2 2@2
+related	X143	other	-	LocalLifetimeTests.cs	LocalLifetimeTests	-	-	-	2=36	29	36	all / 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 3@2 3@2 1@2 1@2 1@2 2@2 1@2 1@2 3@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2 1@2
+related	X144	other	-	FreshReceiverTests.cs	FreshReceiverTests	-	-	-	2=12	5	12	all / 8@2 1@2 1@2 1@2 1@2
+related	X145	other	-	PatternHandoffLifetimePlanTests.cs	PatternHandoffLifetimePlanTests	-	-	-	1=5	3	5	all / 2@1 2@1 1@1
+related	X146	other	-	PatternHandoffPathTests.cs	PatternHandoffPathTests	-	-	-	2=48	13	48	all / 2@2 2@2 24@2 1@2 1@2 9@2 1@2 1@2 1@2 1@2 2@2 2@2 1@2
+related	X147	other	-	PatternHandoffScopeTests.cs	PatternHandoffScopeTests	-	-	-	2=41	14	41	all / 1@2 2@2 7@2 3@2 2@2 3@2 1@2 10@2 3@2 1@2 2@2 2@2 1@2 3@2
+related	X148	other	-	ReplacementLifetimePlanTests.cs	ReplacementLifetimePlanTests	-	-	-	2=40	20	40	all / 2@2 2@2 2@2 2@2 2@2 3@2 1@2 2@2 1@2 4@2 2@2 1@2 3@2 4@2 2@2 2@2 1@2 2@2 1@2 1@2
+related	X149	other	-	IndexHandoffLifetimeTests.cs	IndexHandoffLifetimeTests	-	-	-	2=15	7	15	all / 2@2 1@2 2@2 4@2 2@2 3@2 1@2
+related	X150	other	-	BodyLifetimeTests.cs	BodyLifetimeTests	-	-	-	2=18	14	18	all / 1@2 1@2 1@2 1@2 1@2 2@2 1@2 2@2 1@2 1@2 1@2 3@2 1@2 1@2
+related	X151	other	-	FlowGraphReadingsTests.cs	FlowGraphReadingsTests	-	-	-	2=5	5	5	all / 1@2 1@2 1@2 1@2 1@2
+related	X152	other	-	ValueEndingTests.cs	ValueEndingTests	-	-	-	1=8 2=2	8	10	all / 1@1 1@1 1@2 1@2 1@1 1@1 3@1 1@1
+related	X153	other	-	ManualDropFieldOwnershipTests.cs	ManualDropFieldOwnershipTests	-	-	-	2=1	1	1	all / 1@2
+related	X154	other	-	UnionLifetimePlanTests.cs	UnionLifetimePlanTests	-	-	-	2=42	12	42	all / 2@2 4@2 4@2 1@2 2@2 2@2 2@2 4@2 14@2 1@2 2@2 4@2
+related	X155	other	-	MixedSelectionLeafTests.cs	MixedSelectionLeafTests	-	-	-	1=10 2=4	3	14	all / 10@1 3@2 1@2
+related	X156	other	-	InitializerExitLifetimeTests.cs	InitializerExitLifetimeTests	-	-	-	2=6	4	6	all / 2@2 1@2 2@2 1@2
+related	X157	other	-	TupleLiteralLifetimeTransferTests.cs	TupleLiteralLifetimeTransferTests	-	-	-	2=11	6	11	all / 1@2 2@2 1@2 2@2 4@2 1@2
+related	X158	other	-	DiscardedLifetimePlanTests.cs	DiscardedLifetimePlanTests	-	-	-	1=41	18	41	all / 5@1 1@1 11@1 1@1 1@1 1@1 2@1 1@1 2@1 1@1 1@1 3@1 3@1 2@1 1@1 1@1 1@1 3@1
+related	X159	other	-	ForInitializerLifetimeTests.cs	ForInitializerLifetimeTests	-	-	-	2=2	1	2	all / 2@2
+related	X160	other	-	YieldedSelectionLeafTests.cs	YieldedSelectionLeafTests	-	-	-	1=4 2=3	4	7	all / 4@1 1@2 1@2 1@2
+related	X161	other	-	SelectedReceiverTests.cs	SelectedReceiverTests	-	-	-	1=11 2=6	8	17	all / 2@1 2@2 1@1 2@1 4@2 4@1 1@1 1@1
+case	821f340c1	-	-	Flow/LifetimePlan.cs Flow/LocalLifetimes.cs Flow/TaskElements.cs Flow/TaskHandovers.cs Flow/TaskHolders.cs	MIST-4457: Keep a task its callee hands on along only some paths	-	-	-	-	-	-	-
+case	a28890be7	-	-	Flow/LentValues.cs	Give an arm's pattern test its temporary in both ownership walks (MIST-4084, MIST-4085)	-	-	-	-	-	-	-
+case	2513ea243	-	-	Flow/LentValues.cs	Hand owned condition temporaries to pattern bindings (MIST-4084, MIST-4085)	-	-	-	-	-	-	-
+case	1dc896d80	-	-	Flow/LifetimeOwners.cs Flow/LocalLifetimes.cs	Release what a lambda is handed even when it never writes its parameter	-	-	-	-	-	-	-
+case	50cf7e541	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs Flow/TaskHolders.cs	MIST-1183 Keep a task passed as an argument under its caller's guarantee	-	-	-	-	-	-	-
+case	e96a9781b	-	-	Flow/LifetimeOwners.cs Flow/LocalLifetimes.cs	MIST-4425 Renew a slot's obligation only where a coalescing store runs	-	-	-	-	-	-	-
+case	50ebd2628	-	-	Flow/LifetimePlan.Swaps.cs Flow/LocalLifetimes.Swaps.cs Flow/LocalLifetimes.cs	MIST-4425 Renew a field's obligation on exchange stores in a declared Drop	-	-	-	-	-	-	-
+case	c5addffdb	-	-	Flow/LocalLifetimes.cs	MIST-4423 Release values a constructor displaces in get-only auto-properties	-	-	-	-	-	-	-
+case	00bf527d8	-	-	Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	MIST-4417 Keep a fresh receiver live while a reference or stack-only view reaches it	-	-	-	-	-	-	-
+case	97eb2aa6b	-	-	Flow/LentValues.cs	MIST-4421 End a fresh linear payload lent inside a frozen Result	-	-	-	-	-	-	-
+case	0daa9575a	-	-	Flow/LentValues.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	MIST-4417 Hold a fresh relevant receiver until its call answers with it	-	-	-	-	-	-	-
+case	d35a9afc6	-	-	Flow/HeldOperands.cs	MIST-4419 Hold a fresh linear payload of an owned Result until its call takes it	-	-	-	-	-	-	-
+case	96fa2c269	-	-	Flow/LocalLifetimes.cs	Hold fresh relevant property values until initializer handoff (MIST-4416)	-	-	-	-	-	-	-
+case	5a8fafbcf	-	-	Flow/HeldOperands.cs Flow/LifetimeOwners.cs	MIST-4415 Hand fresh relevant tuple elements to their deconstructed locals for cleanup	-	-	-	-	-	-	-
+case	513819794	-	-	Flow/LocalLifetimes.cs	MIST-4060 Keep a selected Result payload held until its call takes it	-	-	-	-	-	-	-
+case	31546da35	-	-	Flow/HeldOperands.cs	Hold selected owned array literals across later operand exits (MIST-4061)	-	-	-	-	-	-	-
+case	fbe0e5978	-	-	Flow/LentValues.cs Ownership/UsesTable.Places.cs	Let a stored AsSuccess projection own its payload (MIST-4402)	-	-	-	-	-	-	-
+case	6a9c7331e	-	-	Flow/HeldOperands.cs	Hold owned array literals across later operand exits	-	-	-	-	-	-	-
+case	c6b98f5cd	-	-	Handling/HeldValues.Sure.cs	MIST-4161: Keep the reads of an ordinary run apart after a nested value was read	-	-	-	-	-	-	-
+case	8b32a5b0e	-	-	Handling/HeldValues.Sure.cs	MIST-4108, MIST-4161: Judge an ordinary run apart from the values a stored function's run offers	-	-	-	-	-	-	-
+case	11f253873	-	-	Handling/CalledMember.cs Handling/HeldValues.Context.cs Handling/HeldValues.Flow.cs Handling/HeldValues.Functions.cs Handling/HeldValues.Kept.cs Handling/HeldValues.Reads.cs Handling/HeldValues.Rounds.cs Handling/HeldValues.Summaries.cs Handling/HeldValues.Sure.cs	MIST-4108, MIST-4161: Judge a stored function apart from the runs the pass follows	-	-	-	-	-	-	-
+case	939fa7a4f	-	-	Handling/HeldValues.Instance.cs	MIST-4161: Keep what a stored function stores out of the order-free record	-	-	-	-	-	-	-
+case	86cf29564	-	-	Handling/HeldValues.Context.cs Handling/HeldValues.Flow.cs Handling/HeldValues.Functions.cs Handling/HeldValues.Kept.cs Handling/HeldValues.Order.cs Handling/HeldValues.Reads.cs Handling/HeldValues.Rounds.cs Handling/HeldValues.Summaries.cs Handling/HeldValues.Sure.cs Handling/HeldValues.cs	MIST-4108, MIST-4161: Judge a stored function only by what is sure where it runs	-	-	-	-	-	-	-
+case	93c8b3e5b	-	-	Handling/HeldValues.Context.cs Handling/HeldValues.Flow.cs Handling/HeldValues.Functions.cs Handling/HeldValues.Kept.cs Handling/HeldValues.Order.cs Handling/HeldValues.Summaries.cs Handling/HeldValues.cs	MIST-4161: Judge a function kept in a field where the constructor runs it	-	-	-	-	-	-	-
+case	b8667b93d	-	-	Handling/HeldValues.Flow.cs Handling/HeldValues.Functions.cs Handling/HeldValues.Reads.cs Handling/HeldValues.Summaries.cs	MIST-4108: Follow the function a local function puts in a captured local	-	-	-	-	-	-	-
+case	8f4e5b0bf	-	-	Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	MIST-4168: Let a stored view outlive the block that read its index from a class's slot	-	-	-	-	-	-	-
+case	7fcb51f18	-	-	Flow/LentValues.cs	MIST-3234: judge a loop's temporary by the owner the loop gives it	-	-	-	-	-	-	-
+case	bc65ff584	-	-	Handling/HeldValues.Flow.cs Handling/HeldValues.Functions.cs Handling/HeldValues.Order.cs Handling/HeldValues.Reads.cs Handling/HeldValues.Summaries.cs	Judge a function handed on inside a run by what follows that run too (MIST-3775, MIST-3790)	-	-	-	-	-	-	-
+case	c9f924b76	-	-	Flow/HeldOperands.cs	MIST-3969: judge only the operands an exit follows as left behind by a propagated payload	-	-	-	-	-	-	-
+case	fdfd1a3b4	-	-	Flow/LentValues.cs	MIST-4019: a loop's var or property pattern owns the temporary it names	-	-	-	-	-	-	-
+case	50abc7ea1	-	-	Rules/EscapeAnalyzer.Frames.cs	Refuse a view of an inner block's storage stored in a wider local (MIST-3938)	-	-	-	-	-	-	-
+case	50eea180a	-	-	FrameScopes.cs	Let a result refer only to what an unscoped parameter was handed (MIST-3935)	-	-	-	-	-	-	-
+case	4fd195cf0	-	-	Flow/LentValues.cs	End a stack-only argument with the initializer that awaits before it (MIST-3956)	-	-	-	-	-	-	-
+case	e20c2cb1f	-	-	Flow/HeldOperands.cs Flow/LocalLifetimes.cs	MIST-3969: release what a construction takes when an initializer entry leaves	-	-	-	-	-	-	-
+case	55d0d93cf	-	-	Handling/CalledMember.cs	Know Standard's list as one that runs a function at once (MIST-3790)	-	-	-	-	-	-	-
+case	51bca3855	-	-	Flow/LifetimePlan.Patterns.cs	Judge the drop of a call result a pattern names (MIST-3867)	-	-	-	-	-	-	-
+case	41431f108	-	-	Handling/HeldValues.Context.cs Handling/HeldValues.cs	Give a lambda the context of the place that calls it (MIST-3790)	-	-	-	-	-	-	-
+case	a7c508d6f	-	-	Flow/HeldOperands.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	Judge the drop of a propagated payload a later operand can leave behind (MIST-3834)	-	-	-	-	-	-	-
+case	0e30a3254	-	-	Flow/LentValues.cs	Drop a fresh ref linear struct read through its indexer (MIST-3756)	-	-	-	-	-	-	-
+case	9d85a4211	-	-	FrameScopes.cs	Track the receiver a .NET extension's span refers to (MIST-3373)	-	-	-	-	-	-	-
+case	6a266b49e	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs Flow/TaskHolders.cs	Await the tasks a parameter or a ref argument leaves unheld (MIST-3749)	-	-	-	-	-	-	-
+case	28b3e3fc7	-	-	Handling/HandlingSignatures.cs Handling/HeldValues.Flow.cs Handling/HeldValues.Instance.cs Handling/HeldValues.Order.cs Handling/HeldValues.cs	Follow in order what a constructor's own methods move between its fields (MIST-3775)	-	-	-	-	-	-	-
+case	43e72a13c	-	-	Flow/LifetimeOwners.cs Flow/TaskHolders.cs	Await the last task a local holds after an earlier one is handed on (MIST-3770)	-	-	-	-	-	-	-
+case	5c18ede47	-	-	Handling/HandlingCheck.cs	Judge what a constructor's own member changes where no call is written (MIST-3777)	-	-	-	-	-	-	-
+case	f54b6bcfb	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs Flow/TaskHolders.cs	Await the task a late or deconstructed local holds at its scope's end (MIST-3748)	-	-	-	-	-	-	-
+case	6c03d391d	-	-	Flow/LocalLifetimes.cs Ownership/UsesTable.RetainedElements.cs Ownership/UsesTable.Stores.cs	Follow a relevant class whose release is synthesized (MIST-3779)	-	-	-	-	-	-	-
+case	de842f49c	-	-	Handling/HandlingCheck.Unseen.cs Handling/HandlingCheck.cs Handling/HandlingSignatures.cs Handling/Held.cs Handling/HeldValues.Flow.cs Handling/HeldValues.Implied.cs Handling/HeldValues.cs	Count what a constructor lets unseen code reach before it calls its own method (MIST-3755)	-	-	-	-	-	-	-
+case	9da9d664b	-	-	Handling/CalledMember.cs Handling/HeldValues.Implied.cs Handling/HeldValues.cs	Count what a method links when it runs with no call written (MIST-3755)	-	-	-	-	-	-	-
+case	45ffdc577	-	-	Flow/LocalLifetimes.cs	Follow a linear type whose Drop is synthesized for an optional field (MIST-3736)	-	-	-	-	-	-	-
+case	b4fd0d36b	-	-	Flow/LocalLifetimes.cs	Follow a linear value held as a base only a subclass of which drops (MIST-3739)	-	-	-	-	-	-	-
+case	c7c0c9af6	-	-	Handling/CalledMember.cs Handling/HandlingCheck.cs Handling/HandlingSignatures.cs Handling/Held.cs Handling/HeldValues.Flow.cs Handling/HeldValues.Instance.cs Handling/HeldValues.cs	Let a constructor call its own method that changes another field (MIST-3755)	-	-	-	-	-	-	-
+case	9349c05be	-	-	Handling/ForeignReads.cs	Let Standard's Console print a readonly StringBuilder or Version (MIST-3754)	-	-	-	-	-	-	-
+case	01b57f877	-	-	Flow/LentValues.cs	Leave a converted switch owner to the switch that ends it (MIST-3507)	-	-	-	-	-	-	-
+case	4e8f6b368	-	-	Flow/LentValues.cs	Hold a temporary read through its indexer (MIST-3349)	-	-	-	-	-	-	-
+case	9ecd07441	-	-	Flow/LentValues.cs	Hold the receiver of a task an initializer awaits (MIST-3348)	-	-	-	-	-	-	-
+case	a123e0aa9	-	-	Origins.cs	Read a struct or tuple held in an optional as the value it is (MIST-3587)	-	-	-	-	-	-	-
+case	4475a3709	-	-	OriginSurvey.cs Origins.cs	Read and write the elements of a tuple a scope holds by value (MIST-3544)	-	-	-	-	-	-	-
+case	a6a480f07	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	Follow a linear value whose Drop is inherited as one that declares it (MIST-3508)	-	-	-	-	-	-	-
+case	65a2f001e	-	-	OriginSurvey.cs Origins.cs	Read a struct a pattern bound as the scope's own copy (MIST-3586)	-	-	-	-	-	-	-
+case	1a6764640	-	-	Flow/LocalLifetimes.cs	MIST-3488: A pure scope judges the drop of a Result's payload	-	-	-	-	-	-	-
+case	863066950	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	Release a relevant parameter on the paths that do not hand it on (MIST-3454)	-	-	-	-	-	-	-
+case	e4bfdae0f	-	-	Flow/HeldOperands.cs Flow/LifetimeOwners.cs Flow/LocalLifetimes.cs	MIST-3489: An inserted clone the check made a move hands its source on	-	-	-	-	-	-	-
+case	0932adc44	-	-	Flow/LifetimeOwners.cs Flow/LocalLifetimes.cs	Let an arm own what it names by a type that inherits its Drop (MIST-3525)	-	-	-	-	-	-	-
+case	04e5a0c2a	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.Patterns.cs	Take a propagated value from its result where a switch holds it (MIST-3523)	-	-	-	-	-	-	-
+case	1e5518b37	-	-	Flow/LentValues.cs Flow/LifetimeOwners.cs Flow/LocalLifetimes.YieldedLeaves.cs	Run a member on the struct a yielding arm hands on and not on a copy (MIST-3522)	-	-	-	-	-	-	-
+case	c4bdebacc	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	Drop the old value when a derived linear local is replaced (MIST-3385)	-	-	-	-	-	-	-
+case	21232ebac	-	-	Flow/HeldOperands.cs Flow/LocalLifetimes.cs	Hold the chosen leaf of a selected operand until the call that takes it (MIST-3265, MIST-3070)	-	-	-	-	-	-	-
+case	b572222e8	-	-	Handling/HandlingCheck.cs Handling/HandlingPromises.cs Handling/Held.cs Handling/HeldValues.Flow.cs Handling/HeldValues.Instance.cs Handling/HeldValues.cs	Refuse a readonly value a struct keeps where the caller cannot follow it (MIST-3424)	-	-	-	-	-	-	-
+case	b9287e2de	-	-	Flow/LentValues.cs	Hold the temporary behind a name an arm lends, and test the leased selection (MIST-3241)	-	-	-	-	-	-	-
+case	aa5388daa	-	-	Ownership/UsesTable.PatternEntries.cs	Leave undecided what a Standard type written as a .NET type converts to (MIST-3147, MIST-2975-F3)	-	-	-	-	-	-	-
+case	c2e4b2181	-	-	Flow/LentValues.cs Flow/LifetimeOwners.cs	Hand a propagated value from its Result to the hold of its receiver (MIST-3263)	-	-	-	-	-	-	-
+case	4680152a5	-	-	Ownership/OwnershipReports.cs Ownership/Stands.cs Ownership/Takes.cs Ownership/UsesTable.Calls.cs Ownership/UsesTable.Context.cs Ownership/UsesTable.Declarations.cs Ownership/UsesTable.Patterns.cs Ownership/UsesTable.Selections.cs	Refuse a move out of a lease an arm yields over a selection (MIST-3241)	-	-	-	-	-	-	-
+case	3abb2f6cc	-	-	Ownership/UsesTable.Stores.cs	Change one flag of a .NET flags enum with x[flag] = value (MIST-3415)	-	-	-	-	-	-	-
+case	59a31b749	-	-	Ownership/UsesTable.Stores.cs	Read one flag of a .NET flags enum with x[flag] (MIST-3414)	-	-	-	-	-	-	-
+case	aec663e6e	-	-	Ownership/UsesTable.PatternEntries.cs Ownership/UsesTable.Patterns.cs	Follow a tuple into the union member the emitted C# selects (MIST-3147, MIST-2975-F3)	-	-	-	-	-	-	-
+case	c52996c4e	-	-	Origins.cs Ownership/UsesTable.Stores.cs	Build .NET flags enum values from array literals (MIST-3413)	-	-	-	-	-	-	-
+case	0c950e35f	-	-	FrameScopes.cs	Judge a CLR extension's ref receiver as a ref argument (MIST-3033)	-	-	-	-	-	-	-
+case	17c232b4f	-	-	Ownership/UsesTable.Patterns.cs	Follow a tuple into the union member its conversion selects (MIST-3147, MIST-2975-F3)	-	-	-	-	-	-	-
+case	63ac05d96	-	-	Ownership/UsesTable.Patterns.cs	Follow a type parameter's bounds through the type parameters that bound it (MIST-3147, MIST-2975-F3)	-	-	-	-	-	-	-
+case	34557bea0	-	-	Ownership/UsesTable.Patterns.cs Rules/OwnedTypeArguments.cs	Answer the pattern gate by the value as its conversions left it (MIST-3147, MIST-2975-F3)	-	-	-	-	-	-	-
+case	1e19f5ad7	-	-	FrameScopes.cs	Hold a CLR extension's by-ref result to the lifetime of a by-ref receiver (MIST-3033)	-	-	-	-	-	-	-
+case	f1aefa4ed	-	-	Ownership/BodyCheck.cs Ownership/SignaturePass.Bodies.cs Ownership/SlotIndices.cs	Find a bare-name call's enclosing type in every scope and in ownership's slot index (MIST-3151, MIST-2977-F13)	-	-	-	-	-	-	-
+case	045b1eb94	-	-	Ownership/UsesTable.Patterns.cs	Refuse a pattern that binds an owned element of a tuple a switch selects, and admit a name no selected owned value can be (MIST-3147, MIST-2975-F3)	-	-	-	-	-	-	-
+case	a4071fd63	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	Take a parameter a chain clause hands on out of the body's ownership (MIST-3081)	-	-	-	-	-	-	-
+case	9dea1995b	-	-	Ownership/UsesTable.Stores.cs	Judge a spread tuple field by the field it reads (MIST-3124)	-	-	-	-	-	-	-
+case	736211238	-	-	Flow/LentValues.cs	End a for initializer's temporaries before the loop's first test (MIST-3071)	-	-	-	-	-	-	-
+case	69b0b7ece	-	-	Flow/LentValues.cs	Hold the owner of a field an arm yields to a call until the call returns (MIST-3092)	-	-	-	-	-	-	-
+case	55196d085	-	-	Flow/LentValues.cs Flow/LifetimeOwners.cs	Hold an arm's owning binding that the switch hands to a member as its receiver (MIST-3108)	-	-	-	-	-	-	-
+case	f1fdbfe0c	-	-	Flow/LentValues.cs Flow/LifetimePlan.Patterns.cs Flow/LocalLifetimes.YieldedLeaves.cs Flow/LocalLifetimes.cs	Release the fresh branch of a mixed selection whose binding an arm yields to a call (MIST-3061)	-	-	-	-	-	-	-
+case	d6f37577c	-	-	Flow/LentValues.cs	Hold the fresh leaves of a selected receiver until its full expression ends (MIST-3064)	-	-	-	-	-	-	-
+case	5269611b0	-	-	Ownership/UsesTable.Declarations.cs	Refuse a typed deconstruction target over an owned element a switch selects (MIST-3147, MIST-2975-F5)	-	-	-	-	-	-	-
+case	aadbcdf20	-	-	Ownership/UsesTable.Patterns.cs	Refuse a pattern that binds an owned value a switch selects, and admit a class name no owned value can be (MIST-3147, MIST-2975-F3)	-	-	-	-	-	-	-
+case	6e3435e19	-	-	Ownership/UsesTable.Context.cs	Refuse a with scope that installs an owned value under an ordinary key (MIST-3147, MIST-2975-F7)	-	-	-	-	-	-	-
+case	7686ee8eb	-	-	Ownership/UsesTable.Stores.cs	Assign through the reference a ref property or indexer returns (MIST-3159, MIST-2983-C1)	-	-	-	-	-	-	-
+case	14c80247b	-	-	Ownership/UsesTable.Declarations.cs	Refuse a typed deconstruction target that holds an owned element under an ordinary type (MIST-3147, MIST-2975-F5)	-	-	-	-	-	-	-
+case	5988072f2	-	-	Ownership/UsesTable.Patterns.cs	Refuse a pattern that binds an owned value under an ordinary type (MIST-3147, MIST-2975-F3)	-	-	-	-	-	-	-
+case	1ff540657	-	-	Rules/EscapeAnalyzer.cs	Refuse a ref struct read inside an async block or a lifted call (MIST-3157, MIST-2983-B3)	-	-	-	-	-	-	-
+case	8c82032ba	-	-	Flow/LifetimePlan.cs	Keep an async expression lambda from blocking on any task in the value it discards (MIST-2790)	-	-	-	-	-	-	-
+case	6b037388d	-	-	Flow/LifetimePlan.cs	Await the task an async expression lambda discards instead of blocking on it (MIST-2790)	-	-	-	-	-	-	-
+case	f812d418f	-	-	Flow/LentValues.cs	End a fresh receiver a declaration reads through an owned field (MIST-3049, MIST-2976-F3)	-	-	-	-	-	-	-
+case	045f42b0c	-	-	Flow/LifetimePlan.Patterns.cs Flow/LocalLifetimes.cs	Release the fresh branch of a switch scrutinee selected from a temporary or a place (MIST-2770)	-	-	-	-	-	-	-
+case	6de6978c8	-	-	Flow/LentValues.cs Flow/LifetimeOwners.cs	Hold an arm's owning binding that a switch lends to a call until the call returns (MIST-2753)	-	-	-	-	-	-	-
+case	bc4af20ae	-	-	Flow/LocalLifetimes.cs	Hand the source of a coalescing assignment on where it stores (MIST-3049, MIST-2976-F1)	-	-	-	-	-	-	-
+case	e39c605c6	-	-	Ownership/UsesTable.Patterns.cs	Resolve qualified whole-Result aliases in Result payload patterns (MIST-2971)	-	-	-	-	-	-	-
+case	b35d764b9	-	-	Ownership/OwnershipReports.cs Ownership/RowReason.cs Ownership/UsesTable.Stores.cs	Reject overwrites of owned projected properties outside constructor initialization (MIST-2972)	-	-	-	-	-	-	-
+case	68e7dab72	-	-	Ownership/Call.cs Ownership/OwnershipState.cs Ownership/OwnershipWalk.cs Ownership/UseRole.cs Ownership/UsesTable.Declarations.cs Ownership/UsesTable.RetainedElements.cs	Prove transitive lease ancestry for whole loans and returned holders	-	-	-	-	-	-	-
+case	1e2428103	-	-	Ownership/OwnershipCheckAnalyzer.cs Ownership/OwnershipReports.cs	Report identical ownership failures once across projected bodies	-	-	-	-	-	-	-
+case	eda2a4a80	-	-	Flow/LocalLifetimes.cs OwnedTypes.cs Ownership/UsesTable.RetainedElements.cs Ownership/UsesTable.Stores.cs	Resolve each qualified array union alternative by its incoming referent	-	-	-	-	-	-	-
+case	d12ea6752	-	-	Flow/LifetimeOwners.cs	Carry yielded temporaries through unbound switch arms (MIST-2518)	-	-	-	-	-	-	-
+case	cb84e7f90	-	-	Rules/OwnedTypeArgumentAnalyzer.cs	Keep array closing diagnostics through generic forwarding (MIST-1111)	-	-	-	-	-	-	-
+case	0c0aa3ab1	-	-	Ownership/OwnershipResults.cs Ownership/UsesTable.Patterns.cs	Preserve storage through mutating pattern accessors (MIST-2640)	-	-	-	-	-	-	-
+case	0677dd05b	-	-	Rules/OwnedTypeArgumentAnalyzer.cs	Judge array elements at partial generic closings (MIST-1111)	-	-	-	-	-	-	-
+case	2290d0516	-	-	Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	Release fresh values from mixed discarded coalescing (MIST-2516)	-	-	-	-	-	-	-
+case	dfc87ae2d	-	-	Flow/LifetimeOwners.cs	Release final guarded switch bindings before discard (MIST-2518)	-	-	-	-	-	-	-
+case	066d75a50	-	-	Ownership/OwnershipResults.cs Ownership/UsesTable.Patterns.cs	Check readonly storage for pattern getter borrows (MIST-2640)	-	-	-	-	-	-	-
+case	5b6737e60	-	-	Rules/EscapeAnalyzer.Frames.cs	Use receiver passing mode for extension frame escapes	-	-	-	-	-	-	-
+case	6bef26a60	-	-	Flow/LentValues.cs Flow/LifetimePlan.Patterns.cs Flow/LocalLifetimes.cs Ownership/BodyCheck.cs Ownership/BodyTiers.cs Ownership/Call.cs Ownership/LenderStorage.cs Ownership/OwnershipAnnotation.cs Ownership/OwnershipResults.cs Ownership/UsesTable.Ends.cs Ownership/UsesTable.Patterns.cs Ownership/UsesTable.Selections.cs Ownership/UsesTable.cs	Hold the owner of a switch field through its arms (MIST-2641)	-	-	-	-	-	-	-
+case	635fc1cbc	-	-	Flow/LifetimeOwners.cs Flow/LifetimePlan.ArgumentSelections.cs Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	MIST-1804 Defer handoff of selected linear arguments	-	-	-	-	-	-	-
+case	fc867c9f4	-	-	Rules/OwnedTypeArgumentAnalyzer.cs	Preserve first array refusals across generic closings (MIST-1111)	-	-	-	-	-	-	-
+case	be9dfb43f	-	-	Flow/LentValues.cs	Release temporary method receivers at initializer exit (MIST-2702)	-	-	-	-	-	-	-
+case	d3929b5a1	-	-	Ownership/OwnershipResults.cs Ownership/UsesTable.Patterns.cs	Preserve readonly field restrictions through pattern leases (MIST-2640)	-	-	-	-	-	-	-
+case	24079a366	-	-	Ownership/UsesTable.Nested.cs	Reject method group captures of owned struct locals (MIST-2724)	-	-	-	-	-	-	-
+case	2dcd85bc7	-	-	Rules/OwnedTypeArgumentAnalyzer.cs	Check array element discipline at generic closings (MIST-1111)	-	-	-	-	-	-	-
+case	e2071db90	-	-	Flow/LocalAssignmentSlots.cs Flow/LocalStoragePath.cs	Track definite assignment after tuple pack spreads	-	-	-	-	-	-	-
+case	37bf40d41	-	-	Origins.cs Ownership/LocalTiers.cs Ownership/OwnershipResults.cs Ownership/UsesTable.Calling.cs Ownership/UsesTable.Declarations.cs Ownership/UsesTable.Nested.cs Ownership/UsesTable.Patterns.cs Ownership/UsesTable.Places.cs Ownership/UsesTable.Stores.cs	Lend a composite in place only from a name of its own type that writes a lease	-	-	-	-	-	-	-
+case	107c3eb4c	-	-	Rules/HeldNames.cs	Name every captured slot in refusals (MIST-2744)	-	-	-	-	-	-	-
+case	69d463923	-	-	Rules/HeldNames.cs	Name the held and required values in slot refusals (MIST-2744)	-	-	-	-	-	-	-
+case	bd923b3d0	-	-	OwnedTypes.cs	Lend an optional, union or tuple of a mutable owned struct by its location	-	-	-	-	-	-	-
+case	3f3127335	-	-	Flow/LifetimeOwners.cs	Preserve custody across guarded bindings without release obligations (MIST-2268)	-	-	-	-	-	-	-
+case	7824d5ad4	-	-	Flow/LifetimeOwners.cs Flow/LocalLifetimes.cs	Preserve live temporary custody across guarded switch continuations (MIST-2268)	-	-	-	-	-	-	-
+case	21fdb53ea	-	-	Ownership/Call.cs Ownership/OwnershipState.cs Ownership/OwnershipWalk.cs Ownership/UsesTable.Patterns.cs Ownership/UsesTable.Selections.cs	Resume temporary scrutinees after plain guarded switch arms (MIST-2268)	-	-	-	-	-	-	-
+case	249e92cfd	-	-	OwnedTypes.cs	Check generic field containment at its declaration	-	-	-	-	-	-	-
+case	9076bcc7d	-	-	Ownership/UsesTable.Stores.cs	Only read the value of an assignment whose target Stage 5 refuses	-	-	-	-	-	-	-
+case	9f8d599a4	-	-	Flow/LifetimeOwners.cs Flow/LocalLifetimes.cs	Stop releasing the clone a borrowed struct parameter holds	-	-	-	-	-	-	-
+case	2a9981e46	-	-	Ownership/UsesTable.Stores.cs	Leave the locals a refused tuple target names live so MIST0210 is the only complaint	-	-	-	-	-	-	-
+case	c5d48c2a3	-	-	Origins.cs	Count a written Clone() the ownership check proved Fresh as the pure scope's own	-	-	-	-	-	-	-
+case	221026d4b	-	-	Flow/LentValues.cs	Admit owned temporaries lent to readonly ref arguments	-	-	-	-	-	-	-
+case	8e5f38037	-	-	Ownership/Call.cs Ownership/OwnershipWalk.cs Ownership/UsesTable.Selections.cs Ownership/UsesTable.cs	Judge later switch arms against guarded moves even for constant guards (MIST-2237)	-	-	-	-	-	-	-
+case	87d63274d	-	-	Ownership/OwnershipCheckAnalyzer.cs Ownership/OwnershipReports.cs Ownership/UsesTable.Patterns.cs	Report guarded owning switch moves at each later arm (MIST-2237)	-	-	-	-	-	-	-
+case	526bd887d	-	-	Ownership/BodyCheck.cs	Check pending-task captures regardless of reachability	-	-	-	-	-	-	-
+case	d7a924a0f	-	-	Ownership/BodyCheck.cs	Check ownership captures regardless of reachability	-	-	-	-	-	-	-
+case	23d5bc460	-	-	Ownership/UsesTable.Stores.cs	Check opaque CLR storage in used assignment results	-	-	-	-	-	-	-
+case	a028798a9	-	-	Ownership/UsesTable.Stores.cs	Check stored fields in used assignment results	-	-	-	-	-	-	-
+case	4b8f54888	-	-	Flow/LifetimePlan.cs Flow/LocalLifetimes.cs	Release discarded exchange results at the end of the statement	-	-	-	-	-	-	-
+case	6e3fcfc12	-	-	Ownership/UsesTable.Calls.cs	Keep declared extension destinations in ownership reports	-	-	-	-	-	-	-
+case	b50d54432	-	-	Ownership/Stands.cs Ownership/Takes.cs Ownership/UsesTable.Declarations.cs Ownership/UsesTable.Places.cs Ownership/UsesTable.Selections.cs	Preserve tuple assignment transfers through selections	-	-	-	-	-	-	-
+case	6812b5b64	-	-	Ownership/Takes.cs	Judge each move from a tuple assignment result	-	-	-	-	-	-	-
+case	242335c6e	-	-	Ownership/OwnershipReports.cs Ownership/RowRefusal.cs Ownership/UsesTable.Calling.cs	Report owning fields through borrowed receivers passed by bare ref	-	-	-	-	-	-	-
+case	f6d177ad9	-	-	Ownership/OwnershipReports.cs Ownership/RowRefusal.cs Ownership/UsesTable.Stores.cs	Report the storage reached through ref aliases	-	-	-	-	-	-	-
+case	d1719149a	-	-	Rules/OwnedCompositeAnalyzer.cs Rules/OwnedFieldTypes.cs	Carry deferred construction through type parameter closings	-	-	-	-	-	-	-
+case	6d63fb295	-	-	Rules/OwnedCompositeAnalyzer.cs	Judge inferred tuple types when their type parameters close	-	-	-	-	-	-	-
+case	451582a23	-	-	Rules/OwnedCompositeAnalyzer.cs Rules/OwnedFieldTypes.cs	Judge composites reached through generic method closings	-	-	-	-	-	-	-
+case	d1d5415c9	-	-	Rules/OwnedCompositeAnalyzer.cs Rules/OwnedFieldTypes.cs	Judge nested aliases with their enclosing type arguments	-	-	-	-	-	-	-
+case	9092cb056	-	-	Rules/OwnedFieldTypeAnalyzer.cs Rules/OwnedFieldTypes.cs	Check ordinary holders for owned property backing fields	-	-	-	-	-	-	-
+case	6b782cd96	-	-	Rules/OwnedFieldTypes.cs	Judge nested composites at generic alias closings	-	-	-	-	-	-	-
+case	48ec905a7	-	-	Ownership/OwnershipReports.cs Ownership/RowReason.cs Ownership/UsesTable.Calling.cs	Report field grants that a ref result could outlive	-	-	-	-	-	-	-
+case	3cf268bf9	-	-	Ownership/OwnershipReports.cs Ownership/RowReason.cs Ownership/UsesTable.Declarations.cs	Report aliases into owned storage made by reference	-	-	-	-	-	-	-
+case	6a9caf12d	-	-	Ownership/UsesTable.Context.cs	Name parameter drops and preserve scope release	-	-	-	-	-	-	-
+case	4c706ee63	-	-	Ownership/OwnershipReports.cs	Report a context read refused beside a grant in the same call	-	-	-	-	-	-	-
+case	e0a1965db	-	-	Ownership/OwnershipReports.cs	Report a context read refused beside a move in the same call	-	-	-	-	-	-	-
+case	675b57460	-	-	Ownership/OwnershipReports.cs	Report a context read refused by an outstanding grant	-	-	-	-	-	-	-
+case	3fac99842	-	-	Ownership/OwnershipReports.cs	Report a context read refused after a move	-	-	-	-	-	-	-
+case	ef400e267	-	-	Ownership/UsesTable.Context.cs	Name the conformers of an abstract type in the ownership check's drops lookup	-	-	-	-	-	-	-
+case	760c285bd	-	-	Ownership/UsesTable.Context.cs	Cut an abstract definition that re-enters its own drops lookup (ownership-v3 packet Y, review fixes)	-	-	-	-	-	-	-
+case	c60c4f764	-	-	Ownership/SignaturePass.Bodies.cs	Sum the clonable slot into a derived Clone() for a slot typed by the type's own parameter (ownership-v3)	-	-	-	-	-	-	-
+case	00d0a41be	-	-	Ownership/Holder.cs Ownership/OwnershipTable.cs	Let a type's own Drop() move a field out (ownership-v3 Requirement 9.2 and 21.3)	-	-	-	-	-	-	-
+case	320140ad4	-	-	Ownership/OwnershipWalk.cs	Refuse a use of a value as a whole while one of its fields holds nothing	-	-	-	-	-	-	-
+list	FrameLifetimes:26	-	-	Flow/FrameLifetimes.cs:26	switch entries including fallback	-	-	-	-	-	3	28 29 30
+list	FrameLifetimes:74	-	-	Flow/FrameLifetimes.cs:74	switch entries including fallback	-	-	-	-	-	6	76 77 78 79 80 81
+list	HeldOperands:41	-	-	Flow/HeldOperands.cs:41	switch entries including fallback	-	-	-	-	-	6	43 44 47 49 51 52
+list	HeldOperands:83	-	-	Flow/HeldOperands.cs:83	switch entries including fallback	-	-	-	-	-	4	85 87 88 89
+list	HeldOperands:104	-	-	Flow/HeldOperands.cs:104	switch entries including fallback	-	-	-	-	-	3	106 107 109
+list	LentValues:32	-	-	Flow/LentValues.cs:32	switch entries including fallback	-	-	-	-	-	8	34 35 36 37 38 40 42 44
+list	LentValues:72	-	-	Flow/LentValues.cs:72	switch entries including fallback	-	-	-	-	-	5	74 75 76 77 78
+list	LentValues:86	-	-	Flow/LentValues.cs:86	switch entries including fallback	-	-	-	-	-	2	88 91
+list	LentValues:118	-	-	Flow/LentValues.cs:118	switch entries including fallback	-	-	-	-	-	4	120 121 122 123
+list	LentValues:208	-	-	Flow/LentValues.cs:208	switch entries including fallback	-	-	-	-	-	5	210 211 212 213 214
+list	LentValues:264	-	-	Flow/LentValues.cs:264	switch entries including fallback	-	-	-	-	-	3	266 267 268
+list	LentValues:292	-	-	Flow/LentValues.cs:292	switch entries including fallback	-	-	-	-	-	6	294 295 296 297 298 299
+list	LentValues:333	-	-	Flow/LentValues.cs:333	switch entries including fallback	-	-	-	-	-	3	335 336 337
+list	LentValues:343	-	-	Flow/LentValues.cs:343	switch entries including fallback	-	-	-	-	-	10	345 346 347 348 349 350 351 352 353 354
+list	LentValues:365	-	-	Flow/LentValues.cs:365	switch entries including fallback	-	-	-	-	-	3	367 368 369
+list	LentValues:389	-	-	Flow/LentValues.cs:389	switch entries including fallback	-	-	-	-	-	4	391 392 393 394
+list	LifetimeOwners:196	-	-	Flow/LifetimeOwners.cs:196	switch entries including fallback	-	-	-	-	-	7	198 202 206 215 236 246 265
+list	LifetimeOwners:355	-	-	Flow/LifetimeOwners.cs:355	switch entries including fallback	-	-	-	-	-	6	357 358 359 360 361 362
+list	LifetimeOwners:375	-	-	Flow/LifetimeOwners.cs:375	switch entries including fallback	-	-	-	-	-	4	377 378 379 380
+list	LifetimeOwners:392	-	-	Flow/LifetimeOwners.cs:392	switch entries including fallback	-	-	-	-	-	6	394 395 396 397 398 399
+list	LifetimeOwners:405	-	-	Flow/LifetimeOwners.cs:405	switch entries including fallback	-	-	-	-	-	4	407 408 409 410
+list	LifetimeOwners:424	-	-	Flow/LifetimeOwners.cs:424	switch entries including fallback	-	-	-	-	-	3	426 428 429
+list	LifetimeOwners:650	-	-	Flow/LifetimeOwners.cs:650	switch entries including fallback	-	-	-	-	-	5	652 656 664 668 676
+list	LifetimePlan:271	-	-	Flow/LifetimePlan.cs:271	switch entries including fallback	-	-	-	-	-	3	273 274 275
+list	LocalLifetimes.Changes:38	-	-	Flow/LocalLifetimes.Changes.cs:38	switch entries including fallback	-	-	-	-	-	10	40 45 50 60 83 88 92 121 126 137
+list	LocalLifetimes.Changes:168	-	-	Flow/LocalLifetimes.Changes.cs:168	switch entries including fallback	-	-	-	-	-	4	170 171 172 173
+list	LocalLifetimes.Changes:189	-	-	Flow/LocalLifetimes.Changes.cs:189	switch entries including fallback	-	-	-	-	-	4	191 192 193 194
+list	LocalLifetimes.Changes:200	-	-	Flow/LocalLifetimes.Changes.cs:200	switch entries including fallback	-	-	-	-	-	3	202 203 204
+list	LocalLifetimes.Changes:243	-	-	Flow/LocalLifetimes.Changes.cs:243	switch entries including fallback	-	-	-	-	-	10	245 246 247 249 250 251 253 254 255 258
+list	LocalLifetimes.Changes:286	-	-	Flow/LocalLifetimes.Changes.cs:286	switch entries including fallback	-	-	-	-	-	3	288 289 290
+list	LocalLifetimes.Changes:309	-	-	Flow/LocalLifetimes.Changes.cs:309	switch entries including fallback	-	-	-	-	-	3	311 312 313
+list	LocalLifetimes.Changes:347	-	-	Flow/LocalLifetimes.Changes.cs:347	switch entries including fallback	-	-	-	-	-	5	349 350 351 352 353
+list	LocalLifetimes.Changes:359	-	-	Flow/LocalLifetimes.Changes.cs:359	switch entries including fallback	-	-	-	-	-	4	361 363 365 367
+list	LocalLifetimes.Construction:82	-	-	Flow/LocalLifetimes.Construction.cs:82	switch entries including fallback	-	-	-	-	-	3	84 86 88
+list	LocalLifetimes.Construction:94	-	-	Flow/LocalLifetimes.Construction.cs:94	switch entries including fallback	-	-	-	-	-	4	96 97 98 99
+list	LocalLifetimes:333	-	-	Flow/LocalLifetimes.cs:333	switch entries including fallback	-	-	-	-	-	3	335 340 344
+list	LocalLifetimes:358	-	-	Flow/LocalLifetimes.cs:358	switch entries including fallback	-	-	-	-	-	4	360 361 364 366
+list	LocalStoragePath:19	-	-	Flow/LocalStoragePath.cs:19	switch entries including fallback	-	-	-	-	-	4	21 22 23 25
+list	TaskHandovers:175	-	-	Flow/TaskHandovers.cs:175	switch entries including fallback	-	-	-	-	-	7	177 178 179 180 181 182 183
+list	TaskHandovers:189	-	-	Flow/TaskHandovers.cs:189	switch entries including fallback	-	-	-	-	-	3	191 192 193
+list	FrameScopes:24	-	-	FrameScopes.cs:24	switch entries including fallback	-	-	-	-	-	15	26 27 28 30 31 33 36 38 39 40 41 42 43 44 45
+list	FrameScopes:51	-	-	FrameScopes.cs:51	switch entries including fallback	-	-	-	-	-	12	53 54 55 56 57 58 59 60 62 64 65 66
+list	FrameScopes:72	-	-	FrameScopes.cs:72	switch entries including fallback	-	-	-	-	-	9	74 75 76 78 80 81 82 85 88
+list	CalledMember:49	-	-	Handling/CalledMember.cs:49	switch entries including fallback	-	-	-	-	-	5	51 52 53 54 55
+list	CalledMember:63	-	-	Handling/CalledMember.cs:63	switch entries including fallback	-	-	-	-	-	9	65 68 75 83 87 91 101 105 110
+list	CalledMember:137	-	-	Handling/CalledMember.cs:137	switch entries including fallback	-	-	-	-	-	4	139 140 141 142
+list	Changeability:36	-	-	Handling/Changeability.cs:36	switch entries including fallback	-	-	-	-	-	3	38 39 40
+list	Changeability:68	-	-	Handling/Changeability.cs:68	switch entries including fallback	-	-	-	-	-	8	70 71 72 73 74 75 76 78
+list	ForeignReads:27	-	-	Handling/ForeignReads.cs:27	switch entries including fallback	-	-	-	-	-	4	29 30 32 33
+list	HandlingCheck.Unseen:39	-	-	Handling/HandlingCheck.Unseen.cs:39	switch entries including fallback	-	-	-	-	-	9	41 42 43 44 45 46 47 48 49
+list	HandlingCheck:176	-	-	Handling/HandlingCheck.cs:176	switch entries including fallback	-	-	-	-	-	4	178 179 180 181
+list	HandlingCheck:287	-	-	Handling/HandlingCheck.cs:287	switch entries including fallback	-	-	-	-	-	3	289 290 291
+list	HandlingCheck:320	-	-	Handling/HandlingCheck.cs:320	switch entries including fallback	-	-	-	-	-	4	322 323 324 325
+list	HandlingCheck:331	-	-	Handling/HandlingCheck.cs:331	switch entries including fallback	-	-	-	-	-	8	333 334 335 336 337 338 339 340
+list	HandlingPromises:63	-	-	Handling/HandlingPromises.cs:63	switch entries including fallback	-	-	-	-	-	3	65 66 67
+list	HandlingPromises:209	-	-	Handling/HandlingPromises.cs:209	switch entries including fallback	-	-	-	-	-	3	211 212 213
+list	HandlingPromises:216	-	-	Handling/HandlingPromises.cs:216	switch entries including fallback	-	-	-	-	-	4	218 219 220 221
+list	HandlingSignatures:49	-	-	Handling/HandlingSignatures.cs:49	switch entries including fallback	-	-	-	-	-	4	51 52 53 54
+list	HeldValues.Context:132	-	-	Handling/HeldValues.Context.cs:132	switch entries including fallback	-	-	-	-	-	3	134 135 136
+list	HeldValues.Context:208	-	-	Handling/HeldValues.Context.cs:208	switch entries including fallback	-	-	-	-	-	7	210 214 227 231 236 240 252
+list	HeldValues.Flow:116	-	-	Handling/HeldValues.Flow.cs:116	switch entries including fallback	-	-	-	-	-	4	118 119 120 121
+list	HeldValues.Flow:130	-	-	Handling/HeldValues.Flow.cs:130	switch entries including fallback	-	-	-	-	-	15	132 136 142 152 158 162 172 176 180 184 188 192 196 200 208
+list	HeldValues.Functions:133	-	-	Handling/HeldValues.Functions.cs:133	switch entries including fallback	-	-	-	-	-	3	135 136 137
+list	HeldValues.Functions:424	-	-	Handling/HeldValues.Functions.cs:424	switch entries including fallback	-	-	-	-	-	4	426 427 428 429
+list	HeldValues.Functions:445	-	-	Handling/HeldValues.Functions.cs:445	switch entries including fallback	-	-	-	-	-	3	447 448 449
+list	HeldValues.Implied:69	-	-	Handling/HeldValues.Implied.cs:69	switch entries including fallback	-	-	-	-	-	7	71 72 73 74 75 76 77
+list	HeldValues.Instance:76	-	-	Handling/HeldValues.Instance.cs:76	switch entries including fallback	-	-	-	-	-	6	78 79 80 81 82 83
+list	HeldValues.Order:90	-	-	Handling/HeldValues.Order.cs:90	switch entries including fallback	-	-	-	-	-	5	92 93 94 96 97
+list	HeldValues.Rounds:99	-	-	Handling/HeldValues.Rounds.cs:99	switch entries including fallback	-	-	-	-	-	3	101 102 103
+list	HeldValues.Summaries:302	-	-	Handling/HeldValues.Summaries.cs:302	switch entries including fallback	-	-	-	-	-	4	304 305 306 307
+list	HeldValues.Sure:61	-	-	Handling/HeldValues.Sure.cs:61	switch entries including fallback	-	-	-	-	-	4	63 64 65 66
+list	HeldValues.Sure:106	-	-	Handling/HeldValues.Sure.cs:106	switch entries including fallback	-	-	-	-	-	4	108 109 110 111
+list	HeldValues:125	-	-	Handling/HeldValues.cs:125	switch entries including fallback	-	-	-	-	-	6	127 128 129 130 131 134
+list	HeldValues:140	-	-	Handling/HeldValues.cs:140	switch entries including fallback	-	-	-	-	-	4	142 143 144 146
+list	HeldValues:173	-	-	Handling/HeldValues.cs:173	switch entries including fallback	-	-	-	-	-	20	175 178 181 184 187 190 193 196 199 202 205 208 212 215 229 232 235 238 241 244
+list	HeldValues:216	-	-	Handling/HeldValues.cs:216	switch entries including fallback	-	-	-	-	-	3	218 219 226
+list	HeldValues:273	-	-	Handling/HeldValues.cs:273	switch entries including fallback	-	-	-	-	-	4	275 278 280 281
+list	HeldValues:293	-	-	Handling/HeldValues.cs:293	switch entries including fallback	-	-	-	-	-	5	295 296 297 298 299
+list	HeldValues:329	-	-	Handling/HeldValues.cs:329	switch entries including fallback	-	-	-	-	-	4	331 335 343 351
+list	HeldValues:358	-	-	Handling/HeldValues.cs:358	switch entries including fallback	-	-	-	-	-	5	360 361 362 363 364
+list	HeldValues:365	-	-	Handling/HeldValues.cs:365	switch entries including fallback	-	-	-	-	-	4	367 368 369 370
+list	OriginSurvey:35	-	-	OriginSurvey.cs:35	switch entries including fallback	-	-	-	-	-	3	37 38 39
+list	OriginSurvey:77	-	-	OriginSurvey.cs:77	switch entries including fallback	-	-	-	-	-	19	79 95 104 108 126 141 145 149 159 163 167 172 176 180 184 188 192 197 201
+list	OriginSurvey:256	-	-	OriginSurvey.cs:256	switch entries including fallback	-	-	-	-	-	7	258 259 260 261 262 263 264
+list	OriginSurvey:316	-	-	OriginSurvey.cs:316	switch entries including fallback	-	-	-	-	-	5	318 331 339 347 351
+list	OriginSurvey:428	-	-	OriginSurvey.cs:428	switch entries including fallback	-	-	-	-	-	4	430 431 432 433
+list	Origins.Referents:69	-	-	Origins.Referents.cs:69	switch entries including fallback	-	-	-	-	-	3	71 72 73
+list	Origins.Referents:101	-	-	Origins.Referents.cs:101	switch entries including fallback	-	-	-	-	-	3	103 104 105
+list	Origins.Referents:136	-	-	Origins.Referents.cs:136	switch entries including fallback	-	-	-	-	-	13	138 139 140 142 143 144 145 146 147 148 149 151 152
+list	Origins.Referents:176	-	-	Origins.Referents.cs:176	switch entries including fallback	-	-	-	-	-	3	178 179 180
+list	Origins:93	-	-	Origins.cs:93	switch entries including fallback	-	-	-	-	-	31	95 96 97 98 103 105 106 107 108 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 128 129 130 131 132
+list	Origins:147	-	-	Origins.cs:147	switch entries including fallback	-	-	-	-	-	12	149 150 151 152 153 154 155 156 157 158 159 160
+list	Origins:230	-	-	Origins.cs:230	switch entries including fallback	-	-	-	-	-	4	232 233 234 235
+list	Origins:246	-	-	Origins.cs:246	switch entries including fallback	-	-	-	-	-	5	248 249 250 251 252
+list	Origins:265	-	-	Origins.cs:265	switch entries including fallback	-	-	-	-	-	3	267 268 269
+list	Origins:317	-	-	Origins.cs:317	switch entries including fallback	-	-	-	-	-	3	319 320 321
+list	Origins:329	-	-	Origins.cs:329	switch entries including fallback	-	-	-	-	-	6	331 332 333 334 335 336
+list	Origins:367	-	-	Origins.cs:367	switch entries including fallback	-	-	-	-	-	11	369 370 371 372 373 374 375 376 377 378 379
+list	Origins:387	-	-	Origins.cs:387	switch entries including fallback	-	-	-	-	-	4	389 392 400 403
+list	Origins:422	-	-	Origins.cs:422	switch entries including fallback	-	-	-	-	-	4	424 425 427 428
+list	Origins:461	-	-	Origins.cs:461	switch entries including fallback	-	-	-	-	-	4	463 464 465 466
+list	Origins:477	-	-	Origins.cs:477	switch entries including fallback	-	-	-	-	-	3	479 480 481
+list	OwnedSlots:19	-	-	OwnedSlots.cs:19	switch entries including fallback	-	-	-	-	-	3	21 22 23
+list	OwnedSlots:46	-	-	OwnedSlots.cs:46	switch entries including fallback	-	-	-	-	-	3	48 49 50
+list	OwnedTypes:44	-	-	OwnedTypes.cs:44	switch entries including fallback	-	-	-	-	-	3	46 47 48
+list	OwnedTypes:66	-	-	OwnedTypes.cs:66	switch entries including fallback	-	-	-	-	-	5	68 69 70 71 72
+list	OwnedTypes:78	-	-	OwnedTypes.cs:78	switch entries including fallback	-	-	-	-	-	6	80 81 82 83 84 85
+list	OwnedTypes:93	-	-	OwnedTypes.cs:93	switch entries including fallback	-	-	-	-	-	2	95 97
+list	OwnedTypes:140	-	-	OwnedTypes.cs:140	switch entries including fallback	-	-	-	-	-	3	142 143 144
+list	OwnedTypes:172	-	-	OwnedTypes.cs:172	switch entries including fallback	-	-	-	-	-	4	174 175 176 177
+list	OwnedTypes:233	-	-	OwnedTypes.cs:233	switch entries including fallback	-	-	-	-	-	6	235 236 237 238 239 240
+list	OwnedTypes:308	-	-	OwnedTypes.cs:308	switch entries including fallback	-	-	-	-	-	7	310 311 313 314 315 316 318
+list	OwnedTypes:338	-	-	OwnedTypes.cs:338	switch entries including fallback	-	-	-	-	-	4	340 341 342 343
+list	OwnedTypes:355	-	-	OwnedTypes.cs:355	switch entries including fallback	-	-	-	-	-	10	357 358 359 360 361 362 363 364 365 366
+list	OwnedTypes:391	-	-	OwnedTypes.cs:391	switch entries including fallback	-	-	-	-	-	4	393 395 398 401
+list	OwnedTypes:417	-	-	OwnedTypes.cs:417	switch entries including fallback	-	-	-	-	-	3	419 420 421
+list	OwnedTypes:427	-	-	OwnedTypes.cs:427	switch entries including fallback	-	-	-	-	-	7	429 430 431 432 433 434 435
+list	BodyCheck:265	-	-	Ownership/BodyCheck.cs:265	switch entries including fallback	-	-	-	-	-	4	267 268 269 270
+list	BodyTiers:86	-	-	Ownership/BodyTiers.cs:86	switch entries including fallback	-	-	-	-	-	3	88 89 90
+list	BodyTiers:204	-	-	Ownership/BodyTiers.cs:204	switch entries including fallback	-	-	-	-	-	6	206 207 208 209 210 211
+list	BodyTiers:222	-	-	Ownership/BodyTiers.cs:222	switch entries including fallback	-	-	-	-	-	3	224 225 226
+list	BodyTiers:246	-	-	Ownership/BodyTiers.cs:246	switch entries including fallback	-	-	-	-	-	3	248 249 250
+list	BodyTiers:260	-	-	Ownership/BodyTiers.cs:260	switch entries including fallback	-	-	-	-	-	4	262 263 264 265
+list	BodyView:129	-	-	Ownership/BodyView.cs:129	switch entries including fallback	-	-	-	-	-	4	131 132 133 134
+list	BodyView:141	-	-	Ownership/BodyView.cs:141	switch entries including fallback	-	-	-	-	-	4	143 144 145 146
+list	BodyView:212	-	-	Ownership/BodyView.cs:212	switch entries including fallback	-	-	-	-	-	8	214 215 216 217 218 219 220 221
+list	LenderStorage:20	-	-	Ownership/LenderStorage.cs:20	switch entries including fallback	-	-	-	-	-	7	22 24 26 28 30 46 49
+list	LenderStorage:61	-	-	Ownership/LenderStorage.cs:61	switch entries including fallback	-	-	-	-	-	3	63 64 65
+list	LenderStorage:76	-	-	Ownership/LenderStorage.cs:76	switch entries including fallback	-	-	-	-	-	3	78 79 80
+list	Levels:44	-	-	Ownership/Levels.cs:44	switch entries including fallback	-	-	-	-	-	7	46 47 48 49 50 51 52
+list	OwnershipReports:85	-	-	Ownership/OwnershipReports.cs:85	switch entries including fallback	-	-	-	-	-	6	87 88 89 90 91 92
+list	OwnershipReports:118	-	-	Ownership/OwnershipReports.cs:118	switch entries including fallback	-	-	-	-	-	5	120 121 122 123 124
+list	OwnershipReports:208	-	-	Ownership/OwnershipReports.cs:208	switch entries including fallback	-	-	-	-	-	3	210 211 212
+list	OwnershipReports:218	-	-	Ownership/OwnershipReports.cs:218	switch entries including fallback	-	-	-	-	-	4	220 221 222 223
+list	OwnershipReports:250	-	-	Ownership/OwnershipReports.cs:250	switch entries including fallback	-	-	-	-	-	19	252 255 258 259 262 263 266 268 270 271 272 275 278 279 283 286 290 293 296
+list	OwnershipReports:319	-	-	Ownership/OwnershipReports.cs:319	switch entries including fallback	-	-	-	-	-	7	321 322 323 324 325 326 327
+list	OwnershipReports:336	-	-	Ownership/OwnershipReports.cs:336	switch entries including fallback	-	-	-	-	-	6	338 339 340 341 342 343
+list	OwnershipReports:352	-	-	Ownership/OwnershipReports.cs:352	switch entries including fallback	-	-	-	-	-	4	354 355 356 357
+list	OwnershipReports:365	-	-	Ownership/OwnershipReports.cs:365	switch entries including fallback	-	-	-	-	-	3	367 368 369
+list	OwnershipReports:387	-	-	Ownership/OwnershipReports.cs:387	switch entries including fallback	-	-	-	-	-	20	389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408
+list	OwnershipReports:414	-	-	Ownership/OwnershipReports.cs:414	switch entries including fallback	-	-	-	-	-	7	416 417 418 419 420 421 422
+list	OwnershipReports:429	-	-	Ownership/OwnershipReports.cs:429	switch entries including fallback	-	-	-	-	-	7	431 432 433 434 435 436 437
+list	OwnershipReports:465	-	-	Ownership/OwnershipReports.cs:465	switch entries including fallback	-	-	-	-	-	9	467 468 469 470 471 472 473 474 475
+list	OwnershipReports:481	-	-	Ownership/OwnershipReports.cs:481	switch entries including fallback	-	-	-	-	-	4	483 484 485 486
+list	OwnershipReports:514	-	-	Ownership/OwnershipReports.cs:514	switch entries including fallback	-	-	-	-	-	3	516 517 518
+list	OwnershipReports:530	-	-	Ownership/OwnershipReports.cs:530	switch entries including fallback	-	-	-	-	-	3	532 533 534
+list	OwnershipReports:542	-	-	Ownership/OwnershipReports.cs:542	switch entries including fallback	-	-	-	-	-	5	544 545 546 547 548
+list	OwnershipReports:561	-	-	Ownership/OwnershipReports.cs:561	switch entries including fallback	-	-	-	-	-	3	563 564 565
+list	OwnershipReports:577	-	-	Ownership/OwnershipReports.cs:577	switch entries including fallback	-	-	-	-	-	3	579 580 581
+list	OwnershipReports:593	-	-	Ownership/OwnershipReports.cs:593	switch entries including fallback	-	-	-	-	-	3	595 596 597
+list	OwnershipReports:610	-	-	Ownership/OwnershipReports.cs:610	switch entries including fallback	-	-	-	-	-	4	612 613 614 615
+list	OwnershipReports:621	-	-	Ownership/OwnershipReports.cs:621	switch entries including fallback	-	-	-	-	-	11	623 624 625 626 627 628 629 630 631 632 633
+list	OwnershipReports:639	-	-	Ownership/OwnershipReports.cs:639	switch entries including fallback	-	-	-	-	-	6	641 642 643 644 645 646
+list	OwnershipResults:73	-	-	Ownership/OwnershipResults.cs:73	switch entries including fallback	-	-	-	-	-	2	75 85
+list	OwnershipState:259	-	-	Ownership/OwnershipState.cs:259	switch entries including fallback	-	-	-	-	-	3	261 262 263
+list	OwnershipTable:70	-	-	Ownership/OwnershipTable.cs:70	switch entries including fallback	-	-	-	-	-	4	72 73 74 75
+list	OwnershipTable:81	-	-	Ownership/OwnershipTable.cs:81	switch entries including fallback	-	-	-	-	-	5	83 84 85 86 87
+list	OwnershipTable:93	-	-	Ownership/OwnershipTable.cs:93	switch entries including fallback	-	-	-	-	-	5	95 96 97 98 99
+list	OwnershipTable:105	-	-	Ownership/OwnershipTable.cs:105	switch entries including fallback	-	-	-	-	-	5	107 108 109 110 111
+list	ReportOperand:15	-	-	Ownership/ReportOperand.cs:15	switch entries including fallback	-	-	-	-	-	9	17 18 19 20 21 22 23 24 25
+list	SignaturePass.Bodies:36	-	-	Ownership/SignaturePass.Bodies.cs:36	switch entries including fallback	-	-	-	-	-	5	38 39 40 42 43
+list	SignaturePass.Bodies:55	-	-	Ownership/SignaturePass.Bodies.cs:55	switch entries including fallback	-	-	-	-	-	11	57 58 59 60 61 62 69 75 76 77 78
+list	SignaturePass.Bodies:107	-	-	Ownership/SignaturePass.Bodies.cs:107	switch entries including fallback	-	-	-	-	-	6	109 113 116 120 124 128
+list	SignaturePass.Bodies:143	-	-	Ownership/SignaturePass.Bodies.cs:143	switch entries including fallback	-	-	-	-	-	3	145 146 147
+list	SignaturePass.Bodies:157	-	-	Ownership/SignaturePass.Bodies.cs:157	switch entries including fallback	-	-	-	-	-	2	159 163
+list	SignaturePass:222	-	-	Ownership/SignaturePass.cs:222	switch entries including fallback	-	-	-	-	-	7	224 225 226 227 228 229 230
+list	SignaturePass:236	-	-	Ownership/SignaturePass.cs:236	switch entries including fallback	-	-	-	-	-	4	238 239 240 241
+list	SlotIndices:18	-	-	Ownership/SlotIndices.cs:18	switch entries including fallback	-	-	-	-	-	2	20 23
+list	UsesTable.Calling:169	-	-	Ownership/UsesTable.Calling.cs:169	switch entries including fallback	-	-	-	-	-	4	171 172 173 174
+list	UsesTable.Calling:186	-	-	Ownership/UsesTable.Calling.cs:186	switch entries including fallback	-	-	-	-	-	3	188 189 190
+list	UsesTable.Calling:254	-	-	Ownership/UsesTable.Calling.cs:254	switch entries including fallback	-	-	-	-	-	4	256 257 258 259
+list	UsesTable.Calling:278	-	-	Ownership/UsesTable.Calling.cs:278	switch entries including fallback	-	-	-	-	-	4	280 281 282 283
+list	UsesTable.Calling:341	-	-	Ownership/UsesTable.Calling.cs:341	switch entries including fallback	-	-	-	-	-	5	343 344 345 347 349
+list	UsesTable.Calling:410	-	-	Ownership/UsesTable.Calling.cs:410	switch entries including fallback	-	-	-	-	-	4	412 413 414 415
+list	UsesTable.Calls:65	-	-	Ownership/UsesTable.Calls.cs:65	switch entries including fallback	-	-	-	-	-	3	67 68 69
+list	UsesTable.Calls:141	-	-	Ownership/UsesTable.Calls.cs:141	switch entries including fallback	-	-	-	-	-	5	143 144 145 146 147
+list	UsesTable.Calls:179	-	-	Ownership/UsesTable.Calls.cs:179	switch entries including fallback	-	-	-	-	-	3	181 182 183
+list	UsesTable.Context:117	-	-	Ownership/UsesTable.Context.cs:117	switch entries including fallback	-	-	-	-	-	3	119 120 121
+list	UsesTable.Context:153	-	-	Ownership/UsesTable.Context.cs:153	switch entries including fallback	-	-	-	-	-	3	155 156 157
+list	UsesTable.Context:221	-	-	Ownership/UsesTable.Context.cs:221	switch entries including fallback	-	-	-	-	-	5	223 224 225 226 227
+list	UsesTable.Declarations:346	-	-	Ownership/UsesTable.Declarations.cs:346	switch entries including fallback	-	-	-	-	-	4	348 349 350 351
+list	UsesTable.Ends:24	-	-	Ownership/UsesTable.Ends.cs:24	switch entries including fallback	-	-	-	-	-	12	26 27 28 29 30 31 32 33 38 39 41 49
+list	UsesTable.Ends:41	-	-	Ownership/UsesTable.Ends.cs:41	switch entries including fallback	-	-	-	-	-	5	43 44 45 46 47
+list	UsesTable.Ends:55	-	-	Ownership/UsesTable.Ends.cs:55	switch entries including fallback	-	-	-	-	-	5	57 58 59 60 61
+list	UsesTable.Ends:81	-	-	Ownership/UsesTable.Ends.cs:81	switch entries including fallback	-	-	-	-	-	3	83 84 85
+list	UsesTable.Ends:194	-	-	Ownership/UsesTable.Ends.cs:194	switch entries including fallback	-	-	-	-	-	5	196 197 198 199 200
+list	UsesTable.Fresh:52	-	-	Ownership/UsesTable.Fresh.cs:52	switch entries including fallback	-	-	-	-	-	8	54 55 56 57 58 59 60 62
+list	UsesTable.PatternEntries:80	-	-	Ownership/UsesTable.PatternEntries.cs:80	switch entries including fallback	-	-	-	-	-	3	82 83 84
+list	UsesTable.PatternEntries:117	-	-	Ownership/UsesTable.PatternEntries.cs:117	switch entries including fallback	-	-	-	-	-	3	119 120 121
+list	UsesTable.PatternEntries:160	-	-	Ownership/UsesTable.PatternEntries.cs:160	switch entries including fallback	-	-	-	-	-	4	162 163 164 166
+list	UsesTable.PatternEntries:186	-	-	Ownership/UsesTable.PatternEntries.cs:186	switch entries including fallback	-	-	-	-	-	6	188 189 190 191 192 193
+list	UsesTable.PatternEntries:238	-	-	Ownership/UsesTable.PatternEntries.cs:238	switch entries including fallback	-	-	-	-	-	4	240 241 242 243
+list	UsesTable.Patterns:70	-	-	Ownership/UsesTable.Patterns.cs:70	switch entries including fallback	-	-	-	-	-	3	72 73 74
+list	UsesTable.Patterns:96	-	-	Ownership/UsesTable.Patterns.cs:96	switch entries including fallback	-	-	-	-	-	3	98 99 100
+list	UsesTable.Patterns:173	-	-	Ownership/UsesTable.Patterns.cs:173	switch entries including fallback	-	-	-	-	-	6	175 176 177 178 179 180
+list	UsesTable.Patterns:186	-	-	Ownership/UsesTable.Patterns.cs:186	switch entries including fallback	-	-	-	-	-	6	188 189 190 191 192 193
+list	UsesTable.Patterns:234	-	-	Ownership/UsesTable.Patterns.cs:234	switch entries including fallback	-	-	-	-	-	7	236 237 238 239 242 244 249
+list	UsesTable.Patterns:244	-	-	Ownership/UsesTable.Patterns.cs:244	switch entries including fallback	-	-	-	-	-	2	246 247
+list	UsesTable.Patterns:249	-	-	Ownership/UsesTable.Patterns.cs:249	switch entries including fallback	-	-	-	-	-	4	251 258 259 267
+list	UsesTable.Patterns:251	-	-	Ownership/UsesTable.Patterns.cs:251	switch entries including fallback	-	-	-	-	-	4	253 254 255 256
+list	UsesTable.Patterns:259	-	-	Ownership/UsesTable.Patterns.cs:259	switch entries including fallback	-	-	-	-	-	4	261 262 263 265
+list	UsesTable.Patterns:287	-	-	Ownership/UsesTable.Patterns.cs:287	switch entries including fallback	-	-	-	-	-	2	289 291
+list	UsesTable.Patterns:317	-	-	Ownership/UsesTable.Patterns.cs:317	switch entries including fallback	-	-	-	-	-	4	319 320 321 323
+list	UsesTable.Patterns:323	-	-	Ownership/UsesTable.Patterns.cs:323	switch entries including fallback	-	-	-	-	-	4	325 328 329 332
+list	UsesTable.Patterns:413	-	-	Ownership/UsesTable.Patterns.cs:413	switch entries including fallback	-	-	-	-	-	3	415 416 422
+list	UsesTable.Patterns:416	-	-	Ownership/UsesTable.Patterns.cs:416	switch entries including fallback	-	-	-	-	-	3	418 419 420
+list	UsesTable.Patterns:433	-	-	Ownership/UsesTable.Patterns.cs:433	switch entries including fallback	-	-	-	-	-	8	435 436 437 438 439 440 441 442
+list	UsesTable.Patterns:467	-	-	Ownership/UsesTable.Patterns.cs:467	switch entries including fallback	-	-	-	-	-	4	469 472 473 474
+list	UsesTable.Patterns:497	-	-	Ownership/UsesTable.Patterns.cs:497	switch entries including fallback	-	-	-	-	-	4	499 500 501 502
+list	UsesTable.Patterns:515	-	-	Ownership/UsesTable.Patterns.cs:515	switch entries including fallback	-	-	-	-	-	4	517 518 519 520
+list	UsesTable.Patterns:533	-	-	Ownership/UsesTable.Patterns.cs:533	switch entries including fallback	-	-	-	-	-	3	535 536 539
+list	UsesTable.Places:112	-	-	Ownership/UsesTable.Places.cs:112	switch entries including fallback	-	-	-	-	-	7	114 115 116 119 120 121 122
+list	UsesTable.Places:128	-	-	Ownership/UsesTable.Places.cs:128	switch entries including fallback	-	-	-	-	-	5	130 131 132 134 136
+list	UsesTable.Places:149	-	-	Ownership/UsesTable.Places.cs:149	switch entries including fallback	-	-	-	-	-	5	151 152 153 154 155
+list	UsesTable.RetainedElements:56	-	-	Ownership/UsesTable.RetainedElements.cs:56	switch entries including fallback	-	-	-	-	-	3	58 59 60
+list	UsesTable.RetainedElements:77	-	-	Ownership/UsesTable.RetainedElements.cs:77	switch entries including fallback	-	-	-	-	-	5	79 80 81 82 83
+list	UsesTable.RetainedElements:143	-	-	Ownership/UsesTable.RetainedElements.cs:143	switch entries including fallback	-	-	-	-	-	4	145 150 151 152
+list	UsesTable.RetainedElements:393	-	-	Ownership/UsesTable.RetainedElements.cs:393	switch entries including fallback	-	-	-	-	-	3	395 396 398
+list	UsesTable.Roots:47	-	-	Ownership/UsesTable.Roots.cs:47	switch entries including fallback	-	-	-	-	-	3	49 50 51
+list	UsesTable.Selections:106	-	-	Ownership/UsesTable.Selections.cs:106	switch entries including fallback	-	-	-	-	-	3	108 109 110
+list	UsesTable.Stores:157	-	-	Ownership/UsesTable.Stores.cs:157	switch entries including fallback	-	-	-	-	-	3	159 160 161
+list	UsesTable.Stores:253	-	-	Ownership/UsesTable.Stores.cs:253	switch entries including fallback	-	-	-	-	-	3	255 256 257
+list	UsesTable.TaskReports:11	-	-	Ownership/UsesTable.TaskReports.cs:11	switch entries including fallback	-	-	-	-	-	3	13 14 15
+list	UsesTable.TaskReports:27	-	-	Ownership/UsesTable.TaskReports.cs:27	switch entries including fallback	-	-	-	-	-	16	29 31 32 35 37 38 40 42 44 46 47 48 49 50 52 54
+list	UsesTable:29	-	-	Ownership/UsesTable.cs:29	switch entries including fallback	-	-	-	-	-	4	31 32 33 34
+list	EscapeAnalyzer.Frames:60	-	-	Rules/EscapeAnalyzer.Frames.cs:60	switch entries including fallback	-	-	-	-	-	7	62 68 72 80 84 88 92
+list	EscapeAnalyzer.Frames:178	-	-	Rules/EscapeAnalyzer.Frames.cs:178	switch entries including fallback	-	-	-	-	-	3	180 181 182
+list	EscapeAnalyzer.Frames:188	-	-	Rules/EscapeAnalyzer.Frames.cs:188	switch entries including fallback	-	-	-	-	-	9	190 191 192 193 194 195 196 197 198
+list	EscapeAnalyzer:24	-	-	Rules/EscapeAnalyzer.cs:24	switch entries including fallback	-	-	-	-	-	4	26 30 34 38
+list	HeldNames:75	-	-	Rules/HeldNames.cs:75	switch entries including fallback	-	-	-	-	-	5	77 78 79 80 84
+list	HeldNames:90	-	-	Rules/HeldNames.cs:90	switch entries including fallback	-	-	-	-	-	6	92 93 94 95 96 97
+list	OwnedFieldTypes:117	-	-	Rules/OwnedFieldTypes.cs:117	switch entries including fallback	-	-	-	-	-	4	119 120 121 122
+list	OwnedFieldTypes:154	-	-	Rules/OwnedFieldTypes.cs:154	switch entries including fallback	-	-	-	-	-	3	156 157 159
+list	OwnedFieldTypes:165	-	-	Rules/OwnedFieldTypes.cs:165	switch entries including fallback	-	-	-	-	-	3	167 168 169
+list	OwnedTypeArgumentAnalyzer:77	-	-	Rules/OwnedTypeArgumentAnalyzer.cs:77	switch entries including fallback	-	-	-	-	-	3	79 80 81
+list	OwnedTypeArgumentAnalyzer:166	-	-	Rules/OwnedTypeArgumentAnalyzer.cs:166	switch entries including fallback	-	-	-	-	-	9	168 172 176 180 196 200 204 208 212
+list	OwnedTypeArguments:44	-	-	Rules/OwnedTypeArguments.cs:44	switch entries including fallback	-	-	-	-	-	3	46 47 48
+list	OwnedTypeArguments:107	-	-	Rules/OwnedTypeArguments.cs:107	switch entries including fallback	-	-	-	-	-	3	109 116 117
+list	OwnedTypeArguments:109	-	-	Rules/OwnedTypeArguments.cs:109	switch entries including fallback	-	-	-	-	-	4	111 112 113 114
+list	OwnedTypeArguments:328	-	-	Rules/OwnedTypeArguments.cs:328	switch entries including fallback	-	-	-	-	-	3	330 331 332
+list	OwnedTypeArguments:355	-	-	Rules/OwnedTypeArguments.cs:355	switch entries including fallback	-	-	-	-	-	4	357 358 359 360
+list	OwnedTypeArguments:390	-	-	Rules/OwnedTypeArguments.cs:390	switch entries including fallback	-	-	-	-	-	3	392 393 394
+list	OwnedTypeArguments:400	-	-	Rules/OwnedTypeArguments.cs:400	switch entries including fallback	-	-	-	-	-	10	402 403 404 405 406 407 408 409 410 411
+list	OwnedTypeArguments:435	-	-	Rules/OwnedTypeArguments.cs:435	switch entries including fallback	-	-	-	-	-	4	437 438 439 440
+list	TaskHomes:61	-	-	TaskHomes.cs:61	switch entries including fallback	-	-	-	-	-	7	63 65 68 70 72 73 74
+list	TaskHomes:85	-	-	TaskHomes.cs:85	switch entries including fallback	-	-	-	-	-	8	87 88 89 90 91 93 94 95
+list	TaskHomes:105	-	-	TaskHomes.cs:105	switch entries including fallback	-	-	-	-	-	2	107 110

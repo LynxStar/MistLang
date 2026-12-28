@@ -14,6 +14,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -37,6 +38,46 @@ public sealed class PurityJudgeCallDecisionTests
     {
         integer = model.Type("Int32");
         integer.Modifiers = new MemberModifiers { IsReadonly = true, IsIntrinsic = true };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGenericCallRequiresTheInputBoundAtTheCall(bool declaresInput)
+    {
+        var host = HandBuiltModel.Class("Host");
+        var input = new TypeParameter("T", 0, new Scope(null), null);
+        var callee = new Method("Get", input, [], Pure with { IsStatic = true }) { DeclaringType = host };
+        callee.TypeParametersList.Add(input);
+        callee.ContextBindingsList.Add(new ContextBinding(input, "x"));
+
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(), callee), [], integer, callee, [])
+        {
+            ContextTypes = [integer],
+        };
+        var caller = new Method("Read", integer, [], Pure with { IsStatic = true })
+        {
+            DeclaringType = host,
+            Body = HandBuiltModel.Block(new ReturnStatement(call, integer)),
+        };
+        if(declaresInput)
+        {
+            caller.ContextBindingsList.Add(new ContextBinding(integer, "n"));
+        }
+
+        host.MethodsList.AddRange([callee, caller]);
+        var findings = model.Analyze(new PurityAnalyzer(), caller.Body, [host], host, caller);
+
+        if(declaresInput)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("MIST0138", finding.Number.Value);
+        Assert.Contains($"the ambient '{TypeDisplay.Mist(integer)}' through 'Get'", finding.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -20,7 +20,7 @@ internal static partial class PurityJudge
     {
         var chained = ChainedOf(constructor);
         var undeclared = chained is Constructor called
-            ? UndeclaredContext((constructor as Constructor)?.ContextBindingsList ?? [], called.ContextBindingsList)
+            ? UndeclaredContext((constructor as Constructor)?.ContextBindingsList ?? [], ContextBinding.TypesOf(called))
             : null;
 
         if(chained is null || (Admits(kind, promiseOf(chained), Origin.Own) && undeclared is null))
@@ -104,16 +104,11 @@ internal static partial class PurityJudge
         } : null;
     }
 
-    private static string? UndeclaredContext(IReadOnlyList<ContextBinding> declared, IReadOnlyList<ContextBinding> required)
+    private static string? UndeclaredContext(IReadOnlyList<ContextBinding> declared, IReadOnlyList<IMistType> required)
     {
-        return required.FirstOrDefault(needed => !declared.Any(binding => SameType(binding.ContextType, needed.ContextType))) is { } missing
-            ? TypeDisplay.Mist(missing.ContextType)
+        return required.FirstOrDefault(needed => !declared.Any(binding => ContextKeys.Same(binding.ContextType, needed))) is { } missing
+            ? TypeDisplay.Mist(missing)
             : null;
-    }
-
-    private static bool SameType(IMistType left, IMistType right)
-    {
-        return ReferenceEquals(left, right) || string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal);
     }
 
     public static object? ChainedOf(object constructor)
@@ -155,7 +150,7 @@ internal static partial class PurityJudge
             JudgeComparisons(ElementComparisons.Of(invocation, out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
             JudgeArguments(promise, new Slot(receiver, Owned: false, Operands.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
             JudgeLends(invocation.Arguments, method.ParametersList, method.Name);
-            JudgeContexts(method.ContextBindingsList, $"'{method.Name}'", invocation);
+            JudgeContexts(invocation.ContextTypes, $"'{method.Name}'", invocation);
         }
 
         private void JudgeComparisons(IReadOnlyList<Method>? compared, string operation, Expression at)
@@ -236,7 +231,7 @@ internal static partial class PurityJudge
             }
         }
 
-        private void JudgeContexts(IReadOnlyList<ContextBinding> required, string through, Expression at)
+        private void JudgeContexts(IReadOnlyList<IMistType> required, string through, Expression at)
         {
             if(silenced.Contains(at) || UndeclaredContext((origins.Member as Method)?.ContextBindingsList ?? [], required) is not { } context)
             {
@@ -373,7 +368,7 @@ internal static partial class PurityJudge
             if(allocation.Constructor is { } declared)
             {
                 JudgeLends(allocation.Arguments, declared.ParametersList, declared.DeclaringType?.Name ?? declared.Name);
-                JudgeContexts(declared.ContextBindingsList, $"the constructor of '{TypeDisplay.Mist(allocation.Type)}'", allocation);
+                JudgeContexts(ContextBinding.TypesOf(declared), $"the constructor of '{TypeDisplay.Mist(allocation.Type)}'", allocation);
             }
         }
 

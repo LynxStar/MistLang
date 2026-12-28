@@ -202,7 +202,7 @@ internal static partial class PurityJudge
         private void JudgeSliceMethod(Method method, Origin holder, SyntaxNode at, Expression about)
         {
             _ = JudgeCall(method, holder, $"call '{method.Name}'", at, [about]);
-            JudgeContexts(method.ContextBindingsList, $"'{method.Name}'", about);
+            JudgeContexts(ContextBinding.TypesOf(method), $"'{method.Name}'", about);
         }
 
         private void JudgeFromEnd(IndexExpression index)

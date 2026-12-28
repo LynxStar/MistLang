@@ -47,7 +47,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         var plan = LocalLifetimes.Plan(flowGraphs, body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits(), backing: backing);
         var duties = new ReleaseDuties(declarations, method, body, closing, plan, model.Clones, owner, sources,
             type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content, retained);
-        return (new BodyContent(content, flowGraphs.Compounds, model.TypeInterner.Emitted, refinements), duties);
+        return (new BodyContent(content, flowGraphs.Compounds, model.TypeInterner.Emitted, refinements, flowGraphs.AssignmentsOf(body).Slots), duties);
     }
 
     public static bool SameContext(IMistType left, IMistType right)

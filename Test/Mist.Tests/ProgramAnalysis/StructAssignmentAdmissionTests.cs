@@ -67,9 +67,11 @@ public sealed class StructAssignmentAdmissionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void WholeAndFieldAssignmentsMeetAtAnAssignedSubtree(bool nested)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void WholeAndFieldWritesMeetOnlyWhenBothPathsCoverTheSubtree(bool nested, bool complete)
     {
         var x = Field(point, "x", h.Int);
         var y = Field(point, "y", h.Int);
@@ -78,10 +80,19 @@ public sealed class StructAssignmentAdmissionTests
         _ = Field(outer, "flag", h.Bool);
         var local = Local(nested ? outer : point);
         Expression receiver = nested ? Access(local, inner) : local;
-        var path = new IfStatement(Local(h.Bool, "branch"), HandBuiltModel.Block(Evaluate(Assign(receiver, New(point)))),
-            HandBuiltModel.Block(Write(Access(receiver, x)), Write(Access(receiver, y))));
-
-        AssertAssigned(Declare(local), path, Need(receiver, point));
+        var first = Write(Access(receiver, x));
+        var fields = complete ? HandBuiltModel.Block(first, Write(Access(receiver, y))) : HandBuiltModel.Block(first);
+        var path = new IfStatement(Local(h.Bool, "branch"), HandBuiltModel.Block(Evaluate(Assign(receiver, New(point)))), fields);
+        var body = HandBuiltModel.Block(Declare(local), path, Need(receiver, point));
+        var findings = h.Built.Analyze(new DefiniteAssignmentAnalyzer(), body);
+        if(complete)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal("MIST0220", Assert.Single(findings).Number.Value);
+        }
     }
 
     [Theory]

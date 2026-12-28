@@ -85,7 +85,7 @@ internal sealed partial class BodyPaths
         var local = declare.Local;
         if(declare.Initial is not { } initial)
         {
-            cells[slots[local]] = Unset;
+            cells[slots[local]] = fields.TryGetValue(local, out var parts) && parts.Count == 0 ? Set : Unset;
             _ = flow[Exit.Next].Add(new string(cells));
             return;
         }
@@ -167,32 +167,20 @@ internal sealed partial class BodyPaths
         }
 
         Read(store.Value, cells);
-        if(written is null)
-        {
-            Read(store.Target, cells);
-        }
-        else if(cells[slots[written]] == Undeclared)
-        {
-            report(BodyRule.DefinedBeforeUse, $"{written.Name} is stored before it is declared");
-        }
+        Destination(store.Target, cells, "stored");
 
         if(ProgramFacts.MayThrow(store))
         {
             _ = flow[Exit.Throw].Add(new string(cells));
         }
 
-        if(written is not null)
+        var value = written is not null && Tracks(written) ? Known(store.Value, cells) : Set;
+        Fill(store.Target, cells, value);
+        if(written?.Kind == LoweredLocalKind.OwnershipFlag && own.TryGetValue(written, out var flagged) && value != Set)
         {
-            var value = Tracks(written) ? Known(store.Value, cells) : Set;
-            cells[slots[written]] = value;
-            if(written.Kind == LoweredLocalKind.OwnershipFlag && own.TryGetValue(written, out var flagged) && value != Set)
-            {
-                cells[flagged.Slot] = value == Yes ? Owed : Idle;
-            }
-
-            Acquired(written, cells);
+            cells[flagged.Slot] = value == Yes ? Owed : Idle;
         }
-        else if(KeyOf(store.Target) is { } key && held.TryGetValue(key, out var stored))
+        else if(written is null && KeyOf(store.Target) is { } key && held.TryGetValue(key, out var stored))
         {
             cells[stored.Slot] = duties.Builds(key) ? Owed : Owing(stored, cells);
         }
@@ -295,13 +283,13 @@ internal sealed partial class BodyPaths
     {
         foreach(var argument in arguments)
         {
-            if(argument is not { Passing: ArgumentPassing.Output, Value: LocalPlace filled })
+            if(argument is { Passing: ArgumentPassing.Output, Value: Place target })
+            {
+                Destination(target, cells, "passed");
+            }
+            else
             {
                 Read(argument.Value, cells);
-            }
-            else if(cells[slots[filled.Local]] == Undeclared)
-            {
-                report(BodyRule.DefinedBeforeUse, $"{filled.Local.Name} is passed before it is declared");
             }
         }
     }
@@ -320,21 +308,27 @@ internal sealed partial class BodyPaths
     {
         foreach(var argument in arguments)
         {
-            if(argument is { Passing: ArgumentPassing.Output, Value: LocalPlace filled })
+            if(argument is { Passing: ArgumentPassing.Output, Value: Place target })
             {
-                cells[slots[filled.Local]] = Set;
-                Acquired(filled.Local, cells);
+                Fill(target, cells, Set);
             }
         }
     }
 
     private void Read(Operand? operand, char[] cells)
     {
+        IAssignmentStorage? selected = null;
         StepWalk.WalkParts(operand, (part, _) =>
         {
+            if(part is MemberPlace member)
+            {
+                selected ??= member.Assignment;
+            }
+
             if(StepWalk.LocalOf(part) is { } local)
             {
-                Used(local, cells);
+                Used(local, cells, selected);
+                selected = null;
             }
         }, part =>
         {
@@ -346,7 +340,7 @@ internal sealed partial class BodyPaths
         });
     }
 
-    private void Used(LoweredLocal local, char[] cells)
+    private void Used(LoweredLocal local, char[] cells, IAssignmentStorage? selected)
     {
         switch(cells[slots[local]])
         {
@@ -354,7 +348,7 @@ internal sealed partial class BodyPaths
                 report(BodyRule.DefinedBeforeUse, $"{NameOf(local)} is read before it is declared");
                 break;
 
-            case Unset:
+            case Unset when selected is null || !Assigned(local, selected, cells):
                 report(BodyRule.DefinedBeforeUse, $"{NameOf(local)} is read on a path that gives it no value");
                 break;
         }

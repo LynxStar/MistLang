@@ -1,0 +1,12 @@
+public struct Point { public int X; public int Y; }
+public class C
+{
+    public static Point Make(bool b)
+    {
+        Point p;
+        if (b) { p = new Point(); }
+        else { p.X = 1; p.Y = 2; }
+        return p;
+    }
+    public static void Main() { System.Console.WriteLine(Make(false).Y); }
+}

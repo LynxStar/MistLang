@@ -116,6 +116,11 @@ internal sealed class FlowGraphs
         return Of(root).Graph;
     }
 
+    public LocalAssignments AssignmentsOf(object root)
+    {
+        return Of(root).Assignments.Value;
+    }
+
     public NestedCalls NestedOf(object root)
     {
         return Of(root).Nested.Value;
@@ -190,6 +195,7 @@ internal sealed class FlowGraphs
     private sealed class Body(object root, CompoundAssignments compounds, FlowGraph graph)
     {
         public FlowGraph Graph { get; } = graph;
+        public Lazy<LocalAssignments> Assignments { get; } = new(() => LocalAssignments.Of(root, graph));
         public Lazy<NestedCalls> Nested { get; } = new(() => new NestedCalls(graph, NestedBodies.Of(root, compounds)));
     }
 

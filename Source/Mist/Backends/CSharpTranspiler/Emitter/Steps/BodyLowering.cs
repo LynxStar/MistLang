@@ -411,6 +411,7 @@ internal sealed partial class BodyLowering
                     _ => ArgumentPassing.Reference,
                 },
                 Scoped = local.IsRef && facts.Content.Scoped(facts.Body, local),
+                Assignment = facts.Content.StorageOf(local),
                 PatternBinding = patternBinding,
             };
             locals[local] = found;

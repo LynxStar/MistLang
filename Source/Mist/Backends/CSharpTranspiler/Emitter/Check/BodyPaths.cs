@@ -75,7 +75,7 @@ internal sealed partial class BodyPaths(BodyRequest request, LoweredBody body, A
         Index(body.Block, nested is null && request.Method is MemberBody { Origin: MemberType });
         Plan();
 
-        var cells = new char[slots.Count + held.Count];
+        var cells = new char[IndexFields(slots.Count + held.Count)];
         Array.Fill(cells, Undeclared);
         entered.ForEach(local => cells[slots[local]] = Set);
         foreach(var duty in held.Values)
@@ -221,6 +221,7 @@ internal sealed partial class BodyPaths(BodyRequest request, LoweredBody body, A
                         cells[duty.Slot] = Idle;
                     }
 
+                    ClearFields(local, cells);
                     cells[slots[local]] = Undeclared;
                 }
 

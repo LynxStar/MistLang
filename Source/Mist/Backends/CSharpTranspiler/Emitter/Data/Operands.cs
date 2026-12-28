@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 
@@ -40,6 +41,8 @@ internal sealed class LocalValue(object? origin, LoweredLocal local) : Operand(o
 internal abstract class Place(object? origin, IMistType type) : Operand(origin, type)
 {
     public abstract LoweredLocal? Root { get; }
+
+    public virtual IAssignmentStorage? Assignment => null;
 }
 
 internal sealed class LocalPlace(object? origin, LoweredLocal local) : Place(origin, local.Type)
@@ -47,6 +50,8 @@ internal sealed class LocalPlace(object? origin, LoweredLocal local) : Place(ori
     public LoweredLocal Local { get; } = local;
 
     public override LoweredLocal? Root => Local;
+
+    public override IAssignmentStorage? Assignment => Local.Assignment;
 }
 
 internal sealed class MemberPlace(object? origin, Operand holder, object member, IMistType type) : Place(origin, type)
@@ -64,6 +69,9 @@ internal sealed class MemberPlace(object? origin, Operand holder, object member,
     public Property? Property => Member as Property;
 
     public override LoweredLocal? Root => Holder is Place place ? place.Root : null;
+
+    public override IAssignmentStorage? Assignment { get; } = holder is Place place && member is Field field
+        ? place.Assignment?.Project(field) : null;
 }
 
 internal sealed record LentPart(int Index);

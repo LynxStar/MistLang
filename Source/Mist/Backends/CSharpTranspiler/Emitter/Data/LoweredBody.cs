@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Storm.Runtime;
@@ -49,6 +50,8 @@ internal sealed class LoweredLocal(string name, IMistType type, LoweredLocalKind
     public LoweredLocalKind Kind { get; } = kind;
 
     public object? Origin { get; } = origin;
+
+    public IAssignmentStorage? Assignment { get; init; }
 
     public bool PatternBinding { get; init; }
 

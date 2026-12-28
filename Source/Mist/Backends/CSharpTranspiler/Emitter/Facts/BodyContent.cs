@@ -14,7 +14,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter.Facts;
 
-internal sealed partial class BodyContent(FlowContent content, CompoundAssignments compounds, IEmittedConversions emitted, SlotRefinements? refinements = null)
+internal sealed partial class BodyContent(FlowContent content, CompoundAssignments compounds, IEmittedConversions emitted,
+    SlotRefinements? refinements = null, LocalAssignmentSlots? assignments = null)
 {
     public List<(ValueConversion Kind, IMistType To)> Route(CloneDerivation clones, IMistType from, IMistType to,
         object? origin, bool explicitCast)
@@ -30,6 +31,11 @@ internal sealed partial class BodyContent(FlowContent content, CompoundAssignmen
         }
 
         return route;
+    }
+
+    public IAssignmentStorage? StorageOf(LocalVariable local)
+    {
+        return assignments?.StorageOf(local);
     }
 
     public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, PatternSuccess match)

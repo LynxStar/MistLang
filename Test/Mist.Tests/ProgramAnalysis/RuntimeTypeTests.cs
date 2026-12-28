@@ -86,9 +86,9 @@ public sealed class RuntimeTypeTests
         var pair = slots.Refinements.Built.Interner.GetOrCreateTupleType([slots.Int, inner]);
         var outer = slots.Closed(slots.Array, pair, slots.Literal(2));
 
-        Assert.Same(outer, RuntimeTypeAnalyzer.UncheckedSequence(outer));
-        Assert.Null(RuntimeTypeAnalyzer.UncheckedSequence(pair));
-        Assert.Null(RuntimeTypeAnalyzer.UncheckedSequence(inner));
+        Assert.Same(outer, UnobservedLengths.Find(outer, UnknownType.Instance));
+        Assert.Null(UnobservedLengths.Find(pair, UnknownType.Instance));
+        Assert.Null(UnobservedLengths.Find(inner, UnknownType.Instance));
     }
 
     [Theory]
@@ -112,6 +112,71 @@ public sealed class RuntimeTypeTests
         else
         {
             Assert.Empty(diagnostics);
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AsChecksAnInnerLengthOnlyWhenItTestsTheValue(bool narrows)
+    {
+        var target = slots.Closed(slots.Array, slots.ArrayOf(slots.Literal(3)), slots.Literal(2));
+        var input = HandBuiltRefinements.Local(narrows ? UnknownType.Instance : target);
+        var converted = new AsExpression(HandBuiltModel.Node(5), input, target,
+            narrows ? AsConversionKind.Narrowing : AsConversionKind.Identity, null, target);
+        var diagnostics = slots.Refinements.Built.Analyze(new RuntimeTypeAnalyzer(), converted);
+
+        Assert.Equal(narrows ? ["MIST0013"] : Array.Empty<string>(), diagnostics.Select(finding => finding.Number.Value));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void EachUnionEntryThatCanPassMustEstablishTheGenericArgumentLength()
+    {
+        var list = HandBuiltModel.Class("List<>");
+        var parameter = DeclarationFragments.Parameter(list, list.Scope, "T");
+        var sequence = new AbstractType("Sequence<>", "Probe", new(null), null, null);
+        _ = DeclarationFragments.Parameter(sequence, sequence.Scope, "T");
+        list.BaseAbstractTypes.Add(slots.Closed(sequence, parameter));
+        var four = slots.ArrayOf(slots.Literal(4));
+        var target = slots.Closed(list, four);
+        var exact = slots.Closed(sequence, four);
+        var unsized = slots.Closed(list, slots.ArrayOf(new UnknownValueType(slots.Int)));
+        var other = slots.Closed(sequence, slots.Refinements.String);
+
+        Assert.Same(target, UnobservedLengths.Find(target, new UnionType([exact, unsized])));
+        Assert.Null(UnobservedLengths.Find(target, new UnionType([exact, other])));
+        Assert.Null(UnobservedLengths.Find(target, new UnionType([exact, slots.Refinements.String])));
+        Assert.Null(UnobservedLengths.Find(exact, target));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APositionalTestCanReadAnAlreadyKnownLengthButCannotInferItFromAnErasedArgument(bool known)
+    {
+        var list = HandBuiltModel.Class("List<>");
+        _ = DeclarationFragments.Parameter(list, list.Scope, "T");
+        var target = slots.Closed(list, slots.ArrayOf(slots.Literal(3)));
+        var pair = new TupleType([target, slots.Int]);
+        var pattern = new TuplePattern(HandBuiltModel.Node(7),
+            [new TypeTestPattern(HandBuiltModel.Node(9), target, null), new CatchAllPattern(HandBuiltModel.Node(12), slots.Int, null)],
+            pair, known ? null : pair, null);
+        var value = HandBuiltRefinements.Local(known ? pair : UnknownType.Instance);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), value, pattern, slots.Refinements.Bool);
+        var diagnostics = slots.Refinements.Built.Analyze(new RuntimeTypeAnalyzer(), test);
+
+        if(known)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            var finding = Assert.Single(diagnostics);
+            Assert.Equal(BackendDiagnostics.UnsupportedSizedElementTest.Number, finding.Number);
+            Assert.Equal(7, Assert.IsType<SourceRange>(finding.Location).Offset);
         }
     }
 }

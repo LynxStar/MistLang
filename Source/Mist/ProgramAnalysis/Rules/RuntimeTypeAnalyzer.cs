@@ -25,9 +25,42 @@ internal sealed class RuntimeTypeAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(literal.ReferencedType), new NameValue(slot.Name));
                     break;
 
-                case TypeTestPattern { IsFailed: false } test when UncheckedSequence(test.NarrowedType) is { } sequence:
-                    context.Report(BackendDiagnostics.UnsupportedSizedElementTest, test.Node, [], DiagnosticSnapshot.Type(sequence));
+                case IsPatternExpression test:
+                    CheckPattern(context, test.Pattern, test.Scrutinee);
                     break;
+
+                case SwitchExpression selection:
+                    foreach(var arm in selection.Arms)
+                    {
+                        CheckPattern(context, arm.Pattern, selection.Scrutinee);
+                    }
+
+                    break;
+
+                case AsExpression { Kind: AsConversionKind.Narrowing or AsConversionKind.UnionExtraction } conversion
+                    when UnobservedLengths.Find(conversion.TargetType, conversion.Operand.Type) is { } unobserved:
+                    context.Report(BackendDiagnostics.UnsupportedSizedElementTest, conversion.Node, [conversion.Operand],
+                        DiagnosticSnapshot.Type(unobserved));
+                    break;
+            }
+        }
+    }
+
+    private static void CheckPattern(AnalysisContext context, Pattern root, Expression subject)
+    {
+        foreach(var (pattern, input, _) in PatternAnalyzer.Flatten(root, subject.Type, context.Model.TypeInterner))
+        {
+            var tested = pattern switch
+            {
+                TypeTestPattern test => test.NarrowedType,
+                TuplePattern tuple => tuple.TestedType,
+                _ => null,
+            };
+
+            if(!pattern.IsFailed && tested is not null && UnobservedLengths.Find(tested, input) is { } unobserved)
+            {
+                context.Report(BackendDiagnostics.UnsupportedSizedElementTest, pattern.Node, [subject], DiagnosticSnapshot.Type(unobserved));
+                return;
             }
         }
     }
@@ -71,29 +104,5 @@ internal sealed class RuntimeTypeAnalyzer : IProgramAnalyzer
         }
 
         return null;
-    }
-
-    internal static IMistType? UncheckedSequence(IMistType tested)
-    {
-        return Requirement.Unrefined(tested) switch
-        {
-            ConstructedType { TypeArguments: [var element, _] } sequence when WellKnownTypes.HasErasedLength(sequence.Definition)
-                => RequiresLength(element) ? sequence : UncheckedSequence(element),
-            ITupleType tuple => tuple.ElementTypes.Select(UncheckedSequence).FirstOrDefault(found => found is not null),
-            UnionType union when OptionalUnion.InnerType(union) is { } inner => UncheckedSequence(inner),
-            _ => null,
-        };
-    }
-
-    private static bool RequiresLength(IMistType type)
-    {
-        return Requirement.Unrefined(type) switch
-        {
-            ConstructedType { TypeArguments: [_, LiftedType or CapturedValue or RefinementArgument or TypeParameter { IsDependent: true }] } sequence
-                => WellKnownTypes.HasErasedLength(sequence.Definition),
-            ITupleType tuple => tuple.ElementTypes.Any(RequiresLength),
-            UnionType union when OptionalUnion.InnerType(union) is { } inner => RequiresLength(inner),
-            _ => false,
-        };
     }
 }

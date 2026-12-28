@@ -1,0 +1,7 @@
+using Standard;
+
+public class Program
+{
+    static void Check(unknown x) { var y = x as Array<Array<int, 3>, 2>; }
+    public static void Main() {}
+}

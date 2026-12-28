@@ -1,0 +1,8 @@
+using Standard;
+using System.Collections.Generic;
+
+public class Program
+{
+    static bool Check(unknown x) { return x is List<int[3]>; }
+    public static void Main() {}
+}

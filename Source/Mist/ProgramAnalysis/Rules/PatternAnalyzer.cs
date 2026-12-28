@@ -137,7 +137,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         return conjunction.Operands.SelectMany(operand => operand is ConjunctionPattern nested ? Operands(nested) : [operand]);
     }
 
-    private static IEnumerable<(Pattern Pattern, IMistType Input, bool IsNamed)> Flatten(
+    internal static IEnumerable<(Pattern Pattern, IMistType Input, bool IsNamed)> Flatten(
         Pattern pattern, IMistType input, TypeInterner interner, UnionType? conjunctionInput = null, IMistType? named = null)
     {
         yield return named is not null && IsLiteral(pattern) ? (pattern, named, true) : (pattern, TestInput(pattern, input, conjunctionInput), false);

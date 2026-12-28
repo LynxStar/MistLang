@@ -1,0 +1,11 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Span<int> s = stackalloc int[3];
+        var t = s.Slice(1, 2);
+        Console.WriteLine(t[2]);
+    }
+}

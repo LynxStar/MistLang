@@ -1,0 +1,13 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var a = [3, 5];
+        var k = 1;
+        var i = Index.FromEnd(k);
+        k = 0;
+        Console.WriteLine(a[i]);
+    }
+}

@@ -1,0 +1,15 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var p = (true, false);
+        var n = p switch {
+            (true, _) when p.Item2 => 1,
+            (_, true) => 2,
+            (false, false) => 3,
+        };
+        Console.WriteLine(n);
+    }
+}

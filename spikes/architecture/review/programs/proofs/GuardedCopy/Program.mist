@@ -1,0 +1,18 @@
+using Standard;
+
+type One = int >= 1 and <= 1;
+public struct Cell<N:int> { }
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Cell<unknown> x = new Cell<1>();
+        if (x.N == 1) {
+            Cell<unknown> y = x;
+            if (args.Length > 0) { x = new Cell<2>(); }
+            One value = y.N;
+            Console.WriteLine(value);
+        }
+    }
+}

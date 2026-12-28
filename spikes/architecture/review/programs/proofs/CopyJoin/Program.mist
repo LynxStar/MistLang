@@ -1,0 +1,15 @@
+using Standard;
+
+public struct Cell<N:int> { }
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Cell<unknown> x = new Cell<1>();
+        Cell<unknown> y = x;
+        if (args.Length > 0) { x = new Cell<2>(); }
+        Cell<1> kept = y;
+        Console.WriteLine(kept.N);
+    }
+}

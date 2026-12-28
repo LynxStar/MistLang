@@ -1,0 +1,13 @@
+using Standard;
+
+type Small = int < 5;
+type Large = long > 5;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var pair = (7, true);
+        (Small | Large, bool) result = pair;
+    }
+}

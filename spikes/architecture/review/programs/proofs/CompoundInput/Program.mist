@@ -1,0 +1,14 @@
+using Standard;
+
+type Three = int >= 3 and <= 3;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int x = 1;
+        x += (x = 2);
+        Three result = x;
+        Console.WriteLine(result);
+    }
+}

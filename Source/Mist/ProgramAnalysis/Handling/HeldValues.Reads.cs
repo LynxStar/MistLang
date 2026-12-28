@@ -156,7 +156,7 @@ internal sealed partial class HeldValues
         }
     }
 
-    private void StartHanded(Body? outermost)
+    private void StartHanded(Evaluation root, Body? outermost)
     {
         var pending = new Queue<(Body? Body, object? Function, Holdings After)>([(outermost, null, Holdings.Empty)]);
 
@@ -165,14 +165,14 @@ internal sealed partial class HeldValues
             foreach(var (function, after) in around.Body?.Handed ?? [])
             {
                 var lasting = Lasting(after, around.Function, around.After);
-                pending.Enqueue((Start(function, lasting, around.Body!.Frame), function, lasting));
+                pending.Enqueue((Start(root, function, lasting, around.Body!.Frame), function, lasting));
             }
 
             foreach(var (run, after) in around.Body?.Runs ?? [])
             {
                 var lasting = Lasting(after, around.Function, around.After);
 
-                if(IsNewStart(run, IsAwaited(lasting) ? lasting : Known(Bare(Seen(Evaluation.Root, lasting)))))
+                if(IsNewStart(run, IsAwaited(lasting) ? lasting : Known(Bare(Seen(root, lasting)))))
                 {
                     pending.Enqueue((run.Body, run.Of.Function, lasting));
                 }
@@ -192,16 +192,16 @@ internal sealed partial class HeldValues
                 .OfType<object>().Where(written.ContainsKey).Distinct(ReferenceEqualityComparer.Instance);
     }
 
-    private Body? Start(object function, Holdings captured, Reads? around)
+    private Body? Start(Evaluation root, object function, Holdings captured, Reads? around)
     {
-        var entry = IsAwaited(captured) ? captured : Known(SeenBy(function, Bare(Seen(Evaluation.Root, captured))));
+        var entry = IsAwaited(captured) ? captured : Known(SeenBy(function, Bare(Seen(root, captured))));
 
         if(!IsNewStart(function, entry))
         {
             return null;
         }
 
-        return Solve(new Evaluation(Frame: around, IsLive: false, IsUnfollowed: true), written[function], entry);
+        return Solve(root with { Frame = around, IsLive = false, IsUnfollowed = true }, written[function], entry);
     }
 
     private bool IsNewStart(object started, Holdings entry)

@@ -1,9 +1,9 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Content;
 
@@ -56,8 +56,7 @@ internal sealed class TaskUse
 
     public bool SuppliesValue => Parent switch
     {
-        CastExpression cast => ReferenceEquals(cast.Operand, Value),
-        AsExpression converted => ReferenceEquals(converted.Operand, Value),
+        Expression expression when Operands.Conversion(expression) is { } conversion => ReferenceEquals(conversion.Operand, Value),
         LocalDeclarationStatement declaration => ReferenceEquals(declaration.Initializer, Value),
         _ => true,
     };
@@ -116,16 +115,19 @@ internal sealed class TaskUse
             return new(value, site, role, consumer ?? site, holder);
         }
 
+        var container = site is SwitchArm arm ? parent(arm) : site;
+        if(container is Expression selection && Operands.Alternatives(selection) is { } alternatives
+            && alternatives.Contains(value, ReferenceEqualityComparer.Instance))
+        {
+            return through(TaskRole.Selection, selection);
+        }
+
         switch(site)
         {
             case AsyncExpression async:
                 return through(async.IsLift ? TaskRole.Lift : TaskRole.Suppress, async);
-            case ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression:
-                return through(TaskRole.Conversion, (Expression)site);
-            case SwitchArm arm when ReferenceEquals(arm.Result, value) && parent(arm) is SwitchExpression selection:
-                return through(TaskRole.Selection, selection);
-            case CoalesceExpression coalesce:
-                return through(TaskRole.Selection, coalesce);
+            case Expression expression when Operands.Conversion(expression) is { Operator: null }:
+                return through(TaskRole.Conversion, expression);
             case ResultConstructionExpression or ResultIdentityExpression:
                 return through(TaskRole.Payload, (Expression)site);
             case ArrayLiteralExpression array when WhenAll(array, parent) is { } all:
@@ -166,7 +168,8 @@ internal sealed class TaskUse
                 return at(entry.Add is null ? TaskRole.Store : TaskRole.EntryArgument, creation);
             case null when body is not null && !ReferenceEquals(body, value):
             case InvocationExpression invocation when !ReferenceEquals(invocation.Receiver, value):
-            case NewExpression or ImplicitConversionExpression or CastExpression:
+            case NewExpression:
+            case Expression converted when Operands.Conversion(converted) is { Operator: not null }:
             case BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null }:
             case ObjectInitializerAssignment { Add: not null }:
             case IndexExpression index when ReferenceEquals(index.Index, value):
@@ -180,30 +183,20 @@ internal sealed class TaskUse
 
     private static InvocationExpression? WhenAll(Expression literal, Func<object, object?> parentOf)
     {
-        object current = literal;
-
-        while(parentOf(current) is { } parent)
+        var current = literal;
+        while(parentOf(current) is Expression parent)
         {
-            switch(parent)
+            if(Operands.Conversion(parent) is { Operator: null, Site: not AsExpression })
             {
-                case ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null }:
-                    current = parent;
-                    continue;
-                case InvocationExpression { Method: { Name: "WhenAll", ParametersList.Count: 1 } method } call
-                    when call.Arguments.Count == 1 && ReferenceEquals(call.Arguments[0], current) && IsTask(method.DeclaringType):
-                    return call;
+                current = parent;
+                continue;
             }
 
-            return null;
+            return parent is InvocationExpression { Method.TaskCombiner: TaskCombiner.All, Arguments: [var argument] } call
+                && ReferenceEquals(argument, current) ? call : null;
         }
 
         return null;
-    }
-
-    private static bool IsTask(MemberType? declaring)
-    {
-        return declaring is not null && (declaring.FullyQualifiedName == WellKnownTypes.TaskGeneric.FullyQualifiedName
-            || declaring.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName);
     }
 
     private static (TaskSplit Split, LocalVariable Target)? Split(TupleLiteralExpression literal, Expression element, Func<object, object?> parentOf)

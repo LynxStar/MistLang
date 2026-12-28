@@ -12,10 +12,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal sealed class Signatures(
     IReadOnlyDictionary<object, MemberSignature> members, IReadOnlyDictionary<object, MemberSignature> getters, IReadOnlyDictionary<object, MemberSignature> setters,
-    IReadOnlyDictionary<object, MemberSignature>? roots = null)
+    IReadOnlyDictionary<object, MemberSignature>? roots = null, List<Asked>? asking = null)
 {
-    private List<Asked>? asking;
-
     public static Signatures Empty => new(ImmutableDictionary<object, MemberSignature>.Empty, ImmutableDictionary<object, MemberSignature>.Empty, ImmutableDictionary<object, MemberSignature>.Empty);
 
     public MemberSignature Of(object member)
@@ -38,18 +36,9 @@ internal sealed class Signatures(
         return roots is null ? MemberSignature.Nothing : Ask(roots, root);
     }
 
-    public (T Result, IReadOnlyList<Asked> Asked) Recording<T>(Func<T> check)
+    public Signatures Recording(List<Asked> dependencies)
     {
-        var asked = asking = [];
-
-        try
-        {
-            return (check(), asked);
-        }
-        finally
-        {
-            asking = null;
-        }
+        return new Signatures(members, getters, setters, roots, dependencies);
     }
 
     private MemberSignature Ask(IReadOnlyDictionary<object, MemberSignature> table, object key)

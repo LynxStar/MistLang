@@ -103,6 +103,22 @@ public sealed class CallAdaptationTests
     }
 
     [Theory]
+    [InlineData("Task", "String", true)]
+    [InlineData("Task", "Object", false)]
+    [InlineData("Another", "String", false)]
+    public void CollectRequiresATaskOfTheInputResults(string container, string element, bool collects)
+    {
+        var owner = Declaration("Task<>");
+        var method = new Method("Collect", owner, [new Parameter("tasks", owner)], new MemberModifiers { IsStatic = true, IsIntrinsic = true })
+        { DeclaringType = owner, TaskCombiner = TaskCombiner.All };
+        var storage = new CsConstructed(new CsNamed("System.Threading.Tasks", "Task"), [Text]);
+        var output = new CsConstructed(new CsNamed("System.Threading.Tasks", container), [new CsArray(new CsNamed("System", element))]);
+        var target = new CsSignature(storage, method.Name, output, true, [new CsArray(storage)]) { External = true };
+
+        Assert.Equal(collects ? CallAdaptation.CollectResults : CallAdaptation.Direct, CallAdaptations.Choose(MethodKey.Plain(method), target));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void UnwrapOnlyWhenTheSignaturePromisesTheWinnersResult(bool returnsWinner)
@@ -113,7 +129,7 @@ public sealed class CallAdaptationTests
         var result = returnsWinner ? new ConstructedType(owner, [task]) : task;
         var method = new Method("WhenAny", result, [new Parameter("tasks", input)],
             new MemberModifiers { IsStatic = true, IsIntrinsic = true })
-        { DeclaringType = owner };
+        { DeclaringType = owner, TaskCombiner = TaskCombiner.Any };
         var definition = new CsNamed("System.Threading.Tasks", "Task");
         var storage = new CsConstructed(definition, [Text]);
         var output = returnsWinner ? new CsConstructed(definition, [storage]) : storage;

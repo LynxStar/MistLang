@@ -5,7 +5,9 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
 using static Mist.Tests.Helpers.PendingTaskFragments;
@@ -29,7 +31,7 @@ public sealed class PendingTaskDecisionTests
         var call = Invoke(f.Work, inAsync: true, Ref(e));
         var awaited = f.Await(call);
 
-        Assert.Equal(new TaskHome(TaskHomeKind.Now, awaited), Home(call, Run(awaited)));
+        Assert.Equal(new TaskHome(TaskHomeKind.Now, awaited), TaskHomes.Of(call, Parents((call, awaited.Receiver), (awaited.Receiver, awaited))));
     }
 
     [Fact]
@@ -37,7 +39,7 @@ public sealed class PendingTaskDecisionTests
     {
         var call = Invoke(f.Work, inAsync: false, Ref(e));
 
-        Assert.Equal(new TaskHome(TaskHomeKind.Now, call), Home(call, Declare(Local("t", f.Task), call)));
+        Assert.Equal(new TaskHome(TaskHomeKind.Now, call), TaskHomes.Of(call, Parents((call, Declare(Local("t", f.Task), call)))));
     }
 
     [Fact]
@@ -45,9 +47,10 @@ public sealed class PendingTaskDecisionTests
     {
         var call = Invoke(f.Work, inAsync: false, Ref(e));
         var t = Local("t", f.Task);
-        var declaration = Declare(t, new AsyncExpression(HandBuiltModel.Node(), call, f.Task, isLift: false));
+        var wrapper = new AsyncExpression(HandBuiltModel.Node(), call, f.Task, isLift: false);
+        var declaration = Declare(t, wrapper);
 
-        Assert.Equal(new TaskHome(TaskHomeKind.Holder, declaration, t), Home(call, declaration));
+        Assert.Equal(new TaskHome(TaskHomeKind.Holder, declaration, t), TaskHomes.Of(call, Parents((call, wrapper), (wrapper, declaration))));
     }
 
     [Fact]
@@ -57,7 +60,7 @@ public sealed class PendingTaskDecisionTests
         var t = Local("t", f.Task);
         var assignment = Assign(Ref(t), call);
 
-        Assert.Equal(new TaskHome(TaskHomeKind.Holder, assignment, t), Home(call, Run(assignment)));
+        Assert.Equal(new TaskHome(TaskHomeKind.Holder, assignment, t), TaskHomes.Of(call, Parents((call, assignment))));
     }
 
     [Fact]
@@ -67,27 +70,41 @@ public sealed class PendingTaskDecisionTests
         var t = Local("t", f.Task);
         var split = new TupleDeconstructionStatement([Local("n", f.Owned.Int32), t], Literal(Tuple(f.Owned.Int32, f.Task), new LiteralExpression(HandBuiltModel.Node(), 1, f.Owned.Int32), call));
 
-        Assert.Equal(new TaskHome(TaskHomeKind.Holder, new TaskSplit(split, 1), t), Home(call, split));
+        Assert.Equal(new TaskHome(TaskHomeKind.Holder, new TaskSplit(split, 1), t), TaskHomes.Of(call, Parents((call, split.Initializer), (split.Initializer, split))));
     }
 
     [Fact]
     public void ADiscardedTaskIsAwaitedAtTheEndOfItsBlock()
     {
         var call = Invoke(f.Work, inAsync: true, Ref(e));
-        var block = HandBuiltModel.Block(Run(call));
+        var discard = Run(call);
+        var block = HandBuiltModel.Block(discard);
 
-        Assert.Equal(new TaskHome(TaskHomeKind.Block, block), TaskHomes.Of(call, Parents(block)));
+        Assert.Equal(new TaskHome(TaskHomeKind.Block, block), TaskHomes.Of(call, Parents((call, discard), (discard, block))));
     }
 
-    [Fact]
-    public void AnElementOfAnAwaitedWhenAllCompletesAtThatAwait()
+    [Theory]
+    [InlineData("WhenAll", true)]
+    [InlineData("WhenAny", false)]
+    [InlineData("unrelated WhenAll", false)]
+    public void OnlyTheAllCombinerSettlesEveryElementAtItsAwait(string operation, bool settles)
     {
         var call = Invoke(f.Work, inAsync: true, Ref(e));
-        var whenAll = Invoke(new Method("WhenAll", f.Task, [Tiered("tasks", f.Owned.Int32, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Definition },
-            inAsync: true, new ArrayLiteralExpression(HandBuiltModel.Node(), f.Task, [call], f.Owned.Int32));
-        var awaited = f.Await(whenAll);
+        var tasks = new ConstructedType(f.Owned.Model.Type("Array<,>"), [f.Task, new UnknownValueType(f.Owned.Int32)]);
+        var array = new ArrayLiteralExpression(HandBuiltModel.Node(), f.Task, [call], tasks);
+        var method = new Method(operation == "WhenAny" ? "WhenAny" : "WhenAll", f.Task,
+            [Tiered("tasks", array.Type, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Definition,
+            TaskCombiner = operation switch { "WhenAll" => TaskCombiner.All, "WhenAny" => TaskCombiner.Any, _ => TaskCombiner.None },
+        };
+        var combined = Invoke(method, inAsync: true, array);
+        var awaited = f.Await(combined);
+        var parents = Parents((call, array), (array, combined), (combined, awaited.Receiver), (awaited.Receiver, awaited));
 
-        Assert.Equal(new TaskHome(TaskHomeKind.Now, awaited), Home(call, Run(awaited)));
+        var home = TaskHomes.Of(call, parents);
+        Assert.Equal(settles ? TaskHomeKind.Now : TaskHomeKind.Escapes, home.Kind);
+        Assert.Same(settles ? awaited : array, home.At);
     }
 
     [Fact]
@@ -99,7 +116,7 @@ public sealed class PendingTaskDecisionTests
         var arm = new SwitchArm(HandBuiltModel.Node(), match, guard, result);
         var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(e), [arm], f.Task);
         var returned = new ReturnStatement(choice, f.Task);
-        var parents = Parents(returned);
+        var parents = Parents((result, arm), (guard, arm), (arm, choice), (choice, returned));
         var selected = TaskUse.Of(result, parents.GetValueOrDefault);
         var tested = TaskUse.Of(guard, parents.GetValueOrDefault);
 
@@ -111,12 +128,28 @@ public sealed class PendingTaskDecisionTests
     }
 
     [Fact]
+    public void OnlyTheConversionOperandSuppliesTheReturnedValue()
+    {
+        var operand = Invoke(f.Work, inAsync: true, Ref(e));
+        var captured = Invoke(f.Work, inAsync: true, Ref(e));
+        var cast = new CastExpression(HandBuiltModel.Node(), operand, f.Task, [], f.Task)
+        {
+            Captures = [new SlotCapture("t", f.Task, f.Task, captured, 0)],
+        };
+        var returned = new ReturnStatement(cast, f.Task);
+        var parents = Parents((operand, cast), (captured, cast), (cast, returned));
+
+        Assert.Same(returned, TaskUse.Of(operand, parents.GetValueOrDefault).Carried.Site);
+        Assert.Same(cast, TaskUse.Of(captured, parents.GetValueOrDefault).Carried.Site);
+    }
+
+    [Fact]
     public void SuppressionIsPartOfTheProducerAndStopsParameterTransfer()
     {
         var call = Invoke(f.Work, inAsync: false, Ref(e));
         var wrapper = new AsyncExpression(HandBuiltModel.Node(), call, f.Task, isLift: false);
         var returned = new ReturnStatement(wrapper, f.Task);
-        var parents = Parents(returned);
+        var parents = Parents((call, wrapper), (wrapper, returned));
         var use = TaskUse.Of(call, parents.GetValueOrDefault);
 
         Assert.Same(returned, use.FirstHolder.Site);
@@ -127,41 +160,23 @@ public sealed class PendingTaskDecisionTests
     [Theory]
     [InlineData("return")]
     [InlineData("argument")]
-    [InlineData("WhenAny element")]
     [InlineData("local of a type that is no task")]
     public void ATaskAnywhereElseEscapes(string where)
     {
         var call = Invoke(f.Work, inAsync: true, Ref(e));
         var keep = Async("Keep", f.Task, Tiered("t", f.Task, OwnershipKind.Unrestricted));
-        var whenAny = new Method("WhenAny", f.Task, [Tiered("tasks", f.Owned.Int32, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Definition };
-        Statement statement = where switch
+        object parent = where switch
         {
             "return" => new ReturnStatement(call, f.Task),
-            "argument" => Run(Invoke(keep, inAsync: true, call)),
-            "WhenAny element" => Run(f.Await(Invoke(whenAny, inAsync: true, new ArrayLiteralExpression(HandBuiltModel.Node(), f.Task, [call], f.Owned.Int32)))),
+            "argument" => Invoke(keep, inAsync: true, call),
             _ => Declare(Local("o", f.Owned.Int32), call),
         };
 
-        Assert.Equal(TaskHomeKind.Escapes, Home(call, statement).Kind);
+        Assert.Equal(TaskHomeKind.Escapes, TaskHomes.Of(call, Parents((call, parent))).Kind);
     }
 
-    private static TaskHome Home(Expression task, Statement statement)
+    private static Dictionary<object, object> Parents(params (object Child, object Parent)[] pairs)
     {
-        return TaskHomes.Of(task, Parents(HandBuiltModel.Block(statement)));
-    }
-
-    private static Dictionary<object, object> Parents(object root)
-    {
-        var parents = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-
-        foreach(var node in BodyWalker.DescendantsAndSelf(root))
-        {
-            foreach(var child in BodyWalker.ChildrenOf(node))
-            {
-                parents[child] = node;
-            }
-        }
-
-        return parents;
+        return pairs.ToDictionary(pair => pair.Child, pair => pair.Parent, ReferenceEqualityComparer.Instance);
     }
 }

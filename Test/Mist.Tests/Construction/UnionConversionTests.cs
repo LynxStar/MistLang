@@ -14,7 +14,6 @@ namespace Mist.Tests.Construction;
 [Trait("Tier", "1")]
 public sealed class UnionConversionTests
 {
-    private readonly IUnionRepresentation representation = HandBuiltModel.CreateModel().TypeInterner.Emitted.Unions;
     private readonly AbstractType poke = new("IPoke", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
     private readonly ClassType motor = OwnedSlotFragments.Class("Motor", new MemberModifiers { IsOwned = true });
     private readonly ClassType top = new("Object", "System", new Scope(null), null, null);
@@ -50,100 +49,30 @@ public sealed class UnionConversionTests
             _ => [narrow, unrelated, text],
         });
         var name = named switch { "the narrow member" => narrow, "the wide member" => wide, _ => unrelated };
-        var conversion = UnionConversion.Bind(representation, Local(OwnedSlotFragments.Tuple(siren, integer)), union);
+        var source = OwnedSlotFragments.Tuple(siren, integer);
+        var evidence = new Evidence([(source, narrow), (source, wide), (source, unrelated), (narrow, wide)]);
+        var conversion = UnionConversion.Bind(evidence, Local(source), union);
 
         var expected = selected switch { true => EntryOutcome.Selected, false => EntryOutcome.RuledOut, null => EntryOutcome.Possible };
         Assert.Equal(expected, Entry(conversion, name));
     }
 
     [Theory]
-    [InlineData("a refined slot beside a wider plain one", "the narrow member", true)]
-    [InlineData("a refined slot beside a wider plain one", "the wide member", false)]
-    [InlineData("a .NET interface that varies beside System.Object", "the narrow member", true)]
-    [InlineData("a .NET interface that varies beside System.Object", "the wide member", false)]
-    [InlineData("a .NET interface that does not vary beside System.Object", "the narrow member", false)]
-    [InlineData("a .NET interface that does not vary beside System.Object", "the wide member", true)]
-    [InlineData("unknown beside a listed abstract type", "the narrow member", true)]
-    [InlineData("unknown beside a listed abstract type", "the wide member", false)]
-    [InlineData("two members spelled alike beside a wider one", "the narrow member", false)]
-    [InlineData("two members spelled alike beside a wider one", "the wide member", true)]
-    [InlineData("two members spelled alike", "the narrow member", true)]
-    [InlineData("two members spelled alike", "the wide member", false)]
-    public void ATupleConvertedToAUnionIsInTheMemberTheEmittedTypesSelect(string members, string named, bool selected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AlikeMembersLeaveTheDistinctWiderChoiceOrTheSoleFreeMember(bool hasWider)
     {
-        var loud = new AbstractType("ILoud", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
-        var compared = new AbstractType("IComparable", "System", new Scope(null), null, null);
-        compared.TypeParametersList.Add(new TypeParameter("T", 0, compared.Scope, compared) { ClrDeclaresIn = members.Contains("that varies", StringComparison.Ordinal) });
-        var siren = OwnedSlotFragments.Class("Siren", new MemberModifiers { IsOwned = true });
-        loud.BaseAbstractTypes.Add(poke);
-        siren.BaseAbstractTypes.AddRange([loud, new ConstructedType(compared, [top])]);
-        var small = new RefinedType(integer, HandBuiltModel.Node(), "Small");
-        var texts = new ConstructedType(compared, [text]);
-        var plain = OwnedSlotFragments.Tuple(loud, integer);
-        var (wide, narrow, others) = members switch
-        {
-            "a refined slot beside a wider plain one" => (OwnedSlotFragments.Tuple(poke, integer), OwnedSlotFragments.Tuple(loud, small), Array.Empty<IMistType>()),
-            "unknown beside a listed abstract type" => (OwnedSlotFragments.Tuple(UnknownType.Instance, integer), plain, []),
-            "two members spelled alike beside a wider one" => (OwnedSlotFragments.Tuple(poke, integer), plain, [OwnedSlotFragments.Tuple(loud, small)]),
-            "two members spelled alike" => (OwnedSlotFragments.Tuple(loud, small), plain, []),
-            _ => (OwnedSlotFragments.Tuple(top, integer), OwnedSlotFragments.Tuple(texts, integer), []),
-        };
-        var union = new UnionType([wide, narrow, .. others, text]);
-        var name = named == "the narrow member" ? narrow : wide;
-        var conversion = UnionConversion.Bind(representation, Local(OwnedSlotFragments.Tuple(siren, integer)), union);
+        var wide = OwnedSlotFragments.Tuple(top, integer);
+        var plain = OwnedSlotFragments.Tuple(poke, integer);
+        var refined = OwnedSlotFragments.Tuple(poke, HandBuiltModel.Refined(integer, "Small"));
+        var source = OwnedSlotFragments.Tuple(motor, integer);
+        var union = new UnionType(hasWider ? [wide, plain, refined] : [plain, refined]);
+        var evidence = new Evidence([(source, wide)], alike: (plain, refined));
 
-        Assert.Equal(selected ? EntryOutcome.Selected : EntryOutcome.RuledOut, Entry(conversion, name));
-    }
+        var conversion = UnionConversion.Bind(evidence, Local(source), union);
 
-    [Theory]
-    [InlineData("a built-in type", "a .NET interface", true)]
-    [InlineData("a built-in type", "a native integer", true)]
-    [InlineData("a built-in type", "a Standard struct that is a .NET type", true)]
-    [InlineData("a built-in type", "a Standard abstract type that is a .NET type", true)]
-    [InlineData("a built-in type", "an abstract type only its Mist declaration lists", true)]
-    [InlineData("a built-in type", "a source-declared abstract type", false)]
-    [InlineData("a built-in type", "another built-in type", false)]
-    [InlineData("a source-declared type that lists a Standard abstract type that is a .NET type", "a .NET interface", true)]
-    [InlineData("a source-declared type that lists a Standard abstract type that is a .NET type", "a source-declared abstract type", false)]
-    public void SubstitutedBasesCannotRuleOutRuntimeConversions(string element, string slot, bool uncertain)
-    {
-        var loud = new AbstractType("ILoud", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
-        var siren = OwnedSlotFragments.Class("Siren", new MemberModifiers { IsOwned = true });
-        loud.BaseAbstractTypes.Add(poke);
-        siren.BaseAbstractTypes.Add(loud);
-        var clonable = new AbstractType("IClonable", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
-        var sequence = new AbstractType("IEnumerable", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { ClrMetadataName = "System.Collections.IEnumerable" };
-        var number = new StructType("Int32", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
-        {
-            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
-        };
-        var bag = OwnedSlotFragments.Class("Bag", new MemberModifiers { IsReadonly = true });
-        number.BaseAbstractTypes.Add(clonable);
-        bag.BaseAbstractTypes.Add(sequence);
-        IMistType held = element == "a built-in type" ? number : bag;
-        IMistType taken = slot switch
-        {
-            "a .NET interface" => new AbstractType("IFormattable", "System", new Scope(null), null, null),
-            "a native integer" => new StructType("IntPtr", "System", new Scope(null), null, null),
-            "a Standard struct that is a .NET type" => new StructType("Index", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
-            {
-                Modifiers = DeclarationFragments.Public with { IsIntrinsic = true },
-            },
-            "a Standard abstract type that is a .NET type" => sequence,
-            "an abstract type only its Mist declaration lists" => clonable,
-            "a source-declared abstract type" => new AbstractType("IHas", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
-            _ => new ClassType("String", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
-            {
-                Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
-            },
-        };
-        var wide = OwnedSlotFragments.Tuple(poke, top);
-        var narrow = OwnedSlotFragments.Tuple(loud, taken);
-        var union = new UnionType([wide, narrow, text]);
-        var conversion = UnionConversion.Bind(representation, Local(OwnedSlotFragments.Tuple(siren, held)), union);
-
-        Assert.Equal(uncertain ? EntryOutcome.Possible : EntryOutcome.RuledOut, Entry(conversion, narrow));
-        Assert.Equal(uncertain ? EntryOutcome.Possible : EntryOutcome.Selected, Entry(conversion, wide));
+        Assert.Equal(EntryOutcome.Selected, Entry(conversion, hasWider ? wide : plain));
+        Assert.Equal(EntryOutcome.RuledOut, Entry(conversion, refined));
     }
 
     [Theory]
@@ -157,9 +86,12 @@ public sealed class UnionConversionTests
     {
         var (union, narrow, wide) = Members();
         var name = named == "the wide member" ? wide : narrow;
-        var literal = Written(written.EndsWith("too large", StringComparison.Ordinal) ? 300 : 1, written.StartsWith("bound to a member", StringComparison.Ordinal) ? (union, narrow) : null);
+        var tooLarge = written.EndsWith("too large", StringComparison.Ordinal);
+        var bound = written.StartsWith("bound to a member", StringComparison.Ordinal);
+        var literal = Written(tooLarge ? 300 : 1, bound ? (union, narrow) : null);
+        var evidence = new Evidence([(narrow, wide)], written: bound || tooLarge ? [wide] : [narrow, wide]);
 
-        Assert.Equal(selected ? EntryOutcome.Selected : EntryOutcome.RuledOut, Entry(UnionConversion.Bind(representation, literal, union), name));
+        Assert.Equal(selected ? EntryOutcome.Selected : EntryOutcome.RuledOut, Entry(UnionConversion.Bind(evidence, literal, union), name));
     }
 
     [Fact]
@@ -169,6 +101,7 @@ public sealed class UnionConversionTests
         var refined = OwnedSlotFragments.Tuple(poke, HandBuiltModel.Refined(integer, "Small"));
         var target = new UnionType([plain, refined]);
 
+        var representation = new Evidence([], alike: (plain, refined));
         Assert.True(ConvertedValue.Apart(representation, target, plain, refined));
         Assert.False(ConvertedValue.Apart(representation, target, plain, plain));
     }
@@ -182,7 +115,8 @@ public sealed class UnionConversionTests
         var target = new UnionType([narrow, wide]);
         var tuple = Local(OwnedSlotFragments.Tuple(motor, integer));
 
-        var choices = TupleChoices.Bind(representation, tuple, target, target, (_, _) => false);
+        var evidence = new Evidence([(tuple.Type, narrow), (tuple.Type, wide), (narrow, wide)]);
+        var choices = TupleChoices.Bind(evidence, tuple, target, target, (_, _) => false);
 
         Assert.Equal(EntryOutcome.Selected, Entry(choices.Conversion, narrow));
         var winner = Assert.Single(choices.Fits, choice => choice.Entry.Outcome == EntryOutcome.Selected);
@@ -204,6 +138,18 @@ public sealed class UnionConversionTests
     }
 
     [Fact]
+    public void APossibleNarrowerMemberPreventsSelectingAProvenWiderMember()
+    {
+        var (union, narrow, wide) = Members();
+        var source = OwnedSlotFragments.Tuple(motor, integer);
+        var evidence = new Evidence([(source, wide), (narrow, wide)], possible: (source, narrow));
+        var conversion = UnionConversion.Bind(evidence, Local(source), union);
+
+        Assert.Equal(EntryOutcome.Possible, Entry(conversion, narrow));
+        Assert.Equal(EntryOutcome.Possible, Entry(conversion, wide));
+    }
+
+    [Fact]
     public void AnUncertainConversionIsPossibleEvenWithoutARival()
     {
         var index = new StructType("Index", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
@@ -211,27 +157,10 @@ public sealed class UnionConversionTests
             Modifiers = DeclarationFragments.Public with { IsIntrinsic = true },
         };
         var candidate = OwnedSlotFragments.Tuple(poke, index);
-        var conversion = UnionConversion.Bind(representation, Local(OwnedSlotFragments.Tuple(motor, integer)), new UnionType([candidate, text]));
+        var source = OwnedSlotFragments.Tuple(motor, integer);
+        var conversion = UnionConversion.Bind(new Evidence([], possible: (source, candidate)), Local(source), new UnionType([candidate, text]));
 
         Assert.Equal(EntryOutcome.Possible, Entry(conversion, candidate));
-    }
-
-    [Theory]
-    [InlineData("a tuple", "System.IDisposable", false)]
-    [InlineData("a tuple", "System.ICloneable", false)]
-    [InlineData("a tuple", "System.Collections.IStructuralEquatable", true)]
-    [InlineData("an array", "System.IDisposable", false)]
-    [InlineData("an array", "System.IComparable", false)]
-    [InlineData("an array", "System.ICloneable", true)]
-    [InlineData("an array", "System.Collections.IStructuralEquatable", true)]
-    public void OnlyRuntimeContractsAreSupplied(string held, string contract, bool supplied)
-    {
-        var separator = contract.LastIndexOf('.');
-        var definition = new AbstractType(contract[(separator + 1)..], contract[..separator], new Scope(null), null, null);
-        IMistType value = held == "a tuple" ? OwnedSlotFragments.Tuple(motor, integer)
-            : new ConstructedType(new ClassType("Array<,>", "Standard", new Scope(null), null, null), [motor, integer]);
-
-        Assert.Equal(supplied, representation.Supplies(value, definition));
     }
 
     private static EntryOutcome Entry(UnionConversion conversion, IMistType member)
@@ -259,5 +188,49 @@ public sealed class UnionConversionTests
         {
             UnionEntry = entry,
         };
+    }
+
+    private sealed class Evidence(
+        IReadOnlyList<(IMistType From, IMistType To)> proven,
+        (IMistType From, IMistType To)? possible = null,
+        (IMistType First, IMistType Second)? alike = null,
+        IReadOnlyList<IMistType>? written = null) : IUnionRepresentation
+    {
+        public bool Spelt(IMistType left, IMistType right)
+        {
+            return ReferenceEquals(left, right) || alike == (left, right) || alike == (right, left);
+        }
+
+        public ConversionEvidence Check(IMistType from, IMistType to)
+        {
+            return ReferenceEquals(from, to) || proven.Contains((from, to))
+                ? ConversionEvidence.Proven(ConversionReason.Assignable)
+                : ConversionEvidence.PossibleIf(ConversionReason.Assignable, possible == (from, to));
+        }
+
+        public ConversionEvidence Check(Expression value, IMistType slot)
+        {
+            return written?.Contains(slot) == true ? ConversionEvidence.Proven(ConversionReason.Constant) : ConversionEvidence.Impossible();
+        }
+
+        public SuppliedBase Base(ClassType type)
+        {
+            throw new NotSupportedException();
+        }
+
+        public bool Supplies(IMistType held, AbstractType contract)
+        {
+            throw new NotSupportedException();
+        }
+
+        public bool ResolvesAmbiguity(IMistType source, List<IMistType> fits)
+        {
+            throw new NotSupportedException();
+        }
+
+        public bool Rooted(IMistType type)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

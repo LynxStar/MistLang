@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter.Data;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -80,15 +79,9 @@ internal static class CallAdaptations
             };
         }
 
-        if(TypeClasses.Is(owner, WellKnownTypes.TaskGeneric) && signature.Static && signature.Parameters is [CsArray tasks]
-            && Representation.SameType(tasks.Element, signature.Owner))
+        if(method.TaskCombiner != TaskCombiner.None)
         {
-            return method.Name switch
-            {
-                "WhenAny" when result is not null && Representation.SameType(result, signature.Owner) => CallAdaptation.UnwrapWinner,
-                "WhenAll" when result is CsConstructed { Arguments: [CsArray] } => CallAdaptation.CollectResults,
-                _ => CallAdaptation.Direct,
-            };
+            return TaskStorage.Adaptation(method.TaskCombiner, signature);
         }
 
         return (ClassType.Unprojected(owner)?.Name, method.Name, signature.Static, signature.Parameters) switch

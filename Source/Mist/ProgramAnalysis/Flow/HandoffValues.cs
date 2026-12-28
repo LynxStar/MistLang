@@ -5,7 +5,7 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal readonly record struct HandoffSource(Expression Value)
 {
-    public bool IsSelection => Operands.Unwrapped(Value) is SwitchExpression or CoalesceExpression;
+    public bool IsSelection => Operands.Alternatives(Operands.Unwrapped(Value)) is not null;
 
     public IEnumerable<Expression> Leaves => Operands.Selected(Value);
 
@@ -44,7 +44,8 @@ internal static class HandoffValues
             value = Payload(graphs, value);
         }
 
-        if(tuple && value is ResultPropagationExpression propagation && Payload(graphs, propagation.Operand) is (SwitchExpression or CoalesceExpression) and var selected)
+        if(tuple && value is ResultPropagationExpression propagation
+            && Payload(graphs, propagation.Operand) is var selected && Operands.Alternatives(selected) is not null)
         {
             value = selected;
         }

@@ -41,6 +41,7 @@ internal sealed partial class HeldValues
 
     private (EffectSnapshot? Exit, ImmutableArray<FieldChanges> Amid) SolveInRounds(FlowGraph graph)
     {
+        var root = new Evaluation(Outermost: graph);
         var (settled, settledSurely) = (judged, judgedSurely);
         Body? outermostBody;
         EffectSnapshot? exit = null;
@@ -56,10 +57,10 @@ internal sealed partial class HeldValues
             enteredThisRound.Clear();
             ranKept.Clear();
             round++;
-            outermostBody = Solve(Evaluation.Root, graph, entered, (_, solution) => exit = IsOrdered && solution.ReachesExit ? Snapshot(solution.AtExit) : null);
-            SolveDeferred();
-            StartHanded(outermostBody);
-            SolveDeferred();
+            outermostBody = Solve(root, graph, entered, (_, solution) => exit = IsOrdered && solution.ReachesExit ? Snapshot(solution.AtExit) : null);
+            SolveDeferred(root);
+            StartHanded(root, outermostBody);
+            SolveDeferred(root);
         }
         while(grew || isAwaited);
 
@@ -67,11 +68,11 @@ internal sealed partial class HeldValues
         return (exit, [.. (outermostBody?.Amid ?? []).Select(state => LeftBy(state))]);
     }
 
-    private void SolveDeferred()
+    private void SolveDeferred(Evaluation root)
     {
         while(deferred.TryPop(out var summary))
         {
-            Solve(Evaluation.Root, summary);
+            Solve(root, summary);
         }
     }
 
@@ -264,7 +265,7 @@ internal sealed partial class HeldValues
             return;
         }
 
-        var nested = new Evaluation(Here: summary.Of.Run, Frame: scope.Frame, IsLive: summary.Of.IsLive, IsRunningOthers: summary.Of.IsRunningOthers, IsSure: summary.Of.IsSure);
+        var nested = new Evaluation(Outermost: scope.Outermost, Here: summary.Of.Run, Frame: scope.Frame, IsLive: summary.Of.IsLive, IsRunningOthers: summary.Of.IsRunningOthers, IsSure: summary.Of.IsSure);
         (summary.Round, summary.IsRunning) = (round, true);
         depth++;
         summary.Body = Solve(nested, written[summary.Of.Function], summary.Entry, (inside, solution) => Settle(inside, summary, solution));

@@ -250,23 +250,34 @@ internal static class EmittedConversion
             return union.Constituents.Any(part => MayFoldInto(value, part, interner));
         }
 
-        return ConstantConversion.IntegerConstant(value) is { } constant
-            ? constant == 0 && EnumClosings.Declared(target) is not null
-            : IntegralConstant.IsIntegral(value.Type) && (EnumClosings.Declared(target) is not null || IntegralConstant.IsIntegral(target)) && IsConstant(value);
+        return Constant(value, target).Certainty == ConversionCertainty.Possible;
     }
 
-    private static bool IsConstant(Expression value)
+    internal static ConversionEvidence Constant(Expression value, IMistType target)
+    {
+        if(ConstantConversion.IntegerConstant(value) is { } constant)
+        {
+            return ConstantConversion.Fits(constant, value.Type, target)
+                ? ConversionEvidence.Proven(ConversionReason.Constant)
+                : ConversionEvidence.PossibleIf(ConversionReason.Constant, constant == 0 && EnumClosings.Declared(target) is not null);
+        }
+
+        return ConversionEvidence.PossibleIf(ConversionReason.Constant, IntegralConstant.IsIntegral(value.Type)
+            && (EnumClosings.Declared(target) is not null || IntegralConstant.IsIntegral(target)) && MayBeConstant(value));
+    }
+
+    private static bool MayBeConstant(Expression value)
     {
         return value switch
         {
             LiteralExpression => true,
             DefaultExpression => IntegralConstant.IsIntegral(value.Type),
-            ImplicitConversionExpression conversion => IntegralConstant.IsIntegral(value.Type) && IsConstant(conversion.Operand),
-            CloneExpression clone => IsConstant(clone.Source),
-            ResultIdentityExpression identity => IsConstant(identity.Operand),
-            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => IsConstant(negated.Operand),
-            BinaryExpression binary => IsConstant(binary.Left) && IsConstant(binary.Right),
-            CastExpression { IsConditional: false } cast => (EnumClosings.Declared(cast.TargetType) is not null ? EmittedType.IsForeign(cast.TargetType) : IntegralConstant.IsIntegral(cast.TargetType)) && IsConstant(cast.Operand),
+            ImplicitConversionExpression conversion => IntegralConstant.IsIntegral(value.Type) && MayBeConstant(conversion.Operand),
+            CloneExpression clone => MayBeConstant(clone.Source),
+            ResultIdentityExpression identity => MayBeConstant(identity.Operand),
+            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => MayBeConstant(negated.Operand),
+            BinaryExpression binary => MayBeConstant(binary.Left) && MayBeConstant(binary.Right),
+            CastExpression { IsConditional: false } cast => (EnumClosings.Declared(cast.TargetType) is not null ? EmittedType.IsForeign(cast.TargetType) : IntegralConstant.IsIntegral(cast.TargetType)) && MayBeConstant(cast.Operand),
             MemberAccessExpression { IsConditional: false, Member: EnumMemberResult } => EmittedType.IsForeign(value.Type),
             FieldReferenceExpression { Field: var field } => EmittedType.IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
             MemberAccessExpression { Member: FieldResult { Field: var field } } => EmittedType.IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,

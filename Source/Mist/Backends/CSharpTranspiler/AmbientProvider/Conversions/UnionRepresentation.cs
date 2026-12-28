@@ -69,13 +69,8 @@ internal sealed class UnionRepresentation : IUnionRepresentation
             return conversion;
         }
 
-        if(ConstantConversion.Fits(written, Spelling(slot)))
-        {
-            return ConversionEvidence.Proven(ConversionReason.Constant);
-        }
-
-        return written is LiteralExpression or LocalReferenceExpression or MemberAccessExpression or InvocationExpression or NewExpression
-            ? conversion : ConversionEvidence.Possible(ConversionReason.Constant);
+        var constant = EmittedConversion.Constant(written, Spelling(slot));
+        return constant.CanPass ? constant : conversion;
     }
 
     public ConversionEvidence Check(IMistType from, IMistType to)

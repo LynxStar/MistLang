@@ -416,7 +416,7 @@ internal sealed class LifetimeOwners
 
     public static bool IsView(FlowGraphs flowGraphs, Expression expression)
     {
-        if(expression is SwitchExpression or CoalesceExpression)
+        if(Operands.Alternatives(expression) is not null)
         {
             var leaves = Operands.Selected(expression).ToList();
             return leaves.Count != 0 && leaves.All(expression => IsView(flowGraphs, expression));

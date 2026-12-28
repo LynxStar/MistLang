@@ -57,7 +57,7 @@ internal sealed partial class HeldValues
 
         foreach(var argument in roots.OfType<Expression>())
         {
-            effects = Follow(argument, member);
+            effects = Follow(argument);
         }
 
         IsBuiltInSight = member is Constructor;
@@ -80,7 +80,7 @@ internal sealed partial class HeldValues
 
         foreach(var root in roots.Where(root => root is not Expression))
         {
-            effects = Follow(root, member);
+            effects = Follow(root);
         }
 
         foreach(var site in implied)

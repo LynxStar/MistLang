@@ -164,7 +164,9 @@ internal sealed partial class SignaturePass
     private BodyFindings Check(Checked body)
     {
         var tried = Table(body.Slot)[body.Key];
-        var (found, asked) = Signatures.Recording(() => BodyCheck.Check(flowGraphs, BodyOf(body, tried), Signatures, clones));
+        var asked = new List<Asked>();
+        var check = BodyCheck.Check(flowGraphs, BodyOf(body, tried), Signatures.Recording(asked), clones);
+        var found = check with { View = check.View with { Signatures = Signatures } };
         body.Last = new LastCheck(tried, asked, found);
         Checks++;
 

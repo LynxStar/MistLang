@@ -17,8 +17,6 @@ internal sealed partial class HeldValues
     private readonly Dictionary<LocalVariable, ImmutableHashSet<Held>> everHeld = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> strays = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, FlowGraph> declaredIn = new(ReferenceEqualityComparer.Instance);
-    private LocalVariable? handedValue;
-    private FlowGraph? outermost;
     private bool grew;
 
     public static bool IsSource(LocalVariable local)
@@ -31,11 +29,9 @@ internal sealed partial class HeldValues
         return everHeld.GetValueOrDefault(local, Held.Nothing);
     }
 
-    private (EffectSnapshot? Exit, ImmutableArray<FieldChanges> Amid) Follow(object root, object member)
+    private (EffectSnapshot? Exit, ImmutableArray<FieldChanges> Amid) Follow(object root)
     {
         var graph = flowGraphs.GraphOf(root);
-        handedValue = (member as PropertyAccessor)?.ValueParameter;
-        outermost = graph;
         FindWritten(graph);
         FindLoose(root, graph);
         return SolveInRounds(graph);
@@ -49,7 +45,7 @@ internal sealed partial class HeldValues
         return SolveNested(scope, graph, solution);
     }
 
-    private sealed record Evaluation(FlowGraph? Graph = null, Reads? Frame = null, Met? Met = null, RunAt? Here = null,
+    private sealed record Evaluation(FlowGraph? Outermost = null, FlowGraph? Graph = null, Reads? Frame = null, Met? Met = null, RunAt? Here = null,
         bool IsLive = true, bool IsRunningOthers = false, bool IsSure = false, bool IsUnfollowed = false, bool IsHanded = false, bool IsApart = false)
     {
         public static Evaluation Root { get; } = new();
@@ -248,7 +244,7 @@ internal sealed partial class HeldValues
             Link(scope, WholeInstance, held);
         }
 
-        if((!IsOrdered || (scope.IsUnfollowed && !scope.IsRunningOthers && !scope.IsSure)) && !ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), scope.Graph))
+        if((!IsOrdered || (scope.IsUnfollowed && !scope.IsRunningOthers && !scope.IsSure)) && Crosses(scope, local))
         {
             var known = crossing.GetValueOrDefault(local, Held.Nothing);
             var joined = known.Union(held);
@@ -302,7 +298,7 @@ internal sealed partial class HeldValues
             : state.Slots.TryGetValue(slot, out var held) ? held
             : slot is LocalVariable { IsReceiver: true } ? [new Held(Held.This)]
             : slot is LocalVariable { Parameter: { } parameter } ? [new Held(parameter)]
-            : ReferenceEquals(slot, handedValue) ? [new Held(slot)]
+            : member is PropertyAccessor accessor && ReferenceEquals(slot, accessor.ValueParameter) ? [new Held(slot)]
             : slot is LocalVariable variable && clauses.TryGetValue(variable, out var clause) ? [new Held(clause)]
             : slot is InstancePart ? [new Held(slot)]
             : slot is SureSlot { Named: var copied } ? copied is Parameter && !rewritten.Contains(copied) ? [new Held(copied)] : Held.Nothing
@@ -310,6 +306,11 @@ internal sealed partial class HeldValues
             : Held.Nothing;
 
         return slot is LocalVariable local && IsSource(local) ? assigned.Add(new Held(local)) : assigned;
+    }
+
+    private bool Crosses(Evaluation scope, LocalVariable local)
+    {
+        return !ReferenceEquals(declaredIn.TryGetValue(local, out var graph) ? graph : scope.Outermost, scope.Graph);
     }
 
     private void Declared(Evaluation scope, LocalVariable local)

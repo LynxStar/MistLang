@@ -40,7 +40,7 @@ internal sealed partial class HeldValues
         var named = FunctionsOf(scope, state, value).ToList();
         var slot = new FunctionSlot(Named(local));
 
-        if(!ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), scope.Graph))
+        if(Crosses(scope, local))
         {
             grew |= renamed.Add(local);
         }

@@ -51,6 +51,36 @@ or construction. No tracked compiler field uses thread-static, thread-local
 or async-local state. The emitter names `AsyncLocal` in generated code.
 No owner document, sample, baseline or Storm source changed.
 
+## CLI comparison
+
+The built .NET 10 CLI on `911735199` and the refactor on that revision
+gave identical exit statuses, stdout and stderr for all 472 projects.
+Executables ran and libraries built.
+
+| Group | Projects | Exit 0 | Exit 1 | Other |
+| --- | ---: | ---: | ---: | --- |
+| Samples | 125 | 121 | 4 | |
+| Staged programs | 293 | 250 | 41 | `ChosenExit` 7 and `ConstructorThatThrows` 134 |
+| Staged facts | 39 | 14 | 25 | |
+| Architecture | 15 | 5 | 10 | |
+
+All four standalone sample refusals retained MIST0108. Both runs of
+`AllFeaturesV2` matched the 112,314-byte baseline with empty stderr.
+The separate `mist test` runs for `Testing` both passed all five cases.
+Only restore and test durations varied, from 150 and 16 ms to 141 and
+12 ms. The solution built with zero warnings and errors, the format
+check passed and the full ledger recorded 29,158 passing tests before
+rebasing.
+
+On `c78328ce7`, all 16 architecture probes matched byte for byte with
+and without the refactor. The concurrent context correction lets
+`PureQualifiedSlotContext` exit 0 on both builds. The new
+`PureQualifiedSlotContextMismatch` exits 1 on both, with the same two
+MIST0133 and two MIST0144 findings at line 4, column 5.
+
+The rebase on that revision built with zero warnings and errors,
+passed the solution format check and passed all 29,047 tests.
+
 ## For the owner
 
 None.

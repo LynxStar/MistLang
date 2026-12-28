@@ -202,6 +202,19 @@ public ref struct NestedRefStruct
     }
 }
 
+public ref struct NumericChoice
+{
+    public static implicit operator int(NumericChoice value)
+    {
+        return 1;
+    }
+
+    public static implicit operator long(NumericChoice value)
+    {
+        return 2;
+    }
+}
+
 public class Program
 {
     public static void RunDemo()
@@ -287,6 +300,11 @@ public class Program
             Console.WriteLine($"val={val}");
         }
 
+        var choice = new NumericChoice();
+        int asInt = choice;
+        long asLong = choice;
+        Console.WriteLine($"Numeric choice: int={asInt}, long={asLong}, interpolated={choice}");
+
         Console.WriteLine("=== RefStructs Done ===");
     }
 
@@ -345,6 +363,7 @@ sliced[2]=40
 val=100
 val=200
 val=300
+Numeric choice: int=1, long=2, interpolated=2
 === RefStructs Done ===
 ```
 

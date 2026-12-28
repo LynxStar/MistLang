@@ -208,7 +208,7 @@ internal static class LentValues
         return OwnersOfLentFields(flowGraphs, node).Concat(node switch
         {
             InvocationExpression { Method.Modifiers.IsRef: false } call when !kept.Contains(call) => HeldReceiver(flowGraphs, call),
-            MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read when !kept.Contains(read) => HeldReceiver(flowGraphs, read),
+            MemberAccessExpression read when !SourcePlace.Of(read).ReturnsRef && !kept.Contains(read) => HeldReceiver(flowGraphs, read),
             IndexExpression { Indexer.Modifiers.IsRef: not true } element when !kept.Contains(element) => HeldReceiver(flowGraphs, element),
             CloneExpression copy => HeldReceiver(flowGraphs, copy),
             _ => [],
@@ -235,7 +235,7 @@ internal static class LentValues
             var keeps = OwnedTypes.IsOwnedValue(leaf.Type, clones);
             for(var read = leaf as MemberAccessExpression; read is not null; read = Operands.Unwrapped(read.Receiver) as MemberAccessExpression)
             {
-                keeps |= read.Member is PropertyResult { Property.Modifiers.IsRef: true };
+                keeps |= SourcePlace.Of(read).ReturnsRef;
                 if(keeps)
                 {
                     _ = kept.Add(read);

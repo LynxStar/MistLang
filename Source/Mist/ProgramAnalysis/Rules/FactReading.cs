@@ -180,10 +180,10 @@ internal sealed partial class FactReading(LiftedReturns lifted, FactValues value
             return null;
         }
 
-        return state.Controlled.Contains(owner) || (access is
+        return state.Controlled.Contains(owner) || (SourcePlace.Of(access) is
         {
             Receiver: LocalReferenceExpression { Local: var local },
-            Member: FieldResult { Field: { Modifiers.IsRef: false } field },
+            Field: { Modifiers.IsRef: false } field,
         } && state.Holders.OwnsStruct(local) && !state.Unseen.Contains(field))
             ? ObjectMembers.OwnState(access.Member) : null;
     }
@@ -193,7 +193,7 @@ internal sealed partial class FactReading(LiftedReturns lifted, FactValues value
         var stable = !state.Unseen.Contains(holder) && expression switch
         {
             MemberAccessExpression held when holder is MemberHolder { Receiver: var owner } && ControlledMember(state, held, owner) is not null => true,
-            MemberAccessExpression access => (access.Receiver is ThisExpression && access.Member is FieldResult)
+            MemberAccessExpression access => SourcePlace.Of(access).OwnMember is Field
                 || SlotReads.Member(access) is not null || StableTupleSlot(state, access) is not null
                 || ResultTypes.IsTag(access.Member) || (access.Member is { } member && StableMembers.IsStable(member)),
             PropertyReferenceExpression property => StableMembers.IsStable(new PropertyResult(property.Property, property.Property.DeclaringType!, [])),

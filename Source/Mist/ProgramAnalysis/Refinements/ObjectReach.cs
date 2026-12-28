@@ -132,12 +132,7 @@ internal sealed class ObjectReach
 
     private static Expression? ReceiverOf(Expression place)
     {
-        return place switch
-        {
-            MemberAccessExpression access => access.Receiver,
-            IndexExpression index => index.Receiver,
-            _ => null,
-        };
+        return SourcePlace.Of(place) is { Site: MemberAccessExpression or IndexExpression } path ? path.Receiver : null;
     }
 
     private IEnumerable<Expression> Keeps(object node, ThisEscapes escapes)
@@ -180,12 +175,12 @@ internal sealed class ObjectReach
 
     private bool KeepsReceiver(MemberAccessExpression access, ThisEscapes escapes)
     {
-        return callees.Contains(access) || (!lent.Contains(access) && access.Member switch
+        return callees.Contains(access) || (!lent.Contains(access) && SourcePlace.Of(access) switch
         {
-            TypeResult => true,
-            FieldResult { Field: var field } => !field.Modifiers.IsRef && (IntegralTypes.Range(field.Type) is not null
+            { Site: MemberAccessExpression { Member: TypeResult } } => true,
+            { Field: { } field } => !field.Modifiers.IsRef && (IntegralTypes.Range(field.Type) is not null
                 || !(OwnedTypes.IsStructStorage(field.Type) || Requirement.Unrefined(field.Type) is ProgramModel.Model.Types.TypeParameter)),
-            PropertyResult { Property: var property } => ObjectMembers.KeepsPrivate(escapes, property.Getter, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
+            { Property: { } property } => ObjectMembers.KeepsPrivate(escapes, property.Getter, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
             _ => false,
         });
     }

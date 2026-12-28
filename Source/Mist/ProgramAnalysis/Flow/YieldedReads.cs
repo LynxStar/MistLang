@@ -1,9 +1,9 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -43,9 +43,7 @@ internal sealed class YieldedReads
             IndexExpression { Slice.Method: { } sliced } => Makes(flowGraphs, sliced, result),
             IndexExpression index when(index.Slice?.Indexer ?? index.Indexer ?? index.FromEnd?.Indexer) is { } indexer
                 => Makes(flowGraphs, indexer.Getter, indexer.Modifiers, indexer.DeclaringType, result),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Makes(flowGraphs, property.Getter, property.Modifiers, property.DeclaringType, result),
-            PropertyReferenceExpression { Property: var property } => Makes(flowGraphs, property.Getter, property.Modifiers, property.DeclaringType, result),
-            ExtensionPropertyAccessExpression { Property: var property } => Makes(flowGraphs, property.Getter, property.Modifiers, property.DeclaringType, result),
+            _ when AccessorSlot.Of(read).Property is { } property => Makes(flowGraphs, property.Getter, property.Modifiers, property.DeclaringType, result),
             _ => null,
         };
     }

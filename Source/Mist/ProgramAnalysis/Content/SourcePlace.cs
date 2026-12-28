@@ -115,10 +115,11 @@ internal readonly record struct SourcePlace(Expression? Site, object? Declaratio
         return current.Local is { } local && held(local.Type) ? local : null;
     }
 
-    public static Expression FieldRoot(Expression path, bool allowConditional)
+    public static Expression FieldRoot(Expression path, bool allowConditional, bool includeStatic = false)
     {
         var root = Operands.Unwrapped(path);
-        while(Of(root) is { InstanceField: { } receiver } place && (allowConditional || !place.Conditional))
+        while(Of(root) is { Field: { } selected, Receiver: { } receiver } place
+            && (includeStatic || !selected.Modifiers.IsStatic) && (allowConditional || !place.Conditional))
         {
             root = Operands.Unwrapped(receiver);
         }
@@ -144,6 +145,13 @@ internal readonly record struct SourcePlace(Expression? Site, object? Declaratio
         return ReferenceEquals(closing.Definition, owner) && closing.TypeArguments.SequenceEqual(owner.TypeParametersList)
             && (closing.Enclosing is null
                 || (owner.DeclaringType is MemberType enclosing && NamesCurrentClosing(closing.Enclosing, enclosing)));
+    }
+
+    public static bool NarrowedReceiver(Expression expression)
+    {
+        var place = Of(expression);
+        return place.Site is LocalReferenceExpression { IsNarrowed: true }
+            || (place is { Site: MemberAccessExpression, Receiver: { } receiver } && NarrowedReceiver(receiver));
     }
 
     public static bool IsThroughThis(Expression access)

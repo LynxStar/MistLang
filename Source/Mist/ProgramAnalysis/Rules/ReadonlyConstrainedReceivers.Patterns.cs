@@ -3,8 +3,8 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -76,7 +76,7 @@ internal static partial class ReadonlyConstrainedReceivers
     private static TypeParameter? MemberOf(PropertySubpattern read, TypeParameter? holder)
     {
         return Constrained(read.MemberType)
-            ?? (read.Member is FieldResult { Field.Modifiers.IsStatic: false } && OwnedTypes.IsValueHolder(read.MemberType) ? holder : null);
+            ?? (SourcePlace.MemberOf(read.Member) is Field { Modifiers.IsStatic: false } && OwnedTypes.IsValueHolder(read.MemberType) ? holder : null);
     }
 
     private static TypeParameter? ElementOf(TuplePattern tuple, int index, TypeParameter? holder)

@@ -9,6 +9,21 @@ namespace Mist.ProgramAnalysis.Content;
 
 internal static class TupleStorage
 {
+    public static bool IsNestedTupleElement(Expression expression)
+    {
+        return SourcePlace.Of(expression) is { Field: not null, Receiver: { Type: ITupleType tuple } receiver }
+            && (receiver is MemberAccessExpression { Receiver.Type: ITupleType } || tuple.ElementTypes.Any(type => type is ITupleType))
+            && IsTupleStorage(receiver);
+    }
+
+    private static bool IsTupleStorage(Expression expression)
+    {
+        var place = SourcePlace.Of(expression);
+        return place.Receiver is null or ThisExpression or TypeReferenceExpression
+            ? place.Field is not null || place.Property is { Getter: null or { IsAuto: true } }
+            : place is { Field: not null, Receiver: { Type: ITupleType } receiver } && IsTupleStorage(receiver);
+    }
+
     public static Field? Projection(MemberAccessExpression access)
     {
         if(SourcePlace.Of(access) is { Conditional: false, Failed: false, Field.Modifiers.IsRef: false, CanonicalField: { } field })

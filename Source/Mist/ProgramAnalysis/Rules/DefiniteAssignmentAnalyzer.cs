@@ -278,7 +278,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private void JudgeTupleRead(ImmutableHashSet<object> state, Expression access)
         {
-            if(FlowGraphBuilder.IsNestedTupleElement(access) && (constructor?.Modifiers.IsStatic == true || SourcePlace.IsThroughThis(access)) && StoragePart(access, out var member) is { } part
+            if(TupleStorage.IsNestedTupleElement(access) && (constructor?.Modifiers.IsStatic == true || SourcePlace.IsThroughThis(access)) && StoragePart(access, out var member) is { } part
                 && member is not null && storage.Contains(member) && !elements.Whole(part).All(state.Contains))
             {
                 context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, access.Node, [access],

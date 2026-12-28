@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -111,7 +112,8 @@ internal static class UnseenWrites
             return BodyHolders.Places(node);
         }
 
-        return ArgumentInput.Of(node).Where(input => input.Writable).Select(input => input.Source);
+        var (arguments, parameters) = BodyHolders.Arguments(node);
+        return (arguments ?? []).Where((_, i) => parameters is not null && i < parameters.Count && parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out);
     }
 
     private static void AddByRef(HashSet<object> unseen, Expression site)

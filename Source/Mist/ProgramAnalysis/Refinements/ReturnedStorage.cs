@@ -99,7 +99,7 @@ internal static class ReturnedStorage
             {
                 ThisField(var field, var nested) => Receiver(call) is (true, var root) ? Member(field, root, nested, within) : [new FieldOf(field)],
                 ReceiverField(var field, var nested) => Receiver(call) is (true, { } root) ? Member(field, root, nested, within) : [new FieldOf(field)],
-                ParameterField(var parameter, var field, var nested) => ArgumentInput.For(call.Arguments, method, parameter) is { } argument
+                ParameterField(var parameter, var field, var nested) => FieldArgument(call, method, parameter) is { } argument
                     ? Member(field, argument, nested, within) : [new FieldOf(field)],
                 ByRef(var parameter, var place) => ArgumentInput.For(call.Arguments, method, parameter) is not { } argument ? [new StorageOf(place, true)]
                     : within is null ? [new Reached(caller.Reach(argument))] : Named(argument, within),
@@ -200,6 +200,12 @@ internal static class ReturnedStorage
             || nodes.SelectMany(Exchanges.Written).Any(names)
             || nodes.OfType<Expression>().SelectMany(BodyHolders.Handed).Any(names)
             || nodes.OfType<LocalDeclarationStatement>().Any(declaration => declaration.Local.IsRef && names(declaration.Initializer)));
+    }
+
+    private static Expression? FieldArgument(InvocationExpression call, Method method, Parameter parameter)
+    {
+        var index = method.ParametersList.IndexOf(parameter);
+        return index >= 0 && index < call.Arguments.Count ? call.Arguments[index] : null;
     }
 
     private abstract record Returned;

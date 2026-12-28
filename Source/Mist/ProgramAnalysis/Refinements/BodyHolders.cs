@@ -153,6 +153,16 @@ internal sealed class BodyHolders
         };
     }
 
+    public static (IReadOnlyList<Expression>? Arguments, IReadOnlyList<Parameter>? Parameters) Arguments(Expression expression)
+    {
+        return expression switch
+        {
+            InvocationExpression call => (call.Arguments, call.Parameters),
+            NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
+            _ => (null, null),
+        };
+    }
+
     public static IEnumerable<Expression> Places(Expression expression)
     {
         foreach(var place in Passed(expression, writable: false))

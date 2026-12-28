@@ -128,8 +128,8 @@ internal sealed partial class BodyLowering
             InvocationExpression when facts.Content.Of(expression).Value is ValueAction.Wrap => LowerAction(frame, expression, type),
             ResultConstructionExpression or ResultIdentityExpression or ResultPropagationExpression or TypeLiteralExpression or AsExpression =>
                 LowerAction(frame, expression, type),
-            RegexLiteralExpression regex => new Construct(regex, type, null,
-                [new(new Constant(regex, regex.Pattern, facts.Text!, ConstantKind.SourceText), ArgumentPassing.Value, null)]),
+            RegexLiteralExpression regex => new Convert(regex, ConvertKind.CompileRegex,
+                new Constant(regex, regex.Pattern, facts.Text!, ConstantKind.SourceText), type),
             LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),
             SpreadExpression spread when facts.Content.Of(spread).Source is { } source && Same(type, TypeOf(source)) => Lower(frame, source),
             SpreadSourceExpression source => SaveSpread(frame, source),
@@ -353,6 +353,11 @@ internal sealed partial class BodyLowering
         return new Copy(binary, new LocalValue(binary, result));
     }
 
+    private static Convert Format(Expression origin, Operand value, IMistType text)
+    {
+        return new Convert(origin, TypeClasses.IsRegex(value.Type) ? ConvertKind.RegexText : ConvertKind.Text, value, text);
+    }
+
     private Operand Text(Operand value, Expression origin, IMistType text)
     {
         if(facts.Content.Formatting(origin) is { } choice && Opens(value) is { } payload)
@@ -363,7 +368,7 @@ internal sealed partial class BodyLowering
         value = Unwrapped(value, origin);
         return TypeClasses.Is(value.Type, WellKnownTypes.String) || value is Constant { Kind: ConstantKind.SourceText }
             ? value
-            : Hold(new Convert(origin, ConvertKind.Text, value, text));
+            : Hold(Format(origin, value, text));
     }
 
     private Operation LowerInterpolation(StepScope frame, InterpolatedStringExpression interpolated)

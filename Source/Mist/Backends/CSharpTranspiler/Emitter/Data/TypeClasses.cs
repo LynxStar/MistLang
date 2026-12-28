@@ -67,6 +67,11 @@ internal static partial class TypeClasses
         return Unaliased(type) is MemberType member && member.FullyQualifiedName == known.FullyQualifiedName;
     }
 
+    public static bool IsRegex(IMistType type)
+    {
+        return Unaliased(type) is MemberType { Assembly.Kind: MistAssemblyKind.Standard } member && Is(member, WellKnownTypes.Regex);
+    }
+
     public static bool IsInteger(IMistType type)
     {
         return Unaliased(type) is MemberType member && Integers.Contains(member.FullyQualifiedName);

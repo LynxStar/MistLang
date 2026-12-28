@@ -13,7 +13,7 @@ internal sealed record TaskStorage(CsType Type)
     {
         var target = new CsMember(new CsTypeName(Task), method.Name);
         var call = new CsCall(target, [tasks]);
-        if(method.Name == "WhenAny")
+        if(method.Adaptation == CallAdaptation.UnwrapWinner)
         {
             var extensions = new CsTypeName(new CsNamed("System.Threading.Tasks", "TaskExtensions"));
             return new CsCall(new CsMember(extensions, "Unwrap"), [call]);

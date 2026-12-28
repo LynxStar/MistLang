@@ -67,9 +67,8 @@ internal sealed partial class BodyLowering
         if(facts.Content.Of(origin).Value is ValueAction.RegexConversion conversion)
         {
             var input = Value(frame, conversion.Source);
-            return conversion.Compile
-                ? new Construct(origin, TypeOf(origin), null, [new(input, ArgumentPassing.Value, null)])
-                : new Data.Convert(origin, ConvertKind.Text, input, TypeOf(origin));
+            var kind = conversion.Compile ? ConvertKind.CompileRegex : ConvertKind.RegexText;
+            return new Data.Convert(origin, kind, input, TypeOf(origin));
         }
 
         if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } or CastOperator { CopiesClone: true } } plan)

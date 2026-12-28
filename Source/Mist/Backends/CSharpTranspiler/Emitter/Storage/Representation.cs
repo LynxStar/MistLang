@@ -240,7 +240,7 @@ internal sealed record Representation(
 
             var instance = companion is not null && !method.Modifiers.IsStatic;
             var projected = TypeClasses.Declaration(key.Owner) is AbstractType || !external;
-            return new CsSignature(owner, name,
+            var target = new CsSignature(owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 companion is not null || method.Modifiers.IsStatic || method.DeclaringBlock is not null,
                 [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(parameter)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
@@ -259,6 +259,8 @@ internal sealed record Representation(
                 Attributes = external ? [] : CsAttribute.Project(method.DeclaredAttributesList, typeOf),
                 TypeArguments = external && !exchange ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
+            var adaptation = CallAdaptations.Choose(key, target);
+            return adaptation == CallAdaptation.Direct ? target : target with { Adaptation = adaptation };
         });
 
         var operators = program.Declarations.ToDictionary(type => type.Type,

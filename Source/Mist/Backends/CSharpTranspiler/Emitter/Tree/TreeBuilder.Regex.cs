@@ -29,17 +29,16 @@ internal sealed partial class TreeBuilder
         return new CsBinary(CsBinaryKind.Add, prefix, new CsLiteral(end, TextType));
     }
 
-    private CsExpression RegexCall(Call call)
+    private CsExpression RegexCall(Call call, bool entire)
     {
         var argument = Value(call.Arguments.Single().Value);
-        var type = representation.Types[call.Target.Owner];
         var regex = Value(call.Receiver!);
-        return call.Target.Declaration.Name switch
+        if(entire)
         {
-            "IsMatch" => new CsCall(new CsMember(regex, "IsMatch"), [argument]),
-            "IsFullMatch" => new CsCall(new CsMember(CompiledRegex(type, Anchored(RegexText(regex))), "IsMatch"), [argument]),
-            _ => throw new UnsupportedConstructException("unrecognized regex operation"),
-        };
+            regex = CompiledRegex(representation.Types[call.Target.Owner], Anchored(RegexText(regex)));
+        }
+
+        return new CsCall(new CsMember(regex, "IsMatch"), [argument]);
     }
 
     private CsExpression PatternTest(string pattern, CsExpression input)

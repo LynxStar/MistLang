@@ -4,7 +4,6 @@ using Mist.Backends.CSharpTranspiler.Emitter.Data;
 using Mist.Backends.CSharpTranspiler.Emitter.Facts;
 using Mist.Backends.CSharpTranspiler.Emitter.Safety;
 using Mist.Backends.CSharpTranspiler.Emitter.Storage;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -343,7 +342,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Read { Place: PayloadPlace payload } => Optional(payload.Optional).Unwrap(Value(payload.Optional)),
             Read read => Value(read.Place),
             Construct { StorageFields: { } fields } creation => StorageInstance(creation, fields),
-            Construct { Arguments: [var pattern] } creation when TypeClasses.Is(creation.Type, WellKnownTypes.Regex) =>
+            Construct { Target: { } constructor, Arguments: [var pattern] } creation
+                when representation.Signatures[constructor].Adaptation == CallAdaptation.CompileRegex =>
                 CompiledRegex(representation.Types[creation.Type], Value(pattern.Value)),
             Construct { Type: ITupleType } tuple => TupleStorage.Construct(representation.Types[tuple.Type], Arguments(tuple.Arguments)),
             Construct creation => new CsNew(InstanceType(creation.Type), Arguments(creation.Arguments)),
@@ -357,21 +357,8 @@ internal sealed partial class TreeBuilder(Representation representation)
                 [Value(offset.Length)]),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call { Target.Declaration: MemberBody { Origin: Indexer indexer } } getter when DirectAccess(getter) => AccessorTarget(getter, indexer),
-            Call { Target.Declaration: { Modifiers.IsIntrinsic: true, Name: "Of" }, Arguments: [var input] } intrinsic
-                when TypeClasses.Is(intrinsic.Target.Owner, WellKnownTypes.Type) =>
-                new CsCall(new CsMember(Value(input.Value), "GetType"), []),
-            Call
-            {
-                Target.Declaration:
-                {
-                    DeclaringBlock: { Assembly.Kind: MistAssemblyKind.Standard, ResolvedReceiverType: UnknownType },
-                    Name: "ToString" or "GetHashCode"
-                }, Arguments: [var receiver]
-            } universal =>
-                universal.Target.Declaration.Name == "ToString" ? InvariantText(Value(receiver.Value))
-                    : new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
-            Call call when call.Target.Declaration.Name is "IsMatch" or "IsFullMatch" && TypeClasses.Is(call.Target.Owner, WellKnownTypes.Regex) => RegexCall(call),
-            GetProperty { Receiver: { } regex } get when TypeClasses.Is(get.Target.Owner, WellKnownTypes.Regex) => RegexText(Value(regex)),
+            GetProperty { Receiver: { } regex } get when representation.Signatures[get.Target].Adaptation == CallAdaptation.RegexPattern =>
+                RegexText(Value(regex)),
             Call call => InvokeMember(call),
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
@@ -402,7 +389,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Test { Kind: TestKind.IsAbsent } test => new CsUnary(CsUnaryKind.Not, Presence(test.Value)),
             Conversion { Kind: ConvertKind.Present } present => representation.Optionals[TypeClasses.Unaliased(present.Type)].Present(Value(present.Value)),
             Conversion { Kind: ConvertKind.Unwrap } unwrap => Optional(unwrap.Value).Unwrap(Value(unwrap.Value)),
-            Conversion { Kind: ConvertKind.Text } text when TypeClasses.Is(text.Value.Type, WellKnownTypes.Regex) => RegexText(Value(text.Value)),
+            Conversion { Kind: ConvertKind.CompileRegex } regex => CompiledRegex(representation.Types[regex.Type], Value(regex.Value)),
+            Conversion { Kind: ConvertKind.RegexText } regex => RegexText(Value(regex.Value)),
             Conversion { Kind: ConvertKind.Text } text when representation.Types[text.Value.Type] is CsVoid =>
                 new CsLiteral("Void", representation.Types[text.Type]),
             Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),

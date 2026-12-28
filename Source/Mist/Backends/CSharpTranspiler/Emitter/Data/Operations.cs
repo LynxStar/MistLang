@@ -125,6 +125,10 @@ internal enum ConvertKind
 
     Text,
 
+    CompileRegex,
+
+    RegexText,
+
     ResultValue,
 
     ResultTag,

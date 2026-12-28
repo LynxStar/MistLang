@@ -84,6 +84,8 @@ internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bo
 
     public bool External { get; init; }
 
+    public CallAdaptation Adaptation { get; init; }
+
     public bool ExchangeBridge { get; init; }
 
     public bool ObjectOverride { get; init; }

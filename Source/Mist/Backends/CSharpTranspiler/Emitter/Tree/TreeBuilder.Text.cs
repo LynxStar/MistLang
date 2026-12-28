@@ -1,5 +1,4 @@
 using Mist.Backends.Contracts;
-using Mist.Backends.CSharpTranspiler.Emitter.Data;
 using Mist.Backends.CSharpTranspiler.Emitter.Storage;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -14,20 +13,14 @@ internal sealed partial class TreeBuilder
 
     private readonly OrderedDictionary<string, CsMethod> invariantMethods = [];
 
-    private CsCall StandardCall(MethodKey key, CsSignature signature, CsMember target, CsCall call)
+    private CsCall AdaptText(CallAdaptation adaptation, CsMember target, CsCall call)
     {
-        if(key.Declaration.DeclaringType?.Assembly.Kind != MistAssemblyKind.Standard)
+        return adaptation switch
         {
-            return call;
-        }
-
-        return (key.Declaration.DeclaringType.NamespaceName, key.Declaration.DeclaringType.Name, target.Name) switch
-        {
-            ("Standard", "String", "ToUpper" or "ToLower") => call with { Target = target with { Name = target.Name + "Invariant" } },
-            ("Standard", "Convert", "ToInt32") => call with { Arguments = call.Arguments.Add(InvariantCulture) },
-            ("Standard", "Console", "WriteLine" or "Write") when call.Arguments is [var value] && signature.Parameters[0].RuntimeType != TextType =>
-                call with { Arguments = [InvariantText(value)] },
-            ("Standard", _, "Sort") when call.Arguments.IsEmpty => InvariantCall("Sort", target, new CsNamed("System", "Action"), new CsVoid(),
+            CallAdaptation.InvariantCase => call with { Target = target with { Name = target.Name + "Invariant" } },
+            CallAdaptation.InvariantProvider => call with { Arguments = call.Arguments.Add(InvariantCulture) },
+            CallAdaptation.FormatConsoleValue => call with { Arguments = [InvariantText(call.Arguments.Single())] },
+            CallAdaptation.InvariantSort => InvariantCall("Sort", target, new CsNamed("System", "Action"), new CsVoid(),
                 action => new CsEvaluate(new CsCall(action, []))),
             _ => call,
         };

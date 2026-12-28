@@ -22,7 +22,7 @@ public sealed class CompletionTests
     [Fact]
     public void WhenAnyYieldsTheWinnersResult()
     {
-        var signature = new CsSignature(Task, "WhenAny", Task, true, [new CsArray(Task)]);
+        var signature = new CsSignature(Task, "WhenAny", Task, true, [new CsArray(Task)]) { Adaptation = CallAdaptation.UnwrapWinner };
         var tasks = new CsVariable(new CsLocal("tasks", signature.Parameters[0], false));
 
         var call = TaskStorage.Combine(signature, tasks);
@@ -38,7 +38,10 @@ public sealed class CompletionTests
     public void ResultlessWhenAllWaitsBeforeProducingOneUnitPerInput()
     {
         var unit = new CsNamed("System", "ValueTuple");
-        var signature = new CsSignature(Task, "WhenAll", new CsConstructed(Task, [new CsArray(unit)]), true, [new CsArray(Task)]);
+        var signature = new CsSignature(Task, "WhenAll", new CsConstructed(Task, [new CsArray(unit)]), true, [new CsArray(Task)])
+        {
+            Adaptation = CallAdaptation.CollectResults,
+        };
         var tasks = new CsVariable(new CsLocal("tasks", signature.Parameters[0], false));
 
         var call = Assert.IsType<CsCall>(TaskStorage.Combine(signature, tasks));

@@ -28,21 +28,30 @@ internal sealed partial class TreeBuilder
             return new CsCall(Target(call.Target, null), [Value(receiver), .. Arguments(call.Arguments)]);
         }
 
-        if(method.External && method.Name == "Clone" && TypeClasses.IsPrimitive(call.Target.Owner) && call.Receiver is { } source && call.Arguments.Count == 0)
+        switch(method.Adaptation)
         {
-            return Value(source);
-        }
+            case CallAdaptation.RuntimeType:
+                return new CsCall(new CsMember(Value(call.Arguments.Single().Value), "GetType"), []);
 
-        if(method.External && method.Static && TypeClasses.Awaited(call.Target.Owner) is not null
-            && method.Name is "WhenAll" or "WhenAny" && call.Arguments is [var tasks])
-        {
-            return TaskStorage.Combine(method, Value(tasks.Value));
-        }
+            case CallAdaptation.FormatArgument:
+                return InvariantText(Value(call.Arguments.Single().Value));
 
-        if(method.External && method.Name == "ToString" && method.Result?.RuntimeType == TextType && call.Arguments.Count == 0
-            && call.Receiver is { } formatted && Representation.Holds(formatted.Type) != Held.OnStackOnly)
-        {
-            return InvariantText(Value(formatted));
+            case CallAdaptation.HashArgument:
+                return new CsCall(new CsMember(Value(call.Arguments.Single().Value), "GetHashCode"), []);
+
+            case CallAdaptation.Match:
+            case CallAdaptation.FullMatch:
+                return RegexCall(call, method.Adaptation == CallAdaptation.FullMatch);
+
+            case CallAdaptation.Identity:
+                return Value(call.Receiver!);
+
+            case CallAdaptation.CollectResults:
+            case CallAdaptation.UnwrapWinner:
+                return TaskStorage.Combine(method, Value(call.Arguments.Single().Value));
+
+            case CallAdaptation.FormatReceiver when call.Receiver is { } formatted && Representation.Holds(formatted.Type) != Held.OnStackOnly:
+                return InvariantText(Value(formatted));
         }
 
         var target = Target(call.Target, call.Receiver);
@@ -69,6 +78,6 @@ internal sealed partial class TreeBuilder
         }
 
         var invocation = new CsCall(target, Arguments(call.Arguments, method.External));
-        return method.External ? StandardCall(call.Target, method, target, invocation) : invocation;
+        return AdaptText(method.Adaptation, target, invocation);
     }
 }

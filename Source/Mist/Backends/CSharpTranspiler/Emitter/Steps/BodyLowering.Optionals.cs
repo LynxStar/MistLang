@@ -170,7 +170,7 @@ internal sealed partial class BodyLowering
             return Scope(origin, () =>
             {
                 var opened = Hold(new Convert(origin, ConvertKind.Unwrap, value, payload));
-                Emit(new Store(origin, place, TypeClasses.Is(payload, WellKnownTypes.String) ? opened : Hold(new Convert(origin, ConvertKind.Text, opened, text))));
+                Emit(new Store(origin, place, TypeClasses.Is(payload, WellKnownTypes.String) ? opened : Hold(Format(origin, opened, text))));
             });
         }
 

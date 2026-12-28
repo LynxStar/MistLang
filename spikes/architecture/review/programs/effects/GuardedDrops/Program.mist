@@ -1,0 +1,16 @@
+public linear class Token
+{
+    static int n;
+    public void Drop() { n += 1; }
+}
+public class C
+{
+    public static pure int Read(bool b)
+    {
+        return new Token() switch {
+            var first when b => new Token() switch { var inner => 1 },
+            var last => 2
+        };
+    }
+    public static void Main() { }
+}

@@ -1,0 +1,8 @@
+public class Box
+{
+    public int N;
+    public Box Next() { return this; }
+    public int Bump() { N += 1; return N; }
+    public static int Read(readonly Box x) { return x.Next().Next().Bump(); }
+    public static void Main() { }
+}

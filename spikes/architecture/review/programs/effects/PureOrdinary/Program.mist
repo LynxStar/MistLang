@@ -1,0 +1,10 @@
+public linear class Token
+{
+    public void Drop() { System.Console.WriteLine(1); }
+    public pure void Show(int i) { }
+}
+public class C
+{
+    public static pure void Read() { var t = new Token(); t.Show(2); }
+    public static void Main() { Read(); }
+}

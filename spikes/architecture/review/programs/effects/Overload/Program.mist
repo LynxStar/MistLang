@@ -1,0 +1,13 @@
+public linear class Token
+{
+    public void Drop() { System.Console.WriteLine(1); }
+    public void Drop(int i) { System.Console.WriteLine(i); }
+}
+public class C
+{
+    public static void Main()
+    {
+        var t = new Token();
+        t.Drop(2);
+    }
+}

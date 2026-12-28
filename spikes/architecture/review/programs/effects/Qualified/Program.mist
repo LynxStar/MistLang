@@ -1,0 +1,9 @@
+public abstract Reader<T> { pure int Read() with T context; }
+public class Base<U> : Reader<U>
+{
+    pure int Reader<U>.Read() with U value { return 1; }
+}
+public class C : Base<int>, Reader<int>
+{
+    public static void Main() { }
+}

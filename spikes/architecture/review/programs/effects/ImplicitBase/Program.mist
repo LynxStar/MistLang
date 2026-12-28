@@ -1,0 +1,9 @@
+public class Base<T>
+{
+    public pure Base() with T input { }
+}
+public class C : Base<int>
+{
+    public pure C() with int input { }
+    public static void Main() { with (1) { var x = new C(); } }
+}

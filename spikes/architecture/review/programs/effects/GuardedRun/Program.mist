@@ -1,0 +1,21 @@
+public linear class Token
+{
+    public int Id;
+    public Token(int id) { Id = id; }
+    public void Drop() { System.Console.WriteLine(Id); }
+}
+public class C
+{
+    public static int Read(bool b)
+    {
+        return new Token(1) switch {
+            var first when b => new Token(2) switch { var inner => 3 },
+            var last => 4
+        };
+    }
+    public static void Main()
+    {
+        System.Console.WriteLine(Read(true));
+        System.Console.WriteLine(Read(false));
+    }
+}

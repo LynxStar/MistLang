@@ -54,6 +54,14 @@ When a rebase conflicts with another task's change, keep the intent of both. Nev
 another task's work. If the two of you built two homes for one answer, keep one, move the
 other's readers onto it, and say so in your report.
 
+## Layers
+
+The front end does not name a backend. No file under `Source/Mist/ProgramModel` or
+`Source/Mist/ProgramAnalysis` names the namespace `Mist.Backends`. What the front end
+needs to know about the target language comes through a contract under
+`Source/Mist/ProgramModel/Contracts` (`IEmittedConversions` is the existing one), which
+the backend implements and the model carries. Analysis never calls the emitter.
+
 ## What must not change
 
 - **What rules decide.** Every rule decides the same on every input, except the wrong

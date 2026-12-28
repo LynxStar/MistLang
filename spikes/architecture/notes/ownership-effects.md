@@ -76,6 +76,14 @@ both times. AllFeaturesV2 matched all 112,314 baseline bytes.
 The comparison uses sequential reruns of CSharpReferences and
 EfCoreMigrations with both compilers. Building their libraries while
 the apps built the same projects interfered with generated output.
+The two interop libraries passed `mist build`. A separate `mist run`
+comparison on all three libraries, including Testing, returned exit 1,
+empty stdout and identical MIST0450 diagnostics.
+
+After rebasing onto `4deec38f3`, all 16 architecture programs matched
+that base on exit status and both streams. This includes the successful
+PureQualifiedSlotContext and the refusal of the new
+PureQualifiedSlotContextMismatch, bringing the total to 473 projects.
 
 No language correction was requested or made. No reader was deferred.
 No owner document, baseline or Storm source changed.

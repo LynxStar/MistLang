@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -12,6 +13,32 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class FactHolderFlowTests
 {
     internal const int Last = 40;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACompoundGetterThatWritesEndsTheFieldProofBeforeTheRightOperand(bool writes)
+    {
+        var f = new FactHolderFragments();
+        var returned = new ReturnStatement(f.Number(0L), f.H.Int);
+        var getter = writes
+            ? HandBuiltModel.Block(FactHolderFragments.Set(FactHolderFragments.Own(f.A), f.Number(9L)), returned)
+            : HandBuiltModel.Block(returned);
+        var property = new Property("P", f.H.Int, default)
+        {
+            DeclaringType = f.Pair,
+            Getter = new PropertyAccessor { Body = getter },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+        var zero = f.H.Refine(f.H.Int, ComparisonKind.Equal, 0L, "Zero");
+        var need = f.Method("Need", f.Pair, null, f.H.Int, new Parameter("n", zero));
+        var operand = f.Free(need, FactHolderFragments.Own(f.A, Last));
+        var target = new PropertyReferenceExpression(HandBuiltModel.Node(), property);
+        var update = new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, operand, f.H.Int, null, IncrementForm.None)
+        { ResultType = f.H.Int };
+
+        AssertRefusedOnlyAfter(f, [FactHolderFragments.Set(FactHolderFragments.Own(f.A), f.Number(0L)), HandBuiltRefinements.Evaluate(update)], writes);
+    }
 
     [Theory]
     [InlineData(false)]

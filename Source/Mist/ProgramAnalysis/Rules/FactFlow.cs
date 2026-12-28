@@ -102,7 +102,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
             case { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression readingTarget }:
                 // The target's getter runs before the right operand, so the facts it may end cannot serve that operand.
                 var access = SourceWrite.Of(readingTarget).Target;
-                state = effects.MayWrite(access) ? ForgetStructReceiver(state, access) : state;
+                state = effects.MayWrite(access) ? InvalidateFields(state, access, byRef: effects.MayWriteUnhanded(access)) : state;
                 return RememberCompoundPresence(state, readingTarget);
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:

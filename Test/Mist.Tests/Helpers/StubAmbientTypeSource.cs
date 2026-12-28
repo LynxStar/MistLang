@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Driver.Contracts;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -20,7 +19,7 @@ internal sealed class StubAmbientTypeSource : IAmbientTypeSource
 
     public void BuildAndRegister(ProgramModelClass programModel)
     {
-        programModel.TypeInterner.RegisterConversions(new CSharpConversions());
+        NullAmbientTypeProvider.Instance.BuildAndRegister(programModel);
         StandardInteropAmbient.Register(programModel);
     }
 

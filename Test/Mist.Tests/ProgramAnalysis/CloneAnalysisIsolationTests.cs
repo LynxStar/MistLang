@@ -13,6 +13,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -393,7 +394,7 @@ public sealed class CloneAnalysisIsolationTests
         public static MemberModifiers Public { get; } = new() { Accessibility = Accessibility.Public };
         private static readonly HashSet<string> SourcePaths = ["source.mist", "other.mist", "newtype.mist", "use.mist"];
 
-        public Model Model { get; } = new();
+        public Model Model { get; } = HandBuiltModel.CreateModel();
         public MistAssembly Assembly { get; }
         public ClassType Source { get; }
         public ClassType Clone { get; }

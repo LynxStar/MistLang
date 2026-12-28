@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
@@ -25,12 +24,14 @@ internal sealed class HandBuiltModel
 
     private readonly FlowGraphs standaloneGraphs = new();
 
-    public HandBuiltModel()
-    {
-        Interner.RegisterConversions(new CSharpConversions());
-    }
+    public Model Model { get; } = CreateModel();
 
-    public Model Model { get; } = new();
+    public static Model CreateModel()
+    {
+        var model = new Model();
+        NullAmbientTypeProvider.Instance.BuildAndRegister(model);
+        return model;
+    }
 
     public TypeInterner Interner => Model.TypeInterner;
 

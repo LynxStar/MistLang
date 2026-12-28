@@ -9,7 +9,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Model = Mist.ProgramModel.Model.ProgramModel;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
@@ -20,7 +20,7 @@ public sealed class AnalysisRunnerGraphTests
     [Trait("Tier", "3")]
     public void TheRunnerLeavesEveryBodyOfTheModelInItsCompilesGraphs()
     {
-        var model = new Model();
+        var model = HandBuiltModel.CreateModel();
         var assembly = model.AddSelfAssembly("Probe", isLibrary: true);
         var origin = new ParsedOrigin(new SourceText("source.mist", new string(' ', 200)));
         var declaration = new BodyTypeTypeDeclarationNode { Span = new Storm.Runtime.SourceSpan(0, 100), Origin = origin };

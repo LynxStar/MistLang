@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -13,15 +12,7 @@ internal sealed class StandardInteropAmbient(IAmbientTypeProvider? inner = null)
 {
     public void BuildAndRegister(ProgramModelClass programModel)
     {
-        if(inner is null)
-        {
-            programModel.TypeInterner.RegisterConversions(new CSharpConversions());
-        }
-        else
-        {
-            inner.BuildAndRegister(programModel);
-        }
-
+        (inner ?? NullAmbientTypeProvider.Instance).BuildAndRegister(programModel);
         Register(programModel);
     }
 

@@ -86,9 +86,10 @@ public sealed class RuntimeTypeTests
         var pair = slots.Refinements.Built.Interner.GetOrCreateTupleType([slots.Int, inner]);
         var outer = slots.Closed(slots.Array, pair, slots.Literal(2));
 
-        Assert.Same(outer, new UnobservedLengths(slots.Refinements.Built.Interner.Emitted).Find(outer, UnknownType.Instance));
-        Assert.Null(new UnobservedLengths(slots.Refinements.Built.Interner.Emitted).Find(pair, UnknownType.Instance));
-        Assert.Null(new UnobservedLengths(slots.Refinements.Built.Interner.Emitted).Find(inner, UnknownType.Instance));
+        var lengths = new UnobservedLengths(slots.Refinements.Built.Interner.Emitted);
+        Assert.Same(outer, lengths.Find(outer, UnknownType.Instance));
+        Assert.Null(lengths.Find(pair, UnknownType.Instance));
+        Assert.Null(lengths.Find(inner, UnknownType.Instance));
     }
 
     [Theory]
@@ -145,10 +146,11 @@ public sealed class RuntimeTypeTests
         var unsized = slots.Closed(list, slots.ArrayOf(new UnknownValueType(slots.Int)));
         var other = slots.Closed(sequence, slots.Refinements.String);
 
-        Assert.Same(target, new UnobservedLengths(slots.Refinements.Built.Interner.Emitted).Find(target, new UnionType([exact, unsized])));
-        Assert.Null(new UnobservedLengths(slots.Refinements.Built.Interner.Emitted).Find(target, new UnionType([exact, other])));
-        Assert.Null(new UnobservedLengths(slots.Refinements.Built.Interner.Emitted).Find(target, new UnionType([exact, slots.Refinements.String])));
-        Assert.Null(new UnobservedLengths(slots.Refinements.Built.Interner.Emitted).Find(exact, target));
+        var lengths = new UnobservedLengths(slots.Refinements.Built.Interner.Emitted);
+        Assert.Same(target, lengths.Find(target, new UnionType([exact, unsized])));
+        Assert.Null(lengths.Find(target, new UnionType([exact, other])));
+        Assert.Null(lengths.Find(target, new UnionType([exact, slots.Refinements.String])));
+        Assert.Null(lengths.Find(exact, target));
     }
 
     [Theory]

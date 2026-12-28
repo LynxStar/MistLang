@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Mist.Backends.Contracts;
-using Mist.Backends.CSharpTranspiler.AmbientProvider.Conversions;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Driver.Contracts;
@@ -16,6 +15,7 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Backend;
+using Mist.Tests.Helpers;
 using CompilationUnit = Mist.Driver.Contracts.CompilationUnit;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -396,7 +396,7 @@ public sealed class BodyBindingIntegrationTests : IDisposable
     {
         public void BuildAndRegister(ProgramModelClass programModel)
         {
-            programModel.TypeInterner.RegisterConversions(new CSharpConversions());
+            NullAmbientTypeProvider.Instance.BuildAndRegister(programModel);
             AmbientProviderTestHelper.RegisterStandardTypes(programModel);
 
             // Register a Console shell with a WriteLine method so that

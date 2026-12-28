@@ -1,0 +1,24 @@
+using Standard;
+
+type P = int > 0;
+
+public class X<T>
+{
+    public static int Count;
+
+    public static int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(X<P>.Bump());
+        Console.WriteLine(X<int>.Bump());
+        Console.WriteLine(X<string>.Bump());
+    }
+}

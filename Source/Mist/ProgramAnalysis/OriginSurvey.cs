@@ -121,9 +121,9 @@ internal sealed class OriginSurvey
                 case CompoundAssignmentExpression compound:
                     Assign(compound.Target, compound);
 
-                    if(compound.Operator is { Modifiers.IsIntrinsic: false } compoundOperator)
+                    if(AppliedOperator.Dispatch(compound) is { } appliedCompound)
                     {
-                        MarkHanded([compound.Target, compound.Value], compoundOperator.ParametersList);
+                        MarkHanded(appliedCompound.Operands, appliedCompound.Method.ParametersList);
                     }
 
                     break;
@@ -169,20 +169,12 @@ internal sealed class OriginSurvey
 
                     break;
 
-                case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binaryOperator } binary:
-                    MarkHanded([binary.Left, binary.Right], binaryOperator.ParametersList);
+                case BinaryExpression or UnaryExpression when AppliedOperator.Dispatch(node) is { } applied:
+                    MarkHanded(applied.Operands, applied.Method.ParametersList);
                     break;
 
-                case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unaryOperator } unary:
-                    MarkHanded([unary.Operand], unaryOperator.ParametersList);
-                    break;
-
-                case ImplicitConversionExpression { Operator: { } implicitOperator } conversion when Retains(implicitOperator):
-                    MarkHanded([conversion.Operand], implicitOperator.ParametersList);
-                    break;
-
-                case CastExpression { Operator: { } castOperator } cast when Retains(castOperator):
-                    MarkHanded([cast.Operand], castOperator.ParametersList);
+                case ImplicitConversionExpression or CastExpression when AppliedOperator.Of(node) is { Method: CastOperator conversion } applied && Retains(conversion):
+                    MarkHanded(applied.Operands, conversion.ParametersList);
                     break;
 
                 case NewExpression allocation:

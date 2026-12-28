@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -169,8 +170,8 @@ internal static partial class UsesTable
         }
 
         var computed = Computed(node, view);
-        var operated = node.Operator is { } called
-            ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Target, node.Value], called.ParametersList, [], node.ParameterTypes), node, view, new CallResult(node, node.ResultType))
+        var operated = AppliedOperator.Of(node) is { Method: var called } applied
+            ? CallOf(called, view.Signatures.Of(called), null, Arguments(applied.Operands, called.ParametersList, [], applied.Targets), node, view, new CallResult(node, node.ResultType))
             : Takes.After([Operand(node.Value, view)]);
         var spent = computed.As == StandsAs.Temporary ? Dropped(computed, node.ResultType, node, view) : [];
 
@@ -342,19 +343,16 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call>? Setting(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
     {
-        (object? Member, CallReceiver? Receiver) set = target switch
-        {
-            MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: false } found } access => (found.Property, ReceiverOf(access.Receiver, view, access.BoundReceiverType)),
-            PropertyReferenceExpression { Property: { IsProjectedStorage: false } named } => (named, ThisOf(named.Modifiers.IsStatic, named.DeclaringType, target, view)),
-            ExtensionPropertyAccessExpression extension => (extension.Property, ReceiverOf(extension.Receiver, view)),
-            IndexExpression indexed => (ForeignMembers.IndexerOf(indexed), ReceiverOf(indexed.Receiver, view)),
-            _ => (null, null),
-        };
-
-        if(set.Member is not { } member || StorageLocations.ReturnedReference(target) is not null)
+        var slot = AccessorSlot.Of(target);
+        var member = slot.StorageCall(target);
+        if(member is null || StorageLocations.ReturnedReference(target) is not null)
         {
             return null;
         }
+
+        var receiver = slot.Receiver is { } source
+            ? ReceiverOf(source, view, (target as MemberAccessExpression)?.BoundReceiverType)
+            : ThisOf(slot.Property!.Modifiers.IsStatic, slot.Property.DeclaringType, target, view);
 
         var index = target as IndexExpression;
         var count = again ? null : index?.FromEnd?.Count;
@@ -366,8 +364,8 @@ internal static partial class UsesTable
 
         return
         [
-            .. count is null ? [] : CallOf(count, view.Signatures.OfGetter(count), set.Receiver, [], at, view),
-            .. CallOf(member, view.Signatures.OfSetter(member), again || count is not null ? set.Receiver?.Again() : set.Receiver, arguments, at, view),
+            .. count is null ? [] : CallOf(count, view.Signatures.OfGetter(count), receiver, [], at, view),
+            .. CallOf(member, view.Signatures.OfSetter(member), again || count is not null ? receiver?.Again() : receiver, arguments, at, view),
         ];
     }
 

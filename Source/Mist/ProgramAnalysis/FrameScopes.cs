@@ -34,10 +34,8 @@ internal static class FrameScopes
             NewExpression creation when RefStructs.Is(creation.Type)
                 => Narrowest([.. Lent(creation.Arguments, creation.Constructor?.ParametersList, locals),
                     .. creation.Initializer.Select(entry => Held(entry.Value, locals))]),
-            BinaryExpression { Operator: { } op } binary when RefStructs.Is(binary.Type)
-                => Narrowest([.. Lent([binary.Left, binary.Right], op.ParametersList, locals)]),
-            UnaryExpression { Operator: { } op } unary when RefStructs.Is(unary.Type)
-                => Narrowest([.. Lent([unary.Operand], op.ParametersList, locals)]),
+            BinaryExpression or UnaryExpression when AppliedOperator.Of(expression) is { } applied && RefStructs.Is(applied.Site.Type)
+                => Narrowest([.. Lent(applied.Operands, applied.Method.ParametersList, locals)]),
             IndexExpression index when RefStructs.Is(index.Type) => Narrowest([Held(index.Receiver, locals), Held(index.Index, locals)]),
             ImplicitConversionExpression conversion => Value(conversion.Operand, locals),
             CastExpression cast => Value(cast.Operand, locals),

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
@@ -43,12 +44,12 @@ internal sealed class ConstructorSignatures(IReadOnlyDictionary<object, Construc
     {
         var constructors = types.OfType<ConcreteType>().SelectMany(ConstructorsOf)
             .Concat(roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<NewExpression>()
-                .Select(PurityJudge.ConstructorOf).OfType<object>());
+                .Select(ConstructionCalls.ConstructorOf).OfType<object>());
         var declarations = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach(var constructor in constructors)
         {
             var member = DeclarationOf(constructor);
-            while(declarations.Add(member) && PurityJudge.ChainedOf(member) is { } chained)
+            while(declarations.Add(member) && ConstructionCalls.ChainedOf(member) is { } chained)
             {
                 member = DeclarationOf(chained);
             }

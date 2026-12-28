@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Mist.ProgramAnalysis.Facts;
@@ -47,7 +48,7 @@ internal sealed class FlowGraphs(
 
     public CompoundAssignments Compounds { get; } = new();
 
-    public Method UnknownDrop => LazyInitializer.EnsureInitialized(ref field, PurityJudge.NewUnknownDrop);
+    public Method UnknownDrop => LazyInitializer.EnsureInitialized(ref field, ReleaseCalls.NewUnknownDrop);
 
     public ThisEscapes ReceiverEscapes { get; } = new();
 

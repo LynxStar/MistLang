@@ -287,7 +287,7 @@ internal static class ReferenceReceivers
         }
 
         return (declared is Method target && (drops.Dropping.Contains(target) || drops.CalleesOf(target).Any(callee => Awaits(callee, drops, content, visited))))
-            || (PurityJudge.ChainedOf(declared) is { } chained && Awaits(chained, drops, content, visited))
+            || (ConstructionCalls.ChainedOf(declared) is { } chained && Awaits(chained, drops, content, visited))
             || MemberWaits.Roots(declared).Any(body => Suspends(body, drops, content, visited));
     }
 

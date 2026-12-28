@@ -230,18 +230,14 @@ internal static partial class CloneDispatch
                     }
 
                     break;
-                case MemberAccessExpression { Member: PropertyResult { Property: var property } } access:
-                    var direction = directions.GetValueOrDefault(access, AccessDirection.Read);
-                    RecordAccess(property.Scope, access.Node, property.Getter, property.Setter, direction, accesses);
-                    AddAbstractCall(property, BoundReceiver(access), access.Node, within, calls, direction);
-                    break;
-                case PropertyReferenceExpression reference:
-                    RecordAccess(reference.Property.Scope, reference.Node, reference.Property.Getter, reference.Property.Setter,
-                        directions.GetValueOrDefault(reference, AccessDirection.Read), accesses);
-                    break;
-                case ExtensionPropertyAccessExpression extension:
-                    RecordAccess(extension.Property.Scope, extension.Node, extension.Property.Getter, extension.Property.Setter,
-                        directions.GetValueOrDefault(extension, AccessDirection.Read), accesses);
+                case Expression read when AccessorSlot.Of(read) is { Property: { } property } slot:
+                    var direction = directions.GetValueOrDefault(read, AccessDirection.Read);
+                    RecordAccess(property.Scope, read.Node, slot.Getter, slot.Setter, direction, accesses);
+                    if(read is MemberAccessExpression access)
+                    {
+                        AddAbstractCall(property, BoundReceiver(access), access.Node, within, calls, direction);
+                    }
+
                     break;
                 case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: var initialized } } entry:
                     RecordAccess(initialized.Scope, entry.Node, null, initialized.Setter, AccessDirection.Write, accesses);
@@ -584,25 +580,12 @@ internal static partial class CloneDispatch
 
     private static void BindConstruction(NewExpression allocation, Scope? scope, List<MemberClosing> closings)
     {
-        var constructor = allocation.Constructor;
-        foreach(var (owner, _, closing) in ConformanceAnalyzer.ReceiverChain(ValueType(allocation.Type)))
+        foreach(var (constructor, closing) in ConstructionCalls.ClosedChain(allocation, ValueType(allocation.Type)))
         {
-            var visited = new HashSet<Constructor>();
-            while(constructor is not null && ReferenceEquals(constructor.DeclaringType, owner) && visited.Add(constructor))
+            if(constructor.Scope is { } target)
             {
-                if(constructor.Scope is { } target)
-                {
-                    closings.Add(new MemberClosing(target, closing, allocation.Node, scope));
-                }
-
-                constructor = constructor.ChainKind switch
-                {
-                    ConstructorChainKind.This or ConstructorChainKind.Base => constructor.ChainedConstructor,
-                    _ => ImplicitConstructorSelection.Of(owner) as Constructor,
-                };
+                closings.Add(new MemberClosing(target, closing, allocation.Node, scope));
             }
-
-            constructor ??= ImplicitConstructorSelection.Of(owner) as Constructor;
         }
     }
 
@@ -671,15 +654,7 @@ internal static partial class CloneDispatch
     {
         public IEnumerable<PropertyAccessor> Selected()
         {
-            if(Direction.HasFlag(AccessDirection.Read) && Getter is not null)
-            {
-                yield return Getter;
-            }
-
-            if(Direction.HasFlag(AccessDirection.Write) && Setter is not null)
-            {
-                yield return Setter;
-            }
+            return AccessorSlot.Selected(Getter, Setter, Direction);
         }
     }
 

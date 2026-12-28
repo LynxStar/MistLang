@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -124,7 +125,7 @@ internal sealed class ThisEscapes
             return new ReceiverSummary(true, []);
         }
 
-        if(PurityJudge.ChainedOf(member) is { } chained)
+        if(ConstructionCalls.ChainedOf(member) is { } chained)
         {
             calls.Add(new ReceiverUse(chained, null));
         }

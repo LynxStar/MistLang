@@ -118,51 +118,7 @@ internal static partial class PurityJudge
 
     public static object? ChainedOf(object constructor)
     {
-        return constructor switch
-        {
-            Constructor declared => declared.ChainedConstructor ?? ImplicitlyChained(declared),
-            ConcreteType type => Defaultability.IsDefaultable(type) && type.BaseType is { } baseType && Defaultability.DeclarationOf(baseType) is { } defaulted
-                ? defaulted
-                : ImplicitChains.Of(type),
-            _ => null,
-        };
-    }
-
-    public static object? ConstructorOf(NewExpression allocation)
-    {
-        return allocation.Constructor ?? (object?)ImplicitConstructorOf(allocation);
-    }
-
-    public static ConcreteType? ImplicitConstructorOf(NewExpression allocation)
-    {
-        return allocation.Constructor is null && DefinitionOf(allocation.Type) is ConcreteType { IsIntrinsic: false } type ? type : null;
-    }
-
-    public static bool AllocatesTypeParameter(NewExpression allocation)
-    {
-        return allocation.Constructor is null && DefinitionOf(allocation.Type) is TypeParameter;
-    }
-
-    public static bool DefaultsTypeParameter(DefaultExpression fallback)
-    {
-        return DefinitionOf(fallback.Type) is TypeParameter parameter
-            && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Default });
-    }
-
-    private static object? ImplicitlyChained(Constructor constructor)
-    {
-        var declaring = constructor.DeclaringType as ConcreteType;
-
-        if(constructor.ChainKind != ConstructorChainKind.This)
-        {
-            return ImplicitChains.Of(declaring);
-        }
-
-        return declaring is null
-            ? null
-            : ImplicitConstructorSelection.CalledWithNothing(
-                declaring.ConstructorsList.FindAll(candidate => !candidate.Modifiers.IsStatic && !ReferenceEquals(candidate, constructor)),
-                declaring);
+        return ConstructionCalls.ChainedOf(constructor);
     }
 
     private sealed partial class Walk
@@ -190,7 +146,7 @@ internal static partial class PurityJudge
 
             var receiver = ReceiverOrigin(invocation, method);
             var promise = JudgeCall(method, receiver, $"call '{method.Name}'", invocation.Node, [invocation]);
-            foreach(var (name, drop) in InheritedDropReleases(origins.Graphs, invocation))
+            foreach(var (name, drop) in ReleaseCalls.InheritedDropReleases(origins.Graphs, invocation))
             {
                 _ = JudgeCall(drop, Origin.Own, $"drop '{name}' in inherited 'Drop'", invocation.Node, [invocation]);
             }
@@ -359,7 +315,7 @@ internal static partial class PurityJudge
 
             if(clone.CopiesOwnedFields)
             {
-                foreach(var (type, fieldClone) in CloneCalls.ForOwnedFields(origins.Graphs, clone, origins.Graphs.Clones))
+                foreach(var (type, fieldClone) in CopyCalls.ForOwnedFields(origins.Graphs, clone, origins.Graphs.Clones))
                 {
                     _ = JudgeCall(fieldClone, source, $"call 'Clone' on a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}", clone.Node, [clone]);
                 }
@@ -380,7 +336,7 @@ internal static partial class PurityJudge
 
         private void JudgeDefault(DefaultExpression fallback)
         {
-            if(DefaultsTypeParameter(fallback))
+            if(ConstructionCalls.DefaultsTypeParameter(fallback))
             {
                 Refuse(
                     ProgramAnalysisDiagnostics.PureScopeCallsImpure, fallback.Node, [fallback],
@@ -391,7 +347,7 @@ internal static partial class PurityJudge
 
         private void JudgeAllocation(NewExpression allocation)
         {
-            if(AllocatesTypeParameter(allocation))
+            if(ConstructionCalls.AllocatesTypeParameter(allocation))
             {
                 Refuse(
                     ProgramAnalysisDiagnostics.PureScopeCallsImpure, allocation.Node, [allocation],
@@ -400,7 +356,7 @@ internal static partial class PurityJudge
                 return;
             }
 
-            var constructor = ConstructorOf(allocation);
+            var constructor = ConstructionCalls.ConstructorOf(allocation);
 
             if(constructor is null)
             {

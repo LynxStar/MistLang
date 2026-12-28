@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -77,7 +78,7 @@ internal static partial class ReadonlyLocalReceivers
         {
             InvocationExpression { Method: null, Receiver.Type: IFunctionType { IsPure: true } } => (null, null),
             InvocationExpression call => (call.Signature, ReadonlyReceiverPath.InstanceOf(call)),
-            IndexExpression { Slice.Method: { } slice } index => (slice, index.Receiver),
+            IndexExpression index when new IndexCalls(index).Slice is { } slice => (slice, index.Receiver),
             _ => (null, null),
         };
     }
@@ -99,9 +100,8 @@ internal static partial class ReadonlyLocalReceivers
 
         return expression switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { Getter: not null } property } } when !propertyIsReadonly(property) && !held.Admits(flowGraphs, property)
-                => new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, property.Name, held.Description),
-            ExtensionPropertyAccessExpression { Property: { Getter: not null } property } when !propertyIsReadonly(property) && !held.Admits(flowGraphs, property)
+            _ when expression is not PropertyReferenceExpression && AccessorSlot.Of(expression) is { Getter: not null, Property: { } property }
+                && !propertyIsReadonly(property) && !held.Admits(flowGraphs, property)
                 => new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, property.Name, held.Description),
             IndexExpression index => ReadIndex(flowGraphs, held, index, propertyIsReadonly, indexerIsReadonly),
             _ => null,
@@ -111,7 +111,7 @@ internal static partial class ReadonlyLocalReceivers
     private static ReadonlyCall? ReadIndex(FlowGraphs flowGraphs,
         HeldReceiver held, IndexExpression index, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
     {
-        var count = index.FromEnd?.Count ?? index.Slice?.Count;
+        var count = new IndexCalls(index).Count;
         var name = count is not null && !propertyIsReadonly(count) && !held.Admits(flowGraphs, count) ? count.Name
             : index.Indexer is { Getter: not null } indexer && !indexerIsReadonly(indexer) && !held.Admits(flowGraphs, indexer) ? "this[]" : null;
         return name is null ? null : new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, held.Description);

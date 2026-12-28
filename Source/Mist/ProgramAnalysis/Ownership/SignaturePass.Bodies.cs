@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -248,12 +249,12 @@ internal sealed partial class SignaturePass
 
         foreach(var constructor in constructors)
         {
-            Runs(constructor, PurityInference.InstanceInitializers(constructor), constructor.ChainedConstructor is null ? PurityJudge.ChainedOf(constructor) : null, UsesTable.Deriving(constructor));
+            Runs(constructor, PurityInference.InstanceInitializers(constructor), constructor.ChainedConstructor is null ? ConstructionCalls.ChainedOf(constructor) : null, UsesTable.Deriving(constructor));
         }
 
         if(constructors.Count == 0 && !type.IsIntrinsic)
         {
-            Runs(type, PurityInference.InstanceInitializers(type), PurityJudge.ChainedOf(type), type);
+            Runs(type, PurityInference.InstanceInitializers(type), ConstructionCalls.ChainedOf(type), type);
         }
     }
 
@@ -288,15 +289,7 @@ internal sealed partial class SignaturePass
             return [];
         }
 
-        for(var current = PurityJudge.DefinitionOf(copied); current is not null; current = current is ConcreteType { BaseType: { } inherited } ? PurityJudge.DefinitionOf(inherited) : null)
-        {
-            if(PurityJudge.CloneOf(current) is { } called)
-            {
-                return [called];
-            }
-        }
-
-        return [];
+        return CopyCalls.FieldCloneOf(copied) is { } called ? [called] : [];
     }
 
     private void Runs(object constructor, IEnumerable<Expression> stored, object? chained, ConcreteType? deriving)

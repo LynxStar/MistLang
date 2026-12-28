@@ -30,9 +30,14 @@ internal static class PatternCalls
         }
     }
 
+    public static Indexer? PositionOf(ListPattern list)
+    {
+        return list.Indexer ?? list.Reads?.Indexer;
+    }
+
     public static object? MemberOf(ListPattern list, ListPatternElement element)
     {
-        return element.IsSlice ? (object?)list.Slice?.Indexer ?? list.Slice?.Method : list.Indexer ?? list.Reads?.Indexer;
+        return element.IsSlice ? (object?)list.Slice?.Indexer ?? list.Slice?.Method : PositionOf(list);
     }
 
     public static bool NeedsLength(ListPattern list)

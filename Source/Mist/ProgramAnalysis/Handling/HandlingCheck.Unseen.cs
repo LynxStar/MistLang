@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -40,7 +41,7 @@ internal sealed partial class HandlingCheck
             LocalFunctionStatement { Function: var function } when ReadsContext(function) => [new Held(Held.Anything)],
             InvocationExpression call when Compares(ElementComparisons.Of(call, out _)) => call.Arguments.Append(Operands.ReceiverOf(call)).OfType<Expression>().SelectMany(HeldBy),
             BinaryExpression { Operator: null } comparison when Compares(ElementComparisons.OfAnonymous(comparison)) => HeldBy(comparison.Left).Concat(HeldBy(comparison.Right)),
-            CloneExpression { CopiesOwnedFields: true } clone when CloneCalls.ForOwnedFields(flowGraphs, clone, flowGraphs.Clones).Any(copy => copy.Method is not { } method || !purity.IsReadonly(method)) => HeldBy(clone.Source),
+            CloneExpression { CopiesOwnedFields: true } clone when CopyCalls.ForOwnedFields(flowGraphs, clone, flowGraphs.Clones).Any(copy => copy.Method is not { } method || !purity.IsReadonly(method)) => HeldBy(clone.Source),
             ForEachStatement { Collection: not ThisExpression } loop when Iterates(loop) => HeldBy(loop.Collection),
             FunctionReferenceExpression { Method.Modifiers.IsStatic: true } => CalledMember.ClosedAt(node, null).SelectMany(Through),
             SpreadExpression spread when !IsIntrinsicCollection(spread.Operand.Type) => HeldBy(spread.Operand),

@@ -34,30 +34,30 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
         return node switch
         {
             InvocationExpression call => !Keeps(call, call.Method, call.Arguments, call.Parameters, handed),
-            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } binary => !Keeps(binary, called, [binary.Left, binary.Right], called.ParametersList, handed),
-            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } unary => !Keeps(unary, called, [unary.Operand], called.ParametersList, handed),
-            CastExpression { Operator: { Modifiers.IsIntrinsic: false } called } cast => !Keeps(cast, called, [cast.Operand], called.ParametersList, handed),
-            ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } called } conversion =>
-                !Keeps(conversion, called, [conversion.Operand], called.ParametersList, handed),
+            Expression and not CompoundAssignmentExpression when AppliedOperator.Dispatch(node) is { } applied =>
+                !Keeps(applied.Site, applied.Method, applied.Operands, applied.Method.ParametersList, handed),
             NewExpression => true,
             ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry =>
                 !(add.SourceDeclaration ?? add).Modifiers.IsReadonly
                 || !ArgumentKeepsFields(entry.Value, ArgumentInput.At([entry.Value], add.ParametersList, 0).Formal, handed),
-            ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: { Setter: { } setter } property } } =>
+            ObjectInitializerAssignment { IsTargetFailed: false } entry when AccessorSlot.Initialized(entry) is { Setter: { } setter } property =>
                 !ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
                 && (property.DeclaringType is AbstractType || (!setter.IsAuto && !property.Modifiers.IsIntrinsic)),
-            AssignmentExpression { Target: MemberAccessExpression { Member: PropertyResult { Property: var property } } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
-            AssignmentExpression { Target: PropertyReferenceExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
-            AssignmentExpression { Target: ExtensionPropertyAccessExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
-            AssignmentExpression { Target: IndexExpression { Indexer: { } indexer } } => !Keeps(indexer.Setter, indexer, indexer.Modifiers, indexer.DeclaringType),
-            AssignmentExpression => false,
+            AssignmentExpression assignment => !KeepsAccess(AccessorSlot.Of(assignment.Target), writing: true),
             CompoundAssignmentExpression compound => Writes(flowGraphs.Compounds.LongForm(compound), handed)
                 || Writes(flowGraphs.Compounds.LongForm(compound).Value, handed) || Writes(compound.Target, handed),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
-            PropertyReferenceExpression { Property: var property } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
-            ExtensionPropertyAccessExpression { Property: var property } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
-            IndexExpression { Indexer: { } indexer } => !Keeps(indexer.Getter, indexer, indexer.Modifiers, indexer.DeclaringType),
-            _ => false,
+            _ => !KeepsAccess(AccessorSlot.Of(node), writing: false),
+        };
+    }
+
+    private bool KeepsAccess(AccessorSlot slot, bool writing)
+    {
+        var accessor = writing ? slot.Setter : slot.Getter;
+        return slot.Owner switch
+        {
+            Property property => Keeps(accessor, property, property.Modifiers, property.DeclaringType),
+            Indexer indexer => Keeps(accessor, indexer, indexer.Modifiers, indexer.DeclaringType),
+            _ => true,
         };
     }
 

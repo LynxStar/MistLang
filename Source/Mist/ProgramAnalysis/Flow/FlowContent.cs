@@ -191,7 +191,7 @@ internal sealed partial class FlowContent
         return node switch
         {
             NewExpression creation => [Construction(creation)],
-            Constructor chain when PurityJudge.ChainedOf(chain) is { } target => [new MemberRun(chain, RunKind.Delegate, target, new(ReceiverKind.Self),
+            Constructor chain when ConstructionCalls.ChainedOf(chain) is { } target => [new MemberRun(chain, RunKind.Delegate, target, new(ReceiverKind.Self),
                     Bind(chain.ChainedConstructor?.ParametersList ?? [], chain.ChainArgumentsList, chain.ChainParameterTypes, chain.ChainWrittenRef))
                 {
                     Context = ContextBinding.TypesOf(target as Method, Close),
@@ -297,7 +297,7 @@ internal sealed partial class FlowContent
                 Closing = TypeSubstitution.ForReceiver(type as ConstructedType),
             };
         }
-        else if(type is TypeParameter && PurityJudge.DefaultsTypeParameter(fallback))
+        else if(type is TypeParameter && ConstructionCalls.DefaultsTypeParameter(fallback))
         {
             yield return new MemberRun(fallback, RunKind.Construct, type, new(ReceiverKind.Fresh, fallback), []);
         }
@@ -307,7 +307,7 @@ internal sealed partial class FlowContent
     {
         var type = Close(creation.Type);
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
-        var selected = PurityJudge.ConstructorOf(creation);
+        var selected = ConstructionCalls.ConstructorOf(creation);
         if(PurityJudge.DefinitionOf(creation.Type) is TypeParameter
             && PurityJudge.DefinitionOf(type) is ConcreteType concrete
             && (creation.ParameterTypes is not null || creation.Arguments.Count == 0))

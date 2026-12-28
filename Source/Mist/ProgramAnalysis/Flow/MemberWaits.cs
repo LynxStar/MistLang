@@ -126,7 +126,7 @@ internal sealed partial class MemberWaits
                 Follow(member, node, content, run, null);
             }
         }
-        else if(member.Declaration is ConcreteType type && PurityJudge.ChainedOf(type) is { } chained)
+        else if(member.Declaration is ConcreteType type && ConstructionCalls.ChainedOf(type) is { } chained)
         {
             var parent = type.BaseType is { } baseType ? member.Closing.Apply(baseType, null) : null;
             node.Needs(Require(new WaitMember(chained, parent, TypeSubstitution.ForReceiver(parent as ConstructedType))));

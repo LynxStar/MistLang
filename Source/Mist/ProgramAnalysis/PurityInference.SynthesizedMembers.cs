@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -48,7 +49,7 @@ internal sealed partial class PurityInference
         }
 
         var target = type is TypeParameter parameter ? CloneDerivation.ClonableBound(parameter) : type;
-        return verdict.IsClonable && target is not null && PurityJudge.CloneOf(target) is { } clone
+        return verdict.IsClonable && target is not null && CopyCalls.Declared(target) is { } clone
             ? Answer(clone)
             : Promise.None;
     }
@@ -142,7 +143,7 @@ internal sealed partial class PurityInference
         {
             if(owner.IsDisposableDrop)
             {
-                return PurityJudge.Drops(flowGraphs.Clones, owner, awaitable: false).FirstOrDefault().Drop is { } dispose ? Through(slot, dispose) : Promise.None;
+                return ReleaseCalls.Drops(flowGraphs.Clones, owner, awaitable: false).FirstOrDefault().Drop is { } dispose ? Through(slot, dispose) : Promise.None;
             }
 
             var promise = Promise.All;

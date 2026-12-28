@@ -23,6 +23,16 @@ internal readonly record struct AccessorSlot(Expression? Receiver, Property? Pro
         };
     }
 
+    public object? StorageCall(Expression target)
+    {
+        return target switch
+        {
+            IndexExpression index => ForeignMembers.IndexerOf(index),
+            ExtensionPropertyAccessExpression => Property,
+            _ => Property is { IsProjectedStorage: false } ? Property : null,
+        };
+    }
+
     public static Property? Initialized(ObjectInitializerAssignment entry)
     {
         return entry is { Add: null, Member: PropertyResult { Property: { Setter: not null } property } } ? property : null;
@@ -40,12 +50,17 @@ internal readonly record struct AccessorSlot(Expression? Receiver, Property? Pro
 
     public IEnumerable<PropertyAccessor> Accessors(AccessDirection direction)
     {
-        if(direction.HasFlag(AccessDirection.Read) && Getter is { } getter)
+        return Selected(Getter, Setter, direction);
+    }
+
+    public static IEnumerable<PropertyAccessor> Selected(PropertyAccessor? read, PropertyAccessor? write, AccessDirection direction)
+    {
+        if(direction.HasFlag(AccessDirection.Read) && read is { } getter)
         {
             yield return getter;
         }
 
-        if(direction.HasFlag(AccessDirection.Write) && Setter is { } setter)
+        if(direction.HasFlag(AccessDirection.Write) && write is { } setter)
         {
             yield return setter;
         }

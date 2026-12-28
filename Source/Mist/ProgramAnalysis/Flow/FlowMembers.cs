@@ -62,7 +62,7 @@ internal sealed partial class FlowContent
     public static Method? DropOf(IMistType type)
     {
         return PurityJudge.DefinitionOf(type) is ConcreteType declared
-            ? declared.MethodsList.Find(method => method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false })
+            ? OwnedTypes.DeclaredDrop(declared)
             : null;
     }
 
@@ -219,7 +219,7 @@ internal sealed partial class FlowContent
                 yield return run;
             }
         }
-        else if(PurityJudge.CloneOf(Close(OptionalUnion.InnerType(clone.Type) ?? clone.Type)) is { } method)
+        else if(CopyCalls.Declared(Close(OptionalUnion.InnerType(clone.Type) ?? clone.Type)) is { } method)
         {
             yield return new MemberRun(clone, RunKind.Clone, method, new(ReceiverKind.Explicit, clone.Source), []) { Conditional = clone.IsLifted };
         }
@@ -229,7 +229,7 @@ internal sealed partial class FlowContent
     {
         if(copy is { Kind: OwnedCopyKind.Clone, Refusal: null })
         {
-            yield return new MemberRun(clone, RunKind.Clone, PurityJudge.CloneOf(copy.Type), new(ReceiverKind.Projection, path), []);
+            yield return new MemberRun(clone, RunKind.Clone, CopyCalls.Declared(copy.Type), new(ReceiverKind.Projection, path), []);
         }
 
         foreach(var slot in copy.Slots)

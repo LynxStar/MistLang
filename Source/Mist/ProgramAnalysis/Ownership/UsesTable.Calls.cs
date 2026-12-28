@@ -54,11 +54,11 @@ internal static partial class UsesTable
             Row.For<ObjectInitializerAssignment>((_, _) => Stands.Nothing, (node, _, view) => Initializing(node, view)),
             Row.For<CloneExpression>(Cloned, (node, _, view) => CheckingCopy(node, view)),
             Row.For<ImplicitConversionExpression>(
-                (node, view) => Converted(node, node.Operand, node.Operator, isConditional: false, view),
-                (node, _, view) => Converting(node, node.Operand, node.Operator, isConditional: false, view)),
+                (node, view) => Converted(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, isConditional: false, view),
+                (node, _, view) => Converting(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, isConditional: false, view)),
             Row.For<CastExpression>(
-                (node, view) => Converted(node, node.Operand, node.Operator, node.IsConditional, view),
-                (node, _, view) => Converting(node, node.Operand, node.Operator, node.IsConditional, view)),
+                (node, view) => Converted(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, node.IsConditional, view),
+                (node, _, view) => Converting(node, node.Operand, AppliedOperator.Of(node)?.Method as CastOperator, node.IsConditional, view)),
             Row.For<AsExpression>(
                 (node, view) => YieldsCopy(node, view) ? Stands.Copy : HandedOn(node.Operand, Tests(node, view), view),
                 (node, _, view) => Tests(node, view) ? Testing(view, node.Operand) : []),
@@ -66,14 +66,14 @@ internal static partial class UsesTable
                 Yielded,
                 (node, _, view) => node switch
                 {
-                    { Operator: { } called } => CallOf(called, view.Signatures.Of(called), null, Arguments([node.Left, node.Right], called.ParametersList, [], node.ParameterTypes), node, view, Result(node)),
+                    _ when AppliedOperator.Of(node) is { Method: var called } applied => CallOf(called, view.Signatures.Of(called), null, Arguments(applied.Operands, called.ParametersList, [], applied.Targets), node, view, Result(node)),
                     { OperatorKind: BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual } => Testing(view, node.Left, node.Right),
                     _ => [],
                 }),
             Row.For<UnaryExpression>(
                 Yielded,
-                (node, _, view) => node.Operator is { } called
-                    ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Operand], called.ParametersList, [], node.ParameterTypes), node, view, Result(node))
+                (node, _, view) => AppliedOperator.Of(node) is { Method: var called } applied
+                    ? CallOf(called, view.Signatures.Of(called), null, Arguments(applied.Operands, called.ParametersList, [], applied.Targets), node, view, Result(node))
                     : []),
         ];
     }
@@ -196,10 +196,11 @@ internal static partial class UsesTable
                 : [RefusedAt(RowReason.ArrayElementAccess, node, node.Receiver.Type)];
         }
 
-        var member = node.Slice is { } slice ? (object?)slice.Method ?? slice.Indexer : ForeignMembers.IndexerOf(node);
+        var members = new IndexCalls(node);
+        var member = node.Slice is null ? ForeignMembers.IndexerOf(node) : members.Slicing;
         var index = IndexArguments(node, member);
 
-        var calls = Counted(ReceiverOf(node.Receiver, view), node.FromEnd?.Count ?? node.Slice?.Count, member, index, node, view, Result(node));
+        var calls = Counted(ReceiverOf(node.Receiver, view), members.Count, member, index, node, view, Result(node));
         return TracksStorage(node.Type) ? [.. calls, .. Reading(node, view)] : calls;
     }
 
@@ -217,7 +218,7 @@ internal static partial class UsesTable
             return [RetainedRefusal(node, "an array initializer cannot supply a retained loan")];
         }
 
-        var made = (object?)node.Constructor ?? Definition(node.Type);
+        var made = (object?)node.Constructor ?? CopyCalls.Definition(node.Type);
         var signature = made is null ? MemberSignature.Nothing : view.Signatures.Of(made);
 
         return CallOf(made, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef, node.ParameterTypes), node, view, Result(node));
@@ -275,7 +276,7 @@ internal static partial class UsesTable
         var source = Operand(node.Source, view);
 
         return IsCloneCall(node, view)
-            ? Stands.Temporary(node) with { First = [.. source.First, Copying(source, node.Source, CloneOf(node.Source.Type), node, view)] }
+            ? Stands.Temporary(node) with { First = [.. source.First, Copying(source, node.Source, CopyCalls.OfOperand(node.Source.Type), node, view)] }
             : source;
     }
 
@@ -285,26 +286,6 @@ internal static partial class UsesTable
         var signature = declared.Level == ThisTier.None ? declared with { Level = ThisTier.ReadonlyRef } : declared;
 
         return CallOf(clone, signature, new CallReceiver(source, from, null).Again(), [], copy, view)[^1] with { Starts = [new Place(copy)] };
-    }
-
-    private static Method? CloneOf(IMistType type)
-    {
-        var unwrapped = OwnedTypes.Unwrapped(OptionalUnion.InnerType(type) ?? type);
-
-        for(var current = Definition(unwrapped); current is not null; current = Definition(current.BaseType))
-        {
-            if((current.MethodsList.Find(CloneCalls.IsClone) ?? current.DerivedClone) is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
-    }
-
-    private static ConcreteType? Definition(IMistType? type)
-    {
-        return (type is ConstructedType constructed ? constructed.Definition : type) as ConcreteType;
     }
 
     private static Stands Converted(Expression node, Expression operand, CastOperator? called, bool isConditional, BodyView view)
@@ -350,7 +331,7 @@ internal static partial class UsesTable
         var moves = OwnedTypes.IsValue(OwnedTypes.Unwrapped(operand.Type)) && !IsLeased(stands, view);
         var copy = moves
             ? new Call { Uses = MoveTo(stands, operand, view, "store", "in the result of this conversion"), Starts = [new Place(node)] }
-            : Copying(stands, operand, called.ClonesThrough ?? CloneOf(operand.Type), node, view);
+            : Copying(stands, operand, called.ClonesThrough ?? CopyCalls.OfOperand(operand.Type), node, view);
 
         return Takes.After([stands], [.. test, copy]);
     }

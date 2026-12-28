@@ -119,7 +119,7 @@ internal sealed partial class FlowContent
         {
             if(PatternCalls.TestsOrBinds(element.Subpattern))
             {
-                var getter = PatternCalls.MemberOf(list, element) as Indexer;
+                var getter = PatternCalls.PositionOf(list);
                 var relative = suffix && getter is not null && !Indexability.IsIndex(getter.ParametersList[0].Type);
                 yield return new ListPosition(suffix ? index - list.Elements.Count : index, element, relative);
             }

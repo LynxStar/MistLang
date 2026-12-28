@@ -97,7 +97,7 @@ internal sealed partial class ContextCalls
 
                 case InvocationExpression { Method: { } callee } call:
                     Record(call.Node, call, callee, call.ContextTypes, frame);
-                    foreach(var (_, drop) in PurityJudge.InheritedDropReleases(flowGraphs, call))
+                    foreach(var (_, drop) in ReleaseCalls.InheritedDropReleases(flowGraphs, call))
                     {
                         Record(call.Node, call, drop, ContextBinding.TypesOf(drop), frame);
                     }
@@ -171,7 +171,7 @@ internal sealed partial class ContextCalls
 
     private void Drop(Expression value, Frame frame)
     {
-        foreach(var (drop, _) in PurityJudge.Drops(flowGraphs.Clones, value.Type, awaitable: false))
+        foreach(var (drop, _) in ReleaseCalls.Drops(flowGraphs.Clones, value.Type, awaitable: false))
         {
             Record(value.Node, value, drop, ContextBinding.TypesOf(drop), frame);
         }
@@ -214,7 +214,7 @@ internal sealed partial class ContextCalls
 
         foreach(var constructor in type.ConstructorsList)
         {
-            if(!constructor.Modifiers.IsStatic && PurityJudge.ChainedOf(constructor) is Constructor chained)
+            if(!constructor.Modifiers.IsStatic && ConstructionCalls.ChainedOf(constructor) is Constructor chained)
             {
                 var closing = constructor.ChainKind == ConstructorChainKind.This ? TypeSubstitution.Empty : throughBase;
 

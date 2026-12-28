@@ -34,11 +34,7 @@ internal static class CallArguments
             InvocationExpression invocation => Paired(invocation.Arguments, invocation.Parameters, invocation.Method, clones, invocation.WrittenRef),
             NewExpression creation => Paired(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, clones, creation.WrittenRef),
             ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => Paired([entry.Value], add.ParametersList, add, clones),
-            BinaryExpression { Operator: { } called } binary => Paired([binary.Left, binary.Right], called.ParametersList, called, clones),
-            UnaryExpression { Operator: { } called } unary => Paired([unary.Operand], called.ParametersList, called, clones),
-            CompoundAssignmentExpression { Operator: { } called } compound => Paired([compound.Target, compound.Value], called.ParametersList, called, clones),
-            CastExpression { Operator: { } called } cast => Paired([cast.Operand], called.ParametersList, called, clones),
-            ImplicitConversionExpression { Operator: { } called } conversion => Paired([conversion.Operand], called.ParametersList, called, clones),
+            _ when AppliedOperator.Of(node) is { } applied => Paired(applied.Operands, applied.Method.ParametersList, applied.Method, clones),
             IndexExpression { Indexer: { } indexer } index when ForeignMembers.Is(indexer) => Paired([index.Index], indexer.ParametersList, indexer, clones),
             _ => null,
         };
@@ -51,19 +47,13 @@ internal static class CallArguments
             InvocationExpression invocation => invocation.Method,
             NewExpression creation => creation.Constructor,
             ObjectInitializerAssignment entry => entry.Add,
-            BinaryExpression binary => binary.Operator,
-            UnaryExpression unary => unary.Operator,
-            CompoundAssignmentExpression compound => compound.Operator,
-            CastExpression cast => cast.Operator,
-            ImplicitConversionExpression conversion => conversion.Operator,
-            _ => null,
+            _ => AppliedOperator.Of(node)?.Method,
         };
     }
 
     public static bool IsOperatorCall(object node)
     {
-        return node is BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null } or CompoundAssignmentExpression { Operator: not null }
-            or CastExpression { Operator: not null } or ImplicitConversionExpression { Operator: not null }
+        return AppliedOperator.Of(node) is not null
             || (node is IndexExpression { Indexer: { } indexer } && ForeignMembers.Is(indexer));
     }
 

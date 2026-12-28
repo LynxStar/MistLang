@@ -1,3 +1,5 @@
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -51,17 +53,13 @@ internal static partial class UsesTable
         return Operands.Unwrapped(leaf) switch
         {
             NewExpression or DefaultExpression or ArrayCreationExpression or ArrayLiteralExpression => true,
-            CloneExpression copy => IsCloneCall(copy, view) ? CloneOf(copy.Source.Type) is { } clone && signatures.Of(clone).ReturnsFresh : Creates(copy.Source, view),
+            CloneExpression copy => IsCloneCall(copy, view) ? CopyCalls.OfOperand(copy.Source.Type) is { } clone && signatures.Of(clone).ReturnsFresh : Creates(copy.Source, view),
             InvocationExpression { Method: { } called } => signatures.Of(called).ReturnsFresh,
-            MemberAccessExpression { Member: PropertyResult { Property: var read } } => signatures.OfGetter(read).ReturnsFresh,
-            PropertyReferenceExpression { Property: var read } => signatures.OfGetter(read).ReturnsFresh,
-            ExtensionPropertyAccessExpression { Property: var read } => signatures.OfGetter(read).ReturnsFresh,
-            IndexExpression { Slice.Method: { } sliced } => signatures.Of(sliced).ReturnsFresh,
-            IndexExpression index when(index.Slice?.Indexer ?? index.Indexer) is { } indexer => signatures.OfGetter(indexer).ReturnsFresh,
-            BinaryExpression { Operator: { } called } => signatures.Of(called).ReturnsFresh,
-            UnaryExpression { Operator: { } called } => signatures.Of(called).ReturnsFresh,
-            CastExpression { Operator: { CopiesClone: false, ClonesThrough: null } called } => signatures.Of(called).ReturnsFresh,
-            ImplicitConversionExpression { Operator: { CopiesClone: false, ClonesThrough: null } called } => signatures.Of(called).ReturnsFresh,
+            Expression read when AccessorSlot.Of(read).Property is { } property => signatures.OfGetter(property).ReturnsFresh,
+            IndexExpression index when new IndexCalls(index).Slice is { } sliced => signatures.Of(sliced).ReturnsFresh,
+            IndexExpression index when (new IndexCalls(index).Slicing ?? index.Indexer) is Indexer indexer => signatures.OfGetter(indexer).ReturnsFresh,
+            Expression operation when operation is not CompoundAssignmentExpression && AppliedOperator.Of(operation) is { Method: Operator or CastOperator { CopiesClone: false, ClonesThrough: null } } applied
+                => signatures.Of(applied.Method).ReturnsFresh,
             _ => false,
         };
     }

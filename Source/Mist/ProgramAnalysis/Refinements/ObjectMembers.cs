@@ -183,7 +183,7 @@ internal static class ObjectMembers
                 }
             }
 
-            if(PurityJudge.ChainedOf(next) is { } chained)
+            if(ConstructionCalls.ChainedOf(next) is { } chained)
             {
                 pending.Push(ConstructorSignatures.DeclarationOf(chained));
             }

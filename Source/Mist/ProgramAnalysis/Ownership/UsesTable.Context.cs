@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -223,11 +224,7 @@ internal static partial class UsesTable
             InvocationExpression call when ReferenceEquals(call.Method, member) => call.ContextTypes,
             NewExpression creation when ReferenceEquals(creation.Constructor, member) => creation.ContextTypes,
             FunctionReferenceExpression reference when ReferenceEquals(reference.Method, member) => reference.ContextTypes,
-            BinaryExpression applied when ReferenceEquals(applied.Operator, member) => ClosedBy(applied.OperatorClosing, applied.Operator),
-            UnaryExpression applied when ReferenceEquals(applied.Operator, member) => ClosedBy(applied.OperatorClosing, applied.Operator),
-            CompoundAssignmentExpression applied when ReferenceEquals(applied.Operator, member) => ClosedBy(applied.OperatorClosing, applied.Operator),
-            CastExpression cast when ReferenceEquals(cast.Operator, member) => ClosedBy(cast.OperatorClosing, cast.Operator),
-            ImplicitConversionExpression conversion when ReferenceEquals(conversion.Operator, member) => ClosedBy(conversion.OperatorClosing, conversion.Operator),
+            _ when AppliedOperator.Of(at) is { } applied && ReferenceEquals(applied.Method, member) => ClosedBy(applied.Closing, applied.Method),
             _ => [],
         };
 
@@ -291,119 +288,6 @@ internal static partial class UsesTable
 
     private static List<Method?> Drops(IMistType type, BodyView view, out bool constrained)
     {
-        var within = new List<IMistType>();
-        var expanded = new List<IMistType>();
-        var requiresRelease = false;
-        var drops = collect(type);
-        constrained = requiresRelease;
-        return drops;
-
-        List<Method?> collect(IMistType part)
-        {
-            var value = Inner(part);
-
-            if(PurityJudge.DefinitionOf(value) is MemberType met && within.Exists(outer => ReferenceEquals(PurityJudge.DefinitionOf(outer), met)))
-            {
-                return within.Exists(outer => ContextKeys.Same(outer, value)) ? [] : each(Closing(value));
-            }
-
-            if(expanded.Exists(known => ContextKeys.Same(known, value)))
-            {
-                return [];
-            }
-
-            expanded.Add(value);
-
-            if(value is TypeParameter parameter)
-            {
-                if(!DropCandidates.RequiresDrop(parameter))
-                {
-                    return [];
-                }
-
-                requiresRelease = true;
-                return each(view.Clones.DropCandidates.For(parameter));
-            }
-
-            within.Add(value);
-
-            try
-            {
-                return value switch
-                {
-                    UnionType union => each(union.Constituents),
-                    ITupleType tuple => each(tuple.ElementTypes),
-                    _ => Expanded(value, view, collect),
-                };
-            }
-            finally
-            {
-                within.RemoveAt(within.Count - 1);
-            }
-        }
-
-        List<Method?> each(IEnumerable<IMistType> parts)
-        {
-            return [.. parts.SelectMany(collect)];
-        }
-    }
-
-    private static List<Method?> Expanded(IMistType value, BodyView view, Func<IMistType, List<Method?>> collect)
-    {
-        var drops = new List<Method?>();
-        var asked = walk(PurityJudge.DefinitionOf(value) as MemberType, TypeSubstitution.ForReceiver(value as ConstructedType), []);
-
-        foreach(var subclass in asked is [ConcreteType held, ..] ? view.Clones.SubclassesOf(held) : [])
-        {
-            _ = walk(subclass, TypeSubstitution.Empty, asked);
-        }
-
-        foreach(var conformer in asked is [AbstractType declared, ..] && declared.MethodsList.Exists(OwnedTypes.IsDrop) ? view.Clones.ConformersOf(declared) : [])
-        {
-            drops.AddRange(collect(conformer));
-            drops.AddRange(conformer.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().Where(mapping => OwnedTypes.IsDrop(mapping.Target)).Select(mapping => mapping.Source));
-        }
-
-        return drops;
-
-        List<MemberType> walk(MemberType? declared, TypeSubstitution closing, List<MemberType> above)
-        {
-            var walked = new List<MemberType>();
-
-            while(declared is not null && !walked.Contains(declared) && !above.Contains(declared))
-            {
-                var concrete = declared as ConcreteType;
-                walked.Add(declared);
-
-                if((declared.MethodsList.Find(OwnedTypes.IsDrop) ?? concrete?.SynthesizedDrop) is { } written)
-                {
-                    drops.Add(written);
-                    drops.AddRange(collect(closing.Apply(written.ReturnType, interner: null)));
-                }
-
-                if(concrete is { HasDrop: true })
-                {
-                    drops.Add(PurityJudge.Drops(view.Graphs.Clones, concrete, awaitable: false).Select(drop => drop.Drop).FirstOrDefault());
-                }
-
-                drops.AddRange((concrete is null ? [] : InstanceStorage.Of(concrete)).SelectMany(slot => collect(closing.Apply(slot.Type, interner: null))));
-
-                var inherited = concrete?.BaseType is { } named ? closing.Apply(named, interner: null) : null;
-                closing = TypeSubstitution.ForReceiver(inherited as ConstructedType);
-                declared = inherited is null ? null : PurityJudge.DefinitionOf(inherited) as MemberType;
-            }
-
-            return walked;
-        }
-    }
-
-    private static IEnumerable<IMistType> Closing(IMistType? type)
-    {
-        return type switch
-        {
-            ConstructedType closed => [.. closed.TypeArguments, .. Closing(closed.Enclosing)],
-            MemberType open => [.. open.TypeParametersList, .. Closing(open.DeclaringType)],
-            _ => [],
-        };
+        return ReleaseCalls.Potential(type, view.Clones, view.Graphs.Clones, out constrained);
     }
 }

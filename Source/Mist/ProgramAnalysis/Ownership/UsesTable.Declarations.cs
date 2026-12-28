@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -191,7 +192,7 @@ internal static partial class UsesTable
         var holds = HoldsValue(local, place, view, value);
         if(holds && value.As == StandsAs.Places)
         {
-            return Takes.After([value], Copying(value, from, CloneOf(local.Type), from, view) with { Starts = [place] });
+            return Takes.After([value], Copying(value, from, CopyCalls.OfOperand(local.Type), from, view) with { Starts = [place] });
         }
 
         if(Lends(view.HolderOf(place)) is not { } grant || holds)
@@ -339,13 +340,14 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Iterating(ForEachStatement node, FlowStep step, BodyView view)
     {
+        var calls = new IterationCalls(node);
         if(step.Kind == FlowStepKind.Run)
         {
             return OwnedTypes.ArrayRead(node.Collection.Type, view.Clones) switch
             {
                 StoredRead.Lease => [RetainedRefusal(node.Collection, "enumerating would export an element lease")],
                 StoredRead.Move => [RefusedAt(RowReason.ArrayElementAccess, node.Collection, node.Collection.Type)],
-                _ when node.GetEnumerator is { } made => CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType)),
+                _ when calls.Open is { } made => CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType)),
                 _ => [],
             };
         }
@@ -355,17 +357,17 @@ internal static partial class UsesTable
             return [];
         }
 
-        var walker = node.GetEnumerator?.ReturnType;
+        var walker = calls.Open?.ReturnType;
         var enumerator = new CallReceiver(walker is not null && view.IsOwnedValue(walker) ? Stands.Temporary(node) : Stands.Copy, node, walker);
         var conversion = node.ElementConversion;
-        var yielded = node.Current?.Type ?? conversion?.Operand.Type ?? node.Variable.Type;
+        var yielded = calls.Current?.Type ?? conversion?.Operand.Type ?? node.Variable.Type;
         var item = conversion is null && view.IsOwnedValue(yielded) ? Stands.Temporary(node.Body) : Stands.Copy;
         var value = conversion is null ? item : Operand(conversion, view);
 
         return
         [
-            .. node.MoveNext is { } next ? CallOf(next, view.Signatures.Of(next), enumerator, [], node, view) : [],
-            .. node.Current is { } current
+            .. calls.Advance is { } next ? CallOf(next, view.Signatures.Of(next), enumerator, [], node, view) : [],
+            .. calls.Current is { } current
                 ? CallOf(current, view.Signatures.OfGetter(current), enumerator, [], node, view, new CallResult((object?)conversion?.Operand ?? node.Body, yielded))
                 : [],
             .. conversion is null ? [] : Of(new FlowStep(FlowStepKind.Evaluate, conversion), view),

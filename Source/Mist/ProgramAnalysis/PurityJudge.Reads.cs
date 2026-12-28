@@ -267,9 +267,7 @@ internal static partial class PurityJudge
                 MemberAccessExpression access => $"read '{access.MemberName}'",
                 FieldReferenceExpression field => $"read '{field.Field.Name}'",
                 PropertyReferenceExpression property => $"read '{property.Property.Name}'",
-                BinaryExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
-                CompoundAssignmentExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
-                UnaryExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
+                _ when AppliedOperator.Of(at) is { Method: Operator declared } => $"call operator {declared.Symbol}",
                 CastExpression { Operator: null } cast => $"convert to '{TypeDisplay.Mist(cast.TargetType)}'",
                 CastExpression cast => $"call the conversion to '{TypeDisplay.Mist(cast.TargetType)}'",
                 ImplicitConversionExpression conversion => $"call the conversion to '{TypeDisplay.Mist(conversion.TargetType)}'",
@@ -334,11 +332,11 @@ internal static partial class PurityJudge
             }
         }
 
-        private void JudgeHoles(InterpolatedStringExpression interpolated)
+        private void JudgeFormatting(Expression expression)
         {
-            foreach(var hole in interpolated.Parts.OfType<InterpolatedStringHole>())
+            foreach(var formatted in FormattingCallbacks.Sites(expression))
             {
-                JudgeFormat(hole.Expression);
+                JudgeFormat(formatted);
             }
         }
 

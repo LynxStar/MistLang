@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -211,7 +212,7 @@ internal sealed partial class PurityInference
     {
         switch(node)
         {
-            case NewExpression allocation when PurityJudge.ConstructorOf(allocation) is { } constructor
+            case NewExpression allocation when ConstructionCalls.ConstructorOf(allocation) is { } constructor
                 && publishedConstructors.Of(constructor) is null:
                 switch(constructor)
                 {

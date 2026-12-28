@@ -81,12 +81,7 @@ internal static class RefStructMembers
 
     private static RefStructDefaults.Use? Chained(CloneDerivation clones, IMistType receiver, object constructor, HashSet<object> visited)
     {
-        var chained = PurityJudge.ChainedOf(constructor);
-        while(chained is ConcreteType)
-        {
-            chained = PurityJudge.ChainedOf(chained);
-        }
-
+        var chained = ConstructionCalls.NextDeclared(constructor);
         return chained is null ? null : Boxed(clones, receiver, chained, null, visited);
     }
 

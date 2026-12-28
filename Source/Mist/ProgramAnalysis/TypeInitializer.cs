@@ -56,7 +56,7 @@ internal sealed class TypeInitializer
                 yield return trigger;
                 break;
 
-            case NewExpression allocation when allocation.Constructor is not null || PurityJudge.ImplicitConstructorOf(allocation) is not null:
+            case NewExpression allocation when allocation.Constructor is not null || ConstructionCalls.ImplicitConstructorOf(allocation) is not null:
                 foreach(var built in Chain(allocation.Type))
                 {
                     yield return new Trigger(built, Precise: true, allocation.Type);

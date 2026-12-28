@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
@@ -200,14 +201,13 @@ internal static partial class PurityJudge
                 case CompoundAssignmentExpression compound:
                     JudgeAssignment(compound.Target, compound);
 
-                    if(compound.Operator is { } compoundOperator)
+                    if(AppliedOperator.Of(compound) is { Method: Operator compoundOperator })
                     {
                         _ = JudgeCall(compoundOperator, Origin.External, $"call operator {compoundOperator.Symbol}", compound.Node, [compound]);
                     }
-                    else if(compound.OperatorKind == BinaryOperatorKind.Add && DefinitionOf(compound.ResultType) is ConcreteType { IsIntrinsic: true, Name: "String" })
+                    else
                     {
-                        JudgeFormat(compound.Target);
-                        JudgeFormat(compound.Value);
+                        JudgeFormatting(compound);
                     }
 
                     break;
@@ -233,16 +233,9 @@ internal static partial class PurityJudge
                     JudgeFieldRead(access, found.Field, access.Receiver);
                     break;
 
-                case MemberAccessExpression { Member: PropertyResult found } access when IsRead(access):
-                    JudgeGetter(found.Property, HolderOf(found.Property, access.Receiver), access.Node, [access]);
-                    break;
-
-                case PropertyReferenceExpression property when IsRead(property):
-                    JudgeGetter(property.Property, HolderOf(property.Property, receiver: null), property.Node, [property]);
-                    break;
-
-                case ExtensionPropertyAccessExpression extension when IsRead(extension):
-                    JudgeGetter(extension.Property, origins.Of(extension.Receiver), extension.Node, [extension]);
+                case Expression access when AccessorSlot.Of(access) is { Property: { } property } slot && IsRead(access):
+                    var holder = access is ExtensionPropertyAccessExpression extension ? origins.Of(extension.Receiver) : HolderOf(property, slot.Receiver);
+                    JudgeGetter(property, holder, access.Node, [access]);
                     break;
 
                 case BackingFieldReferenceExpression backing when IsRead(backing):
@@ -273,33 +266,21 @@ internal static partial class PurityJudge
                     JudgeDefault(fallback);
                     break;
 
-                case BinaryExpression { Operator: { } declared } binary:
-                    _ = JudgeCall(declared, Origin.External, $"call operator {declared.Symbol}", binary.Node, [binary]);
+                case Expression operation when AppliedOperator.Of(operation) is { Method: Operator declared }:
+                    _ = JudgeCall(declared, Origin.External, $"call operator {declared.Symbol}", operation.Node, [operation]);
                     break;
 
-                case BinaryExpression { Operator: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate } concatenation
-                    when DefinitionOf(concatenation.Type) is ConcreteType { IsIntrinsic: true, Name: "String" }:
-                    JudgeFormat(concatenation.Left);
-                    JudgeFormat(concatenation.Right);
+                case BinaryExpression { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate } concatenation:
+                    JudgeFormatting(concatenation);
                     break;
 
-                case BinaryExpression { Operator: null, OperatorKind: BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual } comparison
-                    when comparison.Left.Type is AnonymousType || comparison.Right.Type is AnonymousType:
+                case BinaryExpression comparison when ElementComparisons.IsAnonymous(comparison):
                     JudgeComparisons(ElementComparisons.OfAnonymous(comparison), "compare anonymous values", comparison);
                     break;
 
-                case UnaryExpression { Operator: { } declared } unary:
-                    _ = JudgeCall(declared, Origin.External, $"call operator {declared.Symbol}", unary.Node, [unary]);
-                    break;
-
-                case CastExpression { Operator: { } declared } cast:
-                    _ = JudgeCall(declared, Origin.External, $"call the conversion to '{TypeDisplay.Mist(declared.TargetType)}'", cast.Node, [cast]);
-                    JudgeCopy(declared, cast.Operand, cast);
-                    break;
-
-                case ImplicitConversionExpression { Operator: { } declared } conversion:
+                case Expression conversion when AppliedOperator.Of(conversion) is { Method: CastOperator declared } applied:
                     _ = JudgeCall(declared, Origin.External, $"call the conversion to '{TypeDisplay.Mist(declared.TargetType)}'", conversion.Node, [conversion]);
-                    JudgeCopy(declared, conversion.Operand, conversion);
+                    JudgeCopy(declared, applied.Operands[0], conversion);
                     break;
 
                 case ForEachStatement loop:
@@ -307,7 +288,7 @@ internal static partial class PurityJudge
                     break;
 
                 case InterpolatedStringExpression interpolated:
-                    JudgeHoles(interpolated);
+                    JudgeFormatting(interpolated);
                     break;
 
                 case IsPatternExpression test:
@@ -394,16 +375,8 @@ internal static partial class PurityJudge
 
                     break;
 
-                case PropertyReferenceExpression property:
-                    JudgeSet(property.Property.Setter, property.Property.Name, SlotOf(property.Property, receiver: null), target, value);
-                    break;
-
-                case MemberAccessExpression { Member: PropertyResult found } access:
-                    JudgeSet(found.Property.Setter, found.Property.Name, SlotOf(found.Property, access.Receiver), target, value);
-                    break;
-
-                case ExtensionPropertyAccessExpression extension:
-                    JudgeSet(extension.Property.Setter, extension.Property.Name, SlotOf(extension.Property, extension.Receiver), target, value);
+                case Expression when AccessorSlot.Of(target) is { Property: { } property } access:
+                    JudgeSet(access.Setter, property.Name, SlotOf(property, access.Receiver), target, value);
                     break;
 
                 case IndexExpression { Indexer: null } element:
@@ -535,9 +508,9 @@ internal static partial class PurityJudge
                 _ => false,
             };
 
-            if(entry.Member is PropertyResult { Property.Setter: { } setter } found)
+            if(AccessorSlot.Initialized(entry) is { Setter: { } setter } initialized)
             {
-                _ = JudgeCall(setter, Origin.Own, $"set '{found.Property.Name}'", entry.Node, [entry.Value]);
+                _ = JudgeCall(setter, Origin.Own, $"set '{initialized.Name}'", entry.Node, [entry.Value]);
             }
 
             JudgeStore(entry.Value, new Slot(Origin.Own, owned, OfThis: false), initializing: true);

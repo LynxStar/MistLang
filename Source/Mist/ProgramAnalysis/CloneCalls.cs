@@ -61,44 +61,6 @@ internal static class CloneCalls
             : expression;
     }
 
-    public static IEnumerable<(IMistType Type, Method? Method)> ForOwnedFields(FlowGraphs flowGraphs, CloneExpression clone, CloneDerivation clones)
-    {
-        if(flowGraphs.Check()?.RunsClone(clone) == false)
-        {
-            return [];
-        }
-
-        return CopiedTypes(OwnedStructCopies.Of(clone.Type, clones)).Select(type => (type, FieldCloneOf(type)));
-    }
-
-    private static IEnumerable<IMistType> CopiedTypes(OwnedCopy copy)
-    {
-        return copy.Kind switch
-        {
-            OwnedCopyKind.Clone when copy.Refusal is null => [copy.Type],
-            OwnedCopyKind.Struct => copy.Slots.SelectMany(slot => CopiedTypes(slot.Copy)),
-            OwnedCopyKind.Tuple or OwnedCopyKind.Union => copy.Elements.SelectMany(CopiedTypes),
-            _ => [],
-        };
-    }
-
-    private static Method? FieldCloneOf(IMistType type)
-    {
-        var target = type is TypeParameter parameter
-            ? CloneDerivation.ClonableBound(parameter) ?? OwnedTypes.ClassBound(parameter)
-            : type;
-
-        for(var current = target; current is not null; current = (PurityJudge.DefinitionOf(current) as ConcreteType)?.BaseType)
-        {
-            if(PurityJudge.CloneOf(current) is { } method)
-            {
-                return method;
-            }
-        }
-
-        return null;
-    }
-
     public static bool IsClone(Method method)
     {
         return method is { Name: "Clone", ParametersList.Count: 0, Modifiers.IsStatic: false };

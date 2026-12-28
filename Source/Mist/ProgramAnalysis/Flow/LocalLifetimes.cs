@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
@@ -97,7 +98,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return (ClassType.DisciplineArgument(OwnedTypes.Unwrapped(type)) is { } argument
                 ? OwnedTypes.CanCarryLinear(argument) : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear })
             && !TaskResult.IsTask(type)
-            && (PurityJudge.Drops(flowGraphs.Clones, type, awaitable: false).Any() || (PurityJudge.DefinitionOf(type) is ConcreteType declared && flowGraphs.SynthesizesDrop(declared)));
+            && (ReleaseCalls.Drops(flowGraphs.Clones, type, awaitable: false).Any() || (PurityJudge.DefinitionOf(type) is ConcreteType declared && flowGraphs.SynthesizesDrop(declared)));
     }
 
     internal static bool IsRelevant(FlowGraphs flowGraphs, IMistType type)
@@ -137,7 +138,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     /// <summary>
     /// A class held as a base releases through the empty <c>Drop</c> its base has for a subclass, and one whose fields
-    /// hold only optional values through its synthesized one. <see cref="PurityJudge.Drops(CloneDerivation, IMistType, bool)"/> names
+    /// hold only optional values through its synthesized one. <see cref="ReleaseCalls.Drops(CloneDerivation, IMistType, bool)"/> names
     /// neither, because no body it could judge is known there.
     /// </summary>
     internal static bool EndsRelevant(FlowGraphs flowGraphs, IMistType type)
@@ -149,7 +150,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     private static bool RunsKnownDrop(CloneDerivation clones, IMistType type)
     {
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
-            && PurityJudge.Drops(clones, type, awaitable: false).Any();
+            && ReleaseCalls.Drops(clones, type, awaitable: false).Any();
     }
 
     private static bool IsRelevant(FlowGraphs flowGraphs, IMistType type, Func<IMistType, bool> ends)
@@ -175,7 +176,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return (ClassType.DisciplineArgument(OwnedTypes.Unwrapped(type)) is { } argument
                 ? !OwnedTypes.CanCarryLinear(argument) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.Affine
                 : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Affine })
-            && PurityJudge.Drops(flowGraphs.Clones, type, awaitable: false).Any();
+            && ReleaseCalls.Drops(flowGraphs.Clones, type, awaitable: false).Any();
     }
 
     internal static IReadOnlyList<IMistType>? Members(IMistType type)

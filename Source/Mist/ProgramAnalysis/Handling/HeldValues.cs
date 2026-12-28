@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -212,7 +213,7 @@ internal sealed partial class HeldValues
                 return ElementsOf(Of(slice.Receiver), slice.Type);
 
             case CloneExpression { CopiesOwnedFields: false } clone:
-                return PurityJudge.CloneOf(clone.Type) switch
+                return CopyCalls.Declared(clone.Type) switch
                 {
                     { IsDerivedClone: true } => Held.Nothing,
                     { } declared => Resulting(new CalledMember(declared, declared.Name, TypeSubstitution.ForReceiver(clone.Type as ConstructedType), [])

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -174,7 +175,7 @@ internal static class OwnedTypes
             ITupleType tuple => tuple.ElementTypes.Any(element => Restricted(clones, element, seen, open)),
             TypeParameter parameter => ConstrainedOwned(parameter),
             _ => Declarations(type).Any(declaration => Substructural(declaration) || DeclaresDrop(declaration))
-                || PurityJudge.Drops(clones, type, awaitable: false).Any() || HoldsDroppable(clones, type, seen, open),
+                || ReleaseCalls.Drops(clones, type, awaitable: false).Any() || HoldsDroppable(clones, type, seen, open),
         };
     }
 

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -79,24 +80,8 @@ internal sealed class FormattingCallbacks(TypeInterner? interner = null)
                     getter, ReadonlyInference.Declared(getter, indexer.Modifiers), indexer.DeclaringType, index, Inherited(index.Receiver.Type, indexer.DeclaringType));
                 break;
 
-            case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binaryOperator } binary:
-                yield return new FormatUse(binaryOperator, binaryOperator.Modifiers, binaryOperator.DeclaringType, binary, binary.OperatorClosing);
-                break;
-
-            case CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false } compoundOperator } compound:
-                yield return new FormatUse(compoundOperator, compoundOperator.Modifiers, compoundOperator.DeclaringType, compound, compound.OperatorClosing);
-                break;
-
-            case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unaryOperator } unary:
-                yield return new FormatUse(unaryOperator, unaryOperator.Modifiers, unaryOperator.DeclaringType, unary, unary.OperatorClosing);
-                break;
-
-            case CastExpression { Operator: { Modifiers.IsIntrinsic: false } conversion } cast:
-                yield return new FormatUse(conversion, conversion.Modifiers, conversion.DeclaringType, cast, cast.OperatorClosing);
-                break;
-
-            case ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } conversion } converted:
-                yield return new FormatUse(conversion, conversion.Modifiers, conversion.DeclaringType, converted, converted.OperatorClosing);
+            case Expression when AppliedOperator.Dispatch(node) is { } applied:
+                yield return new FormatUse(applied.Method, applied.Method.Modifiers, applied.Method.DeclaringType, applied.Site, applied.Closing);
                 break;
 
             case PropertyReferenceExpression { Property: { Getter: { } getter } property } read:

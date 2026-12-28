@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
@@ -90,7 +91,7 @@ internal sealed partial class HandlingCheck
     private static IEnumerable<Method> DropsOf(FlowGraphs flowGraphs, WithBlockStatement scope)
     {
         return flowGraphs.Tiers.IsView(flowGraphs, scope) ? []
-            : PurityJudge.Drops(flowGraphs.Clones, scope.Value.Type, awaitable: false).Select(ending => ending.Drop)
+            : ReleaseCalls.Drops(flowGraphs.Clones, scope.Value.Type, awaitable: false).Select(ending => ending.Drop)
                 .Union(PurityJudge.DefinitionOf(scope.Value.Type) is ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } type && DropOf(type) is { } drop ? [drop] : []);
     }
 

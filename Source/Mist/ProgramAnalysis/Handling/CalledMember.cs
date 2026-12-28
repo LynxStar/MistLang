@@ -89,7 +89,7 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
                 yield return Calling(node, add, [entry.Value], enclosing) with { Building = building, Closing = FormattingCallbacks.Inherited(building?.Type, add.DeclaringType) };
                 break;
 
-            case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: { Setter: { IsAuto: false } setter } property } } entry:
+            case ObjectInitializerAssignment { IsTargetFailed: false } entry when AccessorSlot.Initialized(entry) is { Setter: { IsAuto: false } setter } property:
                 yield return new CalledMember(
                     setter, property.Name, FormattingCallbacks.Inherited(building?.Type, property.DeclaringType), [new HandedArgument(entry.Value, setter.ValueParameter, "value", false)])
                 {
@@ -99,39 +99,16 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
                 };
                 break;
 
-            case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } binary:
-                yield return Calling(node, called, [binary.Left, binary.Right], enclosing);
+            case Expression when AppliedOperator.Dispatch(node) is { } applied:
+                yield return Calling(node, applied.Method, applied.Operands, enclosing);
                 break;
 
-            case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } unary:
-                yield return Calling(node, called, [unary.Operand], enclosing);
+            case Expression when AccessorSlot.Of(node) is { Property: { } property, Getter: { } getter } slot && directionOf(node).HasFlag(AccessDirection.Read):
+                var read = Getting(node, property, getter, slot.Receiver, enclosing);
+                yield return node is ExtensionPropertyAccessExpression extension ? read with { Closing = extension.BlockClosing ?? TypeSubstitution.Empty } : read;
                 break;
 
-            case CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false } called } compound:
-                yield return Calling(node, called, [compound.Target, compound.Value], enclosing);
-                break;
-
-            case CastExpression { Operator: { Modifiers.IsIntrinsic: false } called } cast:
-                yield return Calling(node, called, [cast.Operand], enclosing);
-                break;
-
-            case ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } called } conversion:
-                yield return Calling(node, called, [conversion.Operand], enclosing);
-                break;
-
-            case PropertyReferenceExpression { Property: { Getter: { } getter } property } when directionOf(node).HasFlag(AccessDirection.Read):
-                yield return Getting(node, property, getter, null, enclosing);
-                break;
-
-            case MemberAccessExpression { Member: PropertyResult { Property: { Getter: { } getter } property } } access when directionOf(node).HasFlag(AccessDirection.Read):
-                yield return Getting(node, property, getter, access.Receiver, enclosing);
-                break;
-
-            case ExtensionPropertyAccessExpression { Property: { Getter: { } getter } property } extension when directionOf(node).HasFlag(AccessDirection.Read):
-                yield return Getting(node, property, getter, extension.Receiver, enclosing) with { Closing = extension.BlockClosing ?? TypeSubstitution.Empty };
-                break;
-
-            case IndexExpression { Indexer: { Getter: { } getter } indexer } index when directionOf(node).HasFlag(AccessDirection.Read):
+            case IndexExpression index when AccessorSlot.Of(index) is { Indexer: { } indexer, Getter: { } getter } && directionOf(node).HasFlag(AccessDirection.Read):
                 yield return new CalledMember(getter, "this[]", ClosingOf(node, enclosing), [Indexing(index, indexer)])
                 {
                     Receiver = index.Receiver,
@@ -180,17 +157,9 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
             return null;
         }
 
-        var (receiver, property, indexer) = target switch
-        {
-            PropertyReferenceExpression set => (null, set.Property, null),
-            MemberAccessExpression { Member: PropertyResult found } access => (access.Receiver, found.Property, null),
-            ExtensionPropertyAccessExpression extension => (extension.Receiver, extension.Property, null),
-            IndexExpression { Indexer: { } indexed } index => (index.Receiver, null, indexed),
-            _ => default((Expression?, Property?, Indexer?)),
-        };
-
-        var setter = property?.Setter ?? indexer?.Setter;
-
+        var slot = AccessorSlot.Of(target);
+        var (receiver, property, indexer) = slot;
+        var setter = slot.Setter;
         if(setter is null)
         {
             return null;
@@ -219,17 +188,7 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
     public static CalledMember? Chaining(Constructor constructor)
     {
         var arguments = constructor.ChainArgumentsList;
-        object? next = constructor.ChainedConstructor;
-
-        if(next is null && arguments.Count == 0)
-        {
-            next = PurityJudge.ChainedOf(constructor);
-
-            while(next is ConcreteType defaulted)
-            {
-                next = PurityJudge.ChainedOf(defaulted);
-            }
-        }
+        var next = constructor.ChainedConstructor ?? (arguments.Count == 0 ? ConstructionCalls.NextDeclared(constructor) : null);
 
         return next is Constructor chained
             ? Declared(chained, TypeSubstitution.ForReceiver((constructor.DeclaringType as ConcreteType)?.BaseType as ConstructedType),

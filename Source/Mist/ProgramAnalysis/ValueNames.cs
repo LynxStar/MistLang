@@ -167,10 +167,7 @@ internal sealed class ValueNames
         {
             InvocationExpression { Signature: { } called } call => (called, call.Arguments),
             NewExpression { Constructor: { } constructor } creation => (constructor, creation.Arguments),
-            BinaryExpression { Operator: { } binary } expression => (binary, [expression.Left, expression.Right]),
-            UnaryExpression { Operator: { } unary } expression => (unary, [expression.Operand]),
-            CastExpression { Operator: { } conversion } expression => (conversion, [expression.Operand]),
-            ImplicitConversionExpression { Operator: { } conversion } expression => (conversion, [expression.Operand]),
+            _ when node is not CompoundAssignmentExpression && AppliedOperator.Of(node) is { } applied => (applied.Method, applied.Operands),
             _ => (null, []),
         };
 

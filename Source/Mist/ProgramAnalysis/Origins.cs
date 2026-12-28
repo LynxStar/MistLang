@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
@@ -205,7 +206,7 @@ internal sealed partial class Origins
 
     private bool KeepsAllocation(NewExpression allocation)
     {
-        return PurityJudge.ConstructorOf(allocation) is not { } constructor || keepsReceiver?.Invoke(constructor) == true;
+        return ConstructionCalls.ConstructorOf(allocation) is not { } constructor || keepsReceiver?.Invoke(constructor) == true;
     }
 
     public static Origin Through(FlowGraphs flowGraphs, Origin holder, Field field, IMistType? holderType)
@@ -478,7 +479,7 @@ internal sealed partial class Origins
             return Origin.Own;
         }
 
-        return PurityJudge.CloneOf(clone.Type) switch
+        return CopyCalls.Declared(clone.Type) switch
         {
             { DeclaredThisTier: ThisTier.Owned } method when ReturnsOwned(method) => Of(clone.Source),
             { } method when ReturnsOwned(method) || IsVerifiedClone(method) => Origin.Own,

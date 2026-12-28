@@ -31,6 +31,7 @@ internal sealed class BodyHolders
     private readonly IReadOnlySet<object> owned;
     private readonly Dictionary<object, List<LocalVariable>> shared;
     private readonly Dictionary<Method, WriteReach> calls;
+    internal FlowGraphs? Graphs { get; init; }
     private Lazy<ObjectReach>? ObjectReading { get; init; }
 
     private BodyHolders(IReadOnlySet<object> unseen, Dictionary<object, List<object>> aliases, Dictionary<object, List<object>> reached,
@@ -80,7 +81,7 @@ internal sealed class BodyHolders
     {
         ExpandUnseen(unseen, aliases, reached);
         return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls)
-        { UnseenOptional = unseen, UnseenOptionalFills = fills, ObjectReading = ObjectReading };
+        { UnseenOptional = unseen, UnseenOptionalFills = fills, Graphs = Graphs, ObjectReading = ObjectReading };
     }
 
     public IEnumerable<object> SameStorage(object holder)
@@ -208,7 +209,7 @@ internal sealed class BodyHolders
         var shared = Shared(nodes, functions, captured, aliases, reached);
         var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
             Calls(functions, shared))
-        { ObjectReading = new Lazy<ObjectReach>(() => ObjectReach.Of(root, flowGraphs)) };
+        { Graphs = flowGraphs, ObjectReading = new Lazy<ObjectReach>(() => ObjectReach.Of(root, flowGraphs)) };
         holders.Store(nodes);
         return holders;
     }

@@ -107,8 +107,8 @@ internal static class PlaceIdentity
 
     private static bool SameIndex(Expression left, Expression right)
     {
-        var a = PlaceIndex.Of(SourcePlace.Normalized(left).Site!);
-        var b = PlaceIndex.Of(SourcePlace.Normalized(right).Site!);
+        var a = PlaceIndex.Of(SourcePlace.Unconverted(left));
+        var b = PlaceIndex.Of(SourcePlace.Unconverted(right));
         return a.FromEnd == b.FromEnd && (a.Constant is { } value && b.Constant == value || (a.Offset, b.Offset) switch
         {
             (LiteralExpression x, LiteralExpression y) => x.Value is not null && Equals(x.Value, y.Value),

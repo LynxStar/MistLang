@@ -208,23 +208,18 @@ internal static class ReferenceReceivers
 
     private static bool IsSelectedField(Expression source)
     {
-        return source is MemberAccessExpression
-        {
-            Member: FieldResult { Field: { Modifiers: { IsStatic: false, IsReadonly: false } } field },
-        } access
+        return SourcePlace.Of(source) is { Field: { Modifiers: { IsStatic: false, IsReadonly: false } } field, Receiver: { } holder, Conditional: var conditional }
             && field.DeclaringType?.Modifiers.IsReadonly != true
-            && (access.IsConditional || IsSelection(Place(access.Receiver)))
-            && Requirement.Unrefined(access.Type) is var type && (OptionalUnion.InnerType(type) ?? type) is var payload
+            && (conditional || IsSelection(Place(holder)))
+            && Requirement.Unrefined(source.Type) is var type && (OptionalUnion.InnerType(type) ?? type) is var payload
             && LendingConvention.LocatedStruct(payload) && LendingConvention.AllowsPrivateCopy(payload);
     }
 
     private static bool ReachesField(CoalesceExpression coalesce)
     {
-        if(Operands.Unwrapped(coalesce.Left) is not MemberAccessExpression
-            {
-                IsConditional: true, Member: FieldResult { Field: { Modifiers.IsStatic: false } field }, Receiver: var receiver,
-            } access
-            || OptionalUnion.InnerType(Requirement.Unrefined(access.Type)) is not { } payload
+        var left = Operands.Unwrapped(coalesce.Left);
+        if(SourcePlace.Of(left) is not { Conditional: true, Field: { Modifiers.IsStatic: false } field, Receiver: { } receiver }
+            || OptionalUnion.InnerType(Requirement.Unrefined(left.Type)) is not { } payload
             || !Same(payload, coalesce.Type) || OptionalUnion.IsOptional(Requirement.Unrefined(field.Type)))
         {
             return false;

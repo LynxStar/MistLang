@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -31,12 +32,13 @@ internal static class OwnSlots
 
     public static (Expression Receiver, IMistType Declared, IReadOnlyList<ConstructedType>? Path)? Reached(Expression value)
     {
-        return SlotReads.Written(value) switch
+        var place = SourcePlace.Of(SlotReads.Written(value));
+        return place switch
         {
-            MemberAccessExpression { Member: FieldResult field, Receiver: { } receiver } => (receiver, field.Field.Type, field.BaseConstructions),
-            MemberAccessExpression { Member: PropertyResult property, Receiver: { } receiver } => (receiver, property.Property.Type, property.BaseConstructions),
-            InvocationExpression { Receiver: MemberAccessExpression { Receiver: { } receiver }, Signature: { } method } call => (receiver, method.ReturnType, Path(call)),
-            IndexExpression { Indexer: { } indexer, Receiver: var receiver } => (receiver, indexer.Type, Path(value)),
+            { Field: { } field, Receiver: { } receiver } => (receiver, field.Type, Path(place.Site)),
+            { Property: { } property, Receiver: { } receiver } => (receiver, property.Type, Path(place.Site)),
+            { Call: { Receiver: MemberAccessExpression { Receiver: { } receiver }, Signature: { } method } call } => (receiver, method.ReturnType, Path(call)),
+            { Indexer: { } indexer, Receiver: { } receiver } => (receiver, indexer.Type, Path(value)),
             _ => null,
         };
     }
@@ -46,8 +48,7 @@ internal static class OwnSlots
     {
         return reached switch
         {
-            MemberAccessExpression { Member: FieldResult field } => field.BaseConstructions,
-            MemberAccessExpression { Member: PropertyResult property } => property.BaseConstructions,
+            _ when SourcePlace.Of(reached).BasePath is { } path => path,
             MemberAccessExpression { Member: MethodGroupResult { Methods: [var method], Paths: { } paths } } => paths.GetValueOrDefault(method),
             InvocationExpression { ReceiverPath.Count: > 0 } call => call.ReceiverPath,
             InvocationExpression call => Path(call.Receiver),

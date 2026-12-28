@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -26,10 +27,9 @@ internal static class ReplacementLifetimes
     public static bool Applies(FlowGraphs flowGraphs, AssignmentExpression assignment)
     {
         return !assignment.IsCoalescing && (Ends(flowGraphs, assignment.Target.Type) || UsesLocationConstruction(flowGraphs, assignment.Target))
-            && (assignment.Target is LocalReferenceExpression or FieldReferenceExpression
-                or MemberAccessExpression { Member: FieldResult }
+            && (SourcePlace.Of(assignment.Target) is { Local: not null } or { Field: not null }
                 || ConstructorStorage(flowGraphs, assignment.Target) is not null
-                || (assignment.Target is InvocationExpression { Signature.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
+                || (SourcePlace.Of(assignment.Target).Signature is { Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
                     && (UsesLocationConstruction(flowGraphs, assignment.Target) || IsStackOwner(flowGraphs, assignment.Target.Type)))
                 || IsConstructionArrayElement(flowGraphs, assignment.Target))
             && (!UninitializedStaticValue(assignment.Target) || UsesConstructionState(flowGraphs, assignment.Target));
@@ -37,12 +37,7 @@ internal static class ReplacementLifetimes
 
     public static Property? ConstructorStorage(FlowGraphs flowGraphs, Expression target)
     {
-        var property = target switch
-        {
-            PropertyReferenceExpression reference => reference.Property,
-            MemberAccessExpression { Member: PropertyResult found } => found.Property,
-            _ => null,
-        };
+        var property = SourcePlace.Of(target).Property;
         return property is not null && ReplacesInConstructors(flowGraphs, property) ? property : null;
     }
 
@@ -99,12 +94,7 @@ internal static class ReplacementLifetimes
 
     private static Field? FieldOf(Expression target)
     {
-        return target switch
-        {
-            FieldReferenceExpression reference => reference.Field,
-            MemberAccessExpression { Member: FieldResult found } => found.Field,
-            _ => null,
-        };
+        return SourcePlace.Of(target).Field;
     }
 }
 

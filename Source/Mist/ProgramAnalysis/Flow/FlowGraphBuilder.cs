@@ -515,10 +515,10 @@ internal sealed partial class FlowGraphBuilder
 
             case NewExpression creation when creation.Initializer.Count > 0 || ArgumentInput.Outputs(creation).Any():
                 current = Captured(creation, current);
-                var outputs = ArgumentInput.Outputs(creation).ToArray();
+                var argumentIndex = 0;
                 foreach(var argument in EmptySpread.InOrder(creation.Arguments, creation.EmptySpreads))
                 {
-                    current = Expression(argument, current, isStorageReceiver: outputs.Contains(argument));
+                    current = Argument(argument, current, creation.Arguments, creation.Constructor?.ParametersList, ref argumentIndex);
                 }
 
                 if(creation.Initializer.Count == 0)

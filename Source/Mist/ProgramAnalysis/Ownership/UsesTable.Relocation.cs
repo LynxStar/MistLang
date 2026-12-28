@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -53,7 +54,7 @@ internal static partial class UsesTable
 
     private static bool RetainedField(Expression target)
     {
-        return target is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+        return SourcePlace.Of(target).Field is not null
             && BorrowedElements.In(target.Type);
     }
 }

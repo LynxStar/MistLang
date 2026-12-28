@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -139,8 +140,8 @@ internal static class ReturnedStorage
                 receiver switch
                 {
                     null or ThisExpression when block is null => new ThisField(field, nested),
-                    LocalReferenceExpression { Local: var local } when ReferenceEquals(local, block?.Receiver) && Held(within, local) => new ReceiverField(field, nested),
-                    LocalReferenceExpression { Local.Parameter: { } parameter } when Held(within, parameter) => new ParameterField(parameter, field, nested),
+                    LocalReferenceExpression { Local: var local } when ReferenceEquals(local, block?.Receiver) && Held(within, local, caller.Graphs) => new ReceiverField(field, nested),
+                    LocalReferenceExpression { Local.Parameter: { } parameter } when Held(within, parameter, caller.Graphs) => new ParameterField(parameter, field, nested),
                     _ => new FieldOf(field),
                 },
             ];
@@ -169,7 +170,7 @@ internal static class ReturnedStorage
         };
     }
 
-    private static bool Held(Method method, Parameter parameter)
+    private static bool Held(Method method, Parameter parameter, FlowGraphs? graphs)
     {
         var structure = Requirement.Unrefined(parameter.Type) is StructType;
         if(structure || parameter.Modifier.IsRef)
@@ -177,24 +178,28 @@ internal static class ReturnedStorage
             return structure && parameter.Modifier.IsRef;
         }
 
-        return Unassigned(method, expression => SourcePlace.Of(expression).Local?.Parameter is { } named && ReferenceEquals(named, parameter));
+        return Unassigned(method, graphs, expression => SourcePlace.Of(expression).Local?.Parameter is { } named && ReferenceEquals(named, parameter));
     }
 
-    private static bool Held(Method method, LocalVariable receiver)
+    private static bool Held(Method method, LocalVariable receiver, FlowGraphs? graphs)
     {
         return !method.Modifiers.IsStatic && Requirement.Unrefined(receiver.Type) is not StructType
-            && Unassigned(method, expression => SourcePlace.Of(expression).Local is { } named && ReferenceEquals(named, receiver));
+            && Unassigned(method, graphs, expression => SourcePlace.Of(expression).Local is { } named && ReferenceEquals(named, receiver));
     }
 
-    private static bool Unassigned(Method method, Func<Expression?, bool> names)
+    private static bool Unassigned(Method method, FlowGraphs? graphs, Func<Expression?, bool> names)
     {
         var nodes = BodyWalker.DescendantsAndSelf(method.Body!).ToList();
-        return !(nodes.OfType<AssignmentExpression>().SelectMany(Deconstructions.Pairs).Any(pair => names(pair.Target))
-            || nodes.OfType<CompoundAssignmentExpression>().Any(compound => names(compound.Target))
-            || nodes.SelectMany(Exchanges.Written).Any(names)
-            || nodes.OfType<Expression>().SelectMany(BodyHolders.Handed).Any(names)
-            || nodes.OfType<RefRebindStatement>().Any(rebind => rebind.Local is not null && names(rebind.Source))
-            || nodes.OfType<LocalDeclarationStatement>().Any(declaration => declaration.Local.IsRef && names(declaration.Initializer)));
+        return !nodes.SelectMany(Writes).Any(names)
+            && !nodes.OfType<LocalDeclarationStatement>().Any(declaration => declaration.Local.IsRef && names(declaration.Initializer))
+            && !(nodes.OfType<RefRebindStatement>().Any(rebind => names(rebind.Source))
+                && PlaceBindings.MayWriteThrough(graphs ?? new FlowGraphs(), method.Body!, names, Writes));
+    }
+
+    private static IEnumerable<Expression> Writes(object node)
+    {
+        var stores = ValueNames.Stores(node);
+        return node is Expression expression ? stores.Concat(BodyHolders.Handed(expression)) : stores;
     }
 
     private abstract record Returned;

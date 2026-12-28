@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -54,7 +55,7 @@ internal static partial class ReadonlyConstrainedReceivers
     private static TypeParameter? OfSelected(FlowGraphs flowGraphs, Expression selected)
     {
         return Constrained(selected.Type) ?? (!OwnedTypes.IsValueHolder(selected.Type) ? null
-            : selected is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } ? ParameterOf(flowGraphs, holder)
+            : SourcePlace.Of(selected).InstanceField is { } holder ? ParameterOf(flowGraphs, holder)
             : LentBy(flowGraphs, selected));
     }
 }

@@ -200,7 +200,7 @@ internal static partial class UsesTable
         if(BorrowedElements.StoredType(target) is { } type && BorrowedElements.Lease(type) is { } stored)
         {
             var alternative = BorrowedElements.IsOtherAlternative(type, from);
-            if(!view.InConstructor || target is not (FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })
+            if(!view.InConstructor || SourcePlace.Of(target) is { OwnFieldTarget: false, OwnPropertyTarget: false }
                 || at is not AssignmentExpression { IsCoalescing: false } assignment || ResultIsUsed(assignment, view))
             {
                 return [RetainedRefusal(target, "a captured field requires a constructor assignment on this receiver")];
@@ -218,7 +218,7 @@ internal static partial class UsesTable
         }
 
         if(BorrowedElements.DirectStorage(target) is Property && view.IsOwnedValue(target.Type)
-            && (!view.InConstructor || again || target is not (PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })))
+            && (!view.InConstructor || again || !SourcePlace.Of(target).OwnPropertyTarget))
         {
             return [RefusedAt(RowReason.ProjectedPropertyOverwrite, target, null)];
         }
@@ -249,10 +249,10 @@ internal static partial class UsesTable
         }
 
         var slot = Operand(target, view);
-        Place? written = target switch
+        Place? written = SourcePlace.Of(target) switch
         {
-            LocalReferenceExpression { Local: var local } => new Place(local),
-            ThisExpression => BodyView.ThisPlace,
+            { Local: { } local } => new Place(local),
+            { Self: true } => BodyView.ThisPlace,
             _ => null,
         };
 

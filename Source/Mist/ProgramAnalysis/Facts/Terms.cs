@@ -84,8 +84,11 @@ internal static class Terms
             return direct;
         }
 
-        if(place is { Receiver: TypeReferenceExpression { ReferencedType: MemberType }, Field: { Modifiers.IsStatic: true } field,
-            Site: MemberAccessExpression { Member: FieldResult { BaseConstructions.Count: 0 } } })
+        if(place is
+            {
+                Receiver: TypeReferenceExpression { ReferencedType: MemberType }, Field: { Modifiers.IsStatic: true } field,
+                BasePath.Count: 0
+            })
         {
             return field;
         }

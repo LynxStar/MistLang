@@ -221,7 +221,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
                 case Expression access when storage.Count > 0
                     && (constructor?.Modifiers.IsStatic == true || access is MemberAccessExpression { Receiver: ThisExpression })
-                    && DirectStorage(access) is { } member && storage.Contains(member) && !state.Contains(member):
+                    && SourcePlace.DirectStorage(access, constructor) is { } member && storage.Contains(member) && !state.Contains(member):
                     context.Report(
                         ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, access.Node, [access],
                         new NameValue(NameOf(member)), new NameValue(constructor!.Name));
@@ -280,17 +280,12 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private void JudgeTupleRead(ImmutableHashSet<object> state, Expression access)
         {
-            if(FlowGraphBuilder.IsNestedTupleElement(access) && (constructor?.Modifiers.IsStatic == true || IsThroughThis(access)) && StoragePart(access, out var member) is { } part
+            if(FlowGraphBuilder.IsNestedTupleElement(access) && (constructor?.Modifiers.IsStatic == true || SourcePlace.IsThroughThis(access)) && StoragePart(access, out var member) is { } part
                 && member is not null && storage.Contains(member) && !elements.Whole(part).All(state.Contains))
             {
                 context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, access.Node, [access],
                     new NameValue(NameOf(member)), new NameValue(constructor!.Name));
             }
-        }
-
-        private static bool IsThroughThis(Expression access)
-        {
-            return access is ThisExpression || (access is MemberAccessExpression member && IsThroughThis(member.Receiver));
         }
 
         private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)
@@ -311,7 +306,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private Field? Storage(Expression location)
         {
-            return DirectStorage(location) as Field;
+            return SourcePlace.DirectStorage(location, constructor) as Field;
         }
 
         private IEnumerable<object> Written(Expression target)
@@ -347,7 +342,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private object? StoragePart(Expression target, out object? member)
         {
-            member = DirectStorage(target);
+            member = SourcePlace.DirectStorage(target, constructor);
             if(member is not null)
             {
                 return member switch
@@ -363,26 +358,5 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     ? elements.Part(holder, index)
                     : null;
         }
-
-        private object? DirectStorage(Expression target)
-        {
-            var place = SourcePlace.Of(target);
-            return place.Receiver is TypeReferenceExpression reference
-                && constructor is { Modifiers.IsStatic: true, DeclaringType: MemberType owner }
-                && NamesCurrentClosing(Ancestry.Unwrap(reference.ReferencedType), owner) ? place.Member : place.OwnMember;
-        }
-
-        private static bool NamesCurrentClosing(IMistType written, MemberType owner)
-        {
-            if(written is not ConstructedType closing)
-            {
-                return ReferenceEquals(written, owner);
-            }
-
-            return ReferenceEquals(closing.Definition, owner) && closing.TypeArguments.SequenceEqual(owner.TypeParametersList)
-                && (closing.Enclosing is null
-                    || (owner.DeclaringType is MemberType enclosing && NamesCurrentClosing(closing.Enclosing, enclosing)));
-        }
-
     }
 }

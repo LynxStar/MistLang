@@ -69,6 +69,17 @@ internal readonly record struct SourcePlace(Expression? Site, object? Declaratio
     public bool Recovery => Failed || Site is ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression;
     public object? Member => (object?)Field ?? Property;
     public object? OwnMember => OnSelf ? Member : null;
+    public bool OwnFieldTarget => Site is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+    public bool OwnPropertyTarget => Site is PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+    public bool ConstructedHere => Site is FieldReferenceExpression { Through: null, Field.Modifiers.IsStatic: false }
+        or PropertyReferenceExpression { Through: null, Property.Modifiers.IsStatic: false } || (Receiver is ThisExpression && Member is not null);
+    public IReadOnlyList<ConstructedType>? BasePath => (Site as MemberAccessExpression)?.Member switch
+    {
+        FieldResult found => found.BaseConstructions,
+        PropertyResult found => found.BaseConstructions,
+        _ => null,
+    };
+    public IMistType? BoundHolder => (Site as MemberAccessExpression)?.BoundReceiverType ?? Receiver?.Type ?? Field?.DeclaringType;
     public object? Holder => (object?)Local ?? (OnSelf ? Field : null);
     public Field? CanonicalField => Field is { } selected && Receiver is { } receiver ? TupleStorage.PositionalField(receiver.Type, selected) : Field;
     public object? Referenced => (object?)Local ?? CanonicalField;
@@ -104,6 +115,44 @@ internal readonly record struct SourcePlace(Expression? Site, object? Declaratio
         return current.Local is { } local && held(local.Type) ? local : null;
     }
 
+    public static Expression FieldRoot(Expression path, bool allowConditional)
+    {
+        var root = Operands.Unwrapped(path);
+        while(Of(root) is { InstanceField: { } receiver } place && (allowConditional || !place.Conditional))
+        {
+            root = Operands.Unwrapped(receiver);
+        }
+
+        return root;
+    }
+
+    public static object? DirectStorage(Expression target, Constructor? constructor)
+    {
+        var place = Of(target);
+        return place.Receiver is TypeReferenceExpression reference
+            && constructor is { Modifiers.IsStatic: true, DeclaringType: MemberType owner }
+            && NamesCurrentClosing(Ancestry.Unwrap(reference.ReferencedType), owner) ? place.Member : place.OwnMember;
+    }
+
+    private static bool NamesCurrentClosing(IMistType written, MemberType owner)
+    {
+        if(written is not ConstructedType closing)
+        {
+            return ReferenceEquals(written, owner);
+        }
+
+        return ReferenceEquals(closing.Definition, owner) && closing.TypeArguments.SequenceEqual(owner.TypeParametersList)
+            && (closing.Enclosing is null
+                || (owner.DeclaringType is MemberType enclosing && NamesCurrentClosing(closing.Enclosing, enclosing)));
+    }
+
+
+    public static bool IsThroughThis(Expression access)
+    {
+        var place = Of(access);
+        return place.Self || (place is { Site: MemberAccessExpression, Receiver: { } receiver } && IsThroughThis(receiver));
+    }
+
     public static bool HoldsElements(IMistType receiver)
     {
         return Requirement.Unrefined(receiver) is ConstructedType { Definition.FullyQualifiedName: var name }
@@ -119,14 +168,19 @@ internal readonly record struct SourcePlace(Expression? Site, object? Declaratio
         return tuple?.DeclaredIndex(selected, named?.ElementNames) is { } index ? (index, tuple.PositionalFields[index]) : null;
     }
 
-    public static SourcePlace Normalized(Expression operand)
+    public static Expression Unconverted(Expression operand)
     {
         while(operand is ImplicitConversionExpression { Operator: null } conversion)
         {
             operand = conversion.Operand;
         }
 
-        return Of(operand);
+        return operand;
+    }
+
+    public static SourcePlace Normalized(Expression operand)
+    {
+        return Of(Unconverted(operand));
     }
 }
 

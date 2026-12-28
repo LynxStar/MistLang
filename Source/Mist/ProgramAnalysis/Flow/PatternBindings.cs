@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -367,7 +368,7 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
 
     private static IEnumerable<LocalReferenceExpression> Reached(FlowGraphs flowGraphs, Expression selection, Expression path)
     {
-        if(FieldRoot(path) is not LocalReferenceExpression { Local: var local } name)
+        if(SourcePlace.FieldRoot(path, allowConditional: true) is not LocalReferenceExpression { Local: var local } name)
         {
             return [];
         }
@@ -382,17 +383,6 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
             .SelectMany(choice => Operands.Selected(choice.Scrutinee)).SelectMany(lender => Reached(flowGraphs, selection, lender));
     }
 
-    private static Expression FieldRoot(Expression path)
-    {
-        var root = Operands.Unwrapped(path);
-        while(root is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
-        {
-            root = Operands.Unwrapped(receiver);
-        }
-
-        return root;
-    }
-
     internal static IEnumerable<Expression> LentTemporaries(FlowGraphs flowGraphs, Expression selection)
     {
         return Operands.Selected(selection).SelectMany(leaf => LentTemporaries(flowGraphs, selection, leaf)).Distinct();
@@ -400,7 +390,7 @@ internal sealed class PatternBindings(FlowGraphs flowGraphs, Func<SwitchArm, boo
 
     private static IEnumerable<Expression> LentTemporaries(FlowGraphs flowGraphs, Expression selection, Expression leaf)
     {
-        var name = OwnedTypes.IsOwnedValue(leaf.Type, flowGraphs.Clones) ? FieldRoot(leaf) : leaf;
+        var name = OwnedTypes.IsOwnedValue(leaf.Type, flowGraphs.Clones) ? SourcePlace.FieldRoot(leaf, allowConditional: true) : leaf;
         return name is not LocalReferenceExpression { Local: var local } || OwnedByArmWithin(flowGraphs, selection, local) ? []
             : BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()
                 .Where(choice => choice.Arms.Any(arm => ReferenceEquals(Binding(arm.Pattern, namesWhole: true)?.Binding, local)))

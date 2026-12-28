@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -63,8 +64,7 @@ internal static class Comparability
             LocalReferenceExpression or ThisExpression or InvocationExpression or NewExpression
                 or PropertyReferenceExpression or BackingFieldReferenceExpression or ExtensionPropertyAccessExpression => true,
             MemberAccessExpression { Member: PropertyResult or ExtensionPropertyResult } => true,
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => IsStoredAtRunTime(field),
-            FieldReferenceExpression { Field: var field } => IsStoredAtRunTime(field),
+            _ when SourcePlace.Of(part).Field is { } field => IsStoredAtRunTime(field),
             _ => false,
         });
     }

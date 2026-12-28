@@ -34,7 +34,7 @@ internal sealed record LocalStoragePath(LocalVariable Local, LocalStoragePath? R
             return [.. Keys(type, aggregate), projection];
         }
 
-        if(SourcePlace.TupleField(type, field) is var (index, canonical))
+        if(SourcePlace.TupleField(type, field) is var (_, canonical))
         {
             var tuple = (type as NamedTupleType)?.Underlying ?? (TupleType)type;
             var storage = ValueStorage.Describe(tuple).Fields.FirstOrDefault(slot => ReferenceEquals(slot.Field, canonical));

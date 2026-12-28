@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -50,12 +51,7 @@ internal static class HandedThroughout
 
         bool named(Expression candidate)
         {
-            return candidate switch
-            {
-                PropertyReferenceExpression reference => ReferenceEquals(reference.Property, property),
-                MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, property),
-                _ => false,
-            };
+            return ReferenceEquals(SourcePlace.Of(candidate).OwnMember, property);
         }
     }
 

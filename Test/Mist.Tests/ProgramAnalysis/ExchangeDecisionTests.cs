@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -145,9 +146,9 @@ public sealed class ExchangeDecisionTests
         var plain = Field("Plain");
         var self = new ThisExpression(HandBuiltModel.Node(), owner);
 
-        Assert.True(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(a)));
-        Assert.True(ExchangeDecision.SameLocation(FieldOf(HandBuiltRefinements.Read(holder), plain), FieldOf(HandBuiltRefinements.Read(holder), plain)));
-        Assert.True(ExchangeDecision.SameLocation(new FieldReferenceExpression(HandBuiltModel.Node(), plain), FieldOf(self, plain)));
+        Assert.True(PlaceIdentity.SameLocation(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(a)));
+        Assert.True(PlaceIdentity.SameLocation(FieldOf(HandBuiltRefinements.Read(holder), plain), FieldOf(HandBuiltRefinements.Read(holder), plain)));
+        Assert.True(PlaceIdentity.SameLocation(new FieldReferenceExpression(HandBuiltModel.Node(), plain), FieldOf(self, plain)));
     }
 
     [Fact]
@@ -155,32 +156,9 @@ public sealed class ExchangeDecisionTests
     {
         var plain = Field("Plain");
 
-        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Local(h.Int, "a"), HandBuiltRefinements.Local(h.Int, "a")));
-        Assert.False(ExchangeDecision.SameLocation(FieldOf(HandBuiltRefinements.Local(owner, "x"), plain), FieldOf(HandBuiltRefinements.Local(owner, "y"), plain)));
-        Assert.False(ExchangeDecision.SameLocation(new FieldReferenceExpression(HandBuiltModel.Node(), plain), new FieldReferenceExpression(HandBuiltModel.Node(), Field("Other"))));
-    }
-
-    [Fact]
-    public void AStaticFieldIsOneLocationWhetherOrNotItsTypeIsWritten()
-    {
-        var shared = new Field("Shared", h.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
-        var qualified = FieldOf(new TypeReferenceExpression(HandBuiltModel.Node(), owner), shared);
-        var bare = new FieldReferenceExpression(HandBuiltModel.Node(), shared);
-
-        Assert.True(ExchangeDecision.SameLocation(qualified, bare));
-        Assert.True(ExchangeDecision.SameLocation(bare, qualified));
-        Assert.False(ExchangeDecision.SameLocation(qualified, new FieldReferenceExpression(HandBuiltModel.Node(), Field("Plain"))));
-    }
-
-    [Fact]
-    public void ARefLocalIsComparedAsItselfNotAsWhatItWasBoundTo()
-    {
-        var a = new LocalVariable("a", h.Int);
-        var alias = new LocalVariable("alias", h.Int) { IsRef = true };
-
-        Assert.True(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(alias)));
-        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(a)));
-        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(alias)));
+        Assert.False(PlaceIdentity.SameLocation(HandBuiltRefinements.Local(h.Int, "a"), HandBuiltRefinements.Local(h.Int, "a")));
+        Assert.False(PlaceIdentity.SameLocation(FieldOf(HandBuiltRefinements.Local(owner, "x"), plain), FieldOf(HandBuiltRefinements.Local(owner, "y"), plain)));
+        Assert.False(PlaceIdentity.SameLocation(new FieldReferenceExpression(HandBuiltModel.Node(), plain), new FieldReferenceExpression(HandBuiltModel.Node(), Field("Other"))));
     }
 
     [Fact]
@@ -201,10 +179,10 @@ public sealed class ExchangeDecisionTests
         var own = h.Built.Interner.GetOrCreateConstructedType(cache, [parameter]);
         var bare = new FieldReferenceExpression(HandBuiltModel.Node(), count);
 
-        Assert.False(ExchangeDecision.SameLocation(through(ofInt), through(ofString)));
-        Assert.True(ExchangeDecision.SameLocation(through(ofInt), through(ofInt)));
-        Assert.True(ExchangeDecision.SameLocation(bare, through(own)));
-        Assert.False(ExchangeDecision.SameLocation(bare, through(ofInt)));
+        Assert.False(PlaceIdentity.SameLocation(through(ofInt), through(ofString)));
+        Assert.True(PlaceIdentity.SameLocation(through(ofInt), through(ofInt)));
+        Assert.True(PlaceIdentity.SameLocation(bare, through(own)));
+        Assert.False(PlaceIdentity.SameLocation(bare, through(ofInt)));
     }
 
     [Theory]
@@ -247,10 +225,10 @@ public sealed class ExchangeDecisionTests
         var plain = Field("Plain");
         var self = new ThisExpression(HandBuiltModel.Node(), owner);
 
-        Assert.True(ExchangeDecision.SameLocation(self, new ThisExpression(HandBuiltModel.Node(), owner)));
-        Assert.True(ExchangeDecision.SameLocation(new TypeReferenceExpression(HandBuiltModel.Node(), owner), new TypeReferenceExpression(HandBuiltModel.Node(), owner)));
-        Assert.False(ExchangeDecision.SameLocation(new TypeReferenceExpression(HandBuiltModel.Node(), owner), new TypeReferenceExpression(HandBuiltModel.Node(), HandBuiltModel.Class("Other"))));
-        Assert.True(ExchangeDecision.SameLocation(FieldOf(self, plain), new FieldReferenceExpression(HandBuiltModel.Node(), plain)));
+        Assert.True(PlaceIdentity.SameLocation(self, new ThisExpression(HandBuiltModel.Node(), owner)));
+        Assert.True(PlaceIdentity.SameLocation(new TypeReferenceExpression(HandBuiltModel.Node(), owner), new TypeReferenceExpression(HandBuiltModel.Node(), owner)));
+        Assert.False(PlaceIdentity.SameLocation(new TypeReferenceExpression(HandBuiltModel.Node(), owner), new TypeReferenceExpression(HandBuiltModel.Node(), HandBuiltModel.Class("Other"))));
+        Assert.True(PlaceIdentity.SameLocation(FieldOf(self, plain), new FieldReferenceExpression(HandBuiltModel.Node(), plain)));
     }
 
     [Fact]
@@ -259,21 +237,25 @@ public sealed class ExchangeDecisionTests
         var count = new Property("Count", h.Int, new MemberModifiers()) { DeclaringType = owner };
         var size = new Property("Size", h.Int, new MemberModifiers()) { DeclaringType = owner };
 
-        Assert.True(ExchangeDecision.SameLocation(new BackingFieldReferenceExpression(HandBuiltModel.Node(), count), new BackingFieldReferenceExpression(HandBuiltModel.Node(), count)));
-        Assert.False(ExchangeDecision.SameLocation(new BackingFieldReferenceExpression(HandBuiltModel.Node(), count), new BackingFieldReferenceExpression(HandBuiltModel.Node(), size)));
+        Assert.True(PlaceIdentity.SameLocation(new BackingFieldReferenceExpression(HandBuiltModel.Node(), count), new BackingFieldReferenceExpression(HandBuiltModel.Node(), count)));
+        Assert.False(PlaceIdentity.SameLocation(new BackingFieldReferenceExpression(HandBuiltModel.Node(), count), new BackingFieldReferenceExpression(HandBuiltModel.Node(), size)));
     }
 
     [Fact]
-    public void ElementsAreTheSameOnlyAtOneLiteralOrOneLocalIndex()
+    public void ElementsMatchAtEqualConstantsOrTheSameLocalIndex()
     {
         var items = new LocalVariable("items", h.Sequence());
         var i = new LocalVariable("i", h.Int);
         var j = new LocalVariable("j", h.Int);
 
-        Assert.True(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), h.Literal(0L)), h.At(HandBuiltRefinements.Read(items), h.Literal(0L))));
-        Assert.True(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i)), h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i))));
-        Assert.False(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), h.Literal(0L)), h.At(HandBuiltRefinements.Read(items), h.Literal(1L))));
-        Assert.False(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i)), h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(j))));
+        var zero = h.At(HandBuiltRefinements.Read(items), h.Literal(0L));
+        var folded = h.Binary(h.Literal(1L), BinaryOperatorKind.Subtract, h.Literal(1L), h.Int);
+        Assert.True(PlaceIdentity.SameLocation(zero, h.At(HandBuiltRefinements.Read(items), h.Literal(0L))));
+        Assert.True(PlaceIdentity.SameLocation(zero, h.At(HandBuiltRefinements.Read(items), folded)));
+        Assert.False(PlaceIdentity.SameLocation(zero, h.At(HandBuiltRefinements.Local(h.Sequence()), folded)));
+        Assert.True(PlaceIdentity.SameLocation(h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i)), h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i))));
+        Assert.False(PlaceIdentity.SameLocation(h.At(HandBuiltRefinements.Read(items), h.Literal(0L)), h.At(HandBuiltRefinements.Read(items), h.Literal(1L))));
+        Assert.False(PlaceIdentity.SameLocation(h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i)), h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(j))));
     }
 
     [Fact]

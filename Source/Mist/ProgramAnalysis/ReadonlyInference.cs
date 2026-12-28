@@ -419,7 +419,7 @@ internal sealed partial class ReadonlyInference(FlowGraphs flowGraphs,
 
         return built is not null && written.Modifiers.IsStatic == statics
             && (statics ? ReferenceEquals(written.DeclaringType, built)
-                : target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression }
+                : SourcePlace.Of(target).OwnFieldTarget
                     && (!written.Modifiers.IsRef || ReferenceEquals(written.DeclaringType, built)));
     }
 

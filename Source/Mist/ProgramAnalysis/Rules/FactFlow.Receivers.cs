@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -52,7 +53,7 @@ internal sealed partial class FactFlow
 
     private Term ReceiverStorage(ref FactState state, Expression receiver, Method method)
     {
-        if(receiver is not MemberAccessExpression { Receiver: not ThisExpression, Member: FieldResult { Field: { Modifiers.IsStatic: false } member } } field)
+        if(SourcePlace.Of(receiver) is not { Site: MemberAccessExpression field, OnSelf: false, Field: { Modifiers.IsStatic: false } member })
         {
             return reading.Read(ref state, receiver);
         }

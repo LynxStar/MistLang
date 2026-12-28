@@ -284,12 +284,7 @@ internal static partial class PurityJudge
                 if(planned().Covers(slot.Member) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
                     : slot.Property is { } property ? HandedThroughout.HandsOn(flowGraphs, dropping.Body!, property)
                     : LocalLifetimes.IsTracked(flowGraphs, slot.Type) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
-                    : Moved(flowGraphs, nodes, moved => moved switch
-                    {
-                        FieldReferenceExpression reference => ReferenceEquals(reference.Field, slot.Field),
-                        MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, slot.Field),
-                        _ => false,
-                    }))
+                    : Moved(flowGraphs, nodes, moved => SourcePlace.Of(moved).OwnMember is Field field && ReferenceEquals(field, slot.Field)))
                 {
                     continue;
                 }

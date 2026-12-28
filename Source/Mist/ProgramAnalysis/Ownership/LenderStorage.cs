@@ -64,7 +64,7 @@ internal sealed record LenderStorage(Place Place, Expression? Receiver = null, I
         object key = offset switch
         {
             LocalReferenceExpression local => local.Local,
-            _ when (position with { Offset = offset }).Constant is { } constant => constant,
+            _ when(position with { Offset = offset }).Constant is { } constant => constant,
             _ => item,
         };
 

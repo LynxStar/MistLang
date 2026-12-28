@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -55,7 +56,7 @@ internal static class Lengths
             StackallocExpression stack => Constant(stack.Size),
             ArrayLiteralExpression literal => Admitted.Exactly(literal.Elements.Count),
             LiteralExpression { Value: string body } => LiteralValue.Decoded(body) is { } text ? Admitted.Exactly(text.Length) : null,
-            LocalReferenceExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => tracked(expression) ?? Typed(expression.Type),
+            _ when SourcePlace.Of(expression) is { Local: not null } or { Field: not null } => tracked(expression) ?? Typed(expression.Type),
             NewExpression { Arguments: [var source] } creation when SequenceLengths.CopiesArray(creation) => Of(source, tracked, ranges),
             InvocationExpression invocation => OfCall(invocation, tracked, ranges),
             IndexExpression slice when IsRangeSlice(slice) && (ranges?.Invoke(slice.Index) ?? (slice.Index is RangeExpression direct ? StoredRange.Of(direct) : null)) is { } range => OfSlice(range, Of(slice.Receiver, tracked, ranges)),

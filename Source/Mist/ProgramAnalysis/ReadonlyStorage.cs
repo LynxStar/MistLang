@@ -139,7 +139,7 @@ internal static class ReadonlyStorage
 
         return field.Modifiers.IsStatic
             ? constructor.Modifiers.IsStatic
-            : !constructor.Modifiers.IsStatic && target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+            : !constructor.Modifiers.IsStatic && SourcePlace.Of(target).OwnFieldTarget;
     }
 
     /// <summary>
@@ -215,6 +215,6 @@ internal static class ReadonlyStorage
 
         return property.Modifiers.IsStatic
             ? constructor.Modifiers.IsStatic
-            : !constructor.Modifiers.IsStatic && target is PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+            : !constructor.Modifiers.IsStatic && SourcePlace.Of(target).OwnPropertyTarget;
     }
 }

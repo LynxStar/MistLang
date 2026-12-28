@@ -339,16 +339,13 @@ internal static partial class UsesTable
             {
                 var holder = stands.Places is [var place] ? view.HolderOf(place) : (Holder?)null;
 
-                var kind = Operands.Unwrapped(value) switch
+                var kind = SourcePlace.Of(Operands.Unwrapped(value)) switch
                 {
-                    LocalReferenceExpression => RefOperandKind.Binding,
-                    ThisExpression => RefOperandKind.Receiver,
-                    FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field.StorageSource ?? field, field.DeclaringType, view.Clones)
+                    { Local: not null } => RefOperandKind.Binding,
+                    { Self: true } => RefOperandKind.Receiver,
+                    { Field: { } field, BoundHolder: var owner } when OwnedSlots.IsOwned(field.StorageSource ?? field, owner, view.Clones)
                         => RefOperandKind.OwningField,
-                    MemberAccessExpression { Member: FieldResult { Field: var field } } access
-                        when OwnedSlots.IsOwned(field.StorageSource ?? field, access.BoundReceiverType ?? access.Receiver.Type, view.Clones)
-                        => RefOperandKind.OwningField,
-                    BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: var declaring } } when OwnedDeclarations.IsOwned(declaring)
+                    { Backing: { Modifiers.IsStatic: false, DeclaringType: var declaring } } when OwnedDeclarations.IsOwned(declaring)
                         => RefOperandKind.OwningField,
                     _ => RefOperandKind.Other,
                 };

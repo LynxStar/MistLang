@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -140,10 +141,7 @@ internal sealed partial class MemberWaits
 
                 if(value is AssignmentExpression assignment)
                 {
-                    var built = member.Declaration is Constructor && assignment.Target is
-                        FieldReferenceExpression { Through: null, Field.Modifiers.IsStatic: false }
-                        or PropertyReferenceExpression { Through: null, Property.Modifiers.IsStatic: false }
-                        or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult or PropertyResult };
+                    var built = member.Declaration is Constructor && SourcePlace.Of(assignment.Target).ConstructedHere;
                     if(built || (plan.Replaces(assignment, out _) && plan.ConstructionBefore(assignment) != ConstructionFact.Empty))
                     {
                         end(assignment.Target.Type);

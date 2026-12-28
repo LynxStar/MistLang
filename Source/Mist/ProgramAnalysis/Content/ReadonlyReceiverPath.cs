@@ -1,10 +1,10 @@
-using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 
-namespace Mist.ProgramAnalysis.Rules;
+namespace Mist.ProgramAnalysis.Content;
 
 internal static class ReadonlyReceiverPath
 {

@@ -20,8 +20,7 @@ internal static class RelevantHandoffs
     public static bool Retained(Expression source, IMistType type, bool repeated)
     {
         return ValueEndings.IsRelevant(type) && !IndexHandoffs.IsCopied(type)
-            && (repeated || Operands.Unwrapped(source) is FieldReferenceExpression or PropertyReferenceExpression
-                or MemberAccessExpression { Member: FieldResult or PropertyResult });
+            && (repeated || SourcePlace.Of(Operands.Unwrapped(source)).Member is not null);
     }
 
     public static bool ProducesFresh(FlowGraphs graphs, Expression? source)

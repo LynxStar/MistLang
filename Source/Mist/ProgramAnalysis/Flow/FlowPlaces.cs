@@ -43,7 +43,8 @@ internal sealed partial class FlowContent
                 }
 
                 return local.IsNarrowed ? storage.Project(new(HopKind.Payload, site, type) { Conditional = true }, Acquisition.Direct)
-                    with { IsReadonlyReference = storage.IsReadonlyReference } : storage;
+                    with
+                { IsReadonlyReference = storage.IsReadonlyReference } : storage;
 
             case { Site: TypeReferenceExpression, Declaration: TypeParameter { IsDependent: true } parameterType }:
                 return PlaceConstruction.Create(site, new(RootKind.TypeArgument, parameterType, type), type, Acquisition.Copy);

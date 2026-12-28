@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -110,7 +111,7 @@ internal sealed partial class ReadonlyAnalyzer
             return Privileged
                 && Member is Constructor { DeclaringType: { } built }
                 && ReferenceEquals(property.DeclaringType, built)
-                && target is PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression }
+                && SourcePlace.Of(target).OwnPropertyTarget
                 && (property.Modifiers.IsReadonly || inference.IsReadonlyGetter(property));
         }
 

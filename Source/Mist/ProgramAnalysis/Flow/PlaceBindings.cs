@@ -54,20 +54,68 @@ internal sealed class PlaceBindings(FlowContent content) : IFlowLattice<Bindings
 
     public Bindings Transfer(Bindings state, FlowStep step)
     {
-        if(step is not ({ Kind: FlowStepKind.Declare, Variable.IsRef: true } or { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement }))
+        if(Binding(content, step) is not { } binding)
         {
             return state;
         }
 
-        foreach(var write in step.Content(content).Writes)
+        var target = PlaceIdentity.Resolve(binding.Source, state);
+        return target.FixedAddress ? state.SetItem(binding.Local, target.Site!) : state.Remove(binding.Local);
+    }
+
+    private static (LocalVariable Local, Expression Source)? Binding(FlowContent content, FlowStep step)
+    {
+        if(step is { Kind: FlowStepKind.Declare, Variable.IsRef: true } or { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement })
         {
-            if(write is { Kind: WriteKind.RefBind or WriteKind.RefRebind, Destination.Root.Binding: { } local, Referent: { } source })
+            foreach(var write in step.Content(content).Writes)
             {
-                var target = PlaceIdentity.Resolve(source.Source, state);
-                return target.FixedAddress ? state.SetItem(local, target.Site!) : state.Remove(local);
+                if(write is { Kind: WriteKind.RefBind or WriteKind.RefRebind, Destination.Root.Binding: { } local, Referent: { } source })
+                {
+                    return (local, source.Source);
+                }
             }
         }
 
-        return state;
+        return null;
+    }
+
+    public static bool MayWriteThrough(FlowGraphs graphs, object body, Func<Expression?, bool> names, Func<object, IEnumerable<Expression>> writes)
+    {
+        var graph = graphs.GraphOf(body);
+        var lattice = new Possible(new FlowContent(graphs.Clones, graph), names);
+        var solution = FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(graph, lattice, []);
+        var written = false;
+        solution.Replay((state, step) =>
+        {
+            if(state.Count > 0 && step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run)
+            {
+                written |= writes(step.Node).Any(target => SourcePlace.Of(target).Local is { } local && state.Contains(local));
+            }
+        });
+        return written;
+    }
+
+    private sealed class Possible(FlowContent content, Func<Expression?, bool> names) : IFlowLattice<ImmutableHashSet<LocalVariable>>
+    {
+        public ImmutableHashSet<LocalVariable> Join(ImmutableHashSet<LocalVariable> left, ImmutableHashSet<LocalVariable> right)
+        {
+            return left.Union(right);
+        }
+
+        public bool Same(ImmutableHashSet<LocalVariable> left, ImmutableHashSet<LocalVariable> right)
+        {
+            return left.SetEquals(right);
+        }
+
+        public ImmutableHashSet<LocalVariable> Transfer(ImmutableHashSet<LocalVariable> state, FlowStep step)
+        {
+            if(Binding(content, step) is not { } binding)
+            {
+                return state;
+            }
+
+            return names(binding.Source) || (SourcePlace.Of(binding.Source).Local is { } alias && state.Contains(alias))
+                ? state.Add(binding.Local) : state.Remove(binding.Local);
+        }
     }
 }

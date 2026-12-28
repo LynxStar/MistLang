@@ -107,7 +107,7 @@ internal static class ExchangeDecision
 
     private static bool InPackedStorage(Expression operand)
     {
-        return PackedComponents.Written(SourcePlace.Normalized(operand).Site!) is not null;
+        return PackedComponents.Written(SourcePlace.Unconverted(operand)) is not null;
     }
 
     private static bool DependsOnOpenPack(IMistType holder, Field pack, int position)

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -24,10 +25,8 @@ internal sealed class LiftedReturns(FlowGraphs flowGraphs, Func<object, FlowGrap
         return value switch
         {
             InvocationExpression { Method: { Modifiers.IsAsync: false } method } => Lift(method, method.Body, method.ReturnType),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Of(property),
-            PropertyReferenceExpression { Property: var property } => Of(property),
-            ExtensionPropertyAccessExpression { Property: var property } => Of(property),
-            IndexExpression { Indexer: { } indexer } => Lift(indexer, Root(indexer.Getter), indexer.Type),
+            _ when AccessorSlot.Of(value).Property is { } property => Of(property),
+            _ when AccessorSlot.Of(value).Indexer is { } indexer => Lift(indexer, Root(indexer.Getter), indexer.Type),
             _ => null,
         };
     }

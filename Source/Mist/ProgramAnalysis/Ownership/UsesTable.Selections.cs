@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using System.Collections.Immutable;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -59,12 +60,7 @@ internal static partial class UsesTable
             return null;
         }
 
-        var source = Operands.Unwrapped(choice.Scrutinee);
-        while(source is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
-        {
-            source = Operands.Unwrapped(receiver);
-        }
-
+        var source = SourcePlace.FieldRoot(choice.Scrutinee, allowConditional: false);
         return ReferenceEquals(source, owner) && Operand(owner, view).As == StandsAs.Temporary ? owner : null;
     }
 

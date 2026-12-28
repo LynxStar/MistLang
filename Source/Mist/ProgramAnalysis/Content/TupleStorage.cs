@@ -1,4 +1,4 @@
-using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -6,7 +6,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.ProgramAnalysis.Refinements;
+namespace Mist.ProgramAnalysis.Content;
 
 internal static class TupleStorage
 {
@@ -25,8 +25,7 @@ internal static class TupleStorage
 
     public static LocalVariable? ByValueLocal(Expression expression)
     {
-        return expression is LocalReferenceExpression
-        { Local: { IsRef: false, Parameter: null or { Modifier: { IsRef: false, Direction: ByRefDirection.None } } } local }
+        return SourcePlace.Of(expression) is { Local: { IsRef: false, Parameter: null or { Modifier: { IsRef: false, Direction: ByRefDirection.None } } } local }
             && Requirement.Unrefined(local.Type) is ITupleType ? local : null;
     }
 
@@ -49,17 +48,7 @@ internal static class TupleStorage
 
     public static Field PositionalField(IMistType receiver, Field field)
     {
-        if(Requirement.Unrefined(receiver) is NamedTupleType named && named.Fields.Contains(field) && !named.Underlying.PositionalFields.Contains(field))
-        {
-            for(var i = 0; i < named.ElementNames.Count; i++)
-            {
-                if(named.ElementNames[i] == field.Name)
-                {
-                    return named.Underlying.PositionalFields[i];
-                }
-            }
-        }
-
-        return field;
+        return Requirement.Unrefined(receiver) is NamedTupleType named && named.Fields.Contains(field)
+            && SourcePlace.TupleField(named, field) is { } projection ? projection.Field : field;
     }
 }

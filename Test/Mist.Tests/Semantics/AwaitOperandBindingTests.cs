@@ -2,11 +2,13 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
@@ -211,7 +213,7 @@ public sealed class AwaitOperandBindingTests
         f.Register(task);
         var integer = f.Built.Type("Int32");
         var pending = f.Built.Interner.GetOrCreateConstructedType(task, [integer]);
-        var helpers = HandBuiltModel.Class("Helpers");
+        var helpers = new ClassType("Helpers", "Probe", f.Types, null, null);
         var method = new Method(use == "lift" ? "ComputeSync" : "ComputeAsync", use == "lift" ? integer : pending, [],
             DeclarationFragments.Public with { IsStatic = true, IsAsync = use != "lift" })
         {
@@ -220,7 +222,6 @@ public sealed class AwaitOperandBindingTests
         };
         helpers.MethodsList.Add(method);
         f.Register(helpers);
-        f.Binding.IsAsyncContext = use == "async";
         var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
         call.Name = BindingFragments.Token(method.Name);
         var operand = BindingFragments.At<PostfixExpressionUnaryNode>();
@@ -232,7 +233,24 @@ public sealed class AwaitOperandBindingTests
             _ => operand,
         };
 
-        var bound = ExpressionBinder.BindExpression(BindingFragments.Expression(syntax), f.Binding, f.Builder);
+        var statement = new VariableDeclarationStatementStatementNode
+        {
+            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
+            {
+                Name = BindingFragments.Token("x"),
+                Initializer = BindingFragments.Expression(syntax),
+            },
+        };
+        var caller = new Method("Run", use == "async" ? pending : integer, [],
+            DeclarationFragments.Public with { IsStatic = true, IsAsync = use == "async" })
+        {
+            DeclaringType = helpers,
+            Scope = new MethodScope(helpers.Scope) { IsStatic = true },
+            Body = new Block(new BlockNode { Statements = [statement] }),
+        };
+
+        var body = BodyBinder.BindDelegateBody(caller, f.Builder).Body;
+        var bound = Assert.IsType<LocalDeclarationStatement>(Assert.Single(body.Statements)).Initializer;
 
         Assert.Empty(f.Diagnostics.Admitted);
         if(use is "lift" or "suppress")

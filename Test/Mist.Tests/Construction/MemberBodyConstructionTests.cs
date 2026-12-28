@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -208,7 +209,11 @@ public sealed class MemberBodyConstructionTests
         task.TypeParametersList.Add(new TypeParameter("T", 0, task.Scope, task));
         f.Register(task);
         var declaration = Method(false, true, name);
-        declaration.ReturnType = BindingFragments.TypeName(result);
+        declaration.ReturnType = new TypeReferenceNode
+        {
+            First = result == "Void" ? new VoidSingleTypeRefSingleTypeRefNode()
+                : new PrimitiveSingleTypeRefSingleTypeRefNode { PrimitiveType = new IntTypePrimitiveTypeNode() },
+        };
         declaration.Modifiers = asyncMethod
             ? [new PublicModifierModifierNode(), new StaticModifierModifierNode(), new AsyncModifierModifierNode()]
             : [new PublicModifierModifierNode(), new StaticModifierModifierNode()];
@@ -226,6 +231,59 @@ public sealed class MemberBodyConstructionTests
         {
             Assert.Same(f.Built.Type(result), method.ReturnType);
         }
+    }
+
+    [Fact]
+    public void OwnedModifierMarksTheMethodResult()
+    {
+        var declaration = Method(false, true, "Produce");
+        f.Register(HandBuiltModel.Class("Config"));
+        declaration.ReturnType = BindingFragments.TypeName("Config");
+        declaration.Modifiers = [new PublicModifierModifierNode(), new StaticModifierModifierNode(), new OwnedModifierModifierNode()];
+
+        var method = Build(Class(false), declaration);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.True(method.Modifiers.IsOwned);
+    }
+
+    [Theory]
+    [InlineData("TakesOwned", OwnershipKind.Owned)]
+    [InlineData("Vault", OwnershipKind.Owned)]
+    [InlineData("TakesPlain", OwnershipKind.Unrestricted)]
+    public void AValueParameterRetainsItsWrittenOwnership(string name, OwnershipKind expected)
+    {
+        var config = HandBuiltModel.Class("Config");
+        f.Register(config);
+        var parameter = new ParameterNode
+        {
+            Name = BindingFragments.Token("c"),
+            Type = BindingFragments.TypeName("Config"),
+            OwnershipSpecifier = expected == OwnershipKind.Owned ? new WrittenOwnershipSpecifierParameterOwnershipSpecifierNode
+            {
+                Specifier = new OwnedSpecifierOwnershipSpecifierNode(),
+            } : null,
+        };
+        var parameters = new ParameterListNode { Parameter = parameter };
+        Method member;
+        if(name == "Vault")
+        {
+            member = BuildConstructor([new PublicModifierModifierNode()], parameterList: parameters);
+        }
+        else
+        {
+            var declaration = Method(false, true, name);
+            declaration.Modifiers = [new PublicModifierModifierNode(), new StaticModifierModifierNode()];
+            declaration.Parameters = parameters;
+            member = Build(Class(false), declaration);
+        }
+
+        var result = Assert.Single(member.ParametersList);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.Same(config, result.Type);
+        Assert.Equal(expected, result.Modifier.Ownership);
+        Assert.False(result.Modifier.IsRef);
     }
 
     private Diagnostic AssertRefusedOnce(string number, int offset = MemberOffset)
@@ -246,12 +304,13 @@ public sealed class MemberBodyConstructionTests
         return Assert.Single(host.MethodsList);
     }
 
-    private Constructor BuildConstructor(ModifierNode[] modifiers, WithClauseNode clause)
+    private Constructor BuildConstructor(ModifierNode[] modifiers, WithClauseNode? clause = null, ParameterListNode? parameterList = null)
     {
         var declaration = BindingFragments.At<ConstructorDeclarationNode>(MemberOffset);
         declaration.Modifiers = [.. modifiers];
         declaration.Name = BindingFragments.Token("Holder");
-        declaration.WithClauses = [clause];
+        declaration.WithClauses = clause is null ? [] : [clause];
+        declaration.Parameters = parameterList;
         declaration.Body = new CallableBlockBodyCallableBodyNode { Block = new BlockNode() };
 
         var host = Class(intrinsic: false);

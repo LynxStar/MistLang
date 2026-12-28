@@ -25,15 +25,49 @@ public sealed class OwnedProvenanceTests
     private static readonly CloneDerivation NoClones = new([]);
 
     [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void OnlyOwnedLocalsCloneSharedInitializers(bool owned, bool viaOwnedLocal)
+    {
+        var f = new BindingFragments();
+        var type = Config(false);
+        var shared = DeclareShared(f, type);
+
+        LocalDeclarationStatement declare(string name, LocalVariable source)
+        {
+            var statement = new VariableDeclarationStatementStatementNode
+            {
+                VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
+                {
+                    OwnershipSpecifier = owned ? new OwnedSpecifierOwnershipSpecifierNode() : null,
+                    Type = TypeName("Config"),
+                    Name = Token(name),
+                    Initializer = Expression(Identifier(source.Name)),
+                },
+            };
+
+            var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(statement, f.Binding, f.Builder));
+            Assert.Empty(f.Diagnostics.Admitted);
+            Assert.Same(type, declaration.Local.Type);
+            Assert.Equal(owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, declaration.Local.Ownership);
+            var value = owned && source == shared ? Assert.IsType<CloneExpression>(declaration.Initializer).Source : declaration.Initializer;
+            Assert.Same(source, Assert.IsType<LocalReferenceExpression>(value).Local);
+            return declaration;
+        }
+
+        var source = viaOwnedLocal ? declare("a", shared).Local : shared;
+        _ = declare("c", source);
+    }
+
+    [Theory]
     [Trait("Tier", "1")]
-    [InlineData("shared", true)]
-    [InlineData("shared", false)]
-    [InlineData("new", true)]
-    [InlineData("Clone", true)]
-    [InlineData("Bare.Clone", true)]
-    [InlineData("Produce", true)]
-    [InlineData("local", true)]
-    public void OnlySharedValuesAreClonedIntoOwnedBindings(string origin, bool owned)
+    [InlineData("new")]
+    [InlineData("Clone")]
+    [InlineData("Bare.Clone")]
+    [InlineData("Produce")]
+    public void OwnedResultsAreNotClonedAgain(string origin)
     {
         var type = Config(origin == "Bare.Clone");
         var shared = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("shared", type));
@@ -45,20 +79,10 @@ public sealed class OwnedProvenanceTests
             {
                 DeclaringType = HandBuiltModel.Class("Sink"),
             }, null),
-            "local" => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a", type) { Ownership = OwnershipKind.Owned }),
-            _ => shared,
+            _ => throw new ArgumentOutOfRangeException(nameof(origin)),
         };
 
-        var result = OwnedProvenance.At(NoClones, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, source);
-
-        if(owned && origin == "shared")
-        {
-            Assert.Same(source, Assert.IsType<CloneExpression>(result).Source);
-        }
-        else
-        {
-            Assert.Same(source, result);
-        }
+        Assert.Same(source, OwnedProvenance.At(NoClones, OwnershipKind.Owned, source));
     }
 
     [Theory]
@@ -70,8 +94,7 @@ public sealed class OwnedProvenanceTests
     {
         var f = new BindingFragments();
         var type = Config(false);
-        var shared = new LocalVariable("shared", type);
-        f.Scope.DeclareLocal(shared, HandBuiltModel.Node(), f.Diagnostics);
+        var shared = DeclareShared(f, type);
         var parameter = new Parameter("c", type, new ParameterModifier(false, false, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted));
         var arguments = Arguments(Expression(Identifier("shared")));
         Expression argument;
@@ -103,6 +126,23 @@ public sealed class OwnedProvenanceTests
         Assert.Empty(f.Diagnostics.Admitted);
         var source = owned ? Assert.IsType<CloneExpression>(argument).Source : argument;
         Assert.Same(shared, Assert.IsType<LocalReferenceExpression>(source).Local);
+    }
+
+    private static LocalVariable DeclareShared(BindingFragments f, ClassType type)
+    {
+        f.Register(type);
+        var statement = new VariableDeclarationStatementStatementNode
+        {
+            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
+            {
+                Name = Token("shared"),
+                Initializer = Expression(new ObjectCreationExpressionPrimaryNode { Type = Name(type.Name) }),
+            },
+        };
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(statement, f.Binding, f.Builder));
+        Assert.Same(type, Assert.IsType<NewExpression>(declaration.Initializer).Type);
+        Assert.Equal(OwnershipKind.Unrestricted, declaration.Local.Ownership);
+        return declaration.Local;
     }
 
     private static ClassType Config(bool bare)

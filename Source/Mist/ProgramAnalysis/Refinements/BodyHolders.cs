@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -152,30 +153,11 @@ internal sealed class BodyHolders
         };
     }
 
-    public static (IReadOnlyList<Expression>? Arguments, IReadOnlyList<Parameter>? Parameters) Arguments(Expression expression)
-    {
-        return expression switch
-        {
-            InvocationExpression call => (call.Arguments, call.Parameters),
-            NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
-            _ => (null, null),
-        };
-    }
-
     public static IEnumerable<Expression> Places(Expression expression)
     {
-        var (arguments, parameters) = Arguments(expression);
-        for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        foreach(var place in Passed(expression, writable: false))
         {
-            if(parameters[i].Modifier.Direction == ByRefDirection.None)
-            {
-                continue;
-            }
-
-            foreach(var place in ReturnsRef(arguments[i]) ? Places(arguments[i]) : [arguments[i]])
-            {
-                yield return place;
-            }
+            yield return place;
         }
 
         if(expression is InvocationExpression invocation && Operands.ReceiverOf(invocation) is { Type: StructType } receiver)
@@ -347,12 +329,11 @@ internal sealed class BodyHolders
 
     private static IEnumerable<Expression> Passed(Expression expression, bool writable)
     {
-        var (arguments, parameters) = Arguments(expression);
-        for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        foreach(var input in ArgumentInput.Of(expression))
         {
-            if(parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out || (!writable && parameters[i].Modifier.Direction is ByRefDirection.In))
+            if(writable ? input.Writable : input.SuppliesPlace)
             {
-                foreach(var place in ReturnsRef(arguments[i]) ? Places(arguments[i]) : [arguments[i]])
+                foreach(var place in ReturnsRef(input.Source) ? Places(input.Source) : [input.Source])
                 {
                     yield return place;
                 }

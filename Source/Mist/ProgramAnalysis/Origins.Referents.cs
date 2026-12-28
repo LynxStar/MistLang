@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
@@ -192,11 +193,11 @@ internal sealed partial class Origins
 
         var origin = Origin.Own;
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            if(!IsUnchangeable(arguments[i].Type) || (parameters is not null && i < parameters.Count && parameters[i].Modifier.IsRef))
+            if(!IsUnchangeable(input.Source.Type) || input.Modifier.IsRef)
             {
-                origin = Worst(origin, Of(arguments[i]));
+                origin = Worst(origin, Of(input.Source));
             }
         }
 

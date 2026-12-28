@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -149,10 +150,10 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
     {
-        for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            if(arguments[i] is LocalReferenceExpression { Local.IsContextBound: true } passed
-                && PositionDecision.WritableArgument(parameters[i].Modifier) is { } position)
+            if(input.Source is LocalReferenceExpression { Local.IsContextBound: true } passed
+                && PositionDecision.WritableArgument(input.Modifier) is { } position)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.ContextVariableNotReassignable, passed.Node, [passed],

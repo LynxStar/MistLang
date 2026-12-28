@@ -1,5 +1,5 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -42,7 +42,7 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
             NewExpression => true,
             ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry =>
                 !(add.SourceDeclaration ?? add).Modifiers.IsReadonly
-                || !ArgumentKeepsFields(entry.Value, add.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(add.ParametersList, 1, 0)), handed),
+                || !ArgumentKeepsFields(entry.Value, ArgumentInput.At([entry.Value], add.ParametersList, 0).Formal, handed),
             ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: { Setter: { } setter } property } } =>
                 !ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
                 && (property.DeclaringType is AbstractType || (!setter.IsAuto && !property.Modifiers.IsIntrinsic)),
@@ -68,11 +68,9 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
             return false;
         }
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
-
-            if(!ArgumentKeepsFields(arguments[i], parameter, handed))
+            if(!ArgumentKeepsFields(input.Source, input.Formal, handed))
             {
                 return false;
             }

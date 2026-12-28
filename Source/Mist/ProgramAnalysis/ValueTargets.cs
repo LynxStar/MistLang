@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -269,14 +270,13 @@ internal static class ValueTargets
             yield break;
         }
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, callee?.ParametersList))
         {
-            if(arguments[i] is not SpreadExpression && targets[i] is { } target)
+            if(input.Source is not SpreadExpression && targets[input.Index] is { } target)
             {
-                var argument = arguments[i];
-                var ordinal = callee is null ? -1 : ValuePack.SlotOf(callee.ParametersList, arguments.Count, i);
-                var parameter = callee?.ParametersList.ElementAtOrDefault(ordinal);
-                var declared = abstractSlot?.ParametersList.ElementAtOrDefault(ordinal);
+                var argument = input.Source;
+                var parameter = input.Formal;
+                var declared = callee is null ? null : input.In(abstractSlot?.ParametersList);
 
                 if(parameter?.Modifier.RequiresStorageIdentity == true)
                 {

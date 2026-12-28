@@ -1,7 +1,7 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -187,18 +187,17 @@ internal sealed class ValueNames
             }
         }
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, callee.ParametersList))
         {
-            var slot = ValuePack.SlotOf(callee.ParametersList, arguments.Count, i);
-            if(slot < 0 || slot >= callee.ParametersList.Count || callee.ParametersList[slot].Modifier is { IsRef: true, IsReadonly: true })
+            if(input.Formal is null or { Modifier: { IsRef: true, IsReadonly: true } })
             {
                 continue;
             }
 
-            var isPlace = callee.ParametersList[slot].Modifier.IsRef;
-            if((isPlace ? PlaceOf(arguments[i]) : SharedOf(arguments[i])) is { } owner)
+            var isPlace = input.Modifier.IsRef;
+            if((isPlace ? PlaceOf(input.Source) : SharedOf(input.Source)) is { } owner)
             {
-                yield return (ValueBody.Lent(callee, slot, isPlace), owner, isPlace);
+                yield return (ValueBody.Lent(callee, input.Ordinal, isPlace), owner, isPlace);
             }
         }
     }
@@ -297,8 +296,8 @@ internal sealed class ValueNames
 
     private static IEnumerable<(LocalVariable, object?)> Filled(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
     {
-        return arguments.Zip(parameters)
-            .Where(pair => pair.Second.Modifier.Direction is ByRefDirection.Out && pair.First is LocalReferenceExpression { Local.IsRef: false })
-            .Select(pair => (((LocalReferenceExpression)pair.First).Local, (object?)null));
+        return ArgumentInput.Bind(arguments, parameters)
+            .Where(input => input.IsOutput && input.Source is LocalReferenceExpression { Local.IsRef: false })
+            .Select(input => (((LocalReferenceExpression)input.Source).Local, (object?)null));
     }
 }

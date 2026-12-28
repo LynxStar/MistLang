@@ -25,12 +25,6 @@ internal static class StagedEmission
     {
         var diagnostics = input.Diagnostics;
         var facts = new ProgramFacts(model, flowGraphs, refinements);
-        if(facts.EscapingRebind() is { } rebind)
-        {
-            diagnostics.ReportAtNodeTyped(ProgramAnalysisDiagnostics.RefRebindEscapes, rebind.Source.Node, null, new NameValue(rebind.Local!.Name));
-            return new Emission(new CompilerResult(false, null, diagnostics.ToImmutableArray()), 0);
-        }
-
         diagnostics.Stage = PipelineStage.Backend;
         try
         {

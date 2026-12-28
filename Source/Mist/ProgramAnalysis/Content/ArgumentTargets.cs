@@ -1,10 +1,11 @@
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.ProgramAnalysis.Rules;
+namespace Mist.ProgramAnalysis.Content;
 
 /// <summary>
 /// A null argument represents a spread whose count the binder proves. A null target represents an open
@@ -32,7 +33,7 @@ internal static class ArgumentTargets
 
         for(var i = 0; i < arguments.Count; i++)
         {
-            var parameter = ValuePack.SlotOf(declared!, arguments.Count, i);
+            var parameter = ArgumentInput.Slot(declared, arguments.Count, i);
 
             targets[i] = parameter == slot.Parameter ? Element(slot, arguments, i, interner) : closed[parameter];
         }

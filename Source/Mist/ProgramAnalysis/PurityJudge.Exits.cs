@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
@@ -431,13 +432,11 @@ internal static partial class PurityJudge
 
     private static bool MovesThroughArguments(FlowGraphs flowGraphs, InvocationExpression invocation, Func<Expression, bool> isTarget)
     {
-        var parameters = invocation.Parameters;
-
-        for(var i = 0; i < invocation.Arguments.Count; i++)
+        foreach(var input in ArgumentInput.Of(invocation))
         {
-            if(isTarget(invocation.Arguments[i])
-                && (parameters is null || i >= parameters.Count || !parameters[i].Modifier.IsRef)
-                && !PassedTasks.Keeps(flowGraphs, invocation, i))
+            if(isTarget(input.Source)
+                && !input.Modifier.IsRef
+                && !PassedTasks.Keeps(flowGraphs, invocation, input.Index))
             {
                 return true;
             }

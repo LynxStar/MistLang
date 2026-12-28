@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
@@ -557,30 +558,17 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
 
     internal static IEnumerable<Expression> WrittenArguments(object node)
     {
-        var argumentsAndParameters = node switch
+        var inputs = node is ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry
+            ? ArgumentInput.Bind([entry.Value], add.ParametersList) : ArgumentInput.Of(node);
+        foreach(var input in inputs)
         {
-            Expression expression => BodyHolders.Arguments(expression),
-            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => ([entry.Value], add.ParametersList),
-            _ => (null, null),
-        };
-
-        var (arguments, parameters) = argumentsAndParameters;
-        for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count; i++)
-        {
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(slot < 0 || slot >= parameters.Count)
+            if(input.Formal is { } parameter && SlotBorrowArguments.IsSlotBorrow(parameter))
             {
-                continue;
+                yield return SlotBorrowArguments.Location(input.Source);
             }
-
-            var parameter = parameters[slot];
-            if(SlotBorrowArguments.IsSlotBorrow(parameter))
+            else if(input.MayWrite)
             {
-                yield return SlotBorrowArguments.Location(arguments[i]);
-            }
-            else if(parameter.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out || LendingConvention.LendsStorage(parameter, arguments[i].Type))
-            {
-                yield return arguments[i];
+                yield return input.Source;
             }
         }
     }

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -194,12 +195,11 @@ internal sealed class AbstractArgumentValues
 
     private void MarkReferences(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters, writtenRef))
         {
-            if((i < writtenRef.Count && writtenRef[i])
-                || (parameters is not null && parameters.ElementAtOrDefault(ValuePack.SlotOf(parameters, arguments.Count, i)) is { } parameter && LendingConvention.PassesLocation(parameter)))
+            if(input.Exposed)
             {
-                Expose(arguments[i]);
+                Expose(input.Source);
             }
         }
     }

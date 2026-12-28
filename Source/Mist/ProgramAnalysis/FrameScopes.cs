@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -114,17 +115,17 @@ internal static class FrameScopes
     private static IEnumerable<string?> Lent(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            var modifier = parameters is not null && i < parameters.Count ? parameters[i].Modifier : default;
+            var modifier = input.Modifier;
             if(modifier is { IsRef: true, IsScoped: false })
             {
-                yield return Referent(arguments[i], locals);
+                yield return Referent(input.Source, locals);
             }
 
             if(modifier is { IsRef: true } or { IsScoped: false })
             {
-                yield return Held(arguments[i], locals);
+                yield return Held(input.Source, locals);
             }
         }
     }

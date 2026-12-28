@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -275,10 +276,10 @@ internal sealed class InstanceArrays
             return null;
         }
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, declaration.ParametersList))
         {
-            if(ReferenceEquals(arguments[i], child) && declaration.ParametersList[i] is { IsFlattened: false } parameter
-                && !LendingConvention.PassesLocation(parameter) && IsArray(parameter.Type))
+            if(ReferenceEquals(input.Source, child) && input.Formal is { IsFlattened: false } parameter
+                && !input.PassesLocation && IsArray(parameter.Type))
             {
                 return parameter;
             }
@@ -310,9 +311,9 @@ internal sealed class InstanceArrays
 
     private static bool Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, object child)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            if(ReferenceEquals(arguments[i], child) && LendingConvention.PassesLocation(parameters[i]))
+            if(ReferenceEquals(input.Source, child) && input.PassesLocation)
             {
                 return true;
             }

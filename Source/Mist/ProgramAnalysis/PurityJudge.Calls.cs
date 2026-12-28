@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -264,22 +265,17 @@ internal static partial class PurityJudge
         /// </summary>
         private void JudgeLends(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, string callee)
         {
-            var flattened = ValuePack.FlattenedSlot(parameters);
-
-            for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
+            foreach(var input in ArgumentInput.Bind(arguments, parameters))
             {
-                var argument = arguments[i];
-                var lent = parameters[i].Modifier.Ownership == OwnershipKind.Frozen;
-                var whole = i == flattened && arguments.Count == parameters.Count && parameters[i].Type is not ITupleType
-                    && ParamsCollection.IsHandedWhole(Unwrapped(argument).Type);
-
-                if((!lent && !whole) || silenced.Contains(argument) || OwnedTypes.IsValue(argument.Type) || Origins.IsUnchangeable(argument.Type))
+                var argument = input.Source;
+                if(input.Formal is not { } parameter || (input.Modifier.Ownership != OwnershipKind.Frozen && !input.ReadsWholeCollection(Unwrapped(argument).Type))
+                    || silenced.Contains(argument) || OwnedTypes.IsValue(argument.Type) || Origins.IsUnchangeable(argument.Type))
                 {
                     continue;
                 }
 
                 JudgeStorageRead(
-                    origins.Of(argument), $"{Spell(argument)}, lent to '{callee}' as '{parameters[i].Name}', which reads it as frozen,",
+                    origins.Of(argument), $"{Spell(argument)}, lent to '{callee}' as '{parameter.Name}', which reads it as frozen,",
                     argument.Node, [argument], argument);
             }
         }

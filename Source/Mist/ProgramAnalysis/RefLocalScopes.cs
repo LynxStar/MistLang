@@ -139,26 +139,6 @@ internal sealed class RefLocalScopes
         return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && SourceDepth(rebind.Source) > depth;
     }
 
-    public static RefRebindStatement? EscapingRebind(object root, FlowGraphs graphs)
-    {
-        var scopes = Of(root, graphs.Compounds);
-        if(scopes == Empty)
-        {
-            return null;
-        }
-
-        var content = new FlowContent(graphs.Clones, graphs.GraphOf(root));
-        return BodyWalker.DescendantsAndSelf(root).OfType<RefRebindStatement>().FirstOrDefault(rebind =>
-            scopes.OutlivesSource(rebind) || (rebind.Source is InvocationExpression call
-                && content.Of(call).Runs.Any(run => run.Inputs.Any(input => scopes.OutlivesInput(rebind, input)))));
-    }
-
-    public bool OutlivesInput(RefRebindStatement rebind, BoundInput input)
-    {
-        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth)
-            && input is { Source: { } source, Formal: { } formal } && LentDepth(source, formal.Modifier) > depth;
-    }
-
     private void Settle(List<RefRebindStatement> rebinds)
     {
         // An unscoped C# ref takes its escape scope from its initializer. A scoped ref uses its declaration scope.
@@ -447,9 +427,9 @@ internal sealed class RefLocalScopes
     private int LentDepth(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
     {
         var depth = 0;
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            depth = Math.Max(depth, LentDepth(arguments[i], parameters is not null && i < parameters.Count ? parameters[i].Modifier : default));
+            depth = Math.Max(depth, LentDepth(input.Source, input.Modifier));
         }
 
         return depth;

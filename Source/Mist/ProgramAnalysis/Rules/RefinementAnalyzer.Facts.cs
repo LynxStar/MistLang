@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -333,20 +334,14 @@ internal sealed partial class RefinementAnalyzer
                     return None;
                 }
 
-                var parameters = callee.ParametersList;
-
-                return new Reading(callee.DeclaringBlock?.Receiver, flattened ? null : named =>
+                Expression? sibling(Parameter named)
                 {
-                    var index = parameters.FindIndex(parameter => ReferenceEquals(parameter, named));
+                    return ArgumentInput.Sibling(arguments, callee, named);
+                }
 
-                    return index >= 0 && index < arguments.Count && parameters[index].Modifier.Direction != ByRefDirection.Out
-                        ? proving.Known(state, arguments[index]).Values
-                        : null;
-                }, flattened ? null : named =>
-                {
-                    var index = parameters.FindIndex(parameter => ReferenceEquals(parameter, named));
-                    return index >= 0 && index < arguments.Count && parameters[index].Modifier.Direction != ByRefDirection.Out ? arguments[index] : null;
-                }, instance, currentInstance: callee is not Constructor);
+                return new Reading(callee.DeclaringBlock?.Receiver,
+                    flattened ? null : named => sibling(named) is { } value ? proving.Known(state, value).Values : null,
+                    flattened ? null : sibling, instance, currentInstance: callee is not Constructor);
             }
 
             public Admitted? Of(SymbolicBound bound, Proving proving)

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -381,16 +382,11 @@ internal sealed class OriginSurvey
 
     private void MarkByRef(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
     {
-        if(parameters is null)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            return;
-        }
-
-        for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
-        {
-            if(parameters[i].Modifier.IsRef)
+            if(input.Modifier.IsRef)
             {
-                MarkAliased(arguments[i]);
+                MarkAliased(input.Source);
             }
         }
     }
@@ -413,11 +409,11 @@ internal sealed class OriginSurvey
 
     private void MarkHanded(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            if(parameters is null || i >= parameters.Count || !(parameters[i].Modifier.Ownership is OwnershipKind.Owned || IsLease(parameters[i].Modifier)))
+            if(!input.RetainsOrLeases)
             {
-                MarkEscaped(arguments[i]);
+                MarkEscaped(input.Source);
             }
         }
     }
@@ -433,11 +429,6 @@ internal sealed class OriginSurvey
     private void MarkEscaped(Expression value)
     {
         escaped.UnionWith(Sources(value));
-    }
-
-    private static bool IsLease(ParameterModifier modifier)
-    {
-        return modifier.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen || modifier is { IsReadonly: true, IsRef: true };
     }
 
     private void MarkCaptured(IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside)

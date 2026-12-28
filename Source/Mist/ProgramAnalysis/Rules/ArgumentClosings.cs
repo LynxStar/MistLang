@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -26,18 +27,22 @@ internal sealed record ArgumentClosing(Expression Value, IMistType Target, Param
             ? ArgumentTargets.Of(parameters, parameterTypes, [.. arguments.Select(argument => argument is SpreadExpression ? null : argument.Type)], interner)
             : parameterTypes;
 
-        for(var i = 0; targets is not null && i < arguments.Count && i < targets.Count; i++)
+        if(targets is null)
         {
-            var argument = arguments[i];
-            if(targets[i] is not { } target || (flattened && argument is SpreadExpression))
+            yield break;
+        }
+
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
+        {
+            var argument = input.Source;
+            if(targets.ElementAtOrDefault(input.Index) is not { } target || (flattened && argument is SpreadExpression))
             {
                 continue;
             }
 
-            var slot = flattened ? ValuePack.SlotOf(parameters!, arguments.Count, i) : i;
-            var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
-            var declared = flattened ? null : SlotIdentity.Declared(callee, slot) ?? parameter?.Type;
-            var typeOnly = parameter is { Modifier.Direction: ByRefDirection.Out } || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter));
+            var parameter = input.Formal;
+            var declared = flattened ? null : SlotIdentity.Declared(callee, input.Ordinal) ?? parameter?.Type;
+            var typeOnly = input.IsOutput || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter));
             var at = typeOnly ? SlotMeeting.Equal : meeting;
             at = at with
             {

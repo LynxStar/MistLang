@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -111,8 +112,8 @@ internal static class UnknownViewPlaces
 
     private static IEnumerable<WrittenPlace> Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
     {
-        return arguments.Where((_, i) => ValuePack.SlotOf(parameters, arguments.Count, i) is var slot && slot < parameters.Count && LendingConvention.PassesLocation(parameters[slot]))
-            .Select(argument => new WrittenPlace(argument, IsLost: PathOf(argument).Fields.Count > 1));
+        return ArgumentInput.Bind(arguments, parameters).Where(input => input.PassesLocation)
+            .Select(input => new WrittenPlace(input.Source, IsLost: PathOf(input.Source).Fields.Count > 1));
     }
 
     private static IEnumerable<WrittenPlace> Called(FlowGraphs flowGraphs, Expression? expression)

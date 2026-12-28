@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
@@ -144,12 +145,12 @@ internal sealed partial class EscapeAnalyzer
             destinations.Add((receiver, held.Where, held.Why));
         }
 
-        for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            if(parameters[i].Modifier is { IsRef: true, IsReadonly: false } && RefStructs.Is(arguments[i].Type)
-                && FrameScopes.Destination(arguments[i], state) is { } written)
+            if(input.WritableReference && RefStructs.Is(input.Source.Type)
+                && FrameScopes.Destination(input.Source, state) is { } written)
             {
-                destinations.Add((arguments[i], written.Where, written.Why));
+                destinations.Add((input.Source, written.Where, written.Why));
             }
         }
 

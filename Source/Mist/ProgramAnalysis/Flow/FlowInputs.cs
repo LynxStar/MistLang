@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -97,37 +96,17 @@ internal sealed partial class FlowContent
                 break;
             }
 
-            var argument = arguments[i];
-            var ordinal = ValuePack.SlotOf(parameters, arguments.Count, i);
-            var formal = parameters.ElementAtOrDefault(ordinal);
+            var input = ArgumentInput.At(arguments, parameters, i, markers);
             if(widths[i] == 0)
             {
-                result.Add(new BoundInput(InputRole.EmptySpread, i, argument, null, -1, null, null, null, InputMode.Value));
+                result.Add(new BoundInput(InputRole.EmptySpread, i, input.Source, null, -1, null, null, null, InputMode.Value));
                 continue;
             }
 
             for(var projection = 0; projection < widths[i]; projection++, position++)
             {
-                var target = expanded?.ElementAtOrDefault(position) ?? (ordinal == flattened ? null : types.ElementAtOrDefault(ordinal));
-                bool? written = markers?.Count > i ? markers[i] : null;
-                var mode = (formal, target) switch
-                {
-                    (_, null) => InputMode.Open,
-                    (null, _) => InputMode.Value,
-                    _ => Passing(formal, target),
-                };
-                if(mode == InputMode.Value && written == true)
-                {
-                    mode = InputMode.Writable;
-                }
-                else if(mode == InputMode.Value && argument is CloneExpression)
-                {
-                    mode = InputMode.Clone;
-                }
-
-                result.Add(new BoundInput(InputRole.Argument, i, argument, formal, ordinal, ordinal == flattened ? position - ordinal : null,
-                    target, written, mode)
-                { Projection = argument is SpreadExpression && target is not null ? projection : null });
+                var target = expanded?.ElementAtOrDefault(position) ?? (input.PackSize is null ? input.In(types) : null);
+                result.Add(input.Project(position, target, projection));
             }
         }
 
@@ -154,7 +133,7 @@ internal sealed partial class FlowContent
 
         return [.. shape.ParameterTypes.Select((type, index) =>
         {
-            var ordinal = ValuePack.SlotOf(parameters, shape.ParameterTypes.Count, index);
+            var ordinal = ArgumentInput.Slot(parameters, shape.ParameterTypes.Count, index);
             var formal = parameters[ordinal];
             return new BoundInput(InputRole.Forwarded, index, null, formal, ordinal, ordinal == pack ? index - pack : null,
                 type, null, Passing(formal, type)) { GeneratedBy = reference };

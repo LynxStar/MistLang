@@ -1,0 +1,17 @@
+using Standard;
+
+public class Grow<T>
+{
+    public T | string Pick(T x) { return x; }
+    public class Node {}
+    public Grow<Node> Next<K>(K | string value) { return new Grow<Node>(); }
+    public int Read() { return 7; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<int>().Next<int>(7).Read());
+    }
+}

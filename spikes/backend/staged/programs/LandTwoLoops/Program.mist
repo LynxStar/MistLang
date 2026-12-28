@@ -1,0 +1,15 @@
+using Standard;
+
+public class Wrap<T> {}
+
+public class Program
+{
+    static int First<T>(int n) { T | string x = "ok"; if (n == 0) { return 0; } return First<Wrap<T>>(n - 1); }
+    static int Next<T>(int n) { T | string x = "ok"; if (n == 0) { return 0; } return Back<T>(n - 1); }
+    static int Back<T>(int n) { T | string x = "ok"; return Next<Wrap<T>>(n); }
+
+    public static void Main()
+    {
+        Console.WriteLine(First<int>(1) + Next<int>(1));
+    }
+}

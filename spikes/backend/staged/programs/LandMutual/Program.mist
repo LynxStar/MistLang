@@ -1,0 +1,23 @@
+using Standard;
+
+public class Wrap<T> {}
+
+public class Program
+{
+    static int First<A, B>(int n)
+    {
+        A | string x = "ok";
+        if (n == 0) { return 0; }
+        return Second<string, Wrap<A>>(n - 1);
+    }
+    static int Second<A, B>(int n)
+    {
+        B | string x = "ok";
+        return 1 + First<B | string, int>(n);
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(First<int, string>(1));
+    }
+}

@@ -1,0 +1,29 @@
+using Standard;
+
+public class Wrap<T> { public class Inner {} }
+public class Box<T>
+{
+    public class Node {}
+    public T | string Pick(T x) { return x; }
+    public int Read() { return 7; }
+}
+
+public class Program
+{
+    static void Show<T>()
+    {
+        Console.WriteLine(new Box<T>().Read());
+        Console.WriteLine(new Box<Wrap<Wrap<T>>>().Read());
+        Console.WriteLine(new Box<Wrap<T>.Inner>().Read());
+        Console.WriteLine(new Box<Box<T>.Node>().Read());
+        Console.WriteLine(new Box<(T, int)>().Read());
+        Console.WriteLine(new Box<func<T, int>>().Read());
+        Console.WriteLine(new Box<T | int>().Read());
+        Console.WriteLine(new Box<(T first, int)>().Read());
+    }
+
+    public static void Main()
+    {
+        Show<Wrap<int>>();
+    }
+}

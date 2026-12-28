@@ -1,0 +1,19 @@
+using Standard;
+
+public readonly class Wrap<T> { public int X; }
+type Positive<T> = Wrap<T> { X: > 0 };
+
+public class Program
+{
+    static int Grow<T>(int n)
+    {
+        T | string value = "ok";
+        if (n == 0) { return 0; }
+        return 1 + Grow<Positive<T>>(n - 1);
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Grow<int>(1));
+    }
+}

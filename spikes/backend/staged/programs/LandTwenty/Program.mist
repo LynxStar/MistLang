@@ -1,0 +1,22 @@
+using Standard;
+
+public class Wrap<T> {}
+public class Grow<S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14, S15, S16, S17, S18, S19, Last, V, P>
+{
+    public P | string Pick(P x) { return x; }
+    public int Read() { return 7; }
+    public Grow<S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14, S15, S16, S17, S18, S19, Last, string, Wrap<V>, S0> Next() where S0 : struct
+    {
+        return new Grow<S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14, S15, S16, S17, S18, S19, Last, string, Wrap<V>, S0>();
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, string, string, int>()
+            .Next().Next().Next().Next().Next().Next().Next().Next().Next().Next()
+            .Next().Next().Next().Next().Next().Next().Next().Next().Next().Next().Read());
+    }
+}

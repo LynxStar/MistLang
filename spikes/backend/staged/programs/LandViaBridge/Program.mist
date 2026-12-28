@@ -1,0 +1,22 @@
+using Standard;
+
+public class Wrap<T> {}
+public class Grow<T, U>
+{
+    public T | string Pick(T x) { return x; }
+    public Grow<U, T>? Swap;
+    public Bridge<T, U>? Next;
+}
+public class Bridge<T, U>
+{
+    public T | string Pick(T x) { return x; }
+    public Grow<Wrap<T>, U>? Next;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<int, bool>().Pick(7) is int);
+    }
+}

@@ -1,0 +1,16 @@
+using Standard;
+
+public class Wrap<T> {}
+public class Grow<Type[2]:Ts>
+{
+    public Ts[0] | string Pick(Ts[0] x) { return x; }
+    public Grow<Wrap<Ts[1]>, string>? Next;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<int, bool>().Pick(7) is int);
+    }
+}

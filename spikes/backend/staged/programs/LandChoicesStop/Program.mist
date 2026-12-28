@@ -1,0 +1,39 @@
+using Standard;
+
+public class Wrap<T> {}
+public class Other {}
+public class Sibling<T>
+{
+    public T | string Pick(T x) { return x; }
+}
+public class Box<T, U, V>
+{
+    public T | string Pick(T x) { return x; }
+    public Sibling<T>? Side;
+    public First<T, string>? A0;
+    public First<T, Other>? A1;
+}
+public class First<T, U>
+{
+    public T | string Pick(T x) { return x; }
+    public Second<T, U, string>? B0;
+    public Second<T, U, Other>? B1;
+}
+public class Second<T, U, V>
+{
+    public T | string Pick(T x) { return x; }
+    public Guard<T, U, V>? Check;
+}
+public class Guard<T, U, V>
+{
+    public T | string Pick(T x) { return x; }
+    public Box<Wrap<T>, U, V> Next() where U : struct where V : struct { return new Box<Wrap<T>, U, V>(); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Box<int, int, int>().Pick(7) is int);
+    }
+}

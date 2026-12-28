@@ -1,0 +1,15 @@
+using Standard;
+
+public class Grow<T>
+{
+    public T | string Pick(T x) { return x; }
+    public class Node {}
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<int>().Pick(7) is int);
+    }
+}

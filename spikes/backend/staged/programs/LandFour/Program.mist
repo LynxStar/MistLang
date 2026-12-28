@@ -1,0 +1,17 @@
+using Standard;
+
+public class Wrap<T> {}
+
+public class Program
+{
+    static int M0<T>() { return M1<Wrap<T> | string>(); }
+    static int M1<T>() { return M2<Wrap<T> | string>(); }
+    static int M2<T>() { return M3<Wrap<T> | string>(); }
+    static int M3<T>() { return M4<Wrap<T> | string>(); }
+    static int M4<T>() { T | string value = "ok"; return 4; }
+
+    public static void Main()
+    {
+        Console.WriteLine(M0<int>());
+    }
+}

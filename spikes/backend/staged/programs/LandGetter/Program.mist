@@ -1,0 +1,20 @@
+using Standard;
+
+public class Keep<T>
+{
+    public T | string Pick(T x) { return x; }
+}
+
+<T> extension(Keep<T> self)
+{
+    public int Num => 7;
+    public int Outer => new Keep<Keep<T>>().Num;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Keep<int>().Outer);
+    }
+}

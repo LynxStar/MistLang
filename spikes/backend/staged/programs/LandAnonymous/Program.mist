@@ -1,0 +1,11 @@
+using Standard;
+
+public class Program
+{
+    static int Count<T>(T item) { T | string value = item; return 1; }
+
+    public static void Main()
+    {
+        Console.WriteLine(Count(new { Item = 7 }));
+    }
+}

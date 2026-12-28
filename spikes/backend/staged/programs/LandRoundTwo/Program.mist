@@ -1,0 +1,23 @@
+using Standard;
+
+public abstract First {}
+public class Wrap<T> : First {}
+public abstract Second {}
+public class Other<T> : Second {}
+public class Grow<A, B, C>
+{
+    public C | string Pick(C x) { return x; }
+    public Grow<B, C, A>? Rotate;
+    public Grow<B, A, C>? Swap;
+    public Grow<B, Other<A>, C> Go() where A : First { return new Grow<B, Other<A>, C>(); }
+    public Grow<Wrap<A>, B, C> Back() where A : Second { return new Grow<Wrap<A>, B, C>(); }
+    public int Read() { return 7; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<Wrap<int>, int, bool>().Go().Read());
+    }
+}

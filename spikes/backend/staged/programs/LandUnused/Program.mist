@@ -1,0 +1,17 @@
+using Standard;
+
+public class Wrap<T> {}
+
+public class Program
+{
+    static void Grow<T>()
+    {
+        T | string value = "ok";
+        Grow<Wrap<T>>();
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(7);
+    }
+}

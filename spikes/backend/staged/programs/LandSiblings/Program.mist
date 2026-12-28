@@ -1,0 +1,21 @@
+using Standard;
+
+public class Rows<T> {}
+
+<T> extension(Rows<T> self)
+{
+    public T | bool Either => true;
+    public int Plain => 7;
+    public bool Reading() { return self.Either is bool; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var r = new Rows<int>();
+        Console.WriteLine(r.Either is bool);
+        Console.WriteLine(r.Plain);
+        Console.WriteLine(r.Reading());
+    }
+}

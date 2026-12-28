@@ -1,0 +1,37 @@
+using Standard;
+
+public class Program
+{
+    static int Use<T>() { T | string x = "ok"; return 1; }
+    static int Column<A, B>()
+    {
+        return Use<(A, B, int)>()
+            + Use<(A, B, bool)>()
+            + Use<(A, B, byte)>()
+            + Use<(A, B, short)>()
+            + Use<(A, B, long)>()
+            + Use<(A, B, char)>()
+            + Use<(A, B, double)>()
+            + Use<(A, B, float)>()
+            + Use<(A, B, uint)>()
+            + Use<(A, B, ushort)>();
+    }
+    static int Row<A>()
+    {
+        return Column<A, int>()
+            + Column<A, bool>()
+            + Column<A, byte>()
+            + Column<A, short>()
+            + Column<A, long>()
+            + Column<A, char>()
+            + Column<A, double>()
+            + Column<A, float>()
+            + Column<A, uint>()
+            + Column<A, ushort>();
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Row<int>() + Row<bool>() + Row<byte>());
+    }
+}

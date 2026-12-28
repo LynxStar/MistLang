@@ -1,0 +1,16 @@
+using Standard;
+
+public class Program
+{
+    static int Grow<T, U>(int n)
+    {
+        T | string value = "ok";
+        if (n == 0) { return 0; }
+        return 1 + Grow<U, T>(n - 1);
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Grow<int, bool>(1));
+    }
+}

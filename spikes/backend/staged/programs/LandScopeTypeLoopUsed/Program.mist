@@ -1,0 +1,22 @@
+using Standard;
+
+public class Wrap<T> {}
+public class Outer<T>
+{
+    public T | string Pick(T x) { return x; }
+    public class Inner<K>
+    {
+        public K | string Pick(K x) { return x; }
+        public Inner<Wrap<K>>? Next;
+        public int Read() { return 7; }
+    }
+    public int Run() { return new Inner<int>().Read(); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Outer<int>().Run());
+    }
+}

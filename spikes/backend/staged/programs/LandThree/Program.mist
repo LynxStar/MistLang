@@ -1,0 +1,15 @@
+using Standard;
+
+public class Wrap<T> {}
+
+public class Program
+{
+    static int A<T>(int n) { T | string x = "ok"; if (n == 0) { return 0; } return B<Wrap<T>>(n - 1); }
+    static int B<T>(int n) { T | string x = "ok"; return C<T>(n); }
+    static int C<T>(int n) { T | string x = "ok"; return 1 + A<T>(n); }
+
+    public static void Main()
+    {
+        Console.WriteLine(A<int>(1));
+    }
+}

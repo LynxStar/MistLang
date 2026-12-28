@@ -1,0 +1,23 @@
+using Standard;
+
+public class Wrap<T> {}
+public class Box<T>
+{
+    public T | string Pick(T x) { return x; }
+    public int Grow<A, B>(int n) where T : struct
+    {
+        A | string x = "ok";
+        if (n == 0) { return 0; }
+        return Grow<B, A>(n - 1) + Grow<Wrap<A>, B>(n - 1);
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var box = new Box<int>();
+        var other = new Box<string>();
+        Console.WriteLine(box.Grow<int, string>(1));
+    }
+}

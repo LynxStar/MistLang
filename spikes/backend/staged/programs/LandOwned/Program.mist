@@ -1,0 +1,15 @@
+using Standard;
+
+public @discipline class Box<@discipline T> where T : owned
+{
+    public int Read() { return 7; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        owned var box = new Box<owned int>();
+        Console.WriteLine(box.Read());
+    }
+}

@@ -1,0 +1,18 @@
+using Standard;
+
+public abstract Marker<M> {}
+public class Wrap<T> : Marker<T> {}
+public class Grow<T, U, V>
+{
+    public V | string Pick(V x) { return x; }
+    public int Read() { return 7; }
+    public Grow<Wrap<T>, V, V> Next() where T : Marker<U> { return new Grow<Wrap<T>, V, V>(); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<Wrap<Wrap<int>>, Wrap<int>, Wrap<Wrap<int>>>().Next().Next().Read());
+    }
+}

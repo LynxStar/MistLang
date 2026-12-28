@@ -1,0 +1,19 @@
+using Standard;
+
+public class Keep<T>
+{
+    public T | string Pick(T x) { return x; }
+}
+
+<T> extension(Keep<T> self)
+{
+    public int Deeper => new Keep<Keep<T>>().Deeper;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Keep<int>().Deeper);
+    }
+}

@@ -1,0 +1,17 @@
+using Standard;
+
+public class Wrap<T> {}
+public class Grow<T, U, V, P>
+{
+    public V | string Pick(V x) { return x; }
+    public int Read() { return 7; }
+    public Grow<U, V, Wrap<V>, T> Next() where T : struct { return new Grow<U, V, Wrap<V>, T>(); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<int, int, string, int>().Next().Next().Read());
+    }
+}

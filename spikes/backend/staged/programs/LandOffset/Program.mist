@@ -1,0 +1,21 @@
+using Standard;
+
+public class Wrap<T> {}
+public class First<Type[1]:Ts>
+{
+    public Ts[0] | string Pick(Ts[0] x) { return x; }
+    public Second<int, Ts...>? Next;
+}
+public class Second<Type[2]:Ps>
+{
+    public Ps[1] | string Pick(Ps[1] x) { return x; }
+    public First<Wrap<Ps[1]>>? Next;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new First<int>().Pick(7) is int);
+    }
+}

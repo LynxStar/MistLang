@@ -1,0 +1,25 @@
+using Standard;
+
+public abstract Marker<M> {}
+public class Tag<A, B> {}
+public class Wrap<T> : Marker<Tag<T, int>>, Marker<Tag<string, string>> {}
+public class Sibling<T>
+{
+    public T | string Pick(T x) { return x; }
+}
+public class Grow<T, U, V>
+{
+    public V | string Pick(V x) { return x; }
+    public Sibling<T>? Side;
+    public int Read() { return 7; }
+    public Grow<Wrap<T>, V, V> Next() where T : Marker<U> { return new Grow<Wrap<T>, V, V>(); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Grow<Wrap<Wrap<int>>, Tag<Wrap<int>, int>, Tag<Wrap<Wrap<int>>, int>>().Next().Read());
+        Console.WriteLine(new Grow<Wrap<Wrap<int>>, Tag<Wrap<int>, int>, Tag<string, string>>().Next().Read());
+    }
+}

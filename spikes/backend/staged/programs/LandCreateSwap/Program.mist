@@ -1,0 +1,28 @@
+using Standard;
+
+public class Wrap<T> {}
+public class Sibling<T>
+{
+    public T | string Pick(T x) { return x; }
+}
+public class Box<T>
+{
+    public T | string Pick(T x) { return x; }
+    public Sibling<T>? Side;
+    public int Read() { return 7; }
+    public int Grow<A, B>(int n)
+    {
+        A | string x = "ok";
+        var made = new Box<Wrap<A>>();
+        if (n == 0) { return made.Read(); }
+        return Grow<B, A>(n - 1) + made.Grow<T, B>(n - 1);
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine(new Box<int>().Grow<int, string>(1));
+    }
+}

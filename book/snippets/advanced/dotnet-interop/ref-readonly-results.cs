@@ -1,27 +1,20 @@
-using Standard;
-using System.Collections.Immutable;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        ImmutableArray<int>.Builder builder = ImmutableArray.CreateBuilder<int>();
+        System.Collections.Immutable.ImmutableArray<int>.Builder builder = System.Collections.Immutable.ImmutableArray.CreateBuilder<int>();
         builder.Add(1);
         builder.Add(2);
-        ref readonly int first = ref builder.ItemRef(0);
+        System.Collections.Immutable.ImmutableArray<int>.Builder t4 = builder;
+        ref readonly int ref3 = ref t4.ItemRef(0);
+        ref readonly int first = ref ref3;
         int copied = builder.ItemRef(0);
         builder[0] = 10;
-        System.Console.WriteLine(System.FormattableString.Invariant($"first={first}, copied={copied}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        string t7 = MistText.Format(first);
+        string t8 = MistText.Format(copied);
+        Console.WriteLine(((("first=" + t7) + ", copied=") + t8));
     }
 }

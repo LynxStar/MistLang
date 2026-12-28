@@ -1,46 +1,34 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Handle
-{
-    public int Id;
-
-    public Handle(int id)
-    {
-        this.Id = default(int);
-        this.Id = id;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Handle({this.Id})");
-    }
-}
-
 public class MoveDemo
 {
     public static void Consume(Handle h)
     {
-        System.Console.WriteLine($"consumed={h.Describe()}");
+        Console.WriteLine(("consumed=" + h.Describe()));
     }
-
     public static void Main()
     {
         Handle h1 = new Handle(10);
-        System.Console.WriteLine($"before move={h1.Describe()}");
+        Console.WriteLine(("before move=" + h1.Describe()));
         Handle h2 = h1;
-        System.Console.WriteLine($"after move to h2={h2.Describe()}");
-        Consume(h2);
-        System.Console.WriteLine($"transfer complete");
+        Console.WriteLine(("after move to h2=" + h2.Describe()));
+        MoveDemo.Consume(h2);
+        Console.WriteLine("transfer complete");
     }
+}
 
-    public MoveDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Handle
+{
+    public int Id;
+    public Handle(int id)
     {
+        this.Id = id;
     }
-
-    public static MoveDemo __CreateDefault()
+    public string Describe()
     {
-        return new MoveDemo();
+        return (("Handle(" + MistText.Format(this.Id)) + ")");
     }
 }

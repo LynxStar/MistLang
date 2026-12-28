@@ -1,38 +1,29 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Connection
-{
-    public string Host;
-    public int Port;
-    public bool Secure;
-
-    public Connection(string host, int port)
-    {
-        this.Host = "";
-        this.Port = default(int);
-        this.Secure = default(bool);
-        this.Host = host;
-        this.Port = port;
-        this.Secure = false;
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Connection conn = new Connection("localhost", 8080);
-        System.Console.WriteLine(System.FormattableString.Invariant($"host={conn.Host} port={conn.Port} secure={conn.Secure}"));
+        string t1 = conn.Host;
+        string t3 = MistText.Format(conn.Port);
+        string t5 = MistText.Format(conn.Secure);
+        Console.WriteLine(((((("host=" + t1) + " port=") + t3) + " secure=") + t5));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Connection
+{
+    public string Host;
+    public int Port;
+    public bool Secure;
+    public Connection(string host, int port)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        this.Host = host;
+        this.Port = port;
+        this.Secure = false;
     }
 }

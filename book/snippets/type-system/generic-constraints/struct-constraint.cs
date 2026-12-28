@@ -1,24 +1,25 @@
-using Standard;
-
-using Snippet;
-
-System.Console.WriteLine(new ValOnly<int>(42).Show());
-
-namespace Snippet
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    internal class ValOnly<T>
-        where T : struct
+    public static int Main(string[] args)
     {
-        public T Item;
+        Console.WriteLine(new Snippet.ValOnly_Of_Int32(42).Show());
+        return 0;
+    }
+}
 
-        public ValOnly(T item)
-        {
-            MistǀReceiver<T>.Rebind(ref this.Item, item);
-        }
-
-        public string Show()
-        {
-            return $"ValOnly: {MistInvariant.Text(this.Item)}";
-        }
+#nullable enable annotations
+namespace Snippet;
+internal class ValOnly_Of_Int32
+{
+    public int Item;
+    public ValOnly_Of_Int32(int item)
+    {
+        this.Item = item;
+    }
+    public string Show()
+    {
+        return ("ValOnly: " + MistText.Format(this.Item));
     }
 }

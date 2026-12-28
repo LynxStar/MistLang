@@ -1,14 +1,12 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 internal interface IStringable
 {
-    string Stringify();
+    public string Stringify();
 }
 
-internal interface IProducer<Output>
-    where Output : IStringable
+#nullable enable annotations
+namespace Snippet;
+internal interface IProducer
 {
-    Output CreateOutput(string msg);
 }

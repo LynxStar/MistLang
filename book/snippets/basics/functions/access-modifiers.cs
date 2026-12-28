@@ -1,36 +1,30 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Account
 {
     private int balance;
-
     public Account(int initial)
     {
-        this.balance = default(int);
         this.balance = initial;
     }
-
     private int ApplyFee(int amount)
     {
-        return amount - 1;
+        return (amount - 1);
     }
-
     public void Deposit(int amount)
     {
-        this.balance = this.balance + ApplyFee(amount);
+        int t4 = (this.balance + this.ApplyFee(amount));
+        this.balance = t4;
     }
-
     public int GetBalance()
     {
         return this.balance;
     }
-
     public static void Main(string[] args)
     {
         Account acct = new Account(100);
         acct.Deposit(50);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Balance: {acct.GetBalance()}"));
+        Console.WriteLine(("Balance: " + MistText.Format(acct.GetBalance())));
     }
 }

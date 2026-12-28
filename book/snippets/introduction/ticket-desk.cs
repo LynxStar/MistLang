@@ -1,189 +1,150 @@
-using Standard;
-using System.Collections.Generic;
-
-using Snippet;
-
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    var __e1 = "Mist Meetup";
-    MistContext.Push<string>(__e1);
-    try
+    public static int Main(string[] args)
     {
-        TicketDesk<Const_1, Const_2> desk = new TicketDesk<Const_1, Const_2>();
-        try
         {
-            UserId ada = ((UserId)(42));
-            UserId grace = ((UserId)(7));
-            UserId linus = ((UserId)(11));
-            Dictionary<UserId, string> requests = new Dictionary<UserId, string>();
-            requests.Add(ada, "A1");
-            requests.Add(grace, "A2");
-            requests.Add(linus, "A1");
-            foreach (KeyValuePair<UserId, string> request in requests)
+            string installed = "Mist Meetup";
+            string t1 = MistContext.slot0.Value;
+            MistContext.slot0.Value = installed;
+            try
             {
+                Snippet.TicketDesk_Of_Runtime_Int32_And_Runtime_Int32 desk = new Snippet.TicketDesk_Of_Runtime_Int32_And_Runtime_Int32(1, 2);
+                try
                 {
-                    if ((request.Value is string and var __e2 and var seat && System.Text.RegularExpressions.Regex.IsMatch(__e2, "\\A(?:" + "[A-Z][1-9]" + "(?#\n(?#))\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+                    Snippet.UserId ada = ((Snippet.UserId)42);
+                    Snippet.UserId grace = ((Snippet.UserId)7);
+                    Snippet.UserId linus = ((Snippet.UserId)11);
+                    System.Collections.Generic.Dictionary<Snippet.UserId, string> requests = new System.Collections.Generic.Dictionary<Snippet.UserId, string>();
+                    requests.Add(ada, "A1");
+                    requests.Add(grace, "A2");
+                    requests.Add(linus, "A1");
                     {
-                        System.Console.WriteLine(desk.Reserve(request.Key, seat));
+                        System.Collections.Generic.Dictionary<Snippet.UserId, string>.Enumerator t8 = requests.GetEnumerator();
+                        try
+                        {
+                            while (t8.MoveNext())
+                            {
+                                System.Collections.Generic.KeyValuePair<Snippet.UserId, string> request = t8.Current;
+                                {
+                                    string seat = default(string);
+                                    {
+                                        string t10 = request.Value;
+                                        bool t12;
+                                        if (MistRegexPatterns.Match_pattern0(t10))
+                                        {
+                                            seat = t10;
+                                            t12 = true;
+                                        }
+                                        else
+                                        {
+                                            t12 = false;
+                                        }
+                                        if (t12)
+                                        {
+                                            Console.WriteLine(desk.Reserve(request.Key, seat));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            t8.Dispose();
+                        }
                     }
                 }
+                finally
+                {
+                    desk.Drop();
+                }
+            }
+            finally
+            {
+                MistContext.slot0.Value = t1;
             }
         }
-        finally
-        {
-            desk.Drop();
-        }
-    }
-    finally
-    {
-        MistContext.Pop<string>();
+        return 0;
     }
 }
 
-namespace Snippet
+#nullable enable annotations
+namespace Snippet;
+internal readonly struct UserId
 {
-    #pragma warning disable CS0660, CS0661
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    internal readonly struct UserId : IClonable<UserId>
+    public readonly int Value;
+    public static implicit operator int(UserId value)
     {
-        public readonly int Value;
-
-        public UserId(int value)
-        {
-            Value = value;
-        }
-
-        public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-        private UserId(int p0, Mist.Emission.CSharp.__StructInit marker)
-        {
-            this.Value = p0;
-        }
-
-        internal static UserId __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
-        {
-            return new UserId(p0, default(Mist.Emission.CSharp.__StructInit));
-        }
-
-        public UserId Clone()
-            => new UserId(Value);
-
-        public bool IsEven()
-        {
-            return this % 2 == 0;
-        }
-
-        public static implicit operator long(UserId value)
-            => (long)(value.Value);
-
-        public static implicit operator float(UserId value)
-            => (float)(value.Value);
-
-        public static implicit operator double(UserId value)
-            => (double)(value.Value);
-
-        public static implicit operator decimal(UserId value)
-            => (decimal)(value.Value);
-
-        public static implicit operator int(UserId value)
-            => value.Value;
-
-        public static explicit operator UserId(int value)
-            => new UserId(value);
-
-        public static UserId operator +(UserId a, UserId b)
-            => new UserId((a.Value + b.Value));
-
-        public static UserId operator -(UserId a, UserId b)
-            => new UserId((a.Value - b.Value));
-
-        public static UserId operator *(UserId a, UserId b)
-            => new UserId((a.Value * b.Value));
-
-        public static ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError operator /(UserId a, UserId b)
-        {
-            var checkedResult = ResultArithmetic.DivideChecked(a.Value, b.Value);
-            if (!checkedResult.IsSuccess)
-            {
-                return ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
-            }
-            return ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError.Success(new UserId(checkedResult.Value.AsInt32));
-        }
-
-        public static ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError operator %(UserId a, UserId b)
-        {
-            var checkedResult = ResultArithmetic.RemainderChecked(a.Value, b.Value);
-            if (!checkedResult.IsSuccess)
-            {
-                return ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
-            }
-            return ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError.Success(new UserId(checkedResult.Value.AsInt32));
-        }
-
-        public static bool operator <(UserId a, UserId b)
-            => (a.Value < b.Value);
-
-        public static bool operator >(UserId a, UserId b)
-            => (a.Value > b.Value);
-
-        public static bool operator <=(UserId a, UserId b)
-            => (a.Value <= b.Value);
-
-        public static bool operator >=(UserId a, UserId b)
-            => (a.Value >= b.Value);
-
-        public static bool operator ==(UserId a, UserId b)
-            => (a.Value == b.Value);
-
-        public static bool operator !=(UserId a, UserId b)
-            => (a.Value != b.Value);
-
-        public static UserId operator -(UserId a)
-            => new UserId((-a.Value));
+        return value.Value;
     }
-    #pragma warning restore CS0660, CS0661
-
-    internal class TicketDesk<TRows, TDepth>
-        where TRows : IConstIntegral
-        where TDepth : IConstIntegral
+    public static explicit operator UserId(int value)
     {
-        private string taken = ";";
-        private int count = 0;
-        public static int Rows => ((int)TRows.Value);
-        public static int Depth => ((int)TDepth.Value);
+        return new UserId(value);
+    }
+    internal UserId(int value)
+    {
+        this.Value = value;
+    }
+    public override string ToString()
+    {
+        return MistText.Format(this.Value);
+    }
+}
 
-        public string Reserve(UserId guest, string seat)
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippet;
+internal class TicketDesk_Of_Runtime_Int32_And_Runtime_Int32
+{
+    private string taken;
+    private int count;
+    internal int __value_Snippet_TicketDesk____Rows;
+    internal int __value_Snippet_TicketDesk____Depth;
+    public string Reserve(UserId guest, string seat)
+    {
+        string eventName = MistContext.slot0.Value;
+        string label = seat;
+        if ((((label[0] - 'A') >= this.__value_Snippet_TicketDesk____Rows) || ((label[1] - '1') >= this.__value_Snippet_TicketDesk____Depth)))
         {
-            var eventName = (string)MistContext.Peek<string>();
-            string label = seat;
-            if (label[0] - 'A' >= ((int)TRows.Value) || label[1] - '1' >= ((int)TDepth.Value))
-            {
-                return "Seat outside the venue";
-            }
-            if (this.count >= ((int)TRows.Value) * ((int)TDepth.Value))
-            {
-                return "Sold out";
-            }
-            if (this.taken.Contains($";{label};"))
-            {
-                return "Seat already reserved";
-            }
-            this.taken = $"{this.taken}{label};";
-            this.count = this.count + 1;
-            return $"{eventName}: guest {guest}, seat {seat}";
+            return "Seat outside the venue";
         }
-
-        public void Drop()
+        if ((this.count >= (this.__value_Snippet_TicketDesk____Rows * this.__value_Snippet_TicketDesk____Depth)))
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Desk closed with {this.count} reservations"));
+            return "Sold out";
         }
-
-        public TicketDesk()
+        if (this.taken.Contains(((";" + label) + ";")))
         {
+            return "Seat already reserved";
         }
-
-        public static TicketDesk<TRows, TDepth> __CreateDefault()
-        {
-            return new TicketDesk<TRows, TDepth>();
-        }
+        string t29 = ((this.taken + label) + ";");
+        this.taken = t29;
+        int t31 = (this.count + 1);
+        this.count = t31;
+        string t32 = eventName;
+        string t34 = MistText.Format(((int)guest));
+        string t35 = seat;
+        return ((((t32 + ": guest ") + t34) + ", seat ") + t35);
+    }
+    public void Drop()
+    {
+        Console.WriteLine((("Desk closed with " + MistText.Format(this.count)) + " reservations"));
+    }
+    internal static string Initialize_taken(int Rows, int Depth)
+    {
+        return ";";
+    }
+    internal static int Initialize_count(int Rows, int Depth)
+    {
+        return 0;
+    }
+    public TicketDesk_Of_Runtime_Int32_And_Runtime_Int32(int Rows, int Depth)
+    {
+        this.__value_Snippet_TicketDesk____Rows = Rows;
+        this.__value_Snippet_TicketDesk____Depth = Depth;
+        string t1 = TicketDesk_Of_Runtime_Int32_And_Runtime_Int32.Initialize_taken(Rows, Depth);
+        this.taken = t1;
+        int t2 = TicketDesk_Of_Runtime_Int32_And_Runtime_Int32.Initialize_count(Rows, Depth);
+        this.count = t2;
     }
 }

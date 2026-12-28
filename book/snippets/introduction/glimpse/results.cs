@@ -1,48 +1,74 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Percentages;
-
 public class Program
 {
-    public static ResultʹOwnedʹUnrestricted__Percent__Standard_Error AsPercent(int x)
+    public static ResultʹOwnedʹUnrestricted_Of_Percent_And_Error AsPercent(int x)
     {
+        int p = default(int);
         {
-            if (x is int and >= 0 and <= 100 and var p)
+            int t1 = x;
+            bool t5;
+            if (((t1 >= 0) && (t1 <= 100)))
             {
-                return ResultʹOwnedʹUnrestricted__Percent__Standard_Error.Success(p);
+                p = t1;
+                t5 = true;
+            }
+            else
+            {
+                t5 = false;
+            }
+            if (t5)
+            {
+                return new ResultʹOwnedʹUnrestricted_Of_Percent_And_Error(true, "Standard.Int32", ((object)p));
             }
         }
-        return ResultʹOwnedʹUnrestricted__Percent__Standard_Error.Failure(new Error("Expected 0 through 100"));
+        return new ResultʹOwnedʹUnrestricted_Of_Percent_And_Error(false, "Standard.Error", ((object)new Standard.Error("Expected 0 through 100")));
     }
-
-    public static ResultʹOwnedʹUnrestricted__Standard_String__Standard_Error Format(int x)
+    public static ResultʹOwnedʹUnrestricted_Of_String_And_Error Format(int x)
     {
-        var __e1 = AsPercent(x);
-        if (!__e1.IsSuccess)
+        ResultʹOwnedʹUnrestricted_Of_Percent_And_Error t2 = Program.AsPercent(x);
+        if (t2.Success)
         {
-            return ResultʹOwnedʹUnrestricted__Standard_String__Standard_Error.Failure(__e1.Value.AsError);
         }
-        int value = __e1.Value.AsInt32;
-        return ResultʹOwnedʹUnrestricted__Standard_String__Standard_Error.Success(System.FormattableString.Invariant($"{value}%"));
+        else
+        {
+            return new ResultʹOwnedʹUnrestricted_Of_String_And_Error(false, "Standard.Error", ((object)((Standard.Error)t2.Payload)));
+        }
+        int value = ((int)t2.Payload);
+        return new ResultʹOwnedʹUnrestricted_Of_String_And_Error(true, "Standard.String", ((object)(MistText.Format(value) + "%")));
     }
-
     public static void Show(int x)
     {
-        System.Console.WriteLine(Format(x).Value switch { { AsStringOrNull: string text } => text, { AsErrorOrNull: Error error } => error.Message });
+        string text = default(string);
+        Standard.Error error = default(Standard.Error);
+        ResultʹOwnedʹUnrestricted_Of_String_And_Error t2 = Program.Format(x);
+        Union_Error_String t3 = new Union_Error_String(t2.Tag, t2.Payload);
+        string t4;
+        bool t5 = (t3.Payload is string);
+        if (t5)
+        {
+            text = ((string)t3.Payload);
+            t4 = text;
+        }
+        else
+        {
+            bool t7 = (t3.Payload is Standard.Error);
+            if (t7)
+            {
+                error = ((Standard.Error)t3.Payload);
+                t4 = error.__storage_Message;
+            }
+            else
+            {
+                throw new System.Diagnostics.UnreachableException();
+            }
+        }
+        Console.WriteLine(t4);
     }
-
     public static void Main()
     {
-        Show(0);
-        Show(101);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Program.Show(0);
+        Program.Show(101);
     }
 }

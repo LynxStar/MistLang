@@ -1,49 +1,9 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface Shape
-{
-    int Area(Counter calls);
-}
-
-public class Counter
-{
-    public int Calls;
-
-    public Counter()
-    {
-        this.Calls = default(int);
-    }
-
-    public static Counter __CreateDefault()
-    {
-        return new Counter();
-    }
-}
-
-public class Square : Shape
-{
-    public int Side = 4;
-
-    public int Area(Counter calls)
-    {
-        return this.Side * this.Side + calls.Calls;
-    }
-
-    public Square()
-    {
-    }
-
-    public static Square __CreateDefault()
-    {
-        return new Square();
-    }
-}
-
 public class Program
 {
-    public static T Pick<T>(T first, T second, bool takeFirst)
+    public static int Pick(int first, int second, bool takeFirst)
     {
         if (takeFirst)
         {
@@ -51,23 +11,43 @@ public class Program
         }
         return second;
     }
-
     public static int Measure(Shape shape, Counter calls)
     {
         return shape.Area(calls);
     }
-
     public static void Main(string[] args)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"area={Measure(new Square(), new Counter())}, pick={Pick<int>(1, 2, false)}"));
+        string t5 = MistText.Format(Program.Measure(((Shape)new Square()), new Counter()));
+        string t7 = MistText.Format(Program.Pick(1, 2, false));
+        Console.WriteLine(((("area=" + t5) + ", pick=") + t7));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public interface Shape
+{
+    public int Area(Counter arg0);
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Counter
+{
+    public int Calls;
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Square : Shape
+{
+    public int Side = Square.Initialize_Side();
+    public int Area(Counter calls)
     {
+        return ((this.Side * this.Side) + calls.Calls);
     }
-
-    public static Program __CreateDefault()
+    internal static int Initialize_Side()
     {
-        return new Program();
+        return 4;
     }
 }

@@ -1,31 +1,30 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class Thermostat
 {
+    internal int __storage_Temperature;
     public Thermostat(int initial)
     {
-        this.__Temperature_field = default(int);
         this.Temperature = initial;
     }
-
-    private int __Temperature_field;
     public int Temperature
     {
         get
         {
-            return __Temperature_field;
+            return this.__storage_Temperature;
         }
         set
         {
-            if (value < -273)
+            int t1 = value;
+            int t2 = unchecked(-(273));
+            if ((t1 < t2))
             {
-                __Temperature_field = -273;
+                int t4 = unchecked(-(273));
+                this.__storage_Temperature = t4;
             }
             else
             {
-                __Temperature_field = value;
+                this.__storage_Temperature = value;
             }
         }
     }

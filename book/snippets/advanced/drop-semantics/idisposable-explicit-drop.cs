@@ -1,48 +1,43 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippets;
-
-public class Resource
-{
-    public string Name;
-
-    public Resource(string name)
-    {
-        this.Name = "";
-        this.Name = name;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine($"Resource({this.Name}).Drop()");
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
+        Resource r = new Resource("db-conn");
+        try
         {
-            var r = new Resource("db-conn");
-            MistContext.Push<Resource>(r);
+            Resource t1 = MistContext.slot0.Value;
+            MistContext.slot0.Value = r;
             try
             {
-                System.Console.WriteLine($"using {r.Name}");
+                Console.WriteLine(("using " + r.Name));
             }
             finally
             {
-                MistContext.Pop<Resource>();
-                r.Drop();
+                MistContext.slot0.Value = t1;
             }
         }
+        finally
+        {
+            r.Drop();
+        }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Resource
+{
+    public string Name;
+    public Resource(string name)
     {
+        this.Name = name;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine((("Resource(" + this.Name) + ").Drop()"));
     }
 }

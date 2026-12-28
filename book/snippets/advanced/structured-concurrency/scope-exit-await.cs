@@ -1,30 +1,23 @@
-using Standard;
-
-async System.Threading.Tasks.Task<string> FetchData()
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    return "data";
-}
-async System.Threading.Tasks.Task SendNotification()
-{
-    System.Console.WriteLine("Notification sent");
-}
-async System.Threading.Tasks.Task ProcessAll()
-{
-    var __e1 = FetchData();
-    try
+    public static int Main(string[] args)
     {
-        var __e2 = SendNotification();
-        try
+        async System.Threading.Tasks.Task<string> FetchData()
         {
-            System.Console.WriteLine("Processing...");
+            return "data";
         }
-        finally
+        async System.Threading.Tasks.Task SendNotification()
         {
-            await __e2;
+            Console.WriteLine("Notification sent");
         }
-    }
-    finally
-    {
-        await __e1;
+        async System.Threading.Tasks.Task ProcessAll()
+        {
+            FetchData();
+            SendNotification();
+            Console.WriteLine("Processing...");
+        }
+        return 0;
     }
 }

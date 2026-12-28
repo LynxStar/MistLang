@@ -1,66 +1,47 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IStringable
-{
-    string Stringify();
-}
-
-public interface IProducer<Output>
-    where Output : IStringable
-{
-    Output CreateOutput(string msg);
-}
-
-internal class MessageProducer : IProducer<MessageProducer.Output>
-{
-    public MessageProducer.Output CreateOutput(string msg)
-    {
-        return new MessageProducer.Output(msg);
-    }
-
-    public MessageProducer()
-    {
-    }
-
-    public static MessageProducer __CreateDefault()
-    {
-        return new MessageProducer();
-    }
-
-    public class Output : IStringable
-    {
-        public string Value;
-
-        public Output(string value)
-        {
-            this.Value = "";
-            this.Value = value;
-        }
-
-        public string Stringify()
-        {
-            return $"Output({this.Value})";
-        }
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         MessageProducer producer = new MessageProducer();
         MessageProducer.Output output = producer.CreateOutput("hello");
-        System.Console.WriteLine(output.Stringify());
+        Console.WriteLine(output.Stringify());
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public interface IStringable
+{
+    public string Stringify();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public interface IProducer
+{
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class MessageProducer : IProducer
+{
+    public MessageProducer.Output CreateOutput(string msg)
     {
+        return new MessageProducer.Output(msg);
     }
-
-    public static Program __CreateDefault()
+    public class Output : IStringable
     {
-        return new Program();
+        public string Value;
+        public Output(string value)
+        {
+            this.Value = value;
+        }
+        public string Stringify()
+        {
+            return (("Output(" + this.Value) + ")");
+        }
     }
 }

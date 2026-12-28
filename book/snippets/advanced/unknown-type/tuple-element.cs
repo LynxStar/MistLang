@@ -1,43 +1,37 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Greeter
-{
-    public string Name;
-
-    public Greeter(string name)
-    {
-        this.Name = "";
-        this.Name = name;
-    }
-
-    public string Greet()
-    {
-        return $"Hello from {this.Name}";
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        (int tag, object payload) envelope = (tag: 1, payload: new Greeter("Mist"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"tag={envelope.tag}"));
+        System.ValueTuple<int, Greeter> t2 = new System.ValueTuple<int, Greeter>(1, new Greeter("Mist"));
+        System.ValueTuple<int, object> envelope = new System.ValueTuple<int, object>(t2.Item1, ((object)t2.Item2));
+        Console.WriteLine(("tag=" + MistText.Format(envelope.Item1)));
+        Greeter g = default(Greeter);
         {
-            if (envelope.payload is Greeter g)
+            object t9 = envelope.Item2;
+            bool t10 = (((object)t9) is Greeter);
+            if (t10)
             {
-                System.Console.WriteLine($"payload: {g.Greet()}");
+                g = ((Greeter)((object)t9));
+                Console.WriteLine(("payload: " + g.Greet()));
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Greeter
+{
+    public string Name;
+    public Greeter(string name)
     {
+        this.Name = name;
     }
-
-    public static Program __CreateDefault()
+    public string Greet()
     {
-        return new Program();
+        return ("Hello from " + this.Name);
     }
 }

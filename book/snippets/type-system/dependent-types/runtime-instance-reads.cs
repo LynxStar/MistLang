@@ -1,61 +1,44 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Ring<TCapacity> : Ringǀ1ǀAny
-    where TCapacity : IConstIntegral
-{
-    public int[] Slots = new int[((int)TCapacity.Value)];
-    public static int Capacity => ((int)TCapacity.Value);
-    int[] Ringǀ1ǀAny.ǀField_Slots { get => this.Slots; set => this.Slots = value; }
-    int Ringǀ1ǀAny.ǀCapacity => ((int)TCapacity.Value);
-
-    public int Size()
-    {
-        return ((int)TCapacity.Value);
-    }
-
-    public Ring()
-    {
-    }
-
-    public static Ring<TCapacity> __CreateDefault()
-    {
-        return new Ring<TCapacity>();
-    }
-}
-
-public interface Ringǀ1ǀAny
-{
-    int[] ǀField_Slots { get; set; }
-    int ǀCapacity { get; }
-}
-
 public class Program
 {
-    public static void Reads(Snippet.Ringǀ1ǀAny ring)
+    public static void Reads(Ring_Of_Runtime_Int32 ring)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"ring holds {((Snippet.Ringǀ1ǀAny)ring).ǀCapacity}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"its slots: {((Snippet.Ringǀ1ǀAny)(object)ring).ǀField_Slots.Length}"));
-        if (((Snippet.Ringǀ1ǀAny)ring).ǀCapacity == 4)
+        Console.WriteLine(("ring holds " + MistText.Format(ring.__value_Snippet_Ring___Capacity)));
+        Console.WriteLine(("its slots: " + MistText.Format(ring.Slots.Length)));
+        if ((ring.__value_Snippet_Ring___Capacity == 4))
         {
-            Ring<Const_4> same = ((Ring<Const_4>)(object)ring);
-            System.Console.WriteLine(System.FormattableString.Invariant($"a Ring<4>: {same.Size()}"));
+            Ring_Of_Runtime_Int32 same = ring;
+            Console.WriteLine(("a Ring<4>: " + MistText.Format(same.Size())));
         }
     }
-
     public static void Main()
     {
-        Reads(new Ring<Const_4>());
-        Reads(new Ring<Const_9>());
+        Program.Reads(new Ring_Of_Runtime_Int32(4));
+        Program.Reads(new Ring_Of_Runtime_Int32(9));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Ring_Of_Runtime_Int32
+{
+    public int[] Slots;
+    internal int __value_Snippet_Ring___Capacity;
+    public int Size()
     {
+        return this.__value_Snippet_Ring___Capacity;
     }
-
-    public static Program __CreateDefault()
+    internal static int[] Initialize_Slots(int Capacity)
     {
-        return new Program();
+        int[] t1 = new int[Capacity];
+        return t1;
+    }
+    public Ring_Of_Runtime_Int32(int Capacity)
+    {
+        this.__value_Snippet_Ring___Capacity = Capacity;
+        int[] t1 = Ring_Of_Runtime_Int32.Initialize_Slots(Capacity);
+        this.Slots = t1;
     }
 }

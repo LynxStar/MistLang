@@ -1,96 +1,92 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace QueueExample;
-
-public class Page
-{
-    public int Number;
-
-    public Page(int number)
-    {
-        this.Number = default(int);
-        this.Number = number;
-    }
-}
-
-public class PrintQueue
-{
-    private Page? front;
-    private Page? back;
-
-    public PrintQueue(Page first, Page second)
-    {
-        this.front = null;
-        this.back = null;
-        this.front = first;
-        this.back = second;
-    }
-
-    public void Swap()
-    {
-        MistExchange.Swap(ref this.front, ref this.back);
-    }
-
-    public Page? TakeFront()
-    {
-        Page? next = MistExchange.Replace<Page?>(null, ref this.front);
-        return next;
-    }
-
-    public Page? ReplaceBack(Page replacement)
-    {
-        return MistExchange.Replace<Page?>(replacement, ref this.back);
-    }
-}
-
 public class Program
 {
     public static void Renumber(Page page, int number)
     {
         page.Number = number;
     }
-
     public static void StartOver(ref Page page)
     {
         page = new Page(1);
     }
-
     public static void Print(Page? item)
     {
+        Page page = default(Page);
         {
-            if (item is Page page)
+            Page t1 = item;
+            bool t2 = (t1 is not null);
+            if (t2)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Page {page.Number}"));
+                page = t1;
+                Console.WriteLine(("Page " + MistText.Format(page.Number)));
             }
             else
             {
-                System.Console.WriteLine("Empty");
+                Console.WriteLine("Empty");
             }
         }
     }
-
     public static void Main()
     {
         Page page = new Page(7);
-        Renumber(page, 8);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Edited: {page.Number}"));
-        StartOver(ref page);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Replaced: {page.Number}"));
+        Program.Renumber(page, 8);
+        Console.WriteLine(("Edited: " + MistText.Format(page.Number)));
+        Program.StartOver(ref page);
+        Console.WriteLine(("Replaced: " + MistText.Format(page.Number)));
         PrintQueue queue = new PrintQueue(page, new Page(2));
         queue.Swap();
-        Print(queue.TakeFront());
-        Print(queue.TakeFront());
-        Print(queue.ReplaceBack(new Page(3)));
+        Program.Print(queue.TakeFront());
+        Program.Print(queue.TakeFront());
+        Program.Print(queue.ReplaceBack(new Page(3)));
         queue.Swap();
-        Print(queue.TakeFront());
+        Program.Print(queue.TakeFront());
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace QueueExample;
+public class Page
+{
+    public int Number;
+    public Page(int number)
     {
+        this.Number = number;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace QueueExample;
+public class PrintQueue
+{
+    private Page? front;
+    private Page? back;
+    public PrintQueue(Page first, Page second)
     {
-        return new Program();
+        this.front = first;
+        this.back = second;
+    }
+    public void Swap()
+    {
+        Page t1 = this.front;
+        Page t2 = this.back;
+        this.front = t2;
+        this.back = t1;
+    }
+    public Page? TakeFront()
+    {
+        Page t1 = default(Page);
+        Page t2 = this.front;
+        this.front = t1;
+        Page next = t2;
+        return next;
+    }
+    public Page? ReplaceBack(Page replacement)
+    {
+        Page t1 = replacement;
+        Page t2 = this.back;
+        this.back = t1;
+        return t2;
     }
 }

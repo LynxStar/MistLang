@@ -1,51 +1,39 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class FixedBuffer<TSize>
-    where TSize : IConstIntegral
-{
-    public static int Size => ((int)TSize.Value);
-
-    public FixedBuffer()
-    {
-    }
-
-    public static FixedBuffer<TSize> __CreateDefault()
-    {
-        return new FixedBuffer<TSize>();
-    }
-}
-
-public class SmallBuffer : Snippet.FixedBuffer<Const_10>
-{
-    public SmallBuffer()
-    {
-    }
-
-    public new static SmallBuffer __CreateDefault()
-    {
-        return new SmallBuffer();
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
-        System.Console.WriteLine(Snippet.FixedBuffer<Const_5>.Size.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(Snippet.FixedBuffer<Const_5>.Size.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(Snippet.FixedBuffer<Const_10>.Size.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(((int)6).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(((int)7).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        object t1 = ((object)5);
+        Console.WriteLine(MistText.Format(t1));
+        object t2 = ((object)5);
+        Console.WriteLine(MistText.Format(t2));
+        object t3 = ((object)10);
+        Console.WriteLine(MistText.Format(t3));
+        object t4 = ((object)6);
+        Console.WriteLine(MistText.Format(t4));
+        object t5 = ((object)7);
+        Console.WriteLine(MistText.Format(t5));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class FixedBuffer_Of_Runtime_Int32
+{
+    internal int __value_Snippet_FixedBuffer___Size;
+    public FixedBuffer_Of_Runtime_Int32(int Size)
     {
+        this.__value_Snippet_FixedBuffer___Size = Size;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public class SmallBuffer : FixedBuffer_Of_Runtime_Int32
+{
+    public SmallBuffer() : base(10)
     {
-        return new Program();
     }
 }

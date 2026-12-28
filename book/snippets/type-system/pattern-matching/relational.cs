@@ -1,24 +1,15 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
         int score = 85;
-        if (score is > 0 and < 100)
+        int t1 = score;
+        if (((t1 > 0) && (t1 < 100)))
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Score {score} is between 1 and 99"));
+            Console.WriteLine((("Score " + MistText.Format(score)) + " is between 1 and 99"));
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

@@ -1,64 +1,46 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-public class Logger
-{
-    public static void Log(string msg)
-    {
-        var prefix = (string)MistContext.Peek<string>();
-        System.Console.WriteLine($"[{prefix}] {msg}");
-    }
-
-    public Logger()
-    {
-    }
-
-    public static Logger __CreateDefault()
-    {
-        return new Logger();
-    }
-}
-
 public class ContextScopeDemo
 {
     public static void Main(string[] args)
     {
+        string prefix = "OUTER";
+        string t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = prefix;
+        try
         {
-            var prefix = "OUTER";
-            MistContext.Push<string>(prefix);
-            try
+            Logger.Log("message 1");
             {
-                Logger.Log("message 1");
+                string prefix_1 = "INNER";
+                string t2 = MistContext.slot0.Value;
+                MistContext.slot0.Value = prefix_1;
+                try
                 {
-                    {
-                        var prefix_1 = "INNER";
-                        MistContext.Push<string>(prefix_1);
-                        try
-                        {
-                            Logger.Log("message 2");
-                        }
-                        finally
-                        {
-                            MistContext.Pop<string>();
-                        }
-                    }
+                    Logger.Log("message 2");
                 }
-                Logger.Log("message 3");
+                finally
+                {
+                    MistContext.slot0.Value = t2;
+                }
             }
-            finally
-            {
-                MistContext.Pop<string>();
-            }
+            Logger.Log("message 3");
+        }
+        finally
+        {
+            MistContext.slot0.Value = t1;
         }
     }
+}
 
-    public ContextScopeDemo()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippet;
+public class Logger
+{
+    public static void Log(string msg)
     {
-    }
-
-    public static ContextScopeDemo __CreateDefault()
-    {
-        return new ContextScopeDemo();
+        string prefix = MistContext.slot0.Value;
+        string t2 = msg;
+        Console.WriteLine(((("[" + prefix) + "] ") + t2));
     }
 }

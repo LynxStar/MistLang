@@ -1,57 +1,44 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Sensor
-{
-    public int Id;
-    public int Reading;
-
-    public Sensor(int id, int reading)
-    {
-        this.Id = default(int);
-        this.Reading = default(int);
-        this.Id = id;
-        this.Reading = reading;
-    }
-
-    public int GetReading()
-    {
-        return this.Reading;
-    }
-
-    public void SetReading(int r)
-    {
-        this.Reading = r;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Sensor({this.Id}, {this.Reading})");
-    }
-}
-
 public class LentFrozenDemo
 {
     public static void WithFrozenRef(Sensor s)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"frozen view={s.GetReading()}"));
+        Console.WriteLine(("frozen view=" + MistText.Format(s.GetReading())));
     }
-
     public static void Main(string[] args)
     {
         Sensor s = new Sensor(1, 100);
-        WithFrozenRef(s);
+        LentFrozenDemo.WithFrozenRef(s);
         s.SetReading(200);
-        System.Console.WriteLine($"after thaw={s.Describe()}");
+        Console.WriteLine(("after thaw=" + s.Describe()));
     }
+}
 
-    public LentFrozenDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Sensor
+{
+    public int Id;
+    public int Reading;
+    public Sensor(int id, int reading)
     {
+        this.Id = id;
+        this.Reading = reading;
     }
-
-    public static LentFrozenDemo __CreateDefault()
+    public int GetReading()
     {
-        return new LentFrozenDemo();
+        return this.Reading;
+    }
+    public void SetReading(int r)
+    {
+        this.Reading = r;
+    }
+    public string Describe()
+    {
+        string t2 = MistText.Format(this.Id);
+        string t4 = MistText.Format(this.Reading);
+        return (((("Sensor(" + t2) + ", ") + t4) + ")");
     }
 }

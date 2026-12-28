@@ -1,8 +1,15 @@
-using Standard;
-
-bool condition = true;
-if (condition)
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    int x = 42;
-    System.Console.WriteLine(x.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    public static int Main(string[] args)
+    {
+        bool condition = true;
+        if (condition)
+        {
+            int x = 42;
+            Console.WriteLine(MistText.Format(((object)x)));
+        }
+        return 0;
+    }
 }

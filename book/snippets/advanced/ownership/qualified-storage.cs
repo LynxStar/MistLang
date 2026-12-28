@@ -1,113 +1,174 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace QualifiedStorage;
-
-public class Page
-{
-    public int Id;
-
-    public Page(int id)
-    {
-        this.Id = default(int);
-        this.Id = id;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine(System.FormattableString.Invariant($"drop {this.Id}"));
-    }
-}
-
-public class Cell__QualifiedStorage_Page
-{
-    private Page?[] data;
-
-    public Cell__QualifiedStorage_Page()
-    {
-        this.data = MistArray.Generate<Page?>(1, (int i) => null);
-    }
-
-    public void Add(Page value)
-    {
-        var __e1 = true;
-        try
-        {
-            if (this.data.Length > 0 && this.data[0] is null)
-            {
-                this.data[0] = MistOwnership.Handed(value, ref __e1);
-            }
-        }
-        finally
-        {
-            if (__e1)
-            {
-                value.Drop();
-            }
-        }
-    }
-
-    public void Drop()
-    {
-        MistOwnership.EndedEach(this.data, __e2 => { __e2?.Drop(); });
-    }
-}
-
-public class CellʹBorrowed__QualifiedStorage_Page
-{
-    private Page?[] data;
-
-    public CellʹBorrowed__QualifiedStorage_Page()
-    {
-        this.data = MistArray.Generate<Page?>(1, (int i) => null);
-    }
-
-    public void Add(scoped ref Page value)
-    {
-        if (this.data.Length > 0 && this.data[0] is null)
-        {
-            this.data[0] = value;
-        }
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
         Page page = new Page(1);
-        var __e3 = true;
+        bool owns1 = true;
         try
         {
             {
-                CellʹBorrowed__QualifiedStorage_Page loans = new CellʹBorrowed__QualifiedStorage_Page();
-                loans.Add(ref (new Page[] { page })[0]);
+                CellʹBorrowed_Of_QualifiedStorage_Page loans = new CellʹBorrowed_Of_QualifiedStorage_Page();
+                loans.Add(page);
             }
-            System.Console.WriteLine(page.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            Cell__QualifiedStorage_Page pages = new Cell__QualifiedStorage_Page();
+            Console.WriteLine(MistText.Format(((object)page.Id)));
+            Cell_Of_QualifiedStorage_Page pages = new Cell_Of_QualifiedStorage_Page();
             try
             {
-                pages.Add(MistOwnership.Handed(page, ref __e3));
+                owns1 = false;
+                pages.Add(page);
             }
             finally
             {
-                pages.Drop();
+                pages.ReleaseChain();
             }
         }
         finally
         {
-            if (__e3)
+            if (owns1)
             {
                 page.Drop();
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace QualifiedStorage;
+public class Page
+{
+    public int Id;
+    public Page(int id)
     {
+        this.Id = id;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine(("drop " + MistText.Format(this.Id)));
+    }
+}
+
+#nullable enable annotations
+namespace QualifiedStorage;
+public class CellʹBorrowed_Of_QualifiedStorage_Page
+{
+    private Page?[] data;
+    public CellʹBorrowed_Of_QualifiedStorage_Page()
+    {
+        System.Func<int, Page> t1 = (int i) =>
+        {
+            return default(Page);
+        };
+        Page[] t2 = new Page[1];
+        int index = 0;
+        while ((index < 1))
+        {
+            Page t4 = t1(index);
+            t2[index] = t4;
+            index = (index + 1);
+        }
+        this.data = t2;
+    }
+    public void Add(Page value)
+    {
+        if (((this.data.Length > 0) && (this.data[0] is null)))
+        {
+            Page[] t8 = this.data;
+            Page t10 = value;
+            t8[0] = t10;
+        }
+    }
+}
+
+#nullable enable annotations
+namespace QualifiedStorage;
+public class Cell_Of_QualifiedStorage_Page
+{
+    private Page?[] data;
+    public Cell_Of_QualifiedStorage_Page()
+    {
+        System.Func<int, Page> t1 = (int i) =>
+        {
+            return default(Page);
+        };
+        Page[] t2 = new Page[1];
+        int index = 0;
+        while ((index < 1))
+        {
+            Page t4 = t1(index);
+            t2[index] = t4;
+            index = (index + 1);
+        }
+        this.data = t2;
+    }
+    public void Add(Page value)
+    {
+        bool owns1 = true;
+        try
+        {
+            if (((this.data.Length > 0) && (this.data[0] is null)))
+            {
+                Page[] t9 = this.data;
+                owns1 = false;
+                Page t11 = value;
+                t9[0] = t11;
+            }
+        }
+        finally
+        {
+            if (owns1)
+            {
+                value.Drop();
+            }
+        }
+    }
+    internal void ReleaseChain()
+    {
+        try
+        {
+        }
+        finally
+        {
+            Page[] t1 = this.data;
+            {
+                int t2 = t1.Length;
+                int index = 0;
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo failure = default(System.Runtime.ExceptionServices.ExceptionDispatchInfo);
+                    while (true)
+                    {
+                        try
+                        {
+                            if ((index < t2))
+                            {
+                            }
+                            else
+                            {
+                                break;
+                            }
+                            int t4 = index;
+                            index = (index + 1);
+                            Page t6 = t1[t4];
+                            if ((t6 is not null))
+                            {
+                                Page t8 = t6;
+                                t8.Drop();
+                            }
+                        }
+                        catch (System.Exception error)
+                        {
+                            failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);
+                        }
+                    }
+                    if ((failure is not null))
+                    {
+                        failure.Throw();
+                    }
+                }
+            }
+        }
     }
 }

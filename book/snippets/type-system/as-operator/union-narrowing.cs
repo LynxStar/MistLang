@@ -1,31 +1,31 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Union_Int32_String value = 42;
-        int? maybeInt = value.AsInt32OrNull;
+        Union_Int32_String value = new Union_Int32_String("Standard.Int32", ((object)42));
+        Union_Int32_String t1 = value;
+        System.Nullable<int> t2 = default(System.Nullable<int>);
+        if ((t1.Payload is int))
         {
-            if (maybeInt is int n)
+            t2 = new System.Nullable<int>(((int)t1.Payload));
+        }
+        System.Nullable<int> maybeInt = t2;
+        int n = default(int);
+        {
+            System.Nullable<int> t6 = maybeInt;
+            bool t7 = t6.HasValue;
+            if (t7)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Got int: {n}"));
+                n = t6.Value;
+                Console.WriteLine(("Got int: " + MistText.Format(n)));
             }
             else
             {
-                System.Console.WriteLine("Not an int");
+                Console.WriteLine("Not an int");
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

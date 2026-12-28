@@ -1,49 +1,35 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-public class Container<T>
-{
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private T value;
-
-    public Container(T value)
-    {
-        MistǀReceiver<T>.Rebind(ref this.value, value);
-    }
-
-    public T GetValue()
-    {
-        return this.value;
-    }
-}
-
 public class InferenceDemo
 {
-    public static T Identity<T>(T value)
+    public static int Identity(int value)
     {
         return value;
     }
-
-    public static T Unwrap<T>(Container<T> container)
+    public static string Unwrap(Container_Of_String container)
     {
         return container.GetValue();
     }
-
     public static void Run()
     {
-        int x = Identity<int>(42);
-        int y = Identity<int>(42);
-        Container<string> box = new Container<string>("hello");
-        string s = Unwrap<string>(box);
+        int x = InferenceDemo.Identity(42);
+        int y = InferenceDemo.Identity(42);
+        Container_Of_String box = new Container_Of_String("hello");
+        string s = InferenceDemo.Unwrap(box);
     }
+}
 
-    public InferenceDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Container_Of_String
+{
+    private string value;
+    public Container_Of_String(string value)
     {
+        this.value = value;
     }
-
-    public static InferenceDemo __CreateDefault()
+    public string GetValue()
     {
-        return new InferenceDemo();
+        return this.value;
     }
 }

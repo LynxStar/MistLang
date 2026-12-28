@@ -1,28 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Effects;
-
-public class Counter
-{
-    private int total;
-
-    public Counter()
-    {
-        this.total = default(int);
-        this.total = 0;
-    }
-
-    public void Add(int n)
-    {
-        this.total += n;
-    }
-
-    public int Read()
-    {
-        return this.total;
-    }
-}
-
 public class Program
 {
     public static int Sum(int a, int b)
@@ -32,18 +10,28 @@ public class Program
         counter.Add(b);
         return counter.Read();
     }
-
     public static void Main()
     {
-        System.Console.WriteLine(Sum(19, 23).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Console.WriteLine(MistText.Format(((object)Program.Sum(19, 23))));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Effects;
+public class Counter
+{
+    private int total;
+    public Counter()
     {
+        this.total = 0;
     }
-
-    public static Program __CreateDefault()
+    public void Add(int n)
     {
-        return new Program();
+        int t2 = (this.total + n);
+        this.total = t2;
+    }
+    public int Read()
+    {
+        return this.total;
     }
 }

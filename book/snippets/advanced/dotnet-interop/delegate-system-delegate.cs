@@ -1,26 +1,22 @@
-using Standard;
-using System.Collections.Generic;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        System.Func<int, bool> isPositive = (int x) => x > 0;
-        System.Delegate baseDelegate = isPositive;
-        System.Console.WriteLine($"delegateType={baseDelegate.GetType().Name}");
-        System.Predicate<int> pred = new System.Predicate<int>((int x) => x < 10);
-        System.Delegate fromNamed = pred;
-        System.Console.WriteLine($"fromNamedType={fromNamed.GetType().Name}");
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        System.Func<int, bool> isPositive = (int x) =>
+        {
+            return (x > 0);
+        };
+        System.Delegate baseDelegate = ((System.Delegate)isPositive);
+        Console.WriteLine(("delegateType=" + baseDelegate.GetType().Name));
+        System.Func<int, bool> t9 = (int x) =>
+        {
+            return (x < 10);
+        };
+        System.Predicate<int> pred = new System.Predicate<int>(t9);
+        System.Delegate fromNamed = ((System.Delegate)pred);
+        Console.WriteLine(("fromNamedType=" + fromNamed.GetType().Name));
     }
 }

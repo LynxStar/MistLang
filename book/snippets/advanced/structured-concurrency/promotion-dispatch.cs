@@ -1,63 +1,64 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IReader
-{
-    int Read();
-}
-
-public class Reader : IReader
-{
-    public async System.Threading.Tasks.Task<int> Read()
-    {
-        return await Program.Fetch();
-    }
-
-    public Reader()
-    {
-    }
-
-    public static Reader __CreateDefault()
-    {
-        return new Reader();
-    }
-
-    int IReader.Read() => this.Read().GetAwaiter().GetResult();
-}
-
 public class Program
 {
     public static async System.Threading.Tasks.Task<int> Fetch()
     {
         return 7;
     }
-
     public static async System.Threading.Tasks.Task Main()
     {
         Reader reader = new Reader();
-        IReader view = reader;
-        Reader? absent = null;
-        System.Console.WriteLine((await reader.Read()).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(view.Read().ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine((await Int32Extensions_promotiondispatch_0.ReadExtension(2)).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(((absent is { } __e1 ? await __e1.Read() : default(int?)) ?? -1).ToString(System.Globalization.CultureInfo.InvariantCulture));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        IReader view = ((IReader)reader);
+        Reader absent = default(Reader);
+        int t2 = await reader.Read();
+        Console.WriteLine(MistText.Format(((object)t2)));
+        Console.WriteLine(MistText.Format(((object)view.Read())));
+        int t7 = await Int32Extensions_promotiondispatch_0.ReadExtension(2);
+        Console.WriteLine(MistText.Format(((object)t7)));
+        System.Nullable<int> t9;
+        if ((absent is not null))
+        {
+            int t12 = await absent.Read();
+            t9 = new System.Nullable<int>(t12);
+        }
+        else
+        {
+            t9 = default(System.Nullable<int>);
+        }
+        int t14;
+        if (t9.HasValue)
+        {
+            t14 = t9.Value;
+        }
+        else
+        {
+            int t17 = unchecked(-(1));
+            t14 = t17;
+        }
+        Console.WriteLine(MistText.Format(((object)t14)));
     }
 }
 
-public static class Int32Extensions_promotiondispatch_0
+#nullable enable annotations
+namespace Snippet;
+public interface IReader
 {
-    public static async System.Threading.Tasks.Task<int> ReadExtension(this int self)
+    public int Read();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Reader : IReader
+{
+    public async System.Threading.Tasks.Task<int> Read()
     {
-        return await Program.Fetch();
+        int t2 = await Program.Fetch();
+        return t2;
+    }
+    int IReader.Read()
+    {
+        return this.Read().GetAwaiter().GetResult();
     }
 }

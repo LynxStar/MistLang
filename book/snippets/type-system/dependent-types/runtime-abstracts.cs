@@ -1,69 +1,67 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface ISized
+public class Program
 {
-    int __Fits(System.Func<int, bool> __admits);
-    int __N(System.Func<int, bool> __admits);
-
-    string Describe(int __N);
+    public static int Use(ISized_Of_Int32_2 s)
+    {
+        int t1 = 2;
+        return t1;
+    }
+    public static void Main()
+    {
+        ISized_Of_Int32_2 two = ((ISized_Of_Int32_2)new Both());
+        ISized_Of_Int32_2 b = ((ISized_Of_Int32_2)new Both());
+        string t3 = MistText.Format(2);
+        string t4 = MistText.Format(2);
+        Console.WriteLine(((("two.N = " + t3) + ", b.N = ") + t4));
+        int t8 = 2;
+        Console.WriteLine(("Use(b) = " + MistText.Format(Program.Use(b))));
+        object o = ((object)new Both());
+        ISized_Of_Int32_1 one = default(ISized_Of_Int32_1);
+        {
+            object t14 = o;
+            bool t15 = (((object)t14) is ISized_Of_Int32_1);
+            if (t15)
+            {
+                one = ((ISized_Of_Int32_1)((object)t14));
+                Console.WriteLine(("as ISized<1>: " + MistText.Format(1)));
+            }
+        }
+        object t19 = o;
+        bool fitsBoth = ((((object)t19) is ISized_Of_Runtime_Int32) && (((ISized_Of_Runtime_Int32)((object)t19)).Read_N() >= 0));
+        Console.WriteLine(("is ISized<ZeroOrPositiveInt>: " + MistText.Format(fitsBoth)));
+    }
 }
 
-public class Both : ISized
+#nullable enable annotations
+namespace Snippet;
+public class Both : ISized_Of_Int32_1, ISized_Of_Int32_2
 {
-    int ISized.__Fits(System.Func<int, bool> __admits) => (__admits(1) ? 1 : 0) + (__admits(2) ? 1 : 0);
-    int ISized.__N(System.Func<int, bool> __admits) => __admits(1) ? 1 : 2;
-    string ISized.Describe(int __N)
-    {
-        return this.Describe();
-    }
-
     public string Describe()
     {
         return "both";
     }
-
-    public Both()
-    {
-    }
-
-    public static Both __CreateDefault()
-    {
-        return new Both();
-    }
 }
 
-public class Program
+#nullable enable annotations
+namespace Snippet;
+public interface ISized_Of_Int32_1
 {
-    public static int Use(int __N, ISized s)
-    {
-        return __N;
-    }
+    public string Describe();
+}
 
-    public static void Main()
-    {
-        ISized two = new Both();
-        ISized b = new Both();
-        System.Console.WriteLine(System.FormattableString.Invariant($"two.N = {2}, b.N = {b.__N(__vN => __vN >= 2)}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"Use(b) = {Use(b.__N(__vN => __vN >= 2), b)}"));
-        object o = new Both();
-        {
-            if ((o is ISized one && one.__Fits(__vN => __vN == 1) == 1))
-            {
-                System.Console.WriteLine(System.FormattableString.Invariant($"as ISized<1>: {1}"));
-            }
-        }
-        bool fitsBoth = (o is ISized __e1 && __e1.__Fits(__vN => __vN >= 0) == 1);
-        System.Console.WriteLine($"is ISized<ZeroOrPositiveInt>: {fitsBoth}");
-    }
+#nullable enable annotations
+namespace Snippet;
+public interface ISized_Of_Int32_2
+{
+    public string Describe();
+}
 
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+#nullable enable annotations
+namespace Snippet;
+public interface ISized_Of_Runtime_Int32
+{
+    public string Describe();
+    public int Read_N();
 }

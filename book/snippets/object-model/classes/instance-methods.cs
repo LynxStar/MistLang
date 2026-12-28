@@ -1,28 +1,23 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
+using Math = System.Math;
 namespace Snippet;
-
 public class Point
 {
     private int x;
     private int y;
-
     public Point(int x, int y)
     {
-        this.x = default(int);
-        this.y = default(int);
         this.x = x;
         this.y = y;
     }
-
     public int DistanceFromOrigin()
     {
-        return System.Math.Abs(this.x) + System.Math.Abs(this.y);
+        return (Math.Abs(this.x) + Math.Abs(this.y));
     }
-
     public static void Main(string[] args)
     {
         Point p = new Point(3, 4);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Distance: {p.DistanceFromOrigin()}"));
+        Console.WriteLine(("Distance: " + MistText.Format(p.DistanceFromOrigin())));
     }
 }

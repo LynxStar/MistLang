@@ -1,30 +1,50 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        object five = new int[5];
-        int[]? three = (five is int[] { Length: 3 } __as168 ? __as168 : default(int[]?));
-        System.Console.WriteLine(three is null);
-        object pair = (new int[3], "label");
-        (int[], string)? found = (pair is System.ValueTuple<int[], string> { Item1: { Length: 3 } } __as358 ? __as358 : default((int[], string)?));
+        int[] t1 = new int[5];
+        object five = ((object)t1);
+        object t2 = five;
+        int[] t3 = default(int[]);
+        if (((((object)t2) is int[]) && (((int[])((object)t2)).Length == 3)))
         {
-            if (found is System.ValueTuple<int[], string> { Item1: { Length: 3 } } labelled)
+            t3 = ((int[])((object)t2));
+        }
+        int[] three = t3;
+        Console.WriteLine(MistText.Format(((object)(three is null))));
+        int[] t14 = new int[3];
+        object pair = ((object)new System.ValueTuple<int[], string>(t14, "label"));
+        object t16 = pair;
+        System.Nullable<System.ValueTuple<int[], string>> t17 = default(System.Nullable<System.ValueTuple<int[], string>>);
+        bool t19;
+        if ((((object)t16) is System.ValueTuple<int[], string>))
+        {
+            System.ValueTuple<int[], string> t20 = ((System.ValueTuple<int[], string>)((object)t16));
+            t19 = (t20.Item1.Length == 3);
+        }
+        else
+        {
+            t19 = false;
+        }
+        if (t19)
+        {
+            t17 = new System.Nullable<System.ValueTuple<int[], string>>(((System.ValueTuple<int[], string>)((object)t16)));
+        }
+        System.Nullable<System.ValueTuple<int[], string>> found = t17;
+        System.ValueTuple<int[], string> labelled = default(System.ValueTuple<int[], string>);
+        {
+            System.Nullable<System.ValueTuple<int[], string>> t26 = found;
+            bool t27 = t26.HasValue;
+            if (t27)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"{labelled.Item2}: {labelled.Item1.Length}"));
+                labelled = t26.Value;
+                string t29 = labelled.Item2;
+                string t32 = MistText.Format(labelled.Item1.Length);
+                Console.WriteLine(((t29 + ": ") + t32));
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

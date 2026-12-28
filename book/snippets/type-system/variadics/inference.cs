@@ -1,27 +1,18 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
-    public static int Describe_3<T1, T2, T3>((T1, T2, T3) args)
+    public static int Describe(System.ValueTuple<int, string, bool> args)
     {
         return 3;
     }
-
     public static void Main(string[] cmdArgs)
     {
-        int a = Describe_3<int, string, bool>((1, "x", true));
-        int b = Describe_3<int, string, bool>((1, "x", true));
-        System.Console.WriteLine(System.FormattableString.Invariant($"{a} {b}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int a = Program.Describe(new System.ValueTuple<int, string, bool>(1, "x", true));
+        int b = Program.Describe(new System.ValueTuple<int, string, bool>(1, "x", true));
+        string t3 = MistText.Format(a);
+        string t4 = MistText.Format(b);
+        Console.WriteLine(((t3 + " ") + t4));
     }
 }

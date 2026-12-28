@@ -1,47 +1,42 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Sizes(int n)
     {
         int[] a = new int[n];
-        a[n - 1] = n;
-        System.Console.WriteLine(System.FormattableString.Invariant($"a: length {a.Length}, last {a[n - 1]}"));
-        if (n > 20)
+        int[] t1 = a;
+        int t3 = (n - 1);
+        int t4 = n;
+        t1[t3] = t4;
+        string t6 = MistText.Format(a.Length);
+        string t11 = MistText.Format(a[(n - 1)]);
+        Console.WriteLine(((("a: length " + t6) + ", last ") + t11));
+        if ((n > 20))
         {
             int[] b = new int[n];
-            System.Console.WriteLine(System.FormattableString.Invariant($"b: length {b.Length}"));
+            Console.WriteLine(("b: length " + MistText.Format(b.Length)));
         }
         int seven = 7;
         int[] c = new int[seven];
         int[] d = c;
-        System.Console.WriteLine(System.FormattableString.Invariant($"d: length {d.Length}"));
+        Console.WriteLine(("d: length " + MistText.Format(d.Length)));
     }
-
     public static void Plain(int k)
     {
-        if (k >= 0)
+        if ((k >= 0))
         {
             int[] e = new int[k];
-            System.Console.WriteLine(System.FormattableString.Invariant($"e: length {e.Length}"));
+            Console.WriteLine(("e: length " + MistText.Format(e.Length)));
         }
     }
-
     public static void Main()
     {
-        Sizes(15);
-        Sizes(25);
-        Plain(4);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int t1 = ((int)15);
+        Program.Sizes(t1);
+        int t2 = ((int)25);
+        Program.Sizes(t2);
+        Program.Plain(4);
     }
 }

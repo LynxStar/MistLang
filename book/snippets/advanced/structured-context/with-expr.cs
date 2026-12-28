@@ -1,72 +1,43 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Locale
-{
-    public string Language;
-
-    public Locale(string language)
-    {
-        this.Language = "";
-        this.Language = language;
-    }
-
-    private Locale(string p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.Language = p0;
-    }
-
-    internal static Locale __FromParts(string p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Locale(p0, default(Mist.Emission.CSharp.__StructInit));
-    }
-}
-
-public class Consumers
-{
-    public static string GetLocale()
-    {
-        var loc = (Locale)MistContext.Peek<Locale>();
-        return loc.Language;
-    }
-
-    public Consumers()
-    {
-    }
-
-    public static Consumers __CreateDefault()
-    {
-        return new Consumers();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
+        Locale installed = new Locale("en-US");
+        Locale t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = installed;
+        try
         {
-            var __e1 = new Locale("en-US");
-            MistContext.Push<Locale>(__e1);
-            try
-            {
-                string result = Consumers.GetLocale();
-                System.Console.WriteLine(result);
-            }
-            finally
-            {
-                MistContext.Pop<Locale>();
-            }
+            string result = Consumers.GetLocale();
+            Console.WriteLine(result);
+        }
+        finally
+        {
+            MistContext.slot0.Value = t1;
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public struct Locale
+{
+    public string Language;
+    public Locale(string language)
     {
+        this.Language = language;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public class Consumers
+{
+    public static string GetLocale()
     {
-        return new Program();
+        Locale loc = MistContext.slot0.Value;
+        return loc.Language;
     }
 }

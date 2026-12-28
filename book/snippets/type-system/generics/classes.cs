@@ -1,29 +1,25 @@
-using Standard;
-
-using Snippet;
-
-System.Console.WriteLine(new GenericBox<int>(42).GetItem().ToString(System.Globalization.CultureInfo.InvariantCulture));
-
-namespace Snippet
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    public class GenericBox<T>
+    public static int Main(string[] args)
     {
-        [System.Diagnostics.CodeAnalysis.AllowNull]
-        private T item;
+        Console.WriteLine(MistText.Format(((object)new Snippet.GenericBox_Of_Int32(42).GetItem())));
+        return 0;
+    }
+}
 
-        public GenericBox(T item)
-        {
-            MistǀReceiver<T>.Rebind(ref this.item, item);
-        }
-
-        public T GetItem()
-        {
-            return this.item;
-        }
-
-        public string Describe()
-        {
-            return $"GenericBox({MistInvariant.Text(this.item)})";
-        }
+#nullable enable annotations
+namespace Snippet;
+public class GenericBox_Of_Int32
+{
+    private int item;
+    public GenericBox_Of_Int32(int item)
+    {
+        this.item = item;
+    }
+    public int GetItem()
+    {
+        return this.item;
     }
 }

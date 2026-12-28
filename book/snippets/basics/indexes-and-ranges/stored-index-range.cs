@@ -1,9 +1,22 @@
-using Standard;
-
-int[] numbers = new int[] { 10, 20, 30, 40, 50 };
-System.Index fromEnd = ^2;
-System.Console.WriteLine(System.FormattableString.Invariant($"valueAtStored={numbers[fromEnd]}"));
-System.Range window = 0..2;
-int[] slice = numbers[window];
-System.Console.WriteLine(System.FormattableString.Invariant($"slice0={slice[0]}"));
-System.Console.WriteLine(System.FormattableString.Invariant($"slice1={slice[1]}"));
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
+{
+    public static int Main(string[] args)
+    {
+        int[] t1 = new int[5];
+        t1[0] = 10;
+        t1[1] = 20;
+        t1[2] = 30;
+        t1[3] = 40;
+        t1[4] = 50;
+        int[] numbers = t1;
+        System.Index fromEnd = new System.Index(2, true);
+        Console.WriteLine(("valueAtStored=" + MistText.Format(numbers[fromEnd])));
+        System.Range window = new System.Range(new System.Index(0, false), new System.Index(2, false));
+        int[] slice = numbers[window];
+        Console.WriteLine(("slice0=" + MistText.Format(slice[0])));
+        Console.WriteLine(("slice1=" + MistText.Format(slice[1])));
+        return 0;
+    }
+}

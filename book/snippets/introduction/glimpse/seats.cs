@@ -1,32 +1,34 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Seats;
-
-public class Seat
-{
-    public string Label;
-
-    public Seat(string label)
-    {
-        this.Label = "";
-        this.Label = label;
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
-        Seat[] row = MistArray.Generate<Seat>(6, (int i) => new Seat(System.FormattableString.Invariant($"A{i + 1}")));
-        System.Console.WriteLine(row[5].Label);
+        System.Func<int, Seat> t6 = (int i) =>
+        {
+            return new Seat(("A" + MistText.Format((i + 1))));
+        };
+        Seat[] t7 = new Seat[6];
+        int index = 0;
+        while ((index < 6))
+        {
+            Seat t9 = t6(index);
+            t7[index] = t9;
+            index = (index + 1);
+        }
+        Seat[] row = t7;
+        Console.WriteLine(row[5].Label);
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Seats;
+public class Seat
+{
+    public string Label;
+    public Seat(string label)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        this.Label = label;
     }
 }

@@ -1,40 +1,25 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Point
-{
-    public int X;
-    public int Y;
-
-    public Point()
-    {
-        this.X = default(int);
-        this.Y = default(int);
-    }
-
-    public static Point __CreateDefault()
-    {
-        return new Point();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Point p1 = new Point();
-        Point p2 = Point.__CreateDefault();
-        System.Console.WriteLine(System.FormattableString.Invariant($"new: X={p1.X} Y={p1.Y}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"default: X={p2.X} Y={p2.Y}"));
+        Point p2 = new Point();
+        string t2 = MistText.Format(p1.X);
+        string t4 = MistText.Format(p1.Y);
+        Console.WriteLine(((("new: X=" + t2) + " Y=") + t4));
+        string t9 = MistText.Format(p2.X);
+        string t11 = MistText.Format(p2.Y);
+        Console.WriteLine(((("default: X=" + t9) + " Y=") + t11));
     }
+}
 
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+#nullable enable annotations
+namespace Snippet;
+public class Point
+{
+    public int X;
+    public int Y;
 }

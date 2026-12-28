@@ -1,62 +1,45 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Consumers
-{
-    public static int GetInt()
-    {
-        var n = (int)MistContext.Peek<int>();
-        return n;
-    }
-
-    public Consumers()
-    {
-    }
-
-    public static Consumers __CreateDefault()
-    {
-        return new Consumers();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
+        int count = 10;
+        int t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = count;
+        try
         {
-            var count = 10;
-            MistContext.Push<int>(count);
-            try
+            Console.WriteLine(MistText.Format(((object)Consumers.GetInt())));
             {
-                System.Console.WriteLine(Consumers.GetInt().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                int installed = 99;
+                int t4 = MistContext.slot0.Value;
+                MistContext.slot0.Value = installed;
+                try
                 {
-                    var __e1 = 99;
-                    MistContext.Push<int>(__e1);
-                    try
-                    {
-                        System.Console.WriteLine(Consumers.GetInt().ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    }
-                    finally
-                    {
-                        MistContext.Pop<int>();
-                    }
+                    Console.WriteLine(MistText.Format(((object)Consumers.GetInt())));
                 }
-                System.Console.WriteLine(Consumers.GetInt().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                finally
+                {
+                    MistContext.slot0.Value = t4;
+                }
             }
-            finally
-            {
-                MistContext.Pop<int>();
-            }
+            Console.WriteLine(MistText.Format(((object)Consumers.GetInt())));
+        }
+        finally
+        {
+            MistContext.slot0.Value = t1;
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Consumers
+{
+    public static int GetInt()
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int n = MistContext.slot0.Value;
+        return n;
     }
 }

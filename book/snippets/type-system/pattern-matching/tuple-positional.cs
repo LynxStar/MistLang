@@ -1,24 +1,17 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        (int, int) point = (5, 7);
-        if (point is (> 0, > 0))
+        System.ValueTuple<int, int> point = new System.ValueTuple<int, int>(5, 7);
+        System.ValueTuple<int, int> t1 = point;
+        if (((t1.Item1 > 0) && (t1.Item2 > 0)))
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"({point.Item1}, {point.Item2}) is in quadrant I"));
+            string t8 = MistText.Format(point.Item1);
+            string t10 = MistText.Format(point.Item2);
+            Console.WriteLine((((("(" + t8) + ", ") + t10) + ") is in quadrant I"));
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

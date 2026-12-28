@@ -1,25 +1,20 @@
-using Standard;
-using System.Linq;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        int[] numbers = new int[] { 1, 2, 3, 4, 5 };
-        int count = numbers.Count();
-        int first = numbers.First();
-        System.Console.WriteLine(System.FormattableString.Invariant($"Count: {count}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"First: {first}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int[] t1 = new int[5];
+        t1[0] = 1;
+        t1[1] = 2;
+        t1[2] = 3;
+        t1[3] = 4;
+        t1[4] = 5;
+        int[] numbers = t1;
+        int count = System.Linq.Enumerable.Count<int>(numbers);
+        int first = System.Linq.Enumerable.First<int>(numbers);
+        Console.WriteLine(("Count: " + MistText.Format(count)));
+        Console.WriteLine(("First: " + MistText.Format(first)));
     }
 }

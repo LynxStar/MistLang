@@ -1,31 +1,72 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public enum Season : byte
-{
-    Spring = 0,
-    Summer = 1,
-    Autumn = 2,
-    Winter = 3,
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Season weather = Season.Winter;
         Season region = Season.Summer;
-        string advisory = (weather, region) switch { (var __e1, var __e2) when __e1 == Season.Winter && __e2 == Season.Winter => "stay indoors", (var __e3, var __e4) when __e3 == Season.Summer && __e4 == Season.Summer => "stay hydrated", (var __e5, var _) when __e5 == Season.Winter => "pack warm layers", (var _, var __e6) when __e6 == Season.Winter => "expect cold snap", var _ => "no advisory" };
-        System.Console.WriteLine($"advisory: {advisory}");
+        Season t1 = weather;
+        Season t2 = region;
+        string t3;
+        Season t4 = Season.Winter;
+        bool t6;
+        if (object.Equals(t1, t4))
+        {
+            Season t7 = Season.Winter;
+            t6 = object.Equals(t2, t7);
+        }
+        else
+        {
+            t6 = false;
+        }
+        if (t6)
+        {
+            t3 = "stay indoors";
+        }
+        else
+        {
+            Season t9 = Season.Summer;
+            bool t11;
+            if (object.Equals(t1, t9))
+            {
+                Season t12 = Season.Summer;
+                t11 = object.Equals(t2, t12);
+            }
+            else
+            {
+                t11 = false;
+            }
+            if (t11)
+            {
+                t3 = "stay hydrated";
+            }
+            else
+            {
+                Season t14 = Season.Winter;
+                if ((object.Equals(t1, t14) && true))
+                {
+                    t3 = "pack warm layers";
+                }
+                else
+                {
+                    Season t17 = Season.Winter;
+                    t3 = (object.Equals(t2, t17) ? "expect cold snap" : "no advisory");
+                }
+            }
+        }
+        string advisory = t3;
+        Console.WriteLine(("advisory: " + advisory));
     }
+}
 
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+#nullable enable annotations
+namespace Snippet;
+public enum Season : byte
+{
+    Spring = 0,
+    Summer = 1,
+    Autumn = 2,
+    Winter = 3,
 }

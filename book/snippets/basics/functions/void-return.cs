@@ -1,26 +1,15 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Logger
 {
     public static void Log(string message)
     {
-        System.Console.WriteLine($"[LOG] {message}");
+        Console.WriteLine(("[LOG] " + message));
     }
-
     public static void Main(string[] args)
     {
-        Log("Application started");
-        Log("Processing complete");
-    }
-
-    public Logger()
-    {
-    }
-
-    public static Logger __CreateDefault()
-    {
-        return new Logger();
+        Logger.Log("Application started");
+        Logger.Log("Processing complete");
     }
 }

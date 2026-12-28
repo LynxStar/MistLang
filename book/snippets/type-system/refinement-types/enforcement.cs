@@ -1,36 +1,37 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Admit(int userInput)
     {
+        int validAge = default(int);
         {
-            if (userInput is int and >= 18 and var validAge)
+            int t1 = userInput;
+            bool t3;
+            if ((t1 >= 18))
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Valid adult age: {validAge}"));
+                validAge = t1;
+                t3 = true;
             }
             else
             {
-                System.Console.WriteLine("Not an adult age");
+                t3 = false;
+            }
+            if (t3)
+            {
+                Console.WriteLine(("Valid adult age: " + MistText.Format(validAge)));
+            }
+            else
+            {
+                Console.WriteLine("Not an adult age");
             }
         }
     }
-
     public static void Main(string[] args)
     {
-        int known = 20;
-        Admit(25);
-        Admit(10);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int known = ((int)20);
+        Program.Admit(25);
+        Program.Admit(10);
     }
 }

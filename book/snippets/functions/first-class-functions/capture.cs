@@ -1,7 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
@@ -9,21 +8,11 @@ public class Program
         int counter = 0;
         System.Func<int> increment = () =>
         {
-            counter = counter + 1;
+            counter = (counter + 1);
             return counter;
-        }
-;
-        System.Console.WriteLine(System.FormattableString.Invariant($"increment()={increment()}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"increment()={increment()}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"counter={counter}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        };
+        Console.WriteLine(("increment()=" + MistText.Format(increment())));
+        Console.WriteLine(("increment()=" + MistText.Format(increment())));
+        Console.WriteLine(("counter=" + MistText.Format(counter)));
     }
 }

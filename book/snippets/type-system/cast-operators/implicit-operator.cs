@@ -1,40 +1,33 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class Celsius
 {
     private double degrees;
-
     public Celsius(double degrees)
     {
-        this.degrees = default(double);
         this.degrees = degrees;
     }
-
     public double GetDegrees()
     {
         return this.degrees;
     }
-
     public static implicit operator Fahrenheit(Celsius c)
     {
-        return new Fahrenheit(c.GetDegrees() * 1.8 + 32.0);
+        return new Fahrenheit(((c.GetDegrees() * 1.8D) + 32D));
     }
 }
 
+#nullable enable annotations
+namespace Snippet;
 public class Fahrenheit
 {
     private double degrees;
-
     public Fahrenheit(double degrees)
     {
-        this.degrees = default(double);
         this.degrees = degrees;
     }
-
     public string Describe()
     {
-        return System.FormattableString.Invariant($"{this.degrees} F");
+        return (MistText.Format(this.degrees) + " F");
     }
 }

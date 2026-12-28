@@ -1,14 +1,14 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace WindowExample;
-
 public class Program
 {
     public static void PrintRange(int low, int high)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"{low} to {high}"));
+        string t1 = MistText.Format(low);
+        string t2 = MistText.Format(high);
+        Console.WriteLine(((t1 + " to ") + t2));
     }
-
     public static void Pick(bool small)
     {
         int low;
@@ -23,32 +23,30 @@ public class Program
             low = 100;
             high = 200;
         }
-        PrintRange(low, high);
+        Program.PrintRange(low, high);
     }
-
     public static void Fill(System.Span<int> items, int n)
     {
-        for (int i = 0; i < n; i++)
+        int i = 0;
+        while ((i < n))
         {
-            items[i] = i;
+            {
+                System.Span<int> t4 = items;
+                t4[i] = i;
+            }
+            i = (i + 1);
         }
     }
-
     public static void Main()
     {
-        Pick(true);
-        Pick(false);
-        System.Span<int> items = stackalloc int[4];
-        Fill(items, 4);
-        System.Console.WriteLine(items[3].ToString(System.Globalization.CultureInfo.InvariantCulture));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Program.Pick(true);
+        Program.Pick(false);
+        System.Span<int> t1 = stackalloc int[4];
+        System.Span<int> items = t1;
+        System.Span<int> t2 = items;
+        int t3 = ((int)4);
+        Program.Fill(t2, t3);
+        System.Span<int> t4 = items;
+        Console.WriteLine(MistText.Format(((object)t4[3])));
     }
 }

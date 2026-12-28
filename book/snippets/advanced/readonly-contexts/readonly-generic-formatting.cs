@@ -1,43 +1,34 @@
-using Standard;
-using System;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Celsius : IFormattable
+public class Program
 {
-    public double Degrees;
-
-    public Celsius(double degrees)
+    public static string Label(Celsius value)
     {
-        this.Degrees = default(double);
-        this.Degrees = degrees;
+        return (("[" + MistText.Format(value)) + "]");
     }
-
-    public string ToString(string? format, IFormatProvider? provider)
+    public static string Label(int value)
     {
-        return FormattableString.Invariant($"{this.Degrees} C");
+        return (("[" + MistText.Format(value)) + "]");
+    }
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(Program.Label(new Celsius(21.5D)));
+        Console.WriteLine(Program.Label(7));
     }
 }
 
-public class Program
+#nullable enable annotations
+namespace Snippet;
+public class Celsius : System.IFormattable
 {
-    public static string Label<T>(T value)
+    public double Degrees;
+    public Celsius(double degrees)
     {
-        return $"[{MistInvariant.Text(value)}]";
+        this.Degrees = degrees;
     }
-
-    public static void Main(string[] args)
+    public string ToString(string? format, System.IFormatProvider? provider)
     {
-        Console.WriteLine(Label<Celsius>(new Celsius(21.5)));
-        Console.WriteLine(Label<int>(7));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        return (MistText.Format(this.Degrees) + " C");
     }
 }

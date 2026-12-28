@@ -1,70 +1,46 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Reviews;
-
-public class Draft
-{
-    public string Title;
-
-    public Draft(string title)
-    {
-        this.Title = "";
-        this.Title = title;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine($"Closed {this.Title}");
-    }
-}
-
 public class Program
 {
     public static async System.Threading.Tasks.Task Review(Draft draft, string name)
     {
-        System.Console.WriteLine($"{name} read {draft.Title}");
+        string t1 = name;
+        string t2 = draft.Title;
+        Console.WriteLine(((t1 + " read ") + t2));
     }
-
     public static async System.Threading.Tasks.Task SendForReview()
     {
         Draft draft = new Draft("A glimpse of Mist");
         try
         {
-            var __e1 = Review(draft, "Ada");
-            try
-            {
-                var __e2 = Review(draft, "Lin");
-                try
-                {
-                }
-                finally
-                {
-                    await __e2;
-                }
-            }
-            finally
-            {
-                await __e1;
-            }
+            Program.Review(draft, "Ada");
+            Program.Review(draft, "Lin");
         }
         finally
         {
             draft.Drop();
         }
     }
-
     public static async System.Threading.Tasks.Task Main()
     {
-        await SendForReview();
-        System.Console.WriteLine("Done");
+        await Program.SendForReview();
+        Console.WriteLine("Done");
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Reviews;
+public class Draft
+{
+    public string Title;
+    public Draft(string title)
     {
+        this.Title = title;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine(("Closed " + this.Title));
     }
 }

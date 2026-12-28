@@ -1,45 +1,32 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Validator
-{
-    public static string Process(int x)
-    {
-        return System.FormattableString.Invariant($"Process({x}) accepted");
-    }
-
-    public static string Range(int min, int max)
-    {
-        return System.FormattableString.Invariant($"Range({min}, {max}) accepted");
-    }
-
-    public Validator()
-    {
-    }
-
-    public static Validator __CreateDefault()
-    {
-        return new Validator();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        string result = Validator.Process(42);
-        System.Console.WriteLine(result);
-        string range = Validator.Range(5, 500);
-        System.Console.WriteLine(range);
+        int t1 = ((int)42);
+        string result = Validator.Process(t1);
+        Console.WriteLine(result);
+        int t3 = ((int)5);
+        int t4 = ((int)500);
+        string range = Validator.Range(t3, t4);
+        Console.WriteLine(range);
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Validator
+{
+    public static string Process(int x)
     {
+        return (("Process(" + MistText.Format(x)) + ") accepted");
     }
-
-    public static Program __CreateDefault()
+    public static string Range(int min, int max)
     {
-        return new Program();
+        string t1 = MistText.Format(min);
+        string t2 = MistText.Format(max);
+        return (((("Range(" + t1) + ", ") + t2) + ") accepted");
     }
 }

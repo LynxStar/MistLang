@@ -1,23 +1,15 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Union_Byte_Int32 childAge = (Union_Byte_Int32)((int)5);
-        Union_Byte_Int32 byteVal = (Union_Byte_Int32)((byte)50);
-        System.Console.WriteLine($"childAge = {childAge}");
-        System.Console.WriteLine($"byteVal = {byteVal}");
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int t1 = 5;
+        Union_Byte_Int32 childAge = new Union_Byte_Int32("Standard.Int32", ((object)t1));
+        int t2 = 50;
+        Union_Byte_Int32 byteVal = new Union_Byte_Int32("Standard.Int32", ((object)t2));
+        Console.WriteLine(("childAge = " + MistText.Format(childAge)));
+        Console.WriteLine(("byteVal = " + MistText.Format(byteVal)));
     }
 }

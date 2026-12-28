@@ -1,29 +1,21 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
         int temperature = 72;
-        if (temperature is >= 60 and <= 80)
+        int t1 = temperature;
+        if (((t1 >= 60) && (t1 <= 80)))
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Temperature {temperature} is comfortable"));
+            Console.WriteLine((("Temperature " + MistText.Format(temperature)) + " is comfortable"));
         }
         int value = 15;
-        if (value is < 0 or > 10)
+        int t8 = value;
+        if (((t8 < 0) || (t8 > 10)))
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Value {value} is outside 0-10 range"));
+            Console.WriteLine((("Value " + MistText.Format(value)) + " is outside 0-10 range"));
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

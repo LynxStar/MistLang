@@ -1,24 +1,12 @@
-using MyProject.Models;
-using MyProject.Services;
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace MyProject;
-
 internal class Program
 {
     public static void Main()
     {
-        User user = new User("Alice");
-        UserService service = new UserService();
-        System.Console.WriteLine(service.Greet(user));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Models.User user = new Models.User("Alice");
+        Services.UserService service = new Services.UserService();
+        Console.WriteLine(service.Greet(user));
     }
 }

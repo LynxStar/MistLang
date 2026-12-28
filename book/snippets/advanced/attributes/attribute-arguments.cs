@@ -1,48 +1,27 @@
-using Standard;
-using System;
-using System.ComponentModel.DataAnnotations;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-internal class Validator
-{
-    [RangeAttribute(1, 100)]
-    public int Score;
-    [DisplayAttribute(Name = "User Score")]
-    public int DisplayScore;
-
-    [ObsoleteAttribute("use ValidateV2", true)]
-    public void Validate()
-    {
-        Console.WriteLine("Validating");
-    }
-
-    public Validator()
-    {
-        this.Score = default(int);
-        this.DisplayScore = default(int);
-    }
-
-    public static Validator __CreateDefault()
-    {
-        return new Validator();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Validator v = new Validator();
-        Console.WriteLine($"Score field exists: true");
+        Console.WriteLine("Score field exists: true");
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippet;
+internal class Validator
+{
+    [System.ComponentModel.DataAnnotations.RangeAttribute(1, 100)]
+    public int Score;
+    [System.ComponentModel.DataAnnotations.DisplayAttribute(Name = "User Score")]
+    public int DisplayScore;
+    [System.ObsoleteAttribute("use ValidateV2", true)]
+    public void Validate()
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine("Validating");
     }
 }

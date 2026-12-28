@@ -1,7 +1,46 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace StampableDefaults;
+public class Program
+{
+    private static Mode First()
+    {
+        Mode[] t1 = new Mode[4];
+        int t2 = t1.Length;
+        int index = 0;
+        while ((index < t2))
+        {
+            Mode t4 = Mode.Idle;
+            t1[index] = t4;
+            index = (index + 1);
+        }
+        Mode[] items = t1;
+        return items[0];
+    }
+    public static void Main(string[] args)
+    {
+        Mode[] t1 = new Mode[2];
+        int t2 = t1.Length;
+        int index = 0;
+        while ((index < t2))
+        {
+            Mode t4 = Mode.Idle;
+            t1[index] = t4;
+            index = (index + 1);
+        }
+        Mode[] modes = t1;
+        int[] levels = new int[2];
+        Port[] ports = new Port[2];
+        string t8 = MistText.Format(modes[1]);
+        string t11 = MistText.Format(levels[1]);
+        string t14 = MistText.Format(ports[1].Value);
+        Console.WriteLine(((((t8 + ", ") + t11) + ", ") + t14));
+        Console.WriteLine(MistText.Format(((object)MistText.Format(Program.First()))));
+    }
+}
 
+#nullable enable annotations
+namespace StampableDefaults;
 public enum Mode : byte
 {
     Active = 0,
@@ -9,132 +48,25 @@ public enum Mode : byte
     Paused = 2,
 }
 
-#pragma warning disable CS0660, CS0661
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public readonly struct Port : IClonable<Port>
+#nullable enable annotations
+namespace StampableDefaults;
+public readonly struct Port
 {
     public readonly ushort Value;
-
-    public Port(ushort value)
-    {
-        Value = value;
-    }
-
-    public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-    private Port(ushort p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.Value = p0;
-    }
-
-    internal static Port __FromParts(ushort p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Port(p0, default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public Port Clone()
-        => new Port(Value);
-
-    public static implicit operator int(Port value)
-        => (int)(value.Value);
-
-    public static implicit operator uint(Port value)
-        => (uint)(value.Value);
-
-    public static implicit operator long(Port value)
-        => (long)(value.Value);
-
-    public static implicit operator ulong(Port value)
-        => (ulong)(value.Value);
-
-    public static implicit operator float(Port value)
-        => (float)(value.Value);
-
-    public static implicit operator double(Port value)
-        => (double)(value.Value);
-
-    public static implicit operator decimal(Port value)
-        => (decimal)(value.Value);
-
     public static implicit operator ushort(Port value)
-        => value.Value;
-
+    {
+        return value.Value;
+    }
     public static explicit operator Port(ushort value)
-        => new Port(value);
-
-    public static Port operator +(Port a, Port b)
-        => new Port(((ushort)((a.Value + b.Value))));
-
-    public static Port operator -(Port a, Port b)
-        => new Port(((ushort)((a.Value - b.Value))));
-
-    public static Port operator *(Port a, Port b)
-        => new Port(((ushort)((a.Value * b.Value))));
-
-    public static ResultʹOwnedʹUnrestricted__StampableDefaults_Port__Standard_DivisionError operator /(Port a, Port b)
     {
-        var checkedResult = ResultArithmetic.DivideCheckedUInt16(a.Value, b.Value);
-        if (!checkedResult.IsSuccess)
-        {
-            return ResultʹOwnedʹUnrestricted__StampableDefaults_Port__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
-        }
-        return ResultʹOwnedʹUnrestricted__StampableDefaults_Port__Standard_DivisionError.Success(new Port(checkedResult.Value.AsUInt16));
+        return new Port(value);
     }
-
-    public static ResultʹOwnedʹUnrestricted__StampableDefaults_Port__Standard_DivisionError operator %(Port a, Port b)
+    internal Port(ushort value)
     {
-        var checkedResult = ResultArithmetic.RemainderCheckedUInt16(a.Value, b.Value);
-        if (!checkedResult.IsSuccess)
-        {
-            return ResultʹOwnedʹUnrestricted__StampableDefaults_Port__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
-        }
-        return ResultʹOwnedʹUnrestricted__StampableDefaults_Port__Standard_DivisionError.Success(new Port(checkedResult.Value.AsUInt16));
+        this.Value = value;
     }
-
-    public static bool operator <(Port a, Port b)
-        => (a.Value < b.Value);
-
-    public static bool operator >(Port a, Port b)
-        => (a.Value > b.Value);
-
-    public static bool operator <=(Port a, Port b)
-        => (a.Value <= b.Value);
-
-    public static bool operator >=(Port a, Port b)
-        => (a.Value >= b.Value);
-
-    public static bool operator ==(Port a, Port b)
-        => (a.Value == b.Value);
-
-    public static bool operator !=(Port a, Port b)
-        => (a.Value != b.Value);
-}
-#pragma warning restore CS0660, CS0661
-
-public class Program
-{
-    private static T First<T>()
-        where T : unmanaged
+    public override string ToString()
     {
-        T[] items = MistStamp.Array(new T[4]);
-        return items[0];
-    }
-
-    public static void Main(string[] args)
-    {
-        Mode[] modes = MistStamp.Array(new Mode[2], Mode.Idle);
-        int[] levels = new int[2];
-        Port[] ports = new Port[2];
-        System.Console.WriteLine(System.FormattableString.Invariant($"{modes[1]}, {levels[1]}, {ports[1].Value}"));
-        System.Console.WriteLine(First<Mode>().ToString());
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        return MistText.Format(this.Value);
     }
 }

@@ -1,62 +1,44 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IStrictProcessor
-{
-    string Process(int x);
-}
-
-internal class WeakerProcessor : IStrictProcessor
-{
-    public string Process(int x)
-    {
-        return System.FormattableString.Invariant($"WeakerProcessor.Process({x}) accepted (weaker constraint >= 0)");
-    }
-
-    public WeakerProcessor()
-    {
-    }
-
-    public static WeakerProcessor __CreateDefault()
-    {
-        return new WeakerProcessor();
-    }
-}
-
-internal class LenientProcessor : IStrictProcessor
-{
-    public string Process(int x)
-    {
-        return System.FormattableString.Invariant($"LenientProcessor.Process({x}) accepted (no constraint)");
-    }
-
-    public LenientProcessor()
-    {
-    }
-
-    public static LenientProcessor __CreateDefault()
-    {
-        return new LenientProcessor();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        IStrictProcessor weaker = new WeakerProcessor();
-        System.Console.WriteLine(weaker.Process(50));
-        IStrictProcessor lenient = new LenientProcessor();
-        System.Console.WriteLine(lenient.Process(50));
+        IStrictProcessor weaker = ((IStrictProcessor)new WeakerProcessor());
+        IStrictProcessor t2 = weaker;
+        int t3 = ((int)50);
+        Console.WriteLine(t2.Process(t3));
+        IStrictProcessor lenient = ((IStrictProcessor)new LenientProcessor());
+        IStrictProcessor t6 = lenient;
+        int t7 = ((int)50);
+        Console.WriteLine(t6.Process(t7));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public interface IStrictProcessor
+{
+    public string Process(int arg0);
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class WeakerProcessor : IStrictProcessor
+{
+    public string Process(int x)
     {
+        return (("WeakerProcessor.Process(" + MistText.Format(x)) + ") accepted (weaker constraint >= 0)");
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+internal class LenientProcessor : IStrictProcessor
+{
+    public string Process(int x)
     {
-        return new Program();
+        return (("LenientProcessor.Process(" + MistText.Format(x)) + ") accepted (no constraint)");
     }
 }

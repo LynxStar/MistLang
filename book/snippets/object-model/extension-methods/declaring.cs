@@ -1,27 +1,10 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class Greeting
 {
     public string Message;
-
     public Greeting(string message)
     {
-        this.Message = "";
         this.Message = message;
-    }
-}
-
-public static class GreetingExtensions_declaring_0
-{
-    public static int WordCount(this Greeting self)
-    {
-        return self.Message.Length;
-    }
-
-    public static string Uppercase(this Greeting self)
-    {
-        return self.Message;
     }
 }

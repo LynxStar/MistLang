@@ -1,31 +1,42 @@
-using Standard;
-using System.Linq;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main()
     {
-        int[] numbers = new int[] { 1, 2, 3 };
-        System.Collections.Generic.IEnumerable<int> mapped = numbers.Select<int, int>((int n) => n * 2);
-        System.Collections.Generic.IEnumerable<int> kept = numbers.Where((int n) => n > 1);
-        foreach (int value in mapped)
+        int[] t1 = new int[3];
+        t1[0] = 1;
+        t1[1] = 2;
+        t1[2] = 3;
+        int[] numbers = t1;
+        int[] t2 = numbers;
+        System.Func<int, int> t5 = (int n) =>
         {
-            System.Console.WriteLine(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-        foreach (int value in kept)
+            return (n * 2);
+        };
+        System.Collections.Generic.IEnumerable<int> mapped = System.Linq.Enumerable.Select<int, int>(t2, t5);
+        int[] t6 = numbers;
+        System.Func<int, bool> t9 = (int n) =>
         {
-            System.Console.WriteLine(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return (n > 1);
+        };
+        System.Collections.Generic.IEnumerable<int> kept = System.Linq.Enumerable.Where<int>(t6, t9);
+        {
+            System.Collections.Generic.IEnumerator<int> t10 = mapped.GetEnumerator();
+            while (t10.MoveNext())
+            {
+                int value = t10.Current;
+                Console.WriteLine(MistText.Format(((object)value)));
+            }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        {
+            System.Collections.Generic.IEnumerator<int> t13 = kept.GetEnumerator();
+            while (t13.MoveNext())
+            {
+                int value_1 = t13.Current;
+                Console.WriteLine(MistText.Format(((object)value_1)));
+            }
+        }
     }
 }

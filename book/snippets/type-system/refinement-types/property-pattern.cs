@@ -1,40 +1,41 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Interval
-{
-    public readonly int Start;
-    public readonly int End;
-
-    public Interval(int start, int end)
-    {
-        this.Start = default(int);
-        this.End = default(int);
-        this.Start = start;
-        this.End = end;
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Interval r = new Interval(10, 50);
+        Interval valid = default(Interval);
         {
-            if (r is Interval and { Start: >= 0 } and var valid)
+            Interval t1 = r;
+            bool t4;
+            if ((t1.Start >= 0))
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Valid: Start={valid.Start}"));
+                valid = t1;
+                t4 = true;
+            }
+            else
+            {
+                t4 = false;
+            }
+            if (t4)
+            {
+                Console.WriteLine(("Valid: Start=" + MistText.Format(valid.Start)));
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Interval
+{
+    public readonly int Start;
+    public readonly int End;
+    public Interval(int start, int end)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        this.Start = start;
+        this.End = end;
     }
 }

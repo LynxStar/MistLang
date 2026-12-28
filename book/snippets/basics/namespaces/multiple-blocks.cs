@@ -1,41 +1,19 @@
-using Standard;
-
-namespace Namespaces.MixedA
+#nullable enable annotations
+namespace Namespaces.MixedA;
+public class AlphaType
 {
-    public class AlphaType
+    public string Name()
     {
-        public string Name()
-        {
-            return "AlphaType";
-        }
-
-        public AlphaType()
-        {
-        }
-
-        public static AlphaType __CreateDefault()
-        {
-            return new AlphaType();
-        }
+        return "AlphaType";
     }
 }
 
-namespace Namespaces.MixedB
+#nullable enable annotations
+namespace Namespaces.MixedB;
+public class BetaType
 {
-    public class BetaType
+    public string Name()
     {
-        public string Name()
-        {
-            return "BetaType";
-        }
-
-        public BetaType()
-        {
-        }
-
-        public static BetaType __CreateDefault()
-        {
-            return new BetaType();
-        }
+        return "BetaType";
     }
 }

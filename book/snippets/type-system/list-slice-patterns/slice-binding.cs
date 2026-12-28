@@ -1,29 +1,43 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        int[] numbers = new int[] { 10, 20, 30, 40, 50 };
+        int[] t1 = new int[5];
+        t1[0] = 10;
+        t1[1] = 20;
+        t1[2] = 30;
+        t1[3] = 40;
+        t1[4] = 50;
+        int[] numbers = t1;
+        int first = default(int);
+        int[] middle = default(int[]);
+        int last = default(int);
         {
-            if (numbers is [var first, .. var middle, var last])
+            int[] t2 = numbers;
+            bool t5;
+            if ((t2.Length >= 2))
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"first={first}"));
-                System.Console.WriteLine(System.FormattableString.Invariant($"last={last}"));
-                System.Console.WriteLine(System.FormattableString.Invariant($"middleLength={middle.Length}"));
-                System.Console.WriteLine(System.FormattableString.Invariant($"middleFirst={middle[0]}"));
+                first = t2[0];
+                System.Range t9 = new System.Range(new System.Index(1, false), new System.Index(1, true));
+                middle = t2[t9];
+                System.Index t11 = new System.Index(1, true);
+                last = t2[t11];
+                t5 = true;
+            }
+            else
+            {
+                t5 = false;
+            }
+            if (t5)
+            {
+                Console.WriteLine(("first=" + MistText.Format(first)));
+                Console.WriteLine(("last=" + MistText.Format(last)));
+                Console.WriteLine(("middleLength=" + MistText.Format(middle.Length)));
+                Console.WriteLine(("middleFirst=" + MistText.Format(middle[0])));
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

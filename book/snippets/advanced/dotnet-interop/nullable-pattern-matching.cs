@@ -1,45 +1,42 @@
-using Standard;
-using System.Collections.Generic;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Dictionary<string, int> dict = new Dictionary<string, int>();
+        System.Collections.Generic.Dictionary<string, int> dict = new System.Collections.Generic.Dictionary<string, int>();
         dict.Add("hello", 42);
         if (dict.ContainsKey("hello"))
         {
             int value = dict["hello"];
-            System.Console.WriteLine(System.FormattableString.Invariant($"Found={value}"));
+            Console.WriteLine(("Found=" + MistText.Format(value)));
         }
-        string? name = "Mist";
+        string name = "Mist";
+        string s = default(string);
         {
-            if (name is string s)
+            string t7 = name;
+            bool t8 = (t7 is not null);
+            if (t8)
             {
-                System.Console.WriteLine($"Name={s}");
+                s = t7;
+                Console.WriteLine(("Name=" + s));
             }
         }
-        string? empty = null;
+        string empty = default(string);
+        string e = default(string);
         {
-            if (empty is string e)
+            string t12 = empty;
+            bool t13 = (t12 is not null);
+            if (t13)
             {
-                System.Console.WriteLine($"Unreachable={e}");
+                e = t12;
+                Console.WriteLine(("Unreachable=" + e));
             }
             else
             {
-                System.Console.WriteLine("Value=void");
+                Console.WriteLine("Value=void");
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

@@ -1,38 +1,5 @@
-using Standard;
-using System;
-
+#nullable enable annotations
 namespace Snippet;
-
-[SerializableAttribute]
-internal class Config
-{
-    private string name;
-
-    public Config(string name)
-    {
-        this.name = "";
-        this.name = name;
-    }
-}
-
-internal class Service
-{
-    [ObsoleteAttribute("use RunV2")]
-    public void Run()
-    {
-        Console.WriteLine("Service.Run called");
-    }
-
-    public Service()
-    {
-    }
-
-    public static Service __CreateDefault()
-    {
-        return new Service();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
@@ -40,13 +7,28 @@ public class Program
         Service svc = new Service();
         svc.Run();
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+[System.SerializableAttribute()]
+internal class Config
+{
+    private string name;
+    public Config(string name)
     {
+        this.name = name;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippet;
+internal class Service
+{
+    [System.ObsoleteAttribute("use RunV2")]
+    public void Run()
     {
-        return new Program();
+        Console.WriteLine("Service.Run called");
     }
 }

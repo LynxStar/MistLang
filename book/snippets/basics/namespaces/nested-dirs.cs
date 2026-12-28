@@ -1,22 +1,18 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class Player
 {
     private string name;
     private int health;
-
     public Player(string name, int health)
     {
-        this.name = "";
-        this.health = default(int);
         this.name = name;
         this.health = health;
     }
-
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Player: {this.name}, HP: {this.health}");
+        string t1 = this.name;
+        string t3 = MistText.Format(this.health);
+        return ((("Player: " + t1) + ", HP: ") + t3);
     }
 }

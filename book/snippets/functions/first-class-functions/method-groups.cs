@@ -1,38 +1,34 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static int Negate(int x)
     {
-        return -x;
+        return (-x);
     }
-
     public static async System.Threading.Tasks.Task<int> Fetch()
     {
         return 7;
     }
-
     public static async System.Threading.Tasks.Task<int> Read()
     {
-        return await Fetch();
+        int t2 = await Program.Fetch();
+        return t2;
     }
-
-    public static void Main(string[] args)
+    public static async System.Threading.Tasks.Task Main(string[] args)
     {
-        System.Func<int, int> fn = Negate;
-        System.Console.WriteLine(System.FormattableString.Invariant($"fn(42)={fn(42)}"));
-        System.Func<int> read = ((System.Func<int>)(() => Program.Read().GetAwaiter().GetResult()));
-        System.Console.WriteLine(System.FormattableString.Invariant($"read()={read()}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        System.Func<int, int> fn = (int x) =>
+        {
+            return Program.Negate(x);
+        };
+        Console.WriteLine(("fn(42)=" + MistText.Format(fn(42))));
+        System.Func<System.Threading.Tasks.Task<int>> read = async () =>
+        {
+            int t6 = await Program.Read();
+            return t6;
+        };
+        int t8 = await read();
+        Console.WriteLine(("read()=" + MistText.Format(t8)));
     }
 }

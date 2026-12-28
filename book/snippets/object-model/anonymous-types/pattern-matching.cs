@@ -1,31 +1,30 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 internal class Program
 {
     public static void Main(string[] args)
     {
-        var point = new { X = 5, Y = 10 };
+        object point = new { X = 5, Y = 10 };
+        int x = default(int);
+        int y = default(int);
         {
-            if (point is { X: var x, Y: var y })
+            object t1 = point;
+            x = ((int)t1.GetType().GetProperty("X").GetValue(t1));
+            y = ((int)t1.GetType().GetProperty("Y").GetValue(t1));
+            if (true)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Matched: X={x} Y={y}"));
+                string t4 = MistText.Format(x);
+                string t5 = MistText.Format(y);
+                Console.WriteLine(((("Matched: X=" + t4) + " Y=") + t5));
             }
         }
-        var status = new { Code = 200, Message = "OK" };
-        if (status is { Code: 200 })
+        object status = new { Code = 200, Message = "OK" };
+        object t9 = status;
+        if ((((int)t9.GetType().GetProperty("Code").GetValue(t9)) == 200))
         {
-            System.Console.WriteLine($"Success: {status.Message}");
+            object t12 = status;
+            Console.WriteLine(("Success: " + ((string)t12.GetType().GetProperty("Message").GetValue(t12))));
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

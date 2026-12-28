@@ -1,52 +1,56 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Account
-{
-    public UserId Owner = ((UserId)(1));
-
-    public UserId Manager { get; set; } = ((UserId)(2));
-
-    public static UserId Guest()
-    {
-        return ((UserId)(0));
-    }
-
-    public Account()
-    {
-    }
-
-    public static Account __CreateDefault()
-    {
-        return new Account();
-    }
-}
-
 public class Program
 {
     private static string Describe(UserId id)
     {
-        return $"user {id}";
+        return ("user " + MistText.Format(((int)id)));
     }
-
     public static void Main(string[] args)
     {
-        UserId id = ((UserId)(7));
-        id = ((UserId)(8));
-        UserId[] team = new UserId[] { ((UserId)(10)), ((UserId)(11)) };
+        UserId id = ((UserId)7);
+        UserId t1 = ((UserId)8);
+        id = t1;
+        UserId[] t2 = new UserId[2];
+        UserId t3 = ((UserId)10);
+        t2[0] = t3;
+        UserId t4 = ((UserId)11);
+        t2[1] = t4;
+        UserId[] team = t2;
         Account account = new Account();
-        System.Console.WriteLine($"{Describe(id)} team={team[0]},{team[1]}");
-        System.Console.WriteLine($"owner={account.Owner} manager={account.Manager} guest={Account.Guest()}");
-        System.Console.WriteLine(Describe(((UserId)(9))));
+        string t6 = Program.Describe(id);
+        string t10 = MistText.Format(((int)team[0]));
+        string t14 = MistText.Format(((int)team[1]));
+        Console.WriteLine(((((t6 + " team=") + t10) + ",") + t14));
+        string t21 = MistText.Format(((int)account.Owner));
+        string t24 = MistText.Format(((int)account.Manager));
+        string t27 = MistText.Format(((int)Account.Guest()));
+        Console.WriteLine(((((("owner=" + t21) + " manager=") + t24) + " guest=") + t27));
+        UserId t33 = ((UserId)9);
+        Console.WriteLine(Program.Describe(t33));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Account
+{
+    public UserId Owner = Account.Initialize_Owner();
+    public UserId Manager { get; set; } = Account.Initialize_Manager();
+    public static UserId Guest()
     {
+        UserId t1 = ((UserId)0);
+        return t1;
     }
-
-    public static Program __CreateDefault()
+    internal static UserId Initialize_Owner()
     {
-        return new Program();
+        UserId t1 = ((UserId)1);
+        return t1;
+    }
+    internal static UserId Initialize_Manager()
+    {
+        UserId t1 = ((UserId)2);
+        return t1;
     }
 }

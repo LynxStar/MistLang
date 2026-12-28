@@ -1,32 +1,33 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Fill(System.Span<int> items, int n)
     {
         int total = 0;
-        for (int i = 0; i < n; i++)
         {
-            items[i] = i;
-            total += i;
+            int i = 0;
+            while ((i < n))
+            {
+                {
+                    System.Span<int> t4 = items;
+                    t4[i] = i;
+                    total = (total + i);
+                }
+                i = (i + 1);
+            }
         }
-        System.Console.WriteLine(System.FormattableString.Invariant($"Filled {n}, total {total}"));
+        string t10 = MistText.Format(n);
+        string t11 = MistText.Format(total);
+        Console.WriteLine(((("Filled " + t10) + ", total ") + t11));
     }
-
     public static void Main(string[] args)
     {
-        System.Span<int> items = stackalloc int[4];
-        Fill(items, 4);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        System.Span<int> t1 = stackalloc int[4];
+        System.Span<int> items = t1;
+        System.Span<int> t2 = items;
+        int t3 = ((int)4);
+        Program.Fill(t2, t3);
     }
 }

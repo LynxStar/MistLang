@@ -1,56 +1,39 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class WideCounter<TLimit>
-    where TLimit : IConstIntegral
-{
-    public static long Limit => ((long)TLimit.Value);
-
-    public long Remaining(long used)
-    {
-        return ((long)TLimit.Value) - used;
-    }
-
-    public WideCounter()
-    {
-    }
-
-    public static WideCounter<TLimit> __CreateDefault()
-    {
-        return new WideCounter<TLimit>();
-    }
-}
-
-public class NarrowCounter<TCap> : Snippet.WideCounter<TCap>
-    where TCap : IConstIntegral
-{
-    public static int Cap => ((int)TCap.Value);
-
-    public NarrowCounter()
-    {
-    }
-
-    public new static NarrowCounter<TCap> __CreateDefault()
-    {
-        return new NarrowCounter<TCap>();
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
-        Snippet.WideCounter<Const_7> counter = new NarrowCounter<Const_7>();
-        System.Console.WriteLine(counter.Remaining(2).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        WideCounter_Of_Runtime_Int64 counter = ((WideCounter_Of_Runtime_Int64)new NarrowCounter_Of_Runtime_Int32(7));
+        WideCounter_Of_Runtime_Int64 t2 = counter;
+        long t3 = ((long)2);
+        Console.WriteLine(MistText.Format(((object)t2.Remaining(t3))));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class WideCounter_Of_Runtime_Int64
+{
+    internal long __value_Snippet_WideCounter___Limit;
+    public long Remaining(long used)
     {
+        return (this.__value_Snippet_WideCounter___Limit - used);
     }
-
-    public static Program __CreateDefault()
+    public WideCounter_Of_Runtime_Int64(long Limit)
     {
-        return new Program();
+        this.__value_Snippet_WideCounter___Limit = Limit;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class NarrowCounter_Of_Runtime_Int32 : WideCounter_Of_Runtime_Int64
+{
+    internal int __value_Snippet_NarrowCounter___Cap;
+    public NarrowCounter_Of_Runtime_Int32(int Cap) : base(Cap)
+    {
+        this.__value_Snippet_NarrowCounter___Cap = Cap;
     }
 }

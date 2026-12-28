@@ -1,34 +1,34 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class Printer
 {
     private string _prefix;
-
     public Printer(string prefix)
     {
-        this._prefix = "";
         this._prefix = prefix;
     }
-
     public string Format(int value)
     {
-        return System.FormattableString.Invariant($"{this._prefix} int={value}");
+        string t1 = this._prefix;
+        string t2 = MistText.Format(value);
+        return ((t1 + " int=") + t2);
     }
-
     public string Format(bool value)
     {
-        return $"{this._prefix} bool={value}";
+        string t1 = this._prefix;
+        string t2 = MistText.Format(value);
+        return ((t1 + " bool=") + t2);
     }
-
     public string Format(double value)
     {
-        return System.FormattableString.Invariant($"{this._prefix} double={value}");
+        string t1 = this._prefix;
+        string t2 = MistText.Format(value);
+        return ((t1 + " double=") + t2);
     }
-
     public string Format(string value)
     {
-        return $"{this._prefix} string={value}";
+        string t1 = this._prefix;
+        string t2 = value;
+        return ((t1 + " string=") + t2);
     }
 }

@@ -1,101 +1,105 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(Outer.Inner.Hello());
+        Outer.Demo();
+    }
+}
 
+#nullable enable annotations
+using Console = System.Console;
+using HashCode = System.HashCode;
+namespace Snippet;
 public class Outer
 {
     public static void Demo()
     {
-        System.Console.WriteLine(Outer.Inner.Hello());
-        System.Console.WriteLine($"Status.Active = {Outer.Status.Active}");
+        Console.WriteLine(Outer.Inner.Hello());
+        Console.WriteLine(("Status.Active = " + MistText.Format(Outer.Status.Active)));
     }
-
-    public Outer()
-    {
-    }
-
-    public static Outer __CreateDefault()
-    {
-        return new Outer();
-    }
-
     public class Inner
     {
         public static string Hello()
         {
             return "Outer.Inner";
         }
-
-        public Inner()
-        {
-        }
-
-        public static Inner __CreateDefault()
-        {
-            return new Inner();
-        }
     }
-
-    public readonly struct Status : System.IEquatable<Status>
+    public readonly struct Status
     {
-        private byte numberλ { get; init; }
-
-        public static readonly Status Active = new Status { numberλ = 0 };
-        public static readonly Status Inactive = new Status { numberλ = 1 };
-
-        private static readonly string ActiveλHeld = "active";
-        private static readonly string InactiveλHeld = "inactive";
-
-        public string Value => numberλ switch
+        internal readonly byte __position;
+        public static readonly Outer.Status Active = new Outer.Status(0, true);
+        public static readonly Outer.Status Inactive = new Outer.Status(1, true);
+        private static readonly string __payload0 = Outer.Status.Initialize_Active();
+        private static readonly string __payload1 = Outer.Status.Initialize_Inactive();
+        internal static string Initialize_Active()
         {
-            1 => Outer.Status.InactiveλHeld,
-            _ => Outer.Status.ActiveλHeld,
-        };
-
-        public static implicit operator string(Status e) => e.Value;
-
-        public static explicit operator Status?(string value)
-        {
-            if(Equals(value, Outer.Status.ActiveλHeld)) return Outer.Status.Active;
-            if(Equals(value, Outer.Status.InactiveλHeld)) return Outer.Status.Inactive;
-            return null;
+            return "active";
         }
-
+        internal static string Initialize_Inactive()
+        {
+            return "inactive";
+        }
+        private Status(byte tag, bool __1)
+        {
+            this.__position = tag;
+        }
+        public string Value
+        {
+            get
+            {
+                if ((this.__position == 0))
+                {
+                    return Outer.Status.__payload0;
+                }
+                if ((this.__position == 1))
+                {
+                    return Outer.Status.__payload1;
+                }
+                throw new System.InvalidOperationException();
+            }
+        }
+        public override string ToString()
+        {
+            if ((this.__position == 0))
+            {
+                return "Active";
+            }
+            if ((this.__position == 1))
+            {
+                return "Inactive";
+            }
+            throw new System.InvalidOperationException();
+        }
+        public override bool Equals(object other)
+        {
+            return ((other is Outer.Status) && ((this.__position == ((Outer.Status)other).__position) || object.Equals(this.Value, ((Outer.Status)other).Value)));
+        }
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(this.Value);
+        }
+        public static implicit operator string(Outer.Status member)
+        {
+            return member.Value;
+        }
         [System.Text.Json.Serialization.JsonConstructor]
-        public Status(string value) => this = (Status?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Status'.");
-
-        public bool Equals(Status other) => numberλ == other.numberλ;
-
-        public override bool Equals(object? other) => other is Status variant && Equals(variant);
-
-        public override int GetHashCode() => numberλ.GetHashCode();
-
-        public static bool operator ==(Status left, Status right) => left.Equals(right);
-
-        public static bool operator !=(Status left, Status right) => !left.Equals(right);
-
-        public override string ToString() => numberλ switch
+        public Status(string value)
         {
-            1 => "Inactive",
-            _ => "Active",
-        };
-    }
-}
-
-public class Program
-{
-    public static void Main(string[] args)
-    {
-        System.Console.WriteLine(Outer.Inner.Hello());
-        Outer.Demo();
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+            if (object.Equals(value, Outer.Status.__payload0))
+            {
+                this = Outer.Status.Active;
+                return;
+            }
+            if (object.Equals(value, Outer.Status.__payload1))
+            {
+                this = Outer.Status.Inactive;
+                return;
+            }
+            throw new System.Text.Json.JsonException();
+        }
     }
 }

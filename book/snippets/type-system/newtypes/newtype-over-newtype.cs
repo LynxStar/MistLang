@@ -1,326 +1,175 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Money
-{
-    public Money(int amount)
-    {
-        this.Amount = default(int);
-        this.Amount = amount;
-    }
-
-    public int Amount { get; }
-}
-
-internal class Cash
-{
-    public Cash(int amount)
-    {
-        this.Amount = default(int);
-        this.Amount = amount;
-    }
-
-    public int Amount { get; }
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static implicit operator Money?(Cash? value)
-    {
-        if(value is null)
-        {
-            return null;
-        }
-
-        var copy = (Money)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Money));
-        __Snippet_Money_Amount_BackingField(copy) = __Snippet_Cash_Amount_BackingField(value);
-        return copy;
-    }
-
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Cash_Amount_BackingField(Cash target);
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Money_Amount_BackingField(Money target);
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator Cash?(Money? value)
-    {
-        if(value is null)
-        {
-            return null;
-        }
-
-        var copy = (Cash)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Cash));
-        __Snippet_Cash_Amount_BackingField(copy) = __Snippet_Money_Amount_BackingField(value);
-        return copy;
-    }
-}
-
-internal class Coins
-{
-    public Coins(int amount)
-    {
-        this.Amount = default(int);
-        this.Amount = amount;
-    }
-
-    public int Amount { get; }
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static implicit operator Cash?(Coins? value)
-    {
-        if(value is null)
-        {
-            return null;
-        }
-
-        var copy = (Cash)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Cash));
-        __Snippet_Cash_Amount_BackingField(copy) = __Snippet_Coins_Amount_BackingField(value);
-        return copy;
-    }
-
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Coins_Amount_BackingField(Coins target);
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Cash_Amount_BackingField(Cash target);
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator Coins?(Cash? value)
-    {
-        if(value is null)
-        {
-            return null;
-        }
-
-        var copy = (Coins)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Coins));
-        __Snippet_Coins_Amount_BackingField(copy) = __Snippet_Cash_Amount_BackingField(value);
-        return copy;
-    }
-}
-
-#pragma warning disable CS0660, CS0661
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-internal readonly struct Age : IClonable<Age>
-{
-    public readonly int Value;
-
-    public Age(int value)
-    {
-        Value = value;
-    }
-
-    public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-    private Age(int p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.Value = p0;
-    }
-
-    internal static Age __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Age(p0, default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public Age Clone()
-        => new Age(Value);
-
-    public bool IsEven()
-    {
-        return this % 2 == 0;
-    }
-
-    public static implicit operator long(Age value)
-        => (long)(value.Value);
-
-    public static implicit operator float(Age value)
-        => (float)(value.Value);
-
-    public static implicit operator double(Age value)
-        => (double)(value.Value);
-
-    public static implicit operator decimal(Age value)
-        => (decimal)(value.Value);
-
-    public static implicit operator int(Age value)
-        => value.Value;
-
-    public static explicit operator Age(int value)
-        => new Age(value);
-
-    public static Age operator +(Age a, Age b)
-        => new Age((a.Value + b.Value));
-
-    public static Age operator -(Age a, Age b)
-        => new Age((a.Value - b.Value));
-
-    public static Age operator *(Age a, Age b)
-        => new Age((a.Value * b.Value));
-
-    public static ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError operator /(Age a, Age b)
-    {
-        var checkedResult = ResultArithmetic.DivideChecked(a.Value, b.Value);
-        if (!checkedResult.IsSuccess)
-        {
-            return ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
-        }
-        return ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError.Success(new Age(checkedResult.Value.AsInt32));
-    }
-
-    public static ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError operator %(Age a, Age b)
-    {
-        var checkedResult = ResultArithmetic.RemainderChecked(a.Value, b.Value);
-        if (!checkedResult.IsSuccess)
-        {
-            return ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
-        }
-        return ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError.Success(new Age(checkedResult.Value.AsInt32));
-    }
-
-    public static bool operator <(Age a, Age b)
-        => (a.Value < b.Value);
-
-    public static bool operator >(Age a, Age b)
-        => (a.Value > b.Value);
-
-    public static bool operator <=(Age a, Age b)
-        => (a.Value <= b.Value);
-
-    public static bool operator >=(Age a, Age b)
-        => (a.Value >= b.Value);
-
-    public static bool operator ==(Age a, Age b)
-        => (a.Value == b.Value);
-
-    public static bool operator !=(Age a, Age b)
-        => (a.Value != b.Value);
-
-    public static Age operator -(Age a)
-        => new Age((-a.Value));
-}
-#pragma warning restore CS0660, CS0661
-
-#pragma warning disable CS0660, CS0661
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-internal readonly struct Years : IClonable<Years>
-{
-    public readonly int Value;
-
-    public Years(int value)
-    {
-        Value = value;
-    }
-
-    public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-    private Years(int p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.Value = p0;
-    }
-
-    internal static Years __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Years(p0, default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public Years Clone()
-        => new Years(Value);
-
-    public bool IsEven()
-    {
-        return ((Age)((Years)(this))) % 2 == 0;
-    }
-
-    public static implicit operator long(Years value)
-        => (long)(value.Value);
-
-    public static implicit operator float(Years value)
-        => (float)(value.Value);
-
-    public static implicit operator double(Years value)
-        => (double)(value.Value);
-
-    public static implicit operator decimal(Years value)
-        => (decimal)(value.Value);
-
-    public static implicit operator Age(Years value)
-        => (Age)(value.Value);
-
-    public static explicit operator Years(Age value)
-        => new Years((int)(value));
-
-    public static Years operator +(Years a, Years b)
-        => new Years((a.Value + b.Value));
-
-    public static Years operator -(Years a, Years b)
-        => new Years((a.Value - b.Value));
-
-    public static Years operator *(Years a, Years b)
-        => new Years((a.Value * b.Value));
-
-    public static ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError operator /(Years a, Years b)
-    {
-        var checkedResult = ResultArithmetic.DivideChecked(a.Value, b.Value);
-        if (!checkedResult.IsSuccess)
-        {
-            return ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
-        }
-        return ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError.Success(new Years(checkedResult.Value.AsInt32));
-    }
-
-    public static ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError operator %(Years a, Years b)
-    {
-        var checkedResult = ResultArithmetic.RemainderChecked(a.Value, b.Value);
-        if (!checkedResult.IsSuccess)
-        {
-            return ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
-        }
-        return ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError.Success(new Years(checkedResult.Value.AsInt32));
-    }
-
-    public static bool operator <(Years a, Years b)
-        => (a.Value < b.Value);
-
-    public static bool operator >(Years a, Years b)
-        => (a.Value > b.Value);
-
-    public static bool operator <=(Years a, Years b)
-        => (a.Value <= b.Value);
-
-    public static bool operator >=(Years a, Years b)
-        => (a.Value >= b.Value);
-
-    public static bool operator ==(Years a, Years b)
-        => (a.Value == b.Value);
-
-    public static bool operator !=(Years a, Years b)
-        => (a.Value != b.Value);
-
-    public static Years operator -(Years a)
-        => new Years((-a.Value));
-}
-#pragma warning restore CS0660, CS0661
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Coins coins = new Coins(5);
-        Cash cash = coins;
-        Money money = ((Cash)(coins));
-        Coins fromCash = ((Coins)(cash));
-        Coins fromMoney = ((Coins)(((Cash)(money))));
-        Years years = ((Years)(((Age)(30))));
-        Age age = years;
-        int raw = ((Age)(years));
-        System.Console.WriteLine(System.FormattableString.Invariant($"cash={cash.Amount} money={money.Amount} fromCash={fromCash.Amount} fromMoney={fromMoney.Amount}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"years={years} age={age} raw={raw}"));
+        Cash cash = ((Cash)coins);
+        Money money = ((Money)((Cash)coins));
+        Coins fromCash = ((Coins)cash);
+        Coins fromMoney = ((Coins)((Cash)money));
+        Age t6 = ((Age)30);
+        Years years = ((Years)t6);
+        Age age = ((Age)years);
+        int raw = ((int)((Age)years));
+        string t10 = MistText.Format(cash.__storage_Amount);
+        string t12 = MistText.Format(money.__storage_Amount);
+        string t14 = MistText.Format(fromCash.__storage_Amount);
+        string t16 = MistText.Format(fromMoney.__storage_Amount);
+        Console.WriteLine(((((((("cash=" + t10) + " money=") + t12) + " fromCash=") + t14) + " fromMoney=") + t16));
+        string t26 = MistText.Format(((int)((Age)years)));
+        string t28 = MistText.Format(((int)age));
+        string t29 = MistText.Format(raw);
+        Console.WriteLine(((((("years=" + t26) + " age=") + t28) + " raw=") + t29));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Money
+{
+    internal int __storage_Amount;
+    public Money(int amount)
     {
+        this.__storage_Amount = amount;
     }
-
-    public static Program __CreateDefault()
+    public int Amount
     {
-        return new Program();
+        get
+        {
+            return this.__storage_Amount;
+        }
+    }
+    internal Money(System.ValueTuple arg0, int arg1)
+    {
+        this.__storage_Amount = arg1;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class Cash
+{
+    internal int __storage_Amount;
+    public Cash(int amount)
+    {
+        this.__storage_Amount = amount;
+    }
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static implicit operator Money?(Cash? value)
+    {
+        if ((value is null))
+        {
+            return default(Money);
+        }
+        return new Money(default(System.ValueTuple), value.__storage_Amount);
+    }
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator Cash?(Money? value)
+    {
+        if ((value is null))
+        {
+            return default(Cash);
+        }
+        return new Cash(default(System.ValueTuple), value.__storage_Amount);
+    }
+    public int Amount
+    {
+        get
+        {
+            return this.__storage_Amount;
+        }
+    }
+    internal Cash(System.ValueTuple arg0, int arg1)
+    {
+        this.__storage_Amount = arg1;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class Coins
+{
+    internal int __storage_Amount;
+    public Coins(int amount)
+    {
+        this.__storage_Amount = amount;
+    }
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static implicit operator Cash?(Coins? value)
+    {
+        if ((value is null))
+        {
+            return default(Cash);
+        }
+        return new Cash(default(System.ValueTuple), value.__storage_Amount);
+    }
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator Coins?(Cash? value)
+    {
+        if ((value is null))
+        {
+            return default(Coins);
+        }
+        return new Coins(default(System.ValueTuple), value.__storage_Amount);
+    }
+    public int Amount
+    {
+        get
+        {
+            return this.__storage_Amount;
+        }
+    }
+    internal Coins(System.ValueTuple arg0, int arg1)
+    {
+        this.__storage_Amount = arg1;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal readonly struct Age
+{
+    public readonly int Value;
+    public static implicit operator int(Age value)
+    {
+        return value.Value;
+    }
+    public static explicit operator Age(int value)
+    {
+        return new Age(value);
+    }
+    internal Age(int value)
+    {
+        this.Value = value;
+    }
+    public override string ToString()
+    {
+        return MistText.Format(this.Value);
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal readonly struct Years
+{
+    public readonly int Value;
+    public static implicit operator Age(Years value)
+    {
+        return new Age(value.Value);
+    }
+    public static explicit operator Years(Age value)
+    {
+        return new Years(value.Value);
+    }
+    internal Years(int value)
+    {
+        this.Value = value;
+    }
+    public override string ToString()
+    {
+        return MistText.Format(this.Value);
     }
 }

@@ -1,62 +1,44 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Config
-{
-    public string Value;
-
-    public Config(string value)
-    {
-        this.Value = "";
-        this.Value = value;
-    }
-}
-
-public class Consumers
-{
-    public static string GetConfig()
-    {
-        var cfg = (Config)MistContext.Peek<Config>();
-        return cfg.Value;
-    }
-
-    public Consumers()
-    {
-    }
-
-    public static Consumers __CreateDefault()
-    {
-        return new Consumers();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
+        Config cfg = new Config("production");
+        Config t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = cfg;
+        try
         {
-            var cfg = new Config("production");
-            MistContext.Push<Config>(cfg);
-            try
-            {
-                System.Console.WriteLine(cfg.Value);
-                string result = Consumers.GetConfig();
-                System.Console.WriteLine(result);
-            }
-            finally
-            {
-                MistContext.Pop<Config>();
-            }
+            Console.WriteLine(cfg.Value);
+            string result = Consumers.GetConfig();
+            Console.WriteLine(result);
+        }
+        finally
+        {
+            MistContext.slot0.Value = t1;
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Config
+{
+    public string Value;
+    public Config(string value)
     {
+        this.Value = value;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public class Consumers
+{
+    public static string GetConfig()
     {
-        return new Program();
+        Config cfg = MistContext.slot0.Value;
+        return cfg.Value;
     }
 }

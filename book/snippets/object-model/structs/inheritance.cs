@@ -1,69 +1,39 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Point
 {
     public int X;
     public int Y;
-
     public Point(int x, int y)
     {
-        this.X = default(int);
-        this.Y = default(int);
         this.X = x;
         this.Y = y;
     }
-
-    private Point(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
+    internal Point(System.ValueTuple arg0, int arg1, int arg2)
     {
-        this.X = p0;
-        this.Y = p1;
-    }
-
-    internal static Point __FromParts(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Point(p0, p1, default(Mist.Emission.CSharp.__StructInit));
+        this.X = arg1;
+        this.Y = arg2;
     }
 }
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+#nullable enable annotations
+namespace Snippet;
 public struct Point3D
 {
     public int X;
     public int Y;
     public int Z;
-
     public Point3D(int x, int y, int z)
     {
-        this.X = default(int);
-        this.Y = default(int);
-        this.Z = default(int);
-        __Point_ctor(x, y);
+        Point t3 = new Point(x, y);
+        int t4 = t3.X;
+        this.X = t4;
+        int t5 = t3.Y;
+        this.Y = t5;
         this.Z = z;
     }
-
-    private void __Point_ctor(int x, int y)
+    public static implicit operator Point(Point3D value)
     {
-        this.X = x;
-        this.Y = y;
-    }
-
-    private Point3D(int p0, int p1, int p2, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.X = p0;
-        this.Y = p1;
-        this.Z = p2;
-    }
-
-    internal static Point3D __FromParts(int p0, int p1, int p2, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Point3D(p0, p1, p2, default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public static implicit operator Snippet.Point(Point3D value)
-    {
-        return Snippet.Point.__FromParts(value.X, value.Y, default);
+        return new Point(default(System.ValueTuple), value.X, value.Y);
     }
 }

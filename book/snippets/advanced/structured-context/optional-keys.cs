@@ -1,71 +1,62 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static string Required()
     {
-        var s = (string)MistContext.Peek<string>();
+        string s = MistContext.slot0.Value;
         return s;
     }
-
     public static string? Optional()
     {
-        var s = (string?)MistContext.Peek<MistContext.Optional<string>>();
+        string s = MistContext.slot1.Value;
         return s;
     }
-
     public static void Main()
     {
+        string installed = "outer";
+        string t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = installed;
+        try
         {
-            var __e1 = "outer";
-            MistContext.Push<string>(__e1);
-            try
+            string absent = default(string);
             {
-                string? absent = null;
+                string installed_1 = absent;
+                string t2 = MistContext.slot1.Value;
+                MistContext.slot1.Value = installed_1;
+                try
                 {
-                    var __e2 = absent;
-                    MistContext.Push<MistContext.Optional<string>>(__e2);
-                    try
+                    Console.WriteLine(Program.Required());
+                    string t4 = Program.Optional();
+                    Console.WriteLine(((t4 is not null) ? t4 : "absent"));
+                    string present = "inner";
                     {
-                        System.Console.WriteLine(Required());
-                        System.Console.WriteLine(Optional() ?? "absent");
-                        string? present = "inner";
+                        string installed_2 = present;
+                        string t8 = MistContext.slot1.Value;
+                        MistContext.slot1.Value = installed_2;
+                        try
                         {
-                            var __e3 = present;
-                            MistContext.Push<MistContext.Optional<string>>(__e3);
-                            try
-                            {
-                                System.Console.WriteLine(Optional());
-                            }
-                            finally
-                            {
-                                MistContext.Pop<MistContext.Optional<string>>();
-                            }
+                            Console.WriteLine(MistText.Format(((object)Program.Optional())));
                         }
-                        System.Console.WriteLine(Optional() ?? "absent");
+                        finally
+                        {
+                            MistContext.slot1.Value = t8;
+                        }
                     }
-                    finally
-                    {
-                        MistContext.Pop<MistContext.Optional<string>>();
-                    }
+                    string t11 = Program.Optional();
+                    Console.WriteLine(((t11 is not null) ? t11 : "absent"));
                 }
-                System.Console.WriteLine(Required());
+                finally
+                {
+                    MistContext.slot1.Value = t2;
+                }
             }
-            finally
-            {
-                MistContext.Pop<string>();
-            }
+            Console.WriteLine(Program.Required());
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        finally
+        {
+            MistContext.slot0.Value = t1;
+        }
     }
 }

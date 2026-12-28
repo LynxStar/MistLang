@@ -1,22 +1,15 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
         int num = 2;
-        string parity = num switch { 1 => "odd", 2 => "even", 3 => "odd", var _ => "unknown" };
-        System.Console.WriteLine(System.FormattableString.Invariant($"num={num} parity={parity}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int t1 = num;
+        string parity = ((t1 == 1) ? "odd" : ((t1 == 2) ? "even" : ((t1 == 3) ? "odd" : "unknown")));
+        string t6 = MistText.Format(num);
+        string t7 = parity;
+        Console.WriteLine(((("num=" + t6) + " parity=") + t7));
     }
 }

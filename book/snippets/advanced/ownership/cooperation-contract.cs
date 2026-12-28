@@ -1,47 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Payload
-{
-    public int Size;
-
-    public Payload(int size)
-    {
-        this.Size = default(int);
-        this.Size = size;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Payload({this.Size})");
-    }
-}
-
-public class Envelope
-{
-    private Payload Body;
-    private int Stamp;
-
-    public Envelope(Payload body)
-    {
-        this.Stamp = default(int);
-        this.Body = body;
-        this.Stamp = 1;
-    }
-
-    public void Reseal()
-    {
-        this.Body = new Payload(0);
-        this.Stamp = this.Stamp + 1;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Envelope(Body={this.Body.Describe()}, Stamp={this.Stamp})");
-    }
-}
-
 public class CooperationContractDemo
 {
     public static void Main()
@@ -49,15 +8,47 @@ public class CooperationContractDemo
         Payload body = new Payload(256);
         Envelope e = new Envelope(body);
         e.Reseal();
-        System.Console.WriteLine($"contract={e.Describe()}");
+        Console.WriteLine(("contract=" + e.Describe()));
     }
+}
 
-    public CooperationContractDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Payload
+{
+    public int Size;
+    public Payload(int size)
     {
+        this.Size = size;
     }
-
-    public static CooperationContractDemo __CreateDefault()
+    public string Describe()
     {
-        return new CooperationContractDemo();
+        return (("Payload(" + MistText.Format(this.Size)) + ")");
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Envelope
+{
+    private Payload Body;
+    private int Stamp;
+    public Envelope(Payload body)
+    {
+        this.Body = body;
+        this.Stamp = 1;
+    }
+    public void Reseal()
+    {
+        Payload t1 = new Payload(0);
+        this.Body = t1;
+        int t3 = (this.Stamp + 1);
+        this.Stamp = t3;
+    }
+    public string Describe()
+    {
+        string t2 = this.Body.Describe();
+        string t4 = MistText.Format(this.Stamp);
+        return (((("Envelope(Body=" + t2) + ", Stamp=") + t4) + ")");
     }
 }

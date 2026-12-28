@@ -1,27 +1,26 @@
-using Standard;
-
-using MyApp;
-
-Helper helper = new Helper("world");
-System.Console.WriteLine(helper.Greet());
-System.Environment.ExitCode = 0;
-return;
-
-namespace MyApp
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    public class Helper
+    public static int Main(string[] args)
     {
-        private string target;
+        MyApp.Helper helper = new MyApp.Helper("world");
+        Console.WriteLine(helper.Greet());
+        return 0;
+    }
+}
 
-        public Helper(string target)
-        {
-            this.target = "";
-            this.target = target;
-        }
-
-        public string Greet()
-        {
-            return $"Hello, {this.target}!";
-        }
+#nullable enable annotations
+namespace MyApp;
+public class Helper
+{
+    private string target;
+    public Helper(string target)
+    {
+        this.target = target;
+    }
+    public string Greet()
+    {
+        return (("Hello, " + this.target) + "!");
     }
 }

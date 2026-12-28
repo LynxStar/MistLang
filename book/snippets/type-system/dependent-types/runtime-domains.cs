@@ -1,118 +1,70 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
+public class Program
+{
+    public static int Combine(Marker_Of_Runtime_Snippet_Point a, Marker_Of_Runtime_Snippet_Point b, Point P)
+    {
+        return (a.Sum() + b.Sum());
+    }
+    public static void Domains(Point p, Point q, Point r)
+    {
+        Marker_Of_Runtime_Snippet_Point m = new Marker_Of_Runtime_Snippet_Point(p);
+        string t4 = MistText.Format(m.Sum());
+        Point t5 = m.__value_Snippet_Marker___P;
+        string t7 = MistText.Format(t5.X);
+        Console.WriteLine(((("m.Sum() = " + t4) + ", m.P.X = ") + t7));
+        Marker_Of_Runtime_Snippet_Point n = new Marker_Of_Runtime_Snippet_Point(p);
+        Marker_Of_Runtime_Snippet_Point t13 = m;
+        Point t12 = t13.__value_Snippet_Marker___P;
+        Console.WriteLine(("Combine(m, n) = " + MistText.Format(Program.Combine(t13, n, t12))));
+        Point t18 = p;
+        Marker_Of_Runtime_Snippet_Point other = new Marker_Of_Runtime_Snippet_Point(r);
+        Console.WriteLine(("other.Sum() = " + MistText.Format(other.Sum())));
+        PointCounter_Of_Runtime_Snippet_Point__Storage.ForClosing(p).value_hits = 5;
+        Console.WriteLine(("PointCounter<q>.hits = " + MistText.Format(PointCounter_Of_Runtime_Snippet_Point__Storage.ForClosing(q).value_hits)));
+        Console.WriteLine(("PointCounter<r>.hits = " + MistText.Format(PointCounter_Of_Runtime_Snippet_Point__Storage.ForClosing(r).value_hits)));
+    }
+    public static void Main()
+    {
+        Program.Domains(new Point(1, 2), new Point(1, 2), new Point(3, 4));
+    }
+}
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+#nullable enable annotations
+namespace Snippet;
 public readonly struct Point
 {
     public readonly int X;
     public readonly int Y;
-
     public Point(int x, int y)
     {
-        this.X = default(int);
-        this.Y = default(int);
         this.X = x;
         this.Y = y;
     }
-
-    private Point(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.X = p0;
-        this.Y = p1;
-    }
-
-    internal static Point __FromParts(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Point(p0, p1, default(Mist.Emission.CSharp.__StructInit));
-    }
 }
 
-public class Marker
+#nullable enable annotations
+namespace Snippet;
+public class Marker_Of_Runtime_Snippet_Point
 {
-    public readonly Point __P;
-
+    internal Point __value_Snippet_Marker___P;
     public int Sum()
     {
-        return __P.X + __P.Y;
+        Point t1 = this.__value_Snippet_Marker___P;
+        int t2 = t1.X;
+        Point t3 = this.__value_Snippet_Marker___P;
+        return (t2 + t3.Y);
     }
-
-    public Marker(Point __P)
+    public Marker_Of_Runtime_Snippet_Point(Point P)
     {
-        this.__P = __P;
-    }
-
-    public static Marker __CreateDefault(Point __P)
-    {
-        return new Marker(__P);
+        this.__value_Snippet_Marker___P = P;
     }
 }
 
-public class PointCounter
+#nullable enable annotations
+namespace Snippet;
+public class PointCounter_Of_Runtime_Snippet_Point
 {
-    public readonly Point __P;
-
-    public sealed class __Statics
-    {
-        public readonly Point __P;
-        public int hits;
-
-        public __Statics(Point __P)
-        {
-            this.__P = __P;
-            __statics.Enter(new MistStatics.Value<Point>(__P), this);
-        }
-    }
-
-    private static readonly MistStatics.Table<MistStatics.Value<Point>, __Statics> __statics = new MistStatics.Table<MistStatics.Value<Point>, __Statics>(static key => new __Statics(key.Of));
-
-    public static __Statics __StaticsOf(Point __P)
-    {
-        return __statics.Of(new MistStatics.Value<Point>(__P));
-    }
-
-    public PointCounter(Point __P)
-    {
-        this.__P = __P;
-    }
-
-    public static PointCounter __CreateDefault(Point __P)
-    {
-        return new PointCounter(__P);
-    }
-}
-
-public class Program
-{
-    public static int Combine(Point __P, Marker a, Marker b)
-    {
-        return a.Sum() + b.Sum();
-    }
-
-    public static void Domains(Point p, Point q, Point r)
-    {
-        Marker m = new Marker(p);
-        System.Console.WriteLine(System.FormattableString.Invariant($"m.Sum() = {m.Sum()}, m.P.X = {m.__P.X}"));
-        Marker n = new Marker(p);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Combine(m, n) = {Combine(m.__P, m, n)}"));
-        Marker other = new Marker(r);
-        System.Console.WriteLine(System.FormattableString.Invariant($"other.Sum() = {other.Sum()}"));
-        PointCounter.__StaticsOf(p).hits = 5;
-        System.Console.WriteLine(System.FormattableString.Invariant($"PointCounter<q>.hits = {PointCounter.__StaticsOf(q).hits}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"PointCounter<r>.hits = {PointCounter.__StaticsOf(r).hits}"));
-    }
-
-    public static void Main()
-    {
-        Domains(new Point(1, 2), new Point(1, 2), new Point(3, 4));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+    internal Point __value_Snippet_PointCounter___P;
 }

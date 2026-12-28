@@ -1,90 +1,40 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Widget
-{
-    public int Value;
-
-    public Widget()
-    {
-        this.Value = 7;
-    }
-
-    public static Widget __CreateDefault()
-    {
-        return new Widget();
-    }
-}
-
-public class Box<T>
-{
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T Value;
-
-    public Box() : this(default(Mist.Emission.CSharp.__DefaultInit), () => default(T) ?? throw new System.InvalidOperationException("A semantic default witness is required when the CLR default is null."))
-    {
-    }
-
-    public Box(System.Func<T> __default_T) : this(default(Mist.Emission.CSharp.__DefaultInit), __default_T)
-    {
-    }
-
-    protected Box(Mist.Emission.CSharp.__DefaultInit marker, System.Func<T> __default_T)
-    {
-        this.Value = __default_T();
-    }
-
-    public static Box<T> __CreateDefault(System.Func<T> __default_T)
-    {
-        return new Box<T>(default(Mist.Emission.CSharp.__DefaultInit), __default_T);
-    }
-}
-
-internal class Creator<T>
-    where T : new()
-{
-    private readonly System.Func<T> __construct_T_0;
-
-    public T Create()
-    {
-        return __construct_T_0();
-    }
-
-    public Creator() : this(default(Mist.Emission.CSharp.__DefaultInit), () => new T())
-    {
-    }
-
-    public Creator(System.Func<T> __construct_T_0) : this(default(Mist.Emission.CSharp.__DefaultInit), __construct_T_0)
-    {
-    }
-
-    protected Creator(Mist.Emission.CSharp.__DefaultInit marker, System.Func<T> __construct_T_0)
-    {
-        this.__construct_T_0 = __construct_T_0;
-    }
-
-    public static Creator<T> __CreateDefault(System.Func<T> __construct_T_0)
-    {
-        return new Creator<T>(default(Mist.Emission.CSharp.__DefaultInit), __construct_T_0);
-    }
-}
-
 internal class Program
 {
     public static void Main(string[] args)
     {
-        Creator<Box<Widget>> creator = new Creator<Box<Widget>>(() => new Box<Widget>(() => Widget.__CreateDefault()));
-        Box<Widget> box = creator.Create();
-        System.Console.WriteLine(System.FormattableString.Invariant($"value={box.Value.Value}"));
+        Creator_Of_Snippet_Box_Of_Snippet_Widget creator = new Creator_Of_Snippet_Box_Of_Snippet_Widget();
+        Box_Of_Snippet_Widget box = creator.Create();
+        Console.WriteLine(("value=" + MistText.Format(box.Value.Value)));
     }
+}
 
-    public Program()
-    {
-    }
+#nullable enable annotations
+namespace Snippet;
+public class Widget
+{
+    public int Value;
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+internal class Creator_Of_Snippet_Box_Of_Snippet_Widget
+{
+    public Box_Of_Snippet_Widget Create()
     {
-        return new Program();
+        Box_Of_Snippet_Widget t1 = new Box_Of_Snippet_Widget();
+        Widget t2 = new Widget();
+        t2.Value = 7;
+        t1.Value = t2;
+        return t1;
     }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Box_Of_Snippet_Widget
+{
+    public Widget Value;
 }

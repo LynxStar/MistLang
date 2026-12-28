@@ -1,67 +1,52 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-internal class Point
-{
-    public int X;
-    public int Y;
-
-    public Point(int x, int y)
-    {
-        this.X = default(int);
-        this.Y = default(int);
-        this.X = x;
-        this.Y = y;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Point({this.X}, {this.Y})");
-    }
-}
-
-internal class Container
-{
-    public Point Origin = new Point(0, 0);
-
-    public Container()
-    {
-    }
-
-    public static Container __CreateDefault()
-    {
-        return new Container();
-    }
-}
-
 internal class Program
 {
     public static Point MakePoint(int x, int y)
     {
         return new Point(x, y);
     }
-
     public static void PrintPoint(Point p)
     {
-        System.Console.WriteLine(p.Describe());
+        Console.WriteLine(p.Describe());
     }
-
     public static void Main(string[] args)
     {
         Point p1 = new Point(1, 2);
         Point p2 = new Point(0, 0);
         p2 = new Point(3, 4);
-        Point p3 = MakePoint(5, 6);
-        PrintPoint(new Point(7, 8));
+        Point p3 = Program.MakePoint(5, 6);
+        Program.PrintPoint(new Point(7, 8));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+internal class Point
+{
+    public int X;
+    public int Y;
+    public Point(int x, int y)
     {
+        this.X = x;
+        this.Y = y;
     }
-
-    public static Program __CreateDefault()
+    public string Describe()
     {
-        return new Program();
+        string t2 = MistText.Format(this.X);
+        string t4 = MistText.Format(this.Y);
+        return (((("Point(" + t2) + ", ") + t4) + ")");
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class Container
+{
+    public Point Origin = Container.Initialize_Origin();
+    internal static Point Initialize_Origin()
+    {
+        return new Point(0, 0);
     }
 }

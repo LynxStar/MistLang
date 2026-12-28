@@ -1,26 +1,38 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Services;
-
 public class Program
 {
     public static string Describe(Union_Int32_String service)
     {
-        return service switch { { AsInt32OrNull: int port } => System.FormattableString.Invariant($"Port {port}"), { AsStringOrNull: string name } => name };
+        int port = default(int);
+        string name = default(string);
+        Union_Int32_String t1 = service;
+        string t2;
+        bool t3 = (t1.Payload is int);
+        if (t3)
+        {
+            port = ((int)t1.Payload);
+            t2 = ("Port " + MistText.Format(port));
+        }
+        else
+        {
+            bool t7 = (t1.Payload is string);
+            if (t7)
+            {
+                name = ((string)t1.Payload);
+                t2 = name;
+            }
+            else
+            {
+                throw new System.Diagnostics.UnreachableException();
+            }
+        }
+        return t2;
     }
-
     public static void Main()
     {
-        System.Console.WriteLine(Describe(443));
-        System.Console.WriteLine(Describe("https"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(Program.Describe(new Union_Int32_String("Standard.Int32", ((object)443))));
+        Console.WriteLine(Program.Describe(new Union_Int32_String("Standard.String", ((object)"https"))));
     }
 }

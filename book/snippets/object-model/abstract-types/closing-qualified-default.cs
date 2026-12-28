@@ -1,74 +1,71 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface ISized<TN>
-    where TN : IConstIntegral
-{
-    public static int N => ((int)TN.Value);
-
-    int Size()
-    {
-        return ((int)TN.Value) * 10;
-    }
-}
-
-public class Half : ISized<Const_1>, ISized<Const_2>
-{
-    public int __Size_Half0()
-    {
-        return 17;
-    }
-
-    int ISized<Const_1>.Size() => this.__Size_Half0();
-
-    public Half()
-    {
-    }
-
-    public static Half __CreateDefault()
-    {
-        return new Half();
-    }
-}
-
-public class Single : ISized<Const_4>
-{
-    public int __Size_Single0()
-    {
-        return 41;
-    }
-
-    int ISized<Const_4>.Size() => this.__Size_Single0();
-
-    public Single()
-    {
-    }
-
-    public static Single __CreateDefault()
-    {
-        return new Single();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Half half = new Half();
-        ISized<Const_1> one = half;
-        ISized<Const_2> two = half;
-        System.Console.WriteLine(System.FormattableString.Invariant($"{one.Size()}, {two.Size()}"));
+        ISized_Of_Int32_1 one = ((ISized_Of_Int32_1)half);
+        ISized_Of_Int32_2 two = ((ISized_Of_Int32_2)half);
+        string t3 = MistText.Format(one.Size());
+        string t6 = MistText.Format(two.Size());
+        Console.WriteLine(((t3 + ", ") + t6));
         Single single = new Single();
-        System.Console.WriteLine(single.__Size_Single0().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Console.WriteLine(MistText.Format(((object)single.Size())));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Half : ISized_Of_Int32_1, ISized_Of_Int32_2
+{
+    public int Size()
     {
+        int t1 = unchecked(2 * 10);
+        return t1;
     }
+    internal int Size__1()
+    {
+        return 17;
+    }
+    int ISized_Of_Int32_1.Size()
+    {
+        return this.Size__1();
+    }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public interface ISized_Of_Int32_1
+{
+    public int Size();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public interface ISized_Of_Int32_2
+{
+    public int Size();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Single : ISized_Of_Int32_4
+{
+    internal int Size()
     {
-        return new Program();
+        return 41;
     }
+    int ISized_Of_Int32_4.Size()
+    {
+        return this.Size();
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public interface ISized_Of_Int32_4
+{
+    public int Size();
 }

@@ -1,7 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
@@ -9,18 +8,9 @@ public class Program
         string outer = "visible everywhere";
         {
             string inner = "only visible in this block";
-            System.Console.WriteLine(inner);
-            System.Console.WriteLine(outer);
+            Console.WriteLine(inner);
+            Console.WriteLine(outer);
         }
-        System.Console.WriteLine(outer);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(outer);
     }
 }

@@ -1,70 +1,60 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Tag : IClonable<Tag>
-{
-    public int Code;
-
-    public Tag(int code)
-    {
-        this.Code = default(int);
-        this.Code = code;
-    }
-
-    public Tag Clone()
-    {
-        return new Tag(this.Code);
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Tag({this.Code})");
-    }
-}
-
-public class Note : IClonable<Note>
-{
-    public string Text;
-
-    public Note(string text)
-    {
-        this.Text = "";
-        this.Text = text;
-    }
-
-    public Note Clone()
-    {
-        return new Note(this.Text);
-    }
-}
-
 public class IClonableDemo
 {
     public static Tag Keep(Tag lent)
     {
         Tag fresh = lent.Clone();
-        fresh.Code = fresh.Code + 1;
+        fresh.Code = (fresh.Code + 1);
         return fresh;
     }
-
     public static void Main()
     {
         Tag original = new Tag(7);
-        Tag kept = Keep(original);
-        System.Console.WriteLine($"source={original.Describe()}, owned clone={kept.Describe()}");
+        Tag kept = IClonableDemo.Keep(original);
+        string t3 = original.Describe();
+        string t5 = kept.Describe();
+        Console.WriteLine(((("source=" + t3) + ", owned clone=") + t5));
         Note note = new Note("draft");
         Note copy = note.Clone();
         copy.Text = "final";
-        System.Console.WriteLine($"note={note.Text}, copy={copy.Text}");
+        string t11 = note.Text;
+        string t12 = copy.Text;
+        Console.WriteLine(((("note=" + t11) + ", copy=") + t12));
     }
+}
 
-    public IClonableDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Tag : Standard.IClonable_Of_Snippet_Tag
+{
+    public int Code;
+    public Tag(int code)
     {
+        this.Code = code;
     }
-
-    public static IClonableDemo __CreateDefault()
+    public Tag Clone()
     {
-        return new IClonableDemo();
+        return new Tag(this.Code);
+    }
+    public string Describe()
+    {
+        return (("Tag(" + MistText.Format(this.Code)) + ")");
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Note : Standard.IClonable_Of_Snippet_Note
+{
+    public string Text;
+    public Note(string text)
+    {
+        this.Text = text;
+    }
+    public Note Clone()
+    {
+        return new Note(this.Text);
     }
 }

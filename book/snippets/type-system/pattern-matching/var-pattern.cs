@@ -1,30 +1,22 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     private static int ComputeScore()
     {
         return 85;
     }
-
     public static void Main(string[] args)
     {
+        int score = default(int);
         {
-            if (Program.ComputeScore() is var score and > 0)
+            int t1 = Program.ComputeScore();
+            score = t1;
+            if ((t1 > 0))
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Positive score: {score}"));
+                Console.WriteLine(("Positive score: " + MistText.Format(score)));
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

@@ -1,79 +1,92 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace ResultInspectionExample;
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public readonly struct ParseError : IError
-{
-    public ParseError(string message, int line)
-    {
-        this.Message = "";
-        this.Line = default(int);
-        Message = message;
-        Line = line;
-    }
-
-    private ParseError(string p0, int p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.Message = p0;
-        this.Line = p1;
-    }
-
-    internal static ParseError __FromParts(string p0, int p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new ParseError(p0, p1, default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public string Message { get; }
-
-    public int Line { get; }
-}
-
 public class Program
 {
-    public static ResultʹOwnedʹUnrestricted__Standard_String__ResultInspectionExample_ParseError ReadTitle(string line)
+    public static ResultʹOwnedʹUnrestricted_Of_String_And_ResultInspectionExample_ParseError ReadTitle(string line)
     {
-        if (line == "")
+        if ((line == ""))
         {
-            return ResultʹOwnedʹUnrestricted__Standard_String__ResultInspectionExample_ParseError.Failure(new ParseError("missing title", 1));
+            return new ResultʹOwnedʹUnrestricted_Of_String_And_ResultInspectionExample_ParseError(false, "ResultInspectionExample.ParseError", ((object)new ParseError("missing title", 1)));
         }
-        return ResultʹOwnedʹUnrestricted__Standard_String__ResultInspectionExample_ParseError.Success(line);
+        return new ResultʹOwnedʹUnrestricted_Of_String_And_ResultInspectionExample_ParseError(true, "Standard.String", ((object)line));
     }
-
-    public static ResultʹOwnedʹUnrestricted__Standard_String__Standard_String Label(string line)
+    public static ResultʹOwnedʹUnrestricted_Of_String_And_String Label(string line)
     {
-        return ReadTitle(line).Value switch { { AsStringOrNull: string title } => ResultʹOwnedʹUnrestricted__Standard_String__Standard_String.Success($"Title: {title}"), { AsParseErrorOrNull: ParseError error } => ResultʹOwnedʹUnrestricted__Standard_String__Standard_String.Failure(System.FormattableString.Invariant($"line {error.Line}: {error.Message}")) };
-    }
-
-    public static void Show(ResultʹOwnedʹUnrestricted__Standard_String__Standard_String label)
-    {
+        string title = default(string);
+        ParseError error = default(ParseError);
+        ResultʹOwnedʹUnrestricted_Of_String_And_ResultInspectionExample_ParseError t2 = Program.ReadTitle(line);
+        Union_ResultInspectionExample_ParseError_String t3 = new Union_ResultInspectionExample_ParseError_String(t2.Tag, t2.Payload);
+        ResultʹOwnedʹUnrestricted_Of_String_And_String t4;
+        bool t5 = (t3.Payload is string);
+        if (t5)
         {
-            if (label.Value is string text)
+            title = ((string)t3.Payload);
+            t4 = new ResultʹOwnedʹUnrestricted_Of_String_And_String(true, "Standard.String", ((object)("Title: " + title)));
+        }
+        else
+        {
+            bool t10 = (t3.Payload is ParseError);
+            if (t10)
             {
-                if (label.IsSuccess)
-                {
-                    System.Console.WriteLine(text);
-                }
-                else
-                {
-                    System.Console.WriteLine($"failed at {text}");
-                }
+                error = ((ParseError)t3.Payload);
+                string t13 = MistText.Format(error.__storage_Line);
+                string t14 = error.__storage_Message;
+                t4 = new ResultʹOwnedʹUnrestricted_Of_String_And_String(false, "Standard.String", ((object)((("line " + t13) + ": ") + t14)));
+            }
+            else
+            {
+                throw new System.Diagnostics.UnreachableException();
+            }
+        }
+        return t4;
+    }
+    public static void Show(ResultʹOwnedʹUnrestricted_Of_String_And_String label)
+    {
+        string text = default(string);
+        text = ((string)label.Payload);
+        if (true)
+        {
+            if (label.Success)
+            {
+                Console.WriteLine(text);
+            }
+            else
+            {
+                Console.WriteLine(("failed at " + text));
             }
         }
     }
-
     public static void Main()
     {
-        Show(Label("Mist"));
-        Show(Label(""));
+        Program.Show(Program.Label("Mist"));
+        Program.Show(Program.Label(""));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace ResultInspectionExample;
+public readonly struct ParseError : Standard.IError
+{
+    internal readonly string __storage_Message;
+    internal readonly int __storage_Line;
+    public ParseError(string message, int line)
     {
+        this.__storage_Message = message;
+        this.__storage_Line = line;
     }
-
-    public static Program __CreateDefault()
+    public string Message
     {
-        return new Program();
+        get
+        {
+            return this.__storage_Message;
+        }
+    }
+    public int Line
+    {
+        get
+        {
+            return this.__storage_Line;
+        }
     }
 }

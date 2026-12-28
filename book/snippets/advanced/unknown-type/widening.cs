@@ -1,75 +1,90 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class MyList<T> : MyListǀ1ǀAny
-{
-    public int count;
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T item0;
-    int MyListǀ1ǀAny.ǀCall_Size() => this.Size();
-    object MyListǀ1ǀAny.ǀCall_GetAt(int index) => this.GetAt(index);
-
-    public MyList(T empty)
-    {
-        this.count = default(int);
-        this.count = 0;
-        MistǀReceiver<T>.Rebind(ref this.item0, empty);
-    }
-
-    public int Size()
-    {
-        return this.count;
-    }
-
-    public T GetAt(int index)
-    {
-        return this.item0;
-    }
-
-    public void Add(T value)
-    {
-        MistǀReceiver<T>.Rebind(ref this.item0, value);
-        this.count = this.count + 1;
-    }
-}
-
-public interface MyListǀ1ǀAny
-{
-    int ǀCall_Size();
-    object ǀCall_GetAt(int index);
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        MyList<int> ints = new MyList<int>(0);
+        MyList_Of_Int32 ints = new MyList_Of_Int32(0);
         ints.Add(42);
-        Snippet.MyListǀ1ǀAny widened = ints;
-        System.Console.WriteLine(System.FormattableString.Invariant($"size: {((Snippet.MyListǀ1ǀAny)(object)widened).ǀCall_Size()}"));
-        object first = ((Snippet.MyListǀ1ǀAny)(object)widened).ǀCall_GetAt(0);
+        MyList_Of_Unknown widened = ((MyList_Of_Unknown)ints);
+        Console.WriteLine(("size: " + MistText.Format(widened.Size())));
+        object first = widened.GetAt(0);
+        int number = default(int);
         {
-            if (first is int number)
+            object t7 = first;
+            bool t8 = (((object)t7) is int);
+            if (t8)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"first: {number}"));
+                number = ((int)((object)t7));
+                Console.WriteLine(("first: " + MistText.Format(number)));
             }
         }
+        MyList_Of_Int32 narrowed = default(MyList_Of_Int32);
         {
-            if (widened is MyList<int> narrowed)
+            MyList_Of_Unknown t12 = widened;
+            bool t13 = (((object)t12) is MyList_Of_Int32);
+            if (t13)
             {
+                narrowed = ((MyList_Of_Int32)((object)t12));
                 narrowed.Add(7);
-                System.Console.WriteLine(System.FormattableString.Invariant($"narrowed size: {narrowed.Size()}"));
+                Console.WriteLine(("narrowed size: " + MistText.Format(narrowed.Size())));
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class MyList_Of_Int32 : MyList_Of_Unknown
+{
+    public int count;
+    public int item0;
+    public MyList_Of_Int32(int empty)
     {
+        this.count = 0;
+        this.item0 = empty;
     }
+    public int Size()
+    {
+        return this.count;
+    }
+    public int GetAt(int index)
+    {
+        return this.item0;
+    }
+    public void Add(int value)
+    {
+        this.item0 = value;
+        int t2 = (this.count + 1);
+        this.count = t2;
+    }
+    object MyList_Of_Unknown.GetAt(int arg0)
+    {
+        return this.GetAt(arg0);
+    }
+    ref int MyList_Of_Unknown.count
+    {
+        get
+        {
+            return ref this.count;
+        }
+    }
+    object MyList_Of_Unknown.item0
+    {
+        get
+        {
+            return this.item0;
+        }
+    }
+}
 
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+#nullable enable annotations
+namespace Snippet;
+public interface MyList_Of_Unknown
+{
+    public int Size();
+    public object GetAt(int arg0);
+    public ref int count { get; }
+    public object item0 { get; }
 }

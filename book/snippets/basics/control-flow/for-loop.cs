@@ -1,23 +1,15 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        for (int i = 0; i < 5; i = i + 1)
+        int i = 0;
+        while ((i < 5))
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"i = {i}"));
+            Console.WriteLine(("i = " + MistText.Format(i)));
+            i = (i + 1);
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

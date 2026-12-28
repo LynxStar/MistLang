@@ -1,62 +1,82 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Picker
-{
-    public int Calls;
-    public string Log = "";
-
-    public int Next()
-    {
-        this.Calls++;
-        int next = this.Calls - 1;
-        {
-            if (next is int and >= 0 and < 3 and var slot)
-            {
-                return slot;
-            }
-        }
-        return 0;
-    }
-
-    public T Logged<T>(string step, T result)
-    {
-        this.Log += step + " ";
-        return result;
-    }
-
-    public Picker()
-    {
-        this.Calls = default(int);
-    }
-
-    public static Picker __CreateDefault()
-    {
-        return new Picker();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        int[] items = new int[] { 10, 20, 30 };
+        int[] t1 = new int[3];
+        t1[0] = 10;
+        t1[1] = 20;
+        t1[2] = 30;
+        int[] items = t1;
         Picker picker = new Picker();
-        items[picker.Next()] += 5;
-        items[picker.Next()] *= 3;
-        System.Console.WriteLine(System.FormattableString.Invariant($"{items[0]}, {items[1]}, {items[2]}; Next ran {picker.Calls} times"));
+        int[] t2 = items;
+        int t4 = picker.Next();
+        int t6 = (t2[t4] + 5);
+        t2[t4] = t6;
+        int[] t7 = items;
+        int t9 = picker.Next();
+        int t11 = (t7[t9] * 3);
+        t7[t9] = t11;
+        string t14 = MistText.Format(items[0]);
+        string t17 = MistText.Format(items[1]);
+        string t20 = MistText.Format(items[2]);
+        string t22 = MistText.Format(picker.Calls);
+        Console.WriteLine((((((((t14 + ", ") + t17) + ", ") + t20) + "; Next ran ") + t22) + " times"));
         Picker order = new Picker();
-        items[order.Logged<int>("index", 2)] += order.Logged<int>("value", 100);
-        System.Console.WriteLine(System.FormattableString.Invariant($"{order.Log}-> items[2] is {items[2]}"));
+        int[] t30 = items;
+        Picker t31 = order;
+        int t32 = ((int)2);
+        int t33 = t31.Logged("index", t32);
+        int t37 = (t30[t33] + order.Logged("value", 100));
+        t30[t33] = t37;
+        string t38 = order.Log;
+        string t41 = MistText.Format(items[2]);
+        Console.WriteLine(((t38 + "-> items[2] is ") + t41));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Picker
+{
+    public int Calls;
+    public string Log = Picker.Initialize_Log();
+    public int Next()
     {
+        int t2 = (this.Calls + 1);
+        this.Calls = t2;
+        int next = (this.Calls - 1);
+        int slot = default(int);
+        {
+            int t4 = next;
+            bool t8;
+            if (((t4 >= 0) && (t4 < 3)))
+            {
+                slot = t4;
+                t8 = true;
+            }
+            else
+            {
+                t8 = false;
+            }
+            if (t8)
+            {
+                return slot;
+            }
+        }
+        int t10 = ((int)0);
+        return t10;
     }
-
-    public static Program __CreateDefault()
+    public int Logged(string step, int result)
     {
-        return new Program();
+        string t4 = (this.Log + (step + " "));
+        this.Log = t4;
+        return result;
+    }
+    internal static string Initialize_Log()
+    {
+        return "";
     }
 }

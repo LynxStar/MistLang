@@ -51,6 +51,33 @@ The only match for `ThreadStatic|ThreadLocal|AsyncLocal` under
 `Source/Mist` names a type in emitted code in `TreeBuilder.Contexts.cs`.
 There is no such compiler field.
 
+## CLI comparison
+
+On base `158886ae6`, the original and detached binders gave identical
+exit status, stdout and stderr for all 470 projects under `run --quiet`.
+These comparisons isolate the binder change before concurrent work
+landed on main. The only subsequent edits to the binder were using
+`var` and renaming a local function to `addRoot`.
+
+| Group | Projects | Exit counts on both builds |
+| --- | ---: | --- |
+| Samples | 125 | 118 succeeded, 3 libraries reported MIST0450, 4 projects without entry points reported MIST0108 |
+| Staged programs | 293 | 250 exited 0, 41 exited 1, one exited 7 and one exited 134 |
+| Staged facts | 39 | 14 exited 0 and 25 exited 1 |
+| Architecture programs | 13 | 5 exited 0 and 8 exited 1 |
+
+Both runs of `AllFeaturesV2` matched the 112,314-byte baseline.
+All three libraries built quietly on both builds. Both `mist test`
+runs on `Testing` passed five cases. Only the reported restore time
+differed (163 ms and 153 ms).
+
+Main then added `CompoundGetter`. On base `17bb2d944` all 14 architecture
+programs matched again with and without the binder change. Five exited
+0 and nine exited 1, including `CompoundGetter` with MIST0272 on both
+builds. On base `3c24fbc57` the same comparison matched across all 15
+architecture programs, including the newly added `CompoundReceiver`
+(exit 1 with MIST0272). This brings the comparison to 472 distinct projects.
+
 ## For the owner
 
 None.

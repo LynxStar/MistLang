@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -108,7 +109,7 @@ public sealed class ReadonlyLocalImplicitCallTests
             _ => (new TuplePattern(node, [pattern], f.Int32, null, null), pattern, value),
         };
 
-        Assert.Same(value, ReadonlyLocalReceivers.PatternReceiver(parent, child, inherited));
+        Assert.Same(value, PatternReads.ReceiverOf(parent, child, inherited));
     }
 
     [Fact]
@@ -120,7 +121,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var guard = new IsPatternExpression(node, Ref(new LocalVariable("other", f.Int32)), pattern, f.Int32);
         var arm = new SwitchArm(node, pattern, guard, value);
 
-        Assert.Null(ReadonlyLocalReceivers.PatternReceiver(arm, guard, value));
+        Assert.Null(PatternReads.ReceiverOf(arm, guard, value));
     }
 
     [Theory]

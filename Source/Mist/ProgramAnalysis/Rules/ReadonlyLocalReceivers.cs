@@ -121,9 +121,9 @@ internal static partial class ReadonlyLocalReceivers
             return new HeldReceiver("a packed field");
         }
 
-        if(RootOf(receiver) is { } root)
+        if(ReadonlyReceiverPath.PathOf(receiver, IsReadonlyLocal) is { } local)
         {
-            return new HeldReceiver(ReadonlyReceiverPath.Describe(receiver, root, "local variable"));
+            return new HeldReceiver(local.Describe("local variable"));
         }
 
         if(ReadonlyParameterReceivers.PathOf(receiver) is { } path)
@@ -131,7 +131,7 @@ internal static partial class ReadonlyLocalReceivers
             var leased = clones is not null && ReadonlyParameterReceivers.LeftToReferenceRules(path.Root.Local, clones);
             if(path.CrossesViewOrCall || (access is not null && ReadonlyReceiverPath.IsView(access)) || (includeDirectParameters && !leased))
             {
-                return new HeldReceiver(ReadonlyParameterReceivers.Describe(receiver, path.Root));
+                return new HeldReceiver(ReadonlyParameterReceivers.Describe(path));
             }
 
             includeConstrained &= !leased;

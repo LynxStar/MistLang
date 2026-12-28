@@ -21,55 +21,31 @@ internal sealed partial class FlowContent
 
     private void Project(Pattern pattern, object subject)
     {
-        subjects[pattern] = subject;
-        switch(pattern)
+        PatternReads.Project(pattern, subject as Expression, subject, select, includeRefinements: true);
+
+        object select(object receiver, PatternStep step)
         {
-            case PropertyPattern property:
-                if(property.TypeTest is { } test)
-                {
-                    Project(test, subject);
-                }
+            switch(step)
+            {
+                case PatternStep.Match match:
+                    subjects[match.Pattern] = receiver;
+                    break;
+                case PatternStep.Test test:
+                    subjects[test.Site] = receiver;
+                    break;
+                case PatternStep.Member member:
+                    owners[member.Site] = member.Owner;
+                    subjects[member.Site] = receiver;
+                    return new SubjectPath(receiver, DeclarationOf(member.Site));
+                case PatternStep.Element element:
+                    owners[element.Site] = element.Owner;
+                    subjects[element.Site] = receiver;
+                    return new SubjectPath(receiver, element.Index);
+                case PatternStep.Position position:
+                    return new SubjectPath(receiver, position.Index);
+            }
 
-                foreach(var sub in property.Subpatterns)
-                {
-                    owners[sub] = property;
-                    subjects[sub] = subject;
-                    Project(sub.Pattern, new SubjectPath(subject, DeclarationOf(sub)));
-                }
-
-                break;
-            case ListPattern list:
-                foreach(var (index, element) in list.Elements.Index())
-                {
-                    subjects[element] = subject;
-                    owners[element] = list;
-                    if(element.Subpattern is { } child)
-                    {
-                        Project(child, new SubjectPath(subject, index));
-                    }
-                }
-
-                break;
-            case TuplePattern tuple:
-                foreach(var (index, element) in tuple.Elements.Index())
-                {
-                    Project(element, new SubjectPath(subject, index));
-                }
-
-                break;
-            case TypeTestPattern { Refinement: { } child }:
-                Project(child, subject);
-                break;
-            case NegatedPattern negated:
-                Project(negated.Operand, subject);
-                break;
-            case ConjunctionPattern or DisjunctionPattern:
-                foreach(var operand in OperandsOf(pattern))
-                {
-                    Project(operand, subject);
-                }
-
-                break;
+            return receiver;
         }
     }
 

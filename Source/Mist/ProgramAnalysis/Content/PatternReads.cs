@@ -7,8 +7,24 @@ using Mist.ProgramModel.Model.Patterns;
 
 namespace Mist.ProgramAnalysis.Content;
 
-internal sealed record PatternReads
+internal sealed partial record PatternReads
 {
+    public static Expression? ReceiverOf(object parent, object child, Expression? scrutinee)
+    {
+        if(child is not (Pattern or PropertySubpattern or ListPatternElement or SwitchArm))
+        {
+            return null;
+        }
+
+        return parent switch
+        {
+            IsPatternExpression test => test.Scrutinee,
+            SwitchExpression match => match.Scrutinee,
+            PropertySubpattern { IsMemberFailed: true } => null,
+            _ => scrutinee,
+        };
+    }
+
     public ImmutableArray<SwitchArm> Arms { get; init; } = [];
     public ImmutableArray<object> Tests { get; init; } = [];
     public IEnumerable<PropertySubpattern> Members => Tests.OfType<PropertySubpattern>();

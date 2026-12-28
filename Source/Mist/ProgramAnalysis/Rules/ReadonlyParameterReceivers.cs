@@ -22,14 +22,14 @@ internal readonly record struct ReadonlyParameterWrite(
 
 internal static class ReadonlyParameterReceivers
 {
-    public static (LocalReferenceExpression Root, bool CrossesViewOrCall)? PathOf(Expression? receiver)
+    public static ReadonlyReceiverPath? PathOf(Expression? receiver)
     {
         return ReadonlyReceiverPath.PathOf(receiver, static local => local is { IsFailed: false, Parameter.Modifier.IsReadonly: true });
     }
 
-    public static string Describe(Expression receiver, LocalReferenceExpression root)
+    public static string Describe(ReadonlyReceiverPath path)
     {
-        return ReadonlyReceiverPath.Describe(receiver, root, "parameter");
+        return path.Describe("parameter");
     }
 
     /// <summary>
@@ -70,7 +70,7 @@ internal static class ReadonlyParameterReceivers
         }
 
         object root = path is { } rooted ? rooted.Root.Local : constrained!;
-        var described = path is { } reached ? Describe(receiver!, reached.Root) : ReadonlyConstrainedReceivers.Describe(constrained!);
+        var described = path is { } reached ? Describe(reached) : ReadonlyConstrainedReceivers.Describe(constrained!);
         if(writableReference
             || place is { Field: not null, Receiver: not null } or { Index.Indexer: null } or { Call: not null } || place.ReturnsRef
             || path is { CrossesViewOrCall: true })

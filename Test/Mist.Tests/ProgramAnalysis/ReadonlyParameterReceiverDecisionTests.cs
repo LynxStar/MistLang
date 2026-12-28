@@ -93,10 +93,10 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         var span = new ConstructedType(definition, [Outer, UnknownType.Instance]);
         var call = ByValueResult(item, span, "GetSpan");
 
-        var (root, crossesView) = Assert.NotNull(ReadonlyParameterReceivers.PathOf(call));
+        var path = Assert.NotNull(ReadonlyParameterReceivers.PathOf(call));
 
-        Assert.Same(item, root);
-        Assert.True(crossesView);
+        Assert.Same(item, path.Root);
+        Assert.True(path.CrossesViewOrCall);
     }
 
     [Theory]
@@ -109,10 +109,10 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         wrapper.Modifiers = new MemberModifiers { IsRef = true };
         var type = constructed ? new ConstructedType(wrapper, [Outer]) : (IMistType)wrapper;
 
-        var (root, crossesView) = Assert.NotNull(ReadonlyParameterReceivers.PathOf(ByValueResult(item, type, "GetItem")));
+        var path = Assert.NotNull(ReadonlyParameterReceivers.PathOf(ByValueResult(item, type, "GetItem")));
 
-        Assert.Same(item, root);
-        Assert.True(crossesView);
+        Assert.Same(item, path.Root);
+        Assert.True(path.CrossesViewOrCall);
     }
 
     [Fact]
@@ -129,10 +129,10 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     {
         var item = Parameter("item", isReadonly: true, isRef: false);
         var receiver = ByValueResult(ByValueResult(At(item)));
-        var (root, crossesView) = ReadonlyParameterReceivers.PathOf(Chain(receiver, "field"))!.Value;
+        var path = ReadonlyParameterReceivers.PathOf(Chain(receiver, "field"))!.Value;
 
-        Assert.Same(item, root);
-        Assert.True(crossesView);
+        Assert.Same(item, path.Root);
+        Assert.True(path.CrossesViewOrCall);
     }
 
     [Theory]
@@ -145,11 +145,11 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         var item = Parameter("item", isReadonly: true, isRef: false);
         var receiver = Chain(Selecting(form, Chain(item, "field"), Other()), "field");
 
-        var (root, crossesView) = Assert.NotNull(ReadonlyParameterReceivers.PathOf(receiver));
+        var path = Assert.NotNull(ReadonlyParameterReceivers.PathOf(receiver));
 
-        Assert.Same(item, root);
-        Assert.False(crossesView);
-        Assert.Equal("'item.Nested.Nested', reached through readonly parameter 'item'", ReadonlyParameterReceivers.Describe(receiver, root));
+        Assert.Same(item, path.Root);
+        Assert.False(path.CrossesViewOrCall);
+        Assert.Equal("'item.Nested.Nested', reached through readonly parameter 'item'", ReadonlyParameterReceivers.Describe(path));
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         var item = Parameter("item", isReadonly: true, isRef: false);
         var receiver = Selecting("coalesce left", item, Other());
 
-        Assert.Equal("readonly parameter 'item'", ReadonlyParameterReceivers.Describe(receiver, ReadonlyParameterReceivers.PathOf(receiver)!.Value.Root));
+        Assert.Equal("readonly parameter 'item'", ReadonlyParameterReceivers.Describe(ReadonlyParameterReceivers.PathOf(receiver)!.Value));
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         var item = Parameter("item", isReadonly: true, isRef: false);
         var receiver = Chain(item, chain);
 
-        Assert.Equal(expected, ReadonlyParameterReceivers.Describe(receiver, ReadonlyParameterReceivers.PathOf(receiver)!.Value.Root));
+        Assert.Equal(expected, ReadonlyParameterReceivers.Describe(ReadonlyParameterReceivers.PathOf(receiver)!.Value));
     }
 
     private static LocalReferenceExpression Parameter(string name, bool isReadonly, bool isRef)

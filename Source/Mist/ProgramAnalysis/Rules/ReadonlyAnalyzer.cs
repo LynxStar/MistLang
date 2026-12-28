@@ -81,7 +81,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         {
             Walk(child, frame, context, inference, promises,
                 use.Take ?? judged,
-                ReadonlyLocalReceivers.PatternReceiver(node, child, scrutinee));
+                PatternReads.ReceiverOf(node, child, scrutinee));
         }
     }
 
@@ -120,12 +120,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, !frame.IsReadonly, context.Model.Clones) is { } implicitCall)
         {
             var expression = use.Iteration?.Loop.Collection ?? node as Expression;
-            var at = node switch
-            {
-                Pattern pattern => pattern.Node,
-                PropertySubpattern subpattern => subpattern.Node,
-                _ => expression!.Node,
-            };
+            var at = PatternAccess.AtSite(node)?.At ?? expression!.Node;
 
             context.Report(implicitCall.Diagnostic, at, expression is null ? [] : [expression],
                 new NameValue(implicitCall.Member), new NameValue(implicitCall.Receiver));

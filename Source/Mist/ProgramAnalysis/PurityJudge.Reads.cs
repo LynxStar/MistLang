@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -358,82 +357,39 @@ internal static partial class PurityJudge
                 || holderType is AnonymousType;
         }
 
-        private void JudgePattern(Pattern? pattern, Expression scrutinee)
+        private void JudgePattern(Pattern pattern, Expression about)
         {
-            JudgePattern(pattern, new Held(origins.Of(scrutinee), origins.OfStorage(scrutinee), SourceAccess.IsValueStorage(scrutinee) || SelectsCopy(scrutinee)), scrutinee, scrutinee.Type);
-        }
+            var root = new Held(origins.Of(about), origins.OfStorage(about), SourceAccess.IsValueStorage(about) || SelectsCopy(about));
+            PatternReads.Project(pattern, about, root, select, includeRefinements: true);
 
-        private void JudgePattern(Pattern? pattern, Held scrutinee, Expression about, IMistType? level)
-        {
-            switch(pattern)
+            Held select(Held receiver, PatternStep step)
             {
-                case PropertyPattern property:
-                    var holder = property.TypeTest is { } tested ? Unbox(tested, scrutinee, about, level) : scrutinee;
-                    JudgePattern(property.TypeTest?.Refinement, holder, about, property.NarrowedType);
-
-                    foreach(var subpattern in property.Subpatterns)
-                    {
-                        JudgePattern(subpattern.Pattern, JudgeSubpattern(subpattern, holder, about, property.NarrowedType), about, subpattern.MemberType);
-                    }
-
-                    break;
-
-                case ListPattern list:
-                    if(list.Reads is null)
-                    {
-                        JudgeStorageRead(scrutinee.Origin, $"the elements of {Spell(about)}", list.Node, [about], chain: null);
-                    }
-
-                    JudgeCounted(PatternCalls.Counted(list), scrutinee.Origin, list.Node, about, list.Slice?.ContextTypes ?? []);
-                    JudgeElements(list, about);
-                    break;
-
-                case TuplePattern tuple:
-                    var types = PackTupleElements.Positions((OwnedTypes.Unwrapped(tuple.NarrowedType) as ITupleType)?.ElementTypes);
-
-                    for(var i = 0; i < tuple.Elements.Count; i++)
-                    {
-                        var element = tuple.Elements[i];
-                        var origin = OwnedTypes.IsValue(element.NarrowedType) ? scrutinee.Origin : Origin.External;
-                        var isPart = i < types?.Count && (OwnedTypes.IsValueHolder(types[i]) || Origins.HeldInOptional(types[i]));
-                        JudgePattern(element, new Held(origin, isPart ? scrutinee.Storage : origin, scrutinee.InValueStorage && isPart), about, level: null);
-                    }
-
-                    break;
-
-                case ConjunctionPattern conjunction:
-                    foreach(var operand in conjunction.Operands)
-                    {
-                        JudgePattern(operand, scrutinee, about, level);
-                    }
-
-                    break;
-
-                case DisjunctionPattern disjunction:
-                    foreach(var operand in disjunction.Operands)
-                    {
-                        JudgePattern(operand, scrutinee, about, level);
-                    }
-
-                    break;
-
-                case NegatedPattern negated:
-                    JudgePattern(negated.Operand, scrutinee, about, level);
-                    break;
-
-                case TypeTestPattern test:
-                    JudgePattern(test.Refinement, Unbox(test, scrutinee, about, level), about, test.NarrowedType);
-                    break;
-            }
-        }
-
-        private void JudgeElements(ListPattern list, Expression about)
-        {
-            foreach(var element in list.Elements)
-            {
-                if(element.Subpattern is { } subpattern)
+                switch(step)
                 {
-                    JudgePattern(subpattern, Held.Apart(OwnedTypes.IsValue(subpattern.NarrowedType) ? Origin.Own : Origin.External), about, level: null);
+                    case PatternStep.Test test:
+                        return Unbox(test.Site, receiver, about, test.Input);
+
+                    case PatternStep.Member member:
+                        return JudgeMember(member, receiver, about);
+
+                    case PatternStep.Match { Pattern: ListPattern list }:
+                        if(list.Reads is null)
+                        {
+                            JudgeStorageRead(receiver.Origin, $"the elements of {Spell(about)}", list.Node, [about], chain: null);
+                        }
+
+                        JudgeCounted(PatternCalls.Counted(list), receiver.Origin, list.Node, about, list.Slice?.ContextTypes ?? []);
+                        return receiver;
+
+                    case PatternStep.Element { Site.Subpattern: { } item }:
+                        return Held.Apart(OwnedTypes.IsValue(item.NarrowedType) ? Origin.Own : Origin.External);
+
+                    case PatternStep.Position position:
+                        var origin = OwnedTypes.IsValue(position.Site.NarrowedType) ? receiver.Origin : Origin.External;
+                        return new Held(origin, position.InValueStorage ? receiver.Storage : origin, receiver.InValueStorage && position.InValueStorage);
+
+                    default:
+                        return receiver;
                 }
             }
         }
@@ -460,30 +416,25 @@ internal static partial class PurityJudge
             return Held.Apart(Origin.Own);
         }
 
-        private Held JudgeSubpattern(PropertySubpattern subpattern, Held scrutinee, Expression about, IMistType holderType)
+        private Held JudgeMember(PatternStep.Member member, Held scrutinee, Expression about)
         {
-            if(subpattern.IsMemberFailed)
+            if(member.Field is { } field)
             {
-                return Held.Apart(Origin.Own);
+                var holder = field.Modifiers.IsStatic ? Held.Apart(Origin.External) : scrutinee;
+                var type = member.Owner.NarrowedType;
+                JudgeFieldRead(field, holder, type, member.Site.Node, about, chain: null);
+                return new Held(Origins.Through(origins.Graphs, scrutinee.Origin, field, type),
+                    Origins.ThroughStorage(origins.Graphs, scrutinee.Storage, field, type), member.InValueStorage);
             }
 
-            switch(subpattern.Member)
+            if(member.Getter is { } property)
             {
-                case FieldResult { Field: var field }:
-                    var holder = field.Modifiers.IsStatic ? Held.Apart(Origin.External) : scrutinee;
-                    JudgeFieldRead(field, holder, holderType, subpattern.Node, about, chain: null);
-                    return new Held(
-                        Origins.Through(origins.Graphs, scrutinee.Origin, field, holderType), Origins.ThroughStorage(origins.Graphs, scrutinee.Storage, field, holderType),
-                        OwnedTypes.IsValueHolder(subpattern.MemberType) || Origins.HeldInOptional(subpattern.MemberType));
-
-                case PropertyResult when PatternCalls.GetterOf(subpattern) is { } property:
-                    JudgeGetter(property, property.Modifiers.IsStatic ? Origin.External : scrutinee.Storage, subpattern.Node, [about]);
-                    var read = OwnedTypes.IsValue(property.Type) ? Origin.Own : Origin.External;
-                    return new Held(read, Origins.HoldsElements(property.Type) ? Origin.Own : read, InValueStorage: false);
-
-                default:
-                    return Held.Apart(Origin.Own);
+                JudgeGetter(property, property.Modifiers.IsStatic ? Origin.External : scrutinee.Storage, member.Site.Node, [about]);
+                var read = OwnedTypes.IsValue(property.Type) ? Origin.Own : Origin.External;
+                return new Held(read, Origins.HoldsElements(property.Type) ? Origin.Own : read, InValueStorage: false);
             }
+
+            return Held.Apart(Origin.Own);
         }
 
         private readonly record struct Held(Origin Origin, Origin Storage, bool InValueStorage)

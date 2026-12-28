@@ -125,7 +125,7 @@ internal static class PackedInheritedBodies
 
             foreach(var child in BodyWalker.ChildrenOf(node))
             {
-                walk(child, ReadonlyLocalReceivers.PatternReceiver(node, child, scrutinee));
+                walk(child, PatternReads.ReceiverOf(node, child, scrutinee));
             }
         }
     }

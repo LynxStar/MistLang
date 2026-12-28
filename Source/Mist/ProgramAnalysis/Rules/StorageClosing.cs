@@ -17,11 +17,6 @@ internal static class StorageClosing
         return write.Coalescing ? StorageLocations.AssignedType(assignment, interner) : Stored(write.Target);
     }
 
-    public static bool OwesThrough(Expression storage, IMistType type)
-    {
-        return SlotIdentity.OwesThrough(Through(storage), type, PlacePaths.Declaration(storage).Type, OwnSlots.Path(storage));
-    }
-
     private static Expression? Through(Expression target)
     {
         return SourcePlace.Of(target).Through;

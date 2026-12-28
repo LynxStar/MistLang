@@ -173,16 +173,10 @@ internal sealed class ClosingSites
         return targets.TryGetValue(value, out var target) ? target : null;
     }
 
-    public bool OwesProof(object node)
-    {
-        return (node is Expression value && TargetOf(value) is { } target && Owes(value, target.Type, target.Meeting))
-            || (node is ReplaceExpression replace && Replaced(replace).Any(element => Owes(element.Value, element.Type, element.Meeting)));
-    }
-
-    private static bool Owes(Expression value, IMistType type, SlotMeeting? meeting)
+    public static bool Owes(Expression value, IMistType type, SlotMeeting? meeting)
     {
         return SlotIdentity.OwesThroughOperands(value, type)
-            || (meeting is not null && SlotIdentity.OwesThrough(meeting.Receiver, type, meeting.Declared, meeting.Path));
+            || (meeting?.Receiver is { } receiver && SlotIdentity.OwesThrough(receiver, type, meeting.Declared, meeting.Path));
     }
 
     public IReadOnlyList<(Expression Value, IMistType Type, SlotMeeting Meeting)> Replaced(ReplaceExpression replace)

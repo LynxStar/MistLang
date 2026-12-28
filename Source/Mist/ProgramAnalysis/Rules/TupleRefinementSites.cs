@@ -85,11 +85,6 @@ internal sealed record TupleRefinementSites(
             : ConversionClassifier.Normalized(slot, interner) is not UnionType union || PlainConstituent.EntersAlone(entering, union);
     }
 
-    public bool Judges(Expression element)
-    {
-        return Owed.Contains(element) || Contested.Contains(element) || Stored.Contains(element);
-    }
-
     private static ILookup<Expression, IMistType> ByElement(IEnumerable<(Expression Element, IMistType Target)> sites)
     {
         return sites.ToLookup(site => site.Element, site => site.Target, (IEqualityComparer<Expression>)ReferenceEqualityComparer.Instance);

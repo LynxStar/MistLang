@@ -60,14 +60,11 @@ internal sealed partial class RefinementAnalyzer
             return new Knowledge(real ? typed : flow.Values.And(typed), flow.Bounds) { Real = RealKnowledge.Of(state, value) };
         }
 
-        private Expression CompoundValue(ref FactState state, CompoundAssignmentExpression compound)
+        private FactState CompoundValue(FactState state, CompoundAssignmentExpression compound, SourceWrite write, BinaryExpression result)
         {
-            var write = SourceWrite.Of(compound);
-            var result = (BinaryExpression)write.Computed(context.Graphs.Compounds);
             var old = state.CompoundInputs.GetValueOrDefault(compound) ?? factReading.Read(ref state, write.Target);
             var term = factReading.Operation(ref state, result, old, factReading.Evaluated(ref state, write.Operand));
-            state = state with { Results = state.Results.SetItem(result, term).SetItem(write.Target, old) };
-            return result;
+            return state with { Results = state.Results.SetItem(result, term).SetItem(write.Target, old) };
         }
 
         private Proof? Proves(FactState state, Expression expression, Requirement required, Reading reading, Expression? measured, IMistType? target = null)

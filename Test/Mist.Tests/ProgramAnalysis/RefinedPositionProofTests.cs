@@ -128,6 +128,38 @@ public sealed class RefinedPositionProofTests
         AssertReportedAtTheValue(findings, expected);
     }
 
+    [Fact]
+    public void ADeadBranchWithAProofRequestDoesNotLaunchItsLambda()
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], h.Literal(-1L), null, false,
+            h.Built.Interner.GetOrCreateFunctionType([], positive));
+        var branch = HandBuiltRefinements.If(h.Literal(false), HandBuiltRefinements.Need(h.Literal(0L), positive), HandBuiltRefinements.Evaluate(lambda));
+
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), branch));
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "MIST0271")]
+    public void OnlyTheReachedArmOfANestedSwitchOwesItsResult(bool guard, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var guarded = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), h.Int, null),
+            h.Literal(guard), h.Literal(-1L, offset: 24));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), h.Int, null),
+            null, h.Literal(1L));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int), [guarded, fallback], positive);
+        var inner = new LambdaExpression(HandBuiltModel.Node(), [], choice, null, false, h.Built.Interner.GetOrCreateFunctionType([], h.Int));
+        var outer = new LambdaExpression(HandBuiltModel.Node(), [], inner, null, false, h.Built.Interner.GetOrCreateFunctionType([], inner.Type));
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(outer));
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
     [Theory]
     [InlineData("switch arm", "unmatched text", null)]
     [InlineData("switch arm", "violating number", "MIST0271")]

@@ -404,22 +404,19 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private void NeedReceived(FactState state, Expression receiver)
+        private void NeedReceived(FactState state, IReadOnlyDictionary<TypeParameter, IMistType> closing, SyntaxNode at)
         {
-            foreach(var (closing, at) in sites.ReceivedBy(receiver))
+            foreach(var (parameter, argument) in closing)
             {
-                foreach(var (parameter, argument) in closing)
-                {
-                    var proof = ClosingRelations.Judge(
-                        state, factReading, parameter, argument, closing,
-                        filled => filled[0] is not CapturedValue && filled.Any(argument => argument is CapturedValue named && !sites.Declares(named.Capture))
-                            && filled.All(argument => argument is not CapturedValue other || Readable(state, other.Capture)),
-                        Sibling, budget);
+                var proof = ClosingRelations.Judge(
+                    state, factReading, parameter, argument, closing,
+                    filled => filled[0] is not CapturedValue && filled.Any(argument => argument is CapturedValue named && !sites.Declares(named.Capture))
+                        && filled.All(argument => argument is not CapturedValue other || Readable(state, other.Capture)),
+                    Sibling, budget);
 
-                    if(proof is not null and not Proven)
-                    {
-                        ReportRelation(context, parameter, argument, at);
-                    }
+                if(proof is not null and not Proven)
+                {
+                    ReportRelation(context, parameter, argument, at);
                 }
             }
         }

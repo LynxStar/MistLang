@@ -47,7 +47,7 @@ public sealed class OptionalAndUnionLoweringTests
     {
         var lowered = Lower(optionalNumber, [], new ReturnStatement(Absent(optionalNumber), optionalNumber));
 
-        Assert.Equal("return absent", LoweredSteps.Of(lowered));
+        AssertSteps("return absent", lowered);
     }
 
     [Fact]
@@ -55,12 +55,12 @@ public sealed class OptionalAndUnionLoweringTests
     {
         var lowered = Lower(optionalNumber, [], new ReturnStatement(HandBuiltModel.Literal(number, 5), optionalNumber));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare t1: Int32 | Void = Present(5) as Int32 | Void
             return t1
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -68,12 +68,12 @@ public sealed class OptionalAndUnionLoweringTests
     {
         var lowered = Lower(numberOrText, [], new ReturnStatement(HandBuiltModel.Literal(number, 5), numberOrText));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare t1: Int32 | String = Enter(5) as Int32 | String
             return t1
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -84,13 +84,13 @@ public sealed class OptionalAndUnionLoweringTests
 
         var lowered = Lower(animalOrText, [pet], new ReturnStatement(Read(pet), animalOrText));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare t1: Animal = Upcast(pet) as Animal
             declare t2: Animal | String = Enter(t1) as Animal | String
             return t2
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class OptionalAndUnionLoweringTests
             new IfStatement(test, HandBuiltModel.Block(new ReturnStatement(Read(value), number)), null, conditionBinds: true),
             new ReturnStatement(HandBuiltModel.Literal(number, 0), number));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare value: Int32
             declare t1: Int32 | Void = held
@@ -116,7 +116,7 @@ public sealed class OptionalAndUnionLoweringTests
               return value
             return 0
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -128,13 +128,13 @@ public sealed class OptionalAndUnionLoweringTests
 
         var lowered = Lower(truth, [held], new ReturnStatement(test, truth));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare t1: Int32 | Void = held
             declare t2: Boolean = IsAbsent(t1)
             return t2
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class OptionalAndUnionLoweringTests
             new IfStatement(test, HandBuiltModel.Block(new ReturnStatement(Read(word), text)), null, conditionBinds: true),
             new ReturnStatement(HandBuiltModel.Literal(text, "none"), text));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare word: String
             declare t1: Int32 | String = either
@@ -161,7 +161,7 @@ public sealed class OptionalAndUnionLoweringTests
               return word
             return "none"
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class OptionalAndUnionLoweringTests
 
         var lowered = Lower(truth, [either], new ReturnStatement(test, truth));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare t1: Animal | String = either
             declare t2: Boolean = Holds(t1, Animal)
@@ -187,7 +187,7 @@ public sealed class OptionalAndUnionLoweringTests
               store t3 = False
             return t3
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed class OptionalAndUnionLoweringTests
 
         var lowered = Lower(number, [held], new ReturnStatement(coalesce, number));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare t1: Int32
             declare t2: Boolean = IsPresent(held)
@@ -213,7 +213,7 @@ public sealed class OptionalAndUnionLoweringTests
               store t1 = t4
             return t1
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed class OptionalAndUnionLoweringTests
             new LocalDeclarationStatement(slot, Absent(optionalNumber)),
             new ExpressionStatement(assign));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare slot: Int32 | Void = absent
             declare t1: Int32 | Void = read slot
@@ -236,7 +236,7 @@ public sealed class OptionalAndUnionLoweringTests
               declare t3: Int32 | Void = Present(7) as Int32 | Void
               store slot = t3
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed class OptionalAndUnionLoweringTests
 
         var lowered = Lower(optionalNumber, [pet], new ReturnStatement(read, optionalNumber));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare t1: Int32 | Void
             declare t2: Boolean = IsPresent(pet)
@@ -265,7 +265,7 @@ public sealed class OptionalAndUnionLoweringTests
               store t1 = absent
             return t1
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class OptionalAndUnionLoweringTests
             new LocalDeclarationStatement(slot, Absent(optionalGauge)),
             new ReturnStatement(call, optionalNumber));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare slot: Gauge | Void = absent
             declare t1: Gauge | Void = read slot
@@ -323,7 +323,7 @@ public sealed class OptionalAndUnionLoweringTests
               store t2 = absent
             return t2
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -335,13 +335,13 @@ public sealed class OptionalAndUnionLoweringTests
             new LocalDeclarationStatement(slot, HandBuiltModel.Literal(number, 5)),
             new ReturnStatement(new LocalReferenceExpression(HandBuiltModel.Node(), slot, number), number));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare slot: Int32 | Void = Present(5) as Int32 | Void
             declare t1: Int32 = Unwrap(slot) as Int32
             return t1
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class OptionalAndUnionLoweringTests
 
         var lowered = Lower(number, [either], new ReturnStatement(selection, number));
 
-        Assert.Equal(
+        AssertSteps(
             """
             declare count: Int32
             declare t1: Int32 | String = either
@@ -376,7 +376,7 @@ public sealed class OptionalAndUnionLoweringTests
                 Unreachable
             return t2
             """,
-            LoweredSteps.Of(lowered));
+            lowered);
     }
 
     [Fact]
@@ -386,7 +386,7 @@ public sealed class OptionalAndUnionLoweringTests
 
         var lowered = Lower(owned, [], new ReturnStatement(Absent(owned), owned));
 
-        Assert.Equal("return absent", LoweredSteps.Of(lowered));
+        AssertSteps("return absent", lowered);
     }
 
     [Fact]
@@ -415,6 +415,11 @@ public sealed class OptionalAndUnionLoweringTests
             Declare { Initial: Conversion { Kind: ConvertKind.Failure, Value: LocalValue forwarded } },
             Return returned,
         ] && saved.Local == failed.Local && payload.Local == forwarded.Local && returned.Origin == failure);
+    }
+
+    private static void AssertSteps(string expected, LoweredBody lowered)
+    {
+        Assert.Equal(expected.ReplaceLineEndings("\n"), LoweredSteps.Of(lowered));
     }
 
     private TypeTestPattern Held(IMistType constituent, LocalVariable? binding)

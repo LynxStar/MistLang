@@ -324,6 +324,8 @@ public class Program
         z ??= 7;
         Console.WriteLine($"after z ??= 7: z={z}");
 
+        OptionalValues.RunDemo();
+
         Console.WriteLine("Done!");
     }
 
@@ -352,5 +354,13 @@ forCombo2?.GetValue() ?? -1=33
 after x ??= 100: x=100
 after y ??= 200: y=50
 after z ??= 7: z=7
+converted (7, ok) long=True reads=1
+widened long=True payload=3 absent=False value=3
+widened long=False payload=-1 absent=True value=99
+counter=3 boxed=3 empty=True
+amount=[1.5] label=[present]
+amount=[Void] label=[Void]
+invariant 1.5 under fr-FR
+culture restored=True
 Done!
 ```

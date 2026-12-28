@@ -55,6 +55,13 @@ public class Slot<T>
     }
 }
 
+public enum Score : int
+{
+    First = Program.ScoreValue(3),
+    default Second = Program.ScoreValue(3),
+    Last = Program.ScoreValue(4)
+}
+
 public class Program
 {
     static Mode? claimed = void;
@@ -154,6 +161,33 @@ public class Program
         Console.WriteLine($"object {one switch { Mode.Idle => "idle", Mode.Paused => "paused", _ => "other" }}");
     }
 
+    private static int evaluations;
+
+    public static int ScoreValue(int number)
+    {
+        evaluations = evaluations * 10 + number;
+        return number;
+    }
+
+    private static void Payloads()
+    {
+        Point point = Corner.Far;
+        var corner = (Corner)point;
+        Console.WriteLine($"point {point.X} {corner ?? Corner.Near} same={Corner.Far == Corner.Near}");
+
+        var found = (Score)3;
+        Console.WriteLine($"scores {Score.First} {Score.Second} equal={Score.First == Score.Second} match={Score.Second is Score.First} first={found ?? Score.Last} evaluations={evaluations}");
+
+        Object idle = Mode.Idle;
+        Object again = Mode.Idle;
+        Object open = Door.Open;
+        if (idle is Mode mode)
+        {
+            var name = idle switch { Mode.Idle => "idle", _ => "other" };
+            Console.WriteLine($"unboxed {mode} {name} equal={idle == again} distinct={idle != open} matches={idle is Mode.Idle} {open is Mode.Idle}");
+        }
+    }
+
     public static void RunDemo()
     {
         Console.WriteLine("=== EnumObjects Sample ===");
@@ -166,6 +200,7 @@ public class Program
         Exchanges();
         Objects();
         Overloads();
+        Payloads();
     }
 
     public static void Main(string[] args)

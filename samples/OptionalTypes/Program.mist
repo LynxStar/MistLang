@@ -118,6 +118,8 @@ public class Program
         z ??= 7;
         Console.WriteLine($"after z ??= 7: z={z}");
 
+        OptionalValues.RunDemo();
+
         Console.WriteLine("Done!");
     }
 

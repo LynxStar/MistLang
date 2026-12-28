@@ -34,6 +34,30 @@ public class Program
         };
     }
 
+    private static Result<List<int>, string> Load(bool fail)
+    {
+        if (fail)
+        {
+            return "unavailable";
+        }
+
+        var items = new List<int>();
+        items.Add(17);
+        items.Add(23);
+        return items;
+    }
+
+    private static Result<int, string> First(bool fail)
+    {
+        var items = Load(fail)!;
+        foreach (var item in items)
+        {
+            return item;
+        }
+
+        return "missing";
+    }
+
     public static void RunDemo()
     {
         Console.WriteLine("=== Result Foundation ===");
@@ -43,5 +67,6 @@ public class Program
         Resources.RunDemo();
         Payloads.RunDemo();
         Composition.RunDemo();
+        Console.WriteLine($"first {Describe(First(false))} {Describe(First(true))}");
     }
 }

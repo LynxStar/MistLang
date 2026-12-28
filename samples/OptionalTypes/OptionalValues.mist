@@ -1,0 +1,85 @@
+using Standard;
+using System;
+using System.Globalization;
+
+namespace OptionalTypes;
+
+public class CultureScope
+{
+    private CultureInfo saved;
+
+    public CultureScope(CultureInfo caller)
+    {
+        saved = caller;
+    }
+
+    public void Drop()
+    {
+        CultureInfo.CurrentCulture = saved;
+    }
+}
+
+public struct Counter
+{
+    public int Number;
+
+    public Counter(int number)
+    {
+        Number = number;
+    }
+
+    public void Add()
+    {
+        Number += 1;
+    }
+}
+
+public class OptionalValues
+{
+    private static int reads;
+
+    private static (int, string) Read()
+    {
+        reads += 1;
+        return (7, "ok");
+    }
+
+    private static void Widen(int? value)
+    {
+        long? wider = value;
+        long | string | void alternative = wider;
+        Console.WriteLine($"widened long={alternative is long} payload={alternative as long ?? -1} absent={alternative is void} value={wider ?? 99}");
+    }
+
+    private static void Print(decimal? amount, string? label)
+    {
+        Console.WriteLine($"amount=[{amount}] label=[{label}]");
+    }
+
+    public static void RunDemo()
+    {
+        (long, unknown) pair = Read();
+        Object boxed = pair;
+        Console.WriteLine($"converted {boxed} long={((unknown)pair.Item1) is long} reads={reads}");
+        Widen(3);
+        Widen(void);
+
+        Counter? some = new Counter(2);
+        some?.Add();
+        unknown stored = some;
+        Counter? none = void;
+        unknown empty = none;
+        Console.WriteLine($"counter={some?.Number ?? -1} boxed={(stored as Counter)?.Number ?? -1} empty={empty is void}");
+
+        var caller = CultureInfo.CurrentCulture;
+        with (var scope = new CultureScope(caller))
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("fr-FR");
+            Print(1.5m, "present");
+            Print(void, void);
+            Console.WriteLine($"invariant {1.5} under {CultureInfo.CurrentCulture.Name}");
+        }
+
+        Console.WriteLine($"culture restored={Object.ReferenceEquals(caller, CultureInfo.CurrentCulture)}");
+    }
+}

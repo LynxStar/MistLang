@@ -364,6 +364,8 @@ public class Program
         };
         Console.WriteLine($"({level},{code}) => {response}");
 
+        TupleShapes.RunDemo();
+
         Console.WriteLine("Done!");
     }
 }
@@ -446,6 +448,11 @@ red-ish color with no blue
 (East,West) => leaving east, heading West
 --- Cross-type tuple (enum + int) ---
 (Warning,429) => rate limited - slow down
+correlated items count=7
+nested row 4
+boxed data length=2 matches three=False
+discard data
+pack x2 pair other
 Done!
 ```
 

@@ -451,6 +451,14 @@ forCombo2?.GetValue() ?? -1=33
 after x ??= 100: x=100
 after y ??= 200: y=50
 after z ??= 7: z=7
+converted (7, ok) long=True reads=1
+widened long=True payload=3 absent=False value=3
+widened long=False payload=-1 absent=True value=99
+counter=3 boxed=3 empty=True
+amount=[1.5] label=[present]
+amount=[Void] label=[Void]
+invariant 1.5 under fr-FR
+culture restored=True
 Done!
 --- Void Unit Type ---
 void value obtained: Void
@@ -598,6 +606,11 @@ red-ish color with no blue
 (East,West) => leaving east, heading West
 --- Cross-type tuple (enum + int) ---
 (Warning,429) => rate limited - slow down
+correlated items count=7
+nested row 4
+boxed data length=2 matches three=False
+discard data
+pack x2 pair other
 Done!
 === Tuples Sample ===
 --- Positional tuples ---
@@ -622,6 +635,7 @@ narrowed: Item1=10 Item2=ten
 x=100 y=200 positional=100
 --- Bare type pattern ---
 mystery is a (int, string) tuple
+typed pair 7 seven calls=1
 Done!
 === Struct Inheritance ===
 --- Single-level inheritance ---
@@ -798,6 +812,10 @@ after window write 10 77 30 40 52 | earlier copy 20
   (Color)0 = Red
   (Direction)"N" = North
   (Direction)"X" = no match
+cells Ready Busy light=<Go> number=5 status=Ready default=Ready
+payload matches True False True action=start
+comparisons True False True
+member matches True True False
 Done!
 === Enum Readonly Restriction Sample ===
 --- Enum with int base type ---
@@ -872,6 +890,8 @@ narrowed size after Add: 4
 narrowed element at 3: 30
 base list size: 4
 base list element at 0: 10
+readonly direct widened
+writes 1 then 3 original=3 nested=9
 Done!
 === UnknownType Sample (AllFeatures) ===
 --- Unknown local ---
@@ -1528,6 +1548,10 @@ First word: hello
   new T() with initializer: 13
   default(T) twice: 12 then 7
   constructed: 8 defaulted: 4 default(string): []
+ticket=17 explicit=31
+nested 9 7 fresh=7
+generic defaults [] 0 3
+static item=9 first=9 limit=10 dependent=10
 Done!
 === RefStructs Sample ===
 --- Mist Declared Ref Struct ---
@@ -2339,6 +2363,7 @@ tag=copied is-Caption=True is-Subtitle=False
 shelf=own=u own=u 1,u 1,u | own=7 own=7 1,7 1,7 rack=r,2 r,2
 --- Optional newtype to optional source ---
 absent=absent held=GBP,9
+private copy=42 original=10 constructions=1 point=(8, 6)
 === Newtype Clones Done ===
 === Overloaded Indexers ===
 --- String index, int indexer declared first ---
@@ -2411,6 +2436,10 @@ stated values: T 5 | R | R | T w | T 4
 clones: present 7 | present 7 | absent copies 1 | absent copies 2
 generic clones: present w | present w | absent copies 1 | present w copies 1 | present w copies 2
 absent: True True | True False | True void
+four layers=42 repeated=7 steps=3
+boxed zero=0 widened=3 absent=-1
+view=text recovered=text
+spread positive 4 [no text] / no text / absent [no text] / ok
 === CallableInference Sample ===
 lambda: 2 | stated: 2
 block body: big
@@ -2767,6 +2796,8 @@ Box=later
 [parameter] Int32/Int32/Int32 Gadget/Gadget/Gadget
 [class parameter] shelf of Boolean
 [receiver] 3
+[size 3] TypeValues.Cell TypeValues.Grid`1[System.Int32]
+[size 8] TypeValues.Cell TypeValues.Grid`1[System.Int32]
 === CLR Slot Filling ===
 inserts=2 count=0
 keyed=7 has=True
@@ -2917,6 +2948,7 @@ task still owed
 finished=at scope exit
 finished=at await
 outcome discarded
+first success=17 error=unavailable
 === CLR Catch ===
 value=7
 error=InvalidOperationException
@@ -3739,6 +3771,8 @@ loaded: ReadOnly, Hidden, Archive, equal: True
 argument: 70
 compared: True, False
 an enum without [Flags]: 5
+mask ReadWrite=3 equals 3=True contains Read=True exact Read=False
+named bits: Read Write remainder=8 kept=True bit 8=True
 --- a flag no member names ---
 alone: 1073741824
 with two others: 1073741827
@@ -3785,6 +3819,9 @@ object True False False
 object True False False
 object paused
 overload object object object
+point 2 Far same=False
+scores First Second equal=True match=True first=First evaluations=334
+unboxed Idle idle equal=True distinct=True matches=True False
 === EnumTypeArguments Sample ===
 defined True Active
 inferred True Shut

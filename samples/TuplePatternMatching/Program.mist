@@ -205,6 +205,8 @@ public class Program
         };
         Console.WriteLine($"({level},{code}) => {response}");
 
+        TupleShapes.RunDemo();
+
         Console.WriteLine("Done!");
     }
 }

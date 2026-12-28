@@ -510,6 +510,8 @@ public class Program
         var zero = default(Chosen<string>);
         Console.WriteLine($"  constructed: {chosen.Value} defaulted: {zero.Value} default(string): [{chosen.Get()}]");
 
+        NestedDefaults.RunDemo();
+
         Console.WriteLine("Done!");
     }
 }
@@ -546,6 +548,10 @@ public class Program
   new T() with initializer: 13
   default(T) twice: 12 then 7
   constructed: 8 defaulted: 4 default(string): []
+ticket=17 explicit=31
+nested 9 7 fresh=7
+generic defaults [] 0 3
+static item=9 first=9 limit=10 dependent=10
 Done!
 ```
 

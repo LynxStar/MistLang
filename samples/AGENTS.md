@@ -33,7 +33,9 @@ the record of which samples run.
 | `OpenUnions` | Classic refused the combined open-union, optional, inherited-generic and newtype shapes. |
 | `CallableInference` | Classic refused method-group arguments and candidate-targeted lambdas. |
 | `GenericExtensionMethods` | Classic could not resolve generic extension-block parameters. |
-| `ConstructorConstraintSignatures` | Classic could not resolve a type parameter in a constructor constraint. |
+| `ConstructorConstraintSignatures` | Classic could not resolve a type parameter in a constructor constraint. The two `IntPtr` lines added 2026-12-28 for MIST-4737 show `new T(pointer, "x")` selecting `(Object, regex)` over `(byte, string)` and `(long, string)` in turn. Written from the program by hand and matched by v2. |
+| `Newtypes`, enum pattern | V2-ONLY additions for MIST-4737 on 2026-12-28. The section shows that `UserId` and `KnownUser.Admin` both carry 42 and that the ID fails the enum pattern. Written from the program by hand and matched by v2. |
+| `RefStructs`, numeric choice | V2-ONLY addition for MIST-4737 on 2026-12-28. The line shows the results of both implicit conversions and the interpolation choosing the `long` result. Written from the program by hand and matched by v2. |
 | `VariadicSpecialization` | Written 2026-10-03, after classic was retired. |
 | `VariadicSpecialization`, `ResidualShapes` section | V2-ONLY: added 2026-10-19 for nested and extension method packs (including generic receivers and forwarded packs), pack type values and variadic method groups; captured from v2 and read against the program by hand. |
 | `VariadicSpecialization`, `PackPatterns` section | V2-ONLY: added 2026-10-21 for positional tuple patterns over open packs (a method's value pack, a pack field and switch arms, at matching and other widths) and a narrowed pack's elements in type position; captured from v2 and read against the program by hand. |

@@ -518,6 +518,8 @@ actorId=2
 sourceInt=99
 castToNewtype=99
 castBack=99
+--- Enum pattern: UserId(42) and KnownUser.Admin(42) ---
+uid is KnownUser.Admin=False
 Done!
 === Type Unions Sample ===
 --- Union-typed variables ---
@@ -1507,6 +1509,7 @@ sliced[2]=40
 val=100
 val=200
 val=300
+Numeric choice: int=1, long=2, interpolated=2
 === RefStructs Done ===
 === StackOnlyTypes Sample ===
 --- stackalloc Span ---
@@ -2326,6 +2329,8 @@ Build<Widget, string>:   Widget(string b)
 Sized<Box<int>>:         Box 10
 Factory<Box<string>, string>: Box g
 Spawner<Box<int>>.Spawn: Box 12
+IntPtr vs byte: (Object, regex)
+IntPtr vs long: (Object, regex)
 === Purity Sample ===
 [core] Seeded()=3
 [core] Counted(3, 4)=17

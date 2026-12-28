@@ -189,15 +189,15 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     public static LifetimePlan Plan(FlowGraphs flowGraphs,
         object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
-        bool handsOn = false, LifetimeExits? exits = null, BodyHandoffs? handoffs = null)
+        bool handsOn = false, LifetimeExits? exits = null, BodyHandoffs? handoffs = null, BackingStorage? backing = null)
     {
         var entering = method is Constructor constructor && ReferenceEquals(constructor.Body, root) ? ChainLifetimes.Of(flowGraphs, constructor)?.AtBody : null;
-        return Solved(flowGraphs, root, method, holder, graph, tiers, member, handsOn, entering: entering, exits: exits, handoffs: handoffs).Plan;
+        return Solved(flowGraphs, root, method, holder, graph, tiers, member, handsOn, entering: entering, exits: exits, handoffs: handoffs, backing: backing).Plan;
     }
 
     internal static (LifetimePlan Plan, Holdings Exit) Solved(FlowGraphs flowGraphs,
         object root, Method? method, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
-        bool handsOn = false, bool lends = false, Holdings? entering = null, LifetimeExits? exits = null, BodyHandoffs? handoffs = null)
+        bool handsOn = false, bool lends = false, Holdings? entering = null, LifetimeExits? exits = null, BodyHandoffs? handoffs = null, BackingStorage? backing = null)
     {
         var held = tiers ?? flowGraphs.Tiers;
         var owners = LifetimeOwners.Of(flowGraphs, root, method, holder, held, arm => (graph ??= flowGraphs.GraphOf(root)).GuardCanFail(arm), member as Indexer, handoffs);
@@ -217,11 +217,25 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         var ownership = flowGraphs.Check();
         var exit = Nothing;
 
+        var needsFlow = owners.Count > 0;
+        var storage = backing is not null && ValueEndings.OwesRelease(backing.ClosedType) ? backing : null;
         var choices = new List<SwitchExpression>();
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             plan.DiscardAt(flowGraphs, node);
             plan.RepeatAt(flowGraphs, node);
+            if(node is AssignmentExpression assignment)
+            {
+                needsFlow = needsFlow || ReplacementLifetimes.Applies(flowGraphs, assignment);
+                if(storage is not null)
+                {
+                    foreach(var handoff in owners.Handoffs.At(assignment))
+                    {
+                        PlanBackingWrite(plan, storage, handoff);
+                    }
+                }
+            }
+
             if(node is SwitchExpression choice)
             {
                 choices.Add(choice);
@@ -263,7 +277,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             plan.Bind(handoff);
         }
 
-        if(owners.Count > 0 || BodyWalker.DescendantsAndSelf(root).OfType<AssignmentExpression>().Any(assignment => ReplacementLifetimes.Applies(flowGraphs, assignment)))
+        if(needsFlow)
         {
             var lifetimes = new LocalLifetimes(flowGraphs, owners, root, plan);
             var entry = Nothing;
@@ -445,9 +459,9 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 && ((source is InvocationExpression resize && BorrowedElements.IsRelocation(resize.Method))
                     || (source is LocalReferenceExpression { Local: { Parameter: null } alias } && plan.Tiers.Of(alias) == Holder.Borrowed
                         && OwnedTypes.IsReferenceStorage(write.Target.Type) && OwnedTypes.IsOwnedValue(write.Target.Type, flowGraphs.Clones)));
-            if(!returnedField && (target is null || !ReferenceEquals(Source(write.Value, state), target)))
+            if(!returnedField)
             {
-                plan.Replace(assignment, target, holding);
+                new StoreTransfer(assignment, target, Source(write.Value, state)).Replace(plan, holding);
             }
         }
 

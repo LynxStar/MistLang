@@ -18,6 +18,106 @@ public sealed class ReplacementLifetimePlanTests
 {
     private readonly LifetimeFragments f = new();
 
+    [Fact]
+    public void StoringTheSetterInputTransfersItsDutyAndReplacesTheBackingValue()
+    {
+        var token = HandBuiltModel.Class("Token");
+        token.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var storage = Backing(f.Optional(token));
+        var read = Ref(storage.Value);
+        var assignment = Write(storage.Property, read);
+        var body = HandBuiltModel.Block(Run(assignment));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Null(owner);
+        Assert.Equal(ConstructionFact.Constructed, plan.ConstructionBefore(assignment));
+        Assert.True(plan.Follows(storage.Input));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(storage.Input));
+        var transfer = Assert.Single(plan.MarksAfter(read));
+        Assert.Same(storage.Input, transfer.Owner);
+        Assert.False(transfer.Owned);
+    }
+
+    [Fact]
+    public void ACopyReplacesStorageWithoutTransferringTheSetterInput()
+    {
+        var storage = Backing(f.Shared);
+        var read = Ref(storage.Value);
+        var copy = new CloneExpression(HandBuiltModel.Node(), read);
+        var assignment = Write(storage.Property, copy);
+        var body = HandBuiltModel.Block(Run(assignment));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.True(plan.Replaces(assignment, out _));
+        Assert.False(plan.Follows(storage.Input));
+        Assert.Empty(plan.MarksAfter(read));
+        Assert.Empty(plan.MarksAfter(copy));
+    }
+
+    [Fact]
+    public void OnlyTheBranchStoringTheInputHandsItOn()
+    {
+        var storage = Backing(f.Token);
+        var direct = Write(storage.Property, Ref(storage.Value));
+        var other = Write(storage.Property, Ref(f.Local("value")));
+        var body = HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(direct)), HandBuiltModel.Block(Run(other))));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.True(plan.Replaces(direct, out _));
+        Assert.True(plan.Replaces(other, out _));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(storage.Input));
+        Assert.Same(storage.Input, Assert.Single(plan.MarksAfter(direct.Value)).Owner);
+        Assert.Empty(plan.MarksAfter(other.Value));
+    }
+
+    [Fact]
+    public void CoalescingAndAnotherPropertyLeaveTheSetterDutyAlone()
+    {
+        var storage = Backing(f.Optional(f.Shared));
+        var skipped = Write(storage.Property, Ref(storage.Value), coalescing: true);
+        var other = Write(new Property(storage.Property.Name, storage.ClosedType, default), Ref(storage.Value));
+        var body = HandBuiltModel.Block(Run(skipped), Run(other));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.False(plan.Replaces(skipped, out _));
+        Assert.False(plan.Replaces(other, out _));
+        Assert.False(plan.Follows(storage.Input));
+        Assert.Empty(plan.MarksAfter(skipped.Value));
+        Assert.Empty(plan.MarksAfter(other.Value));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheClosedTypeDecidesTheDutyEvenForAnUnreachedWrite(bool relevant)
+    {
+        var storage = Backing(f.Open()) with { ClosedType = relevant ? f.Shared : f.Int32 };
+        var assignment = Write(storage.Property, Ref(storage.Value));
+        var body = HandBuiltModel.Block(new ReturnStatement(null, f.Void), Run(assignment));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.Equal(relevant, plan.Replaces(assignment, out _));
+        Assert.Equal(relevant, plan.Follows(storage.Input));
+        Assert.Equal(relevant, plan.MarksAfter(assignment.Value).Any(mark => mark.Owner == storage.Input));
+    }
+
+    private static BackingStorage Backing(IMistType type)
+    {
+        return new(new Property("Item", type, default), new LocalVariable("value", type), new Parameter("value", type), type);
+    }
+
+    private static AssignmentExpression Write(Property property, Expression value, bool coalescing = false)
+    {
+        var field = new BackingFieldReferenceExpression(HandBuiltModel.Node(), property);
+        return new AssignmentExpression(HandBuiltModel.Node(), field, value, property.Type, coalescing);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

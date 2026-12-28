@@ -42,41 +42,12 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         {
             Arithmetic = model.FindType("Standard", "ResultArithmetic") as MemberType,
         };
-        var plan = LocalLifetimes.Plan(flowGraphs, body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
-        if(method is MemberBody { SetterFor: Property property, SetterValue: { } value })
-        {
-            SetterStorage(plan, body, property, value, method.ParametersList[^1], closing);
-        }
-
+        var backing = method is MemberBody { SetterFor: Property property, SetterValue: { } value }
+            ? new BackingStorage(property, value, method.ParametersList[^1], closing.Apply(property.Type, null)) : null;
+        var plan = LocalLifetimes.Plan(flowGraphs, body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits(), backing: backing);
         var duties = new ReleaseDuties(declarations, method, body, closing, plan, model.Clones, owner, sources,
             type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content, retained);
         return (new BodyContent(content, flowGraphs.Compounds, model.TypeInterner.Emitted, refinements), duties);
-    }
-
-    internal static void SetterStorage(LifetimePlan plan, Block body, Property property, LocalVariable value, Parameter parameter, TypeSubstitution closing)
-    {
-        if(!ValueEndings.OwesRelease(closing.Apply(property.Type, null)))
-        {
-            return;
-        }
-
-        foreach(var assignment in BodyWalker.DescendantsAndSelf(body).OfType<AssignmentExpression>())
-        {
-            if(assignment.Target is not BackingFieldReferenceExpression backing || backing.Property != property || assignment.IsCoalescing)
-            {
-                continue;
-            }
-
-            plan.Replace(assignment, null, Holding.Owned);
-            plan.RecordConstruction(assignment, ConstructionFact.Constructed);
-            if(assignment.Value is LocalReferenceExpression local && local.Local == value)
-            {
-                plan.Cover(parameter);
-                plan.Follow(parameter);
-                plan.Owe(parameter);
-                plan.Mark(local, parameter, owned: false);
-            }
-        }
     }
 
     public static bool SameContext(IMistType left, IMistType right)

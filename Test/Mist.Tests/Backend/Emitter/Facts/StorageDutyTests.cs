@@ -1,15 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Emitter.Data;
-using Mist.Backends.CSharpTranspiler.Emitter.Facts;
 using Mist.Generated;
-using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend.Emitter.Facts;
@@ -17,30 +12,6 @@ namespace Mist.Tests.Backend.Emitter.Facts;
 [Trait("Tier", "2")]
 public sealed class StorageDutyTests
 {
-    [Fact]
-    public void StoringTheSetterInputTransfersItsDutyAndReplacesTheBackingValue()
-    {
-        var token = HandBuiltModel.Class("Token");
-        token.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
-        var type = new UnionType([token, new HandBuiltModel().Type("Void")]);
-        var property = new Property("Item", type, default);
-        var value = new LocalVariable("value", type);
-        var input = new Parameter("value", type);
-        var read = new LocalReferenceExpression(HandBuiltModel.Node(), value);
-        var field = new BackingFieldReferenceExpression(HandBuiltModel.Node(), property);
-        var assignment = new AssignmentExpression(HandBuiltModel.Node(), field, read, type);
-        var body = HandBuiltModel.Block(new ExpressionStatement(assignment));
-        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
-
-        ProgramFacts.SetterStorage(plan, body, property, value, input, TypeSubstitution.Empty);
-
-        Assert.True(plan.Replaces(assignment, out _));
-        Assert.Equal(ConstructionFact.Constructed, plan.ConstructionBefore(assignment));
-        var transfer = Assert.Single(plan.MarksAfter(read));
-        Assert.Same(input, transfer.Owner);
-        Assert.False(transfer.Owned);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

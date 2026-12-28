@@ -63,18 +63,20 @@ internal sealed partial class LocalLifetimes
         {
             case HandoffRole.Assignment:
                 var destination = (Expression)handoff.Recipient;
-                if(owners.TargetOf(destination) is { } target && state.ContainsKey(target))
+                var target = owners.TargetOf(destination);
+                var owner = target is not null && state.ContainsKey(target) ? target : null;
+                if(owner is not null || StepHandoffs.Keeps(flowGraphs, destination, value))
                 {
-                    if(Source(value, state) is { } moved && !ReferenceEquals(moved, target))
+                    var store = new StoreTransfer((AssignmentExpression)handoff.Site, owner, Source(value, state));
+                    if(store.Handoff is { } moved)
                     {
-                        yield return new(moved, false, value);
+                        yield return moved;
                     }
 
-                    yield return new(target, true, (Expression)handoff.Site);
-                }
-                else if(StepHandoffs.Keeps(flowGraphs, destination, value) && Source(value, state) is { } stored)
-                {
-                    yield return new(stored, false, value);
+                    if(store.Acquisition is { } acquired)
+                    {
+                        yield return acquired;
+                    }
                 }
 
                 yield break;

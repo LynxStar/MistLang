@@ -23,6 +23,12 @@ on the seam. He set the target at about 100 Tier 4 cases in the whole suite, and
 the lexer, the parser and the pretty printer are one module, so a test that lexes its own
 literal string and checks the tree, or prints a tree and parses it again, is Tier 2.
 
+On 2026-12-29 he ruled on test input, after the first two tasks under this method: a test
+at any tier may turn Mist text into syntax nodes with the parser alone, in memory, through
+the one shared helper; a test may not run the binder over a whole program to check one
+decision. The rule is in `## Tests` in the root `AGENTS.md`, under "Text may make syntax,
+and only syntax". "Building the input" below is how this set applies it.
+
 ## What to do with a class
 
 Your brief names your classes by their number in one audit report. The audit entry for each
@@ -30,10 +36,8 @@ says what the class proves, how it builds its input today, and which bucket it i
 
 - **Module.** Change the tier trait to 2. Nothing else.
 - **Function exists.** The entry names the function and says what the direct input and the
-  expected result are. Build that input by hand (the helpers under `Test/Mist.Tests/Helpers`
-  such as `HandBuiltModel`, `DeclarationFragments`, `BindingFragments` and
-  `HandBuiltRefinements` exist for this) and assert the same decision. A decision on plain
-  values is Tier 1; one that needs a bound body or a small model fragment is Tier 2.
+  expected result are. Make that input as "Building the input" says and assert the same
+  decision. Where an entry says "hand-built syntax", read "parsed text".
 - **Seam.** The report's "Boundaries and cases to keep" table says which cases stay as
   Tier 4 and how many. Keep those, stopping each at the boundary it names. The rest of the
   class's seam cases are retargeted like "Function exists", or removed where the table says
@@ -43,6 +47,42 @@ says what the class proves, how it builds its input today, and which bucket it i
 
 Put each new test where the tests of the stage that owns the decision live, in a namespace
 that matches its folder, with its tier declared by trait.
+
+## Building the input
+
+A function under test takes two kinds of input, and they are made differently.
+
+**Syntax is parsed text.** Where the function takes a syntax node (a statement, an
+expression, a type reference, a pattern, a declaration), write the Mist text in the test
+and get the node from `Test/Mist.Tests/Helpers/ParsedSyntax.cs`: `Statement`, `Expression`
+and `Postfix`, or `ParsedSyntax.Parse(text, rule)` with any other entry point of
+`MistParser.WithPositions`. It runs the lexer and the parser only, in memory, and fails the
+test with the parser's message when the text does not parse.
+
+- Do not build a syntax node by hand when its shape has a Mist spelling.
+- Do not add a second text-to-syntax helper, or a private copy of this one in a test class.
+- Hand-build syntax only for a tree the parser cannot produce, when that tree is the point
+  of the test, and say so in the report.
+
+**Program model is built by hand.** The types, members, locals and facts the function
+reads are model values. Build them with `HandBuiltModel`, `DeclarationFragments`,
+`BindingFragments`, `HandBuiltRefinements` and their neighbours under
+`Test/Mist.Tests/Helpers`. Text never becomes a bound program: no `ProgramModelProbe`, no
+`StandardModelProbe`, and no `ProgramModelBuilder.Build` over parsed declarations to get a
+model for another function's test.
+
+A binder step that turns a declaration's syntax into model is a function with syntax
+input like any other: its tests parse the declaration text and call that step. A test that
+needs an earlier local in scope may bind that local's parsed statement through the same
+binder function it is testing.
+
+`Test/Mist.Tests/Semantics/OwnedProvenanceParsedTests.cs` on `main` is the worked example:
+parsed statements and call expressions, with the classes `Config`, `Sink` and `Vault` built
+by hand.
+
+**Tier.** Parsing the text does not set the tier; what then runs on the nodes does. One
+decision function on plain values or one node is Tier 1. A binder's dispatch chain over a
+statement or an expression, or a rule over a small model fragment, is Tier 2.
 
 ## What must not be lost
 
@@ -89,7 +129,7 @@ the loop; it is one build and two short test runs per condition.
   names an extraction.
 - Do not change `Test/Mist.Tests/Helpers/ProgramModelProbe.cs` or `StandardModelProbe.cs`:
   other classes still use them.
-- Do not weaken an assertion to make a retargeted test pass. If a hand-built input gives a
+- Do not weaken an assertion to make a retargeted test pass. If your direct input gives a
   different answer from the source-driven case, one of them shows something real: stop on
   that case, keep the old test, and report both results.
 - Do not touch a sample, the baseline, a spec or anything under `spikes/`.

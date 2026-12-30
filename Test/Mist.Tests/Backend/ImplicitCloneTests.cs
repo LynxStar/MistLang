@@ -1,6 +1,5 @@
-// Tier 3 (Component): where a clone is inserted and where it must not be. Asserted on the MODEL,
-// because the question is whether a copy happens at all -- and an omitted clone reads as correct
-// output until something mutates the source and reads the binding.
+// Asserted on the model because an omitted clone reads as correct output until something mutates the source and
+// reads the binding.
 
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -70,9 +69,6 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
         """;
 
     protected override string Preamble { get; } = "var shared = new Config();";
-
-    // Intrinsic immutable values are deliberately excluded from implicit cloning. samples/Ownership
-    // exercises the Standard string clone contract; this class checks clone insertion for mutable types.
 
     [Theory]
     [Trait("Tier", "3")]

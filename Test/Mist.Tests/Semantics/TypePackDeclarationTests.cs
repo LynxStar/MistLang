@@ -1,6 +1,10 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Model;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -9,67 +13,80 @@ namespace Mist.Tests.Semantics;
 /// `params TArgs` is always bracket-free, but `Type[]:TArgs` only while it is the list's only pack, so
 /// adding a second pack changes how the first is written at every use site.
 /// </summary>
-[Trait("Tier", "4")]
-public sealed class TypePackDeclarationTests : ProgramModelProbe
+public sealed class TypePackDeclarationTests
 {
-    public TypePackDeclarationTests()
-        : base("MistTypePacks_")
+    private static (TypePackKind Kind, int? Length) Pack(string parameters, int ordinal)
     {
-    }
+        var diagnostics = new DiagnosticBag();
+        var type = Populate(parameters, diagnostics);
 
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
-
-    private (TypePackKind Kind, int? Length) Pack(string declaration, string typeName, int ordinal)
-    {
-        var model = BuildModel(statement: "", extraTypes: declaration, extraPreamble: "", out var diagnostics);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var type = Assert.IsAssignableFrom<IHasTypeParameters>(model.TypesByFQN[$"Probe.{typeName}"]);
+        Assert.Empty(diagnostics.ToImmutableArray());
         var typeParam = type.TypeParametersList[ordinal];
-
         return (typeParam.PackKind, typeParam.PackLength);
     }
 
+    private static ClassType Populate(string parameters, DiagnosticBag diagnostics)
+    {
+        var type = HandBuiltModel.Class("Subject");
+        var syntax = ParsedSyntax.Parse(parameters, MistParser.WithPositions.ParseTypeParameterList);
+        TypeParameterPopulator.Populate(type, type.Scope, type, syntax, diagnostics);
+        return type;
+    }
+
+    private static void BindPackMember(TypeResolutionFragments f, string text)
+    {
+        _ = f.RegisterArray();
+        var owner = f.Generic("Subject", "TArgs");
+        var parameter = owner.TypeParametersList[0];
+        TypeResolutionFragments.Pack(parameter, TypePackKind.Unbracketed,
+            Assert.IsType<ConstructedType>(f.Resolver.ConstructArray(f.Binding.Built.Type("Type"), length: null)));
+        f.Binding.Types.DeclareTopLevelType(parameter.Name, parameter);
+        _ = PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), new BindingContext(f.Binding.Scope, owner), f.Binding.Builder);
+    }
+
     [Fact]
+    [Trait("Tier", "1")]
     public void ParamsSpelling_IsAnUnbracketedPack()
     {
         Assert.Equal(
             (TypePackKind.Unbracketed, null),
-            Pack("public class F<params TArgs, TResult> { }", "F<,>", ordinal: 0));
+            Pack("<params TArgs, TResult>", ordinal: 0));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void NonPackParameter_IsNotAPack()
     {
         Assert.Equal(
             (TypePackKind.None, null),
-            Pack("public class F<params TArgs, TResult> { }", "F<,>", ordinal: 1));
+            Pack("<params TArgs, TResult>", ordinal: 1));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void LoneExplicitPack_IsUnbracketedToo()
     {
         Assert.Equal(
             (TypePackKind.Unbracketed, null),
-            Pack("public class G<Type[]:TArgs, TResult> { }", "G<,>", ordinal: 0));
+            Pack("<Type[]:TArgs, TResult>", ordinal: 0));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void SecondPackDemotesBothToBracketed()
     {
         Assert.Equal(
             (TypePackKind.Bracketed, null),
-            Pack("public class H<Type[]:A, Type[]:B> { }", "H<,>", ordinal: 0));
+            Pack("<Type[]:A, Type[]:B>", ordinal: 0));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void FixedSizeDomain_PinsTheArity()
     {
         Assert.Equal(
             (TypePackKind.Unbracketed, 3),
-            Pack("public class K<Type[3]:TArgs> { }", "K<>", ordinal: 0));
+            Pack("<Type[3]:TArgs>", ordinal: 0));
     }
 
     /// <summary>
@@ -78,40 +95,34 @@ public sealed class TypePackDeclarationTests : ProgramModelProbe
     /// because that is the one the sample reaches for.
     /// </summary>
     [Fact]
+    [Trait("Tier", "2")]
     public void PackArity_IsReadableInExpressionPosition()
     {
-        _ = BuildModel(
-            statement: "",
-            extraTypes: "public class F<params TArgs> { public int Count() { return TArgs.Length; } }",
-            extraPreamble: "",
-            out var diagnostics);
+        var f = new TypeResolutionFragments();
+        BindPackMember(f, "TArgs.Length");
 
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(f.Binding.Diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void MemberThePackDomainDoesNotHave_IsStillRefused()
     {
-        _ = BuildModel(
-            statement: "",
-            extraTypes: "public class G<params TArgs> { public int Count() { return TArgs.Nonsense; } }",
-            extraPreamble: "",
-            out var diagnostics);
+        var f = new TypeResolutionFragments();
+        BindPackMember(f, "TArgs.Nonsense");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0301"));
+        _ = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0301");
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TwoBracketFreePacks_AreRefused()
     {
-        var model = BuildModel(
-            statement: "", extraTypes: "public class Bad<params A, params B> { }", extraPreamble: "",
-            out var diagnostics);
+        var diagnostics = new DiagnosticBag();
+        var type = Populate("<params A, params B>", diagnostics);
 
-        var error = Assert.Single(Errors(diagnostics, "MIST0404"));
+        var error = Assert.Single(diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0404");
         Assert.Contains("'B' is a second bracket-free pack after 'A'", error.Message);
-
-        var type = Assert.IsAssignableFrom<IHasTypeParameters>(model.TypesByFQN["Probe.Bad<,>"]);
         Assert.Equal(TypePackKind.Bracketed, type.TypeParametersList[1].PackKind);
     }
 }

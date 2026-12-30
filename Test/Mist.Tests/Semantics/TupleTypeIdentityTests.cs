@@ -2,35 +2,20 @@
 // the same whether or not they share an interned instance.
 
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class TupleTypeIdentityTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class TupleTypeIdentityTests
 {
-    public TupleTypeIdentityTests()
-        : base("MistTupleIdentity_")
-    {
-    }
-
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = """
-        (int, string) plain = (1, "a");
-        (int x, int y) named = (x: 1, y: 2);
-        (int, int) unnamedPair = (1, 2);
-        byte small = 1;
-        """;
-
     [Fact]
     public void ATupleLiteralIsTypedByTheInternedStructuralTuple_NeverByANamedOne()
     {
-        var literal = InitializerOf<TupleLiteralExpression>("var probe = (x: 3, y: 4);");
+        var literal = Assert.IsType<TupleLiteralExpression>(new TypeResolutionFragments().Declare("var probe = (x: 3, y: 4);").Initializer);
 
         _ = Assert.IsType<TupleType>(literal.Type);
         Assert.Equal(["x", "y"], literal.ElementNames);
@@ -39,53 +24,55 @@ public sealed class TupleTypeIdentityTests : ProgramModelProbe
     [Fact]
     public void ANamedTupleIsNotInterned_ButItsUnderlyingIs()
     {
-        var body = BodyIn("(int x, int y) again = (x: 3, y: 4);");
-        var declared = Locals(body, "named", "again");
+        var f = new TypeResolutionFragments();
+        var named = Assert.IsType<NamedTupleType>(f.Resolve("(int x, int y)"));
+        var again = Assert.IsType<NamedTupleType>(f.Resolve("(int x, int y)"));
 
-        Assert.NotSame(declared[0], declared[1]);
-        Assert.Same(
-            Assert.IsType<NamedTupleType>(declared[0]).Underlying,
-            Assert.IsType<NamedTupleType>(declared[1]).Underlying);
+        Assert.NotSame(named, again);
+        Assert.Same(named.Underlying, again.Underlying);
     }
 
     [Fact]
     public void ANamedTuplesUnderlyingIsTheSameInstanceAsTheEquivalentUnnamedDeclaration()
     {
-        var body = BodyIn("var probe = 0;");
-        var declared = Locals(body, "named", "unnamedPair");
+        var f = new TypeResolutionFragments();
+        var named = Assert.IsType<NamedTupleType>(f.Resolve("(int x, int y)"));
 
-        Assert.Same(Assert.IsType<NamedTupleType>(declared[0]).Underlying, declared[1]);
+        Assert.Same(named.Underlying, f.Resolve("(int, int)"));
     }
 
     [Fact]
     public void ANamedTupleIsTheSameTypeAsItsShape_InBothDirections()
     {
-        var body = BodyIn("var probe = 0;");
-        var declared = Locals(body, "named", "unnamedPair");
+        var f = new TypeResolutionFragments();
+        var first = f.Resolve("(int x, int y)");
+        var second = f.Resolve("(int, int)");
 
-        Assert.True(ConversionRelation.IsIdentity(declared[0], declared[1]));
-        Assert.True(ConversionRelation.IsWithin(declared[0], declared[1]));
-        Assert.True(ConversionRelation.IsWithin(declared[1], declared[0]));
+        Assert.True(ConversionRelation.IsIdentity(first, second));
+        Assert.True(ConversionRelation.IsWithin(first, second));
+        Assert.True(ConversionRelation.IsWithin(second, first));
     }
 
     [Fact]
     public void ATupleIsWithinAnotherWhereverItsElementsAre()
     {
-        var body = BodyIn("(byte, string) widening = (small, \"a\");");
-        var declared = Locals(body, "widening", "plain");
+        var f = new TypeResolutionFragments();
+        var first = f.Resolve("(byte, string)");
+        var second = f.Resolve("(int, string)");
 
-        Assert.True(ConversionRelation.IsWithin(declared[0], declared[1]));
-        Assert.False(ConversionRelation.IsWithin(declared[1], declared[0]));
+        Assert.True(ConversionRelation.IsWithin(first, second));
+        Assert.False(ConversionRelation.IsWithin(second, first));
     }
 
     [Fact]
     public void TuplesOfDifferentArity_AreUnrelated()
     {
-        var body = BodyIn("(int, string, int) triple = (1, \"a\", 2);");
-        var declared = Locals(body, "triple", "plain");
+        var f = new TypeResolutionFragments();
+        var first = f.Resolve("(int, string, int)");
+        var second = f.Resolve("(int, string)");
 
-        Assert.False(ConversionRelation.IsWithin(declared[0], declared[1]));
-        Assert.False(ConversionRelation.IsWithin(declared[1], declared[0]));
+        Assert.False(ConversionRelation.IsWithin(first, second));
+        Assert.False(ConversionRelation.IsWithin(second, first));
     }
 
     /// <summary>
@@ -95,9 +82,11 @@ public sealed class TupleTypeIdentityTests : ProgramModelProbe
     [Fact]
     public void ATargetTypedElementTakesTheTargetsElementType()
     {
-        var literal = InitializerOf<TupleLiteralExpression>(
-            "(int, Greeter) built = (1, new());",
-            extraTypes: "public class Greeter { }");
+        var f = new TypeResolutionFragments();
+        var greeter = HandBuiltModel.Class("Greeter");
+        greeter.ConstructorsList.Add(new Constructor("Greeter", greeter, [], DeclarationFragments.Public) { DeclaringType = greeter });
+        f.Binding.Register(greeter);
+        var literal = Assert.IsType<TupleLiteralExpression>(f.Declare("(int, Greeter) built = (1, new());").Initializer);
 
         Assert.Equal("Probe.Greeter", literal.Elements[1].Type.FullyQualifiedName);
     }
@@ -105,7 +94,7 @@ public sealed class TupleTypeIdentityTests : ProgramModelProbe
     [Fact]
     public void ALiteralKeepsItsOwnElementTypes_WhereTheTargetsAreMerelyWider()
     {
-        var declaration = DeclarationIn("(long, unknown) widened = (1, \"a\");", extraTypes: "");
+        var declaration = new TypeResolutionFragments().Declare("(long, unknown) widened = (1, \"a\");");
         var literal = Assert.IsType<TupleLiteralExpression>(declaration.Initializer);
         var elements = Assert.IsType<TupleType>(literal.Type).ElementTypes;
 
@@ -116,18 +105,9 @@ public sealed class TupleTypeIdentityTests : ProgramModelProbe
     [Fact]
     public void ANestedTupleLiteralIsTypedByANestedInternedTuple()
     {
-        var literal = InitializerOf<TupleLiteralExpression>("var probe = ((1, 2), \"label\");");
+        var literal = Assert.IsType<TupleLiteralExpression>(new TypeResolutionFragments().Declare("var probe = ((1, 2), \"label\");").Initializer);
         var elements = Assert.IsType<TupleType>(literal.Type).ElementTypes;
 
         Assert.Equal(2, Assert.IsType<TupleType>(elements[0]).ElementTypes.Count);
-    }
-
-    private static List<IMistType> Locals(Block body, params string[] names)
-    {
-        var declared = body.Statements
-            .OfType<LocalDeclarationStatement>()
-            .ToDictionary(statement => statement.Local.Name, statement => statement.Local.Type);
-
-        return [.. names.Select(name => declared[name])];
     }
 }

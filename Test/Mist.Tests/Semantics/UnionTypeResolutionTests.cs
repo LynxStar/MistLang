@@ -1,71 +1,29 @@
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class UnionTypeResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class UnionTypeResolutionTests
 {
-    private const string FixtureTypes = """
-        public type Maybe<T> = T | void;
-
-        public class Pick
-        {
-            public static int | string Choose(bool useInt)
-            {
-                if (useInt)
-                {
-                    return 1;
-                }
-                return "s";
-            }
-        }
-
-        public class Sink
-        {
-            public static int Take(int | string value) { return 1; }
-            public static int Take(Pick marker) { return 2; }
-
-            public static int Exact(int value) { return 1; }
-            public static int Exact(int | string value) { return 2; }
-
-            public static int Wide(int | string | bool value) { return 1; }
-            public static int Wide(Pick marker) { return 2; }
-
-            public static int Opt(Maybe<int> value) { return 1; }
-            public static int Opt(Pick marker) { return 2; }
-        }
-        """;
-
-    public UnionTypeResolutionTests()
-        : base("MistUnion_")
-    {
-    }
-
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        int | string u = 42;
-        byte small = 5;
-        """;
-
     [Fact]
     public void SpellingOrder_DoesNotAffectUnionIdentity()
     {
-        var locals = Locals("string | int b = \"x\";", "int | string a = 1;");
+        var f = new TypeResolutionFragments();
+        var union = f.Resolve("int | string");
 
-        Assert.Same(TypeOf(locals, "a"), TypeOf(locals, "b"));
-        Assert.Equal("Standard.Int32 | Standard.String", TypeOf(locals, "a").FullyQualifiedName);
+        Assert.Same(union, f.Resolve("string | int"));
+        Assert.Equal("Standard.Int32 | Standard.String", union.FullyQualifiedName);
     }
 
     [Fact]
     public void ANestedUnion_FlattensIntoItsConstituents()
     {
-        var locals = Locals("(int | string) | bool c = true;");
-        var union = Assert.IsAssignableFrom<IUnionType>(TypeOf(locals, "c"));
+        var f = new TypeResolutionFragments();
+        var union = Assert.IsAssignableFrom<IUnionType>(f.Resolve("(int | string) | bool"));
 
         Assert.Equal(3, union.Constituents.Count);
         Assert.Equal("Standard.Boolean | Standard.Int32 | Standard.String", union.FullyQualifiedName);
@@ -78,48 +36,64 @@ public sealed class UnionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AConstituentArgument_MakesTheUnionOverloadApplicable()
     {
-        var invocation = SingleInvocation("var chosen = Sink.Take(42);");
-
-        Assert.NotNull(invocation.Method);
-        var parameter = Assert.Single(invocation.Method.ParametersList);
-        Assert.Equal("Standard.Int32 | Standard.String", parameter.Type.FullyQualifiedName);
+        var f = new TypeResolutionFragments();
+        var interner = f.Binding.Built.Interner;
+        var integer = f.Binding.Built.Type("Int32");
+        var text = f.Binding.Built.Type("String");
+        var union = interner.GetOrCreateUnionType([integer, text]);
+        var other = HandBuiltModel.Class("Pick");
+        AssertWinner(f, "Take", "42", union, other);
     }
 
     [Fact]
     public void AnExactOverload_BeatsTheUnionOverload()
     {
-        var invocation = SingleInvocation("var chosen = Sink.Exact(42);");
-
-        Assert.NotNull(invocation.Method);
-        var parameter = Assert.Single(invocation.Method.ParametersList);
-        Assert.Equal("Standard.Int32", parameter.Type.FullyQualifiedName);
+        var f = new TypeResolutionFragments();
+        var interner = f.Binding.Built.Interner;
+        var integer = f.Binding.Built.Type("Int32");
+        var text = f.Binding.Built.Type("String");
+        var union = interner.GetOrCreateUnionType([integer, text]);
+        AssertWinner(f, "Exact", "42", integer, union);
     }
 
     [Fact]
     public void NumericWidening_ReachesIntoTheConstituentTest()
     {
-        var invocation = SingleInvocation("var chosen = Sink.Take(small);");
-
-        Assert.NotNull(invocation.Method);
-        var parameter = Assert.Single(invocation.Method.ParametersList);
-        Assert.Equal("Standard.Int32 | Standard.String", parameter.Type.FullyQualifiedName);
+        var f = new TypeResolutionFragments();
+        var interner = f.Binding.Built.Interner;
+        var integer = f.Binding.Built.Type("Int32");
+        var text = f.Binding.Built.Type("String");
+        var union = interner.GetOrCreateUnionType([integer, text]);
+        var other = HandBuiltModel.Class("Pick");
+        _ = f.Binding.Local("small", f.Binding.Built.Type("Byte"));
+        AssertWinner(f, "Take", "small", union, other);
     }
 
     [Fact]
     public void AUnion_WidensIntoAUnionCoveringItsConstituents()
     {
-        var invocation = SingleInvocation("var chosen = Sink.Wide(u);");
-
-        Assert.NotNull(invocation.Method);
-        var parameter = Assert.Single(invocation.Method.ParametersList);
-        Assert.Equal(
-            "Standard.Boolean | Standard.Int32 | Standard.String", parameter.Type.FullyQualifiedName);
+        var f = new TypeResolutionFragments();
+        var interner = f.Binding.Built.Interner;
+        var integer = f.Binding.Built.Type("Int32");
+        var text = f.Binding.Built.Type("String");
+        var union = interner.GetOrCreateUnionType([integer, text]);
+        var other = HandBuiltModel.Class("Pick");
+        _ = f.Binding.Local("u", union);
+        AssertWinner(f, "Wide", "u", interner.GetOrCreateUnionType([integer, text, f.Binding.Built.Type("Boolean")]), other);
     }
 
     [Fact]
     public void Var_InfersTheUnionReturnType()
     {
-        var local = SingleLocal("var inferred = Pick.Choose(true);");
+        var f = new TypeResolutionFragments();
+        var integer = f.Binding.Built.Type("Int32");
+        var boolean = f.Binding.Built.Type("Boolean");
+        var result = f.Binding.Built.Interner.GetOrCreateUnionType([integer, f.Binding.Built.Type("String")]);
+        var pick = HandBuiltModel.Class("Pick");
+        f.Binding.Register(pick);
+        _ = TypeAliasResolutionTests.AddOverload(pick, "Choose", result, boolean);
+
+        var local = f.Declare("var inferred = Pick.Choose(true);").Local;
         var union = Assert.IsAssignableFrom<IUnionType>(local.Type);
 
         Assert.Equal("Standard.Int32 | Standard.String", union.FullyQualifiedName);
@@ -128,46 +102,50 @@ public sealed class UnionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void TheOptionalSuffix_DesugarsToTheUnionWithVoid()
     {
-        var locals = Locals("int? x = 3;");
+        var f = new TypeResolutionFragments();
 
-        Assert.Equal("Standard.Int32 | Standard.Void", TypeOf(locals, "x").FullyQualifiedName);
+        Assert.Equal("Standard.Int32 | Standard.Void", f.Resolve("int?").FullyQualifiedName);
     }
 
     [Fact]
     public void TheGenericSpelling_IsTheSameTypeAsTheSuffix()
     {
-        var locals = Locals("Maybe<int> q = 3;", "int? p = 3;");
+        var f = new TypeResolutionFragments();
+        _ = MaybeAlias(f);
 
-        Assert.Same(TypeOf(locals, "p"), TypeOf(locals, "q"));
+        Assert.Same(f.Resolve("int?"), f.Resolve("Maybe<int>"));
     }
 
     [Fact]
     public void AnOptionalArgument_SelectsTheGenericAliasOverload()
     {
-        var invocation = SingleInvocation("var chosen = Sink.Opt(x);", extraPreamble: "int? x = 3;");
-
-        Assert.NotNull(invocation.Method);
-        var parameter = Assert.Single(invocation.Method.ParametersList);
-        Assert.Equal("Standard.Int32 | Standard.Void", parameter.Type.FullyQualifiedName);
+        var f = new TypeResolutionFragments();
+        var interner = f.Binding.Built.Interner;
+        var integer = f.Binding.Built.Type("Int32");
+        var other = HandBuiltModel.Class("Pick");
+        _ = MaybeAlias(f);
+        _ = f.Binding.Local("x", interner.GetOrCreateUnionType([integer, f.Binding.Built.Type("Void")]));
+        AssertWinner(f, "Opt", "x", f.Resolve("Maybe<int>"), other);
     }
 
-    private InvocationExpression SingleInvocation(string statement, string extraPreamble = "")
+    private static TypeAlias MaybeAlias(TypeResolutionFragments f)
     {
-        return InitializerOf<InvocationExpression>(statement, extraTypes: "", extraPreamble);
+        var alias = f.RegisterAlias("Maybe<>", "public type Maybe<T> = T | void;", "T");
+        alias.AliasedType = f.Binding.Built.Interner.GetOrCreateUnionType([alias.TypeParametersList[0], f.Binding.Built.Type("Void")]);
+        return alias;
     }
 
-    private IReadOnlyList<LocalDeclarationStatement> Locals(string statement, string extraPreamble = "")
+    private static void AssertWinner(TypeResolutionFragments f, string name, string argument, IMistType expectedType, IMistType alternativeType)
     {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble, out _);
-        var probe = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]);
-        var run = probe.MethodsList.Single(m => m.Name == "Run");
+        var sink = HandBuiltModel.Class("Sink");
+        f.Binding.Register(sink);
+        var result = f.Binding.Built.Type("Int32");
+        var expected = TypeAliasResolutionTests.AddOverload(sink, name, result, expectedType);
+        _ = TypeAliasResolutionTests.AddOverload(sink, name, result, alternativeType);
 
-        Assert.NotNull(run.Body);
-        return run.Body.Statements.OfType<LocalDeclarationStatement>().ToList();
-    }
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(
+            ParsedSyntax.Postfix($"Sink.{name}({argument})"), f.Binding.Binding, f.Binding.Builder));
 
-    private static IMistType TypeOf(IReadOnlyList<LocalDeclarationStatement> locals, string name)
-    {
-        return locals.Single(local => local.Local.Name == name).Local.Type;
+        Assert.Same(expected, call.Method);
     }
 }

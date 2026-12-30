@@ -1,149 +1,137 @@
-// Asserted on the model: an alias that leaked nominal identity would still print the right answers,
-// so only the model can prove erasure.
-
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class TypeAliasResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class TypeAliasResolutionTests
 {
-    private const string FixtureTypes = """
-        public type UserId = int;
-
-        public type Chained = Middle;
-        public type Middle = int;
-
-        public type IntBox = GenericBox<int>;
-        public type Box<T> = GenericBox<T>;
-
-        public class GenericBox<T>
-        {
-            public T value;
-
-            public GenericBox(T v)
-            {
-                this.value = v;
-            }
-        }
-
-        public class Sink
-        {
-            public static int Take(int value) { return 1; }
-            public static int Take(string value) { return 2; }
-        }
-        """;
-
-    public TypeAliasResolutionTests()
-        : base("MistAlias_")
-    {
-    }
-
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        UserId id = 42;
-        int plain = 7;
-        """;
-
     [Fact]
     public void AnAliasTypedLocal_IsTheUnderlyingTypeItself()
     {
-        var locals = Locals("int witness = 0;");
+        var f = new TypeResolutionFragments();
+        _ = f.RegisterAlias("UserId", "public type UserId = int;");
+        _ = f.ResolveAliasesOnDemand();
 
-        Assert.Same(TypeOf(locals, "plain"), TypeOf(locals, "id"));
-        Assert.Equal("Standard.Int32", TypeOf(locals, "id").FullyQualifiedName);
+        Assert.Same(f.Binding.Built.Type("Int32"), f.Resolve("UserId"));
+        Assert.Equal("Standard.Int32", f.Resolve("UserId").FullyQualifiedName);
     }
 
-    /// <summary>
-    /// TWO candidates, so applicability actually runs: with one, OverloadResolution returns it
-    /// unexamined and a nominally-distinct alias would still "resolve".
-    /// </summary>
     [Fact]
     public void AnAliasArgument_SelectsTheUnderlyingOverload()
     {
-        var invocation = InitializerOf<InvocationExpression>("var chosen = Sink.Take(id);");
+        var f = new TypeResolutionFragments();
+        var integer = f.Binding.Built.Type("Int32");
+        var text = f.Binding.Built.Type("String");
+        var userId = f.RegisterAlias("UserId", "public type UserId = int;");
+        userId.AliasedType = integer;
+        _ = f.Declare("UserId id = 42;");
+        var sink = HandBuiltModel.Class("Sink");
+        f.Binding.Register(sink);
+        var expected = AddOverload(sink, "Take", integer, integer);
+        _ = AddOverload(sink, "Take", integer, text);
 
-        Assert.NotNull(invocation.Method);
-        var parameter = Assert.Single(invocation.Method.ParametersList);
-        Assert.Equal("Standard.Int32", parameter.Type.FullyQualifiedName);
+        var call = Assert.IsType<InvocationExpression>(f.Declare("var chosen = Sink.Take(id);").Initializer);
+
+        Assert.Same(expected, call.Method);
     }
 
     [Fact]
     public void AnAliasChain_BottomsOutRegardlessOfDeclarationOrder()
     {
-        // Chained is declared BEFORE Middle in the fixtures, so this expansion only bottoms
-        // out if the builder completes the later alias on demand.
-        var locals = Locals("Chained c = 7;");
+        var f = new TypeResolutionFragments();
+        var chained = f.RegisterAlias("Chained", "public type Chained = Middle;");
+        var middle = f.RegisterAlias("Middle", "public type Middle = int;");
 
-        Assert.Equal("Standard.Int32", TypeOf(locals, "c").FullyQualifiedName);
+        f.ResolveAliasesOnDemand().Build(chained);
+
+        Assert.Same(f.Binding.Built.Type("Int32"), chained.AliasedType);
+        Assert.Same(chained.AliasedType, middle.AliasedType);
     }
 
     [Fact]
     public void AnAliasCycle_ReportsExactlyOnce()
     {
-        var diagnostics = BuildRun(
-            "int ok = 1;",
-            extraTypes: """
-                type CycleA = CycleB;
-                type CycleB = CycleA;
-                """);
+        var f = new TypeResolutionFragments();
+        var cycle = f.RegisterAlias("CycleA", "type CycleA = CycleB;");
+        _ = f.RegisterAlias("CycleB", "type CycleB = CycleA;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0300"));
+        f.ResolveAliasesOnDemand().Build(cycle);
+
+        Assert.Equal("MIST0300", Assert.Single(f.Binding.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]
     public void ASelfCycle_ReportsExactlyOnce()
     {
-        var diagnostics = BuildRun("int ok = 1;", extraTypes: "type SelfLoop = SelfLoop;");
+        var f = new TypeResolutionFragments();
+        var cycle = f.RegisterAlias("SelfLoop", "type SelfLoop = SelfLoop;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0300"));
+        f.ResolveAliasesOnDemand().Build(cycle);
+
+        Assert.Equal("MIST0300", Assert.Single(f.Binding.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]
     public void AGenericAliasReference_IsTheSameConstructedTypeAsTheTarget()
     {
-        var locals = Locals(
-            "Box<string> viaAlias = new GenericBox<string>(\"a\");",
-            extraPreamble: "GenericBox<string> direct = new GenericBox<string>(\"b\");");
+        var f = new TypeResolutionFragments();
+        _ = Box(f);
+        _ = f.RegisterAlias("Box<>", "public type Box<T> = GenericBox<T>;", "T");
+        _ = f.ResolveAliasesOnDemand();
 
-        Assert.Same(TypeOf(locals, "direct"), TypeOf(locals, "viaAlias"));
+        Assert.Same(f.Resolve("GenericBox<string>"), f.Resolve("Box<string>"));
     }
 
     [Fact]
     public void AClosedGenericAlias_IsConstructible()
     {
-        var creation = InitializerOf<NewExpression>("var boxed = new IntBox(42);");
+        var f = new TypeResolutionFragments();
+        var constructor = Box(f);
+        _ = f.RegisterAlias("IntBox", "public type IntBox = GenericBox<int>;");
+        _ = f.ResolveAliasesOnDemand();
 
-        Assert.NotNull(creation.Constructor);
+        var creation = Assert.IsType<NewExpression>(f.Declare("var boxed = new IntBox(42);").Initializer);
+
+        Assert.Same(constructor, creation.Constructor);
         Assert.Equal("Probe.GenericBox<Int32>", creation.Type.FullyQualifiedName);
     }
 
     [Fact]
     public void AGenericAlias_IsConstructibleWithTypeArguments()
     {
-        var creation = InitializerOf<NewExpression>("var boxed = new Box<string>(\"m\");");
+        var f = new TypeResolutionFragments();
+        var constructor = Box(f);
+        _ = f.RegisterAlias("Box<>", "public type Box<T> = GenericBox<T>;", "T");
+        _ = f.ResolveAliasesOnDemand();
 
-        Assert.NotNull(creation.Constructor);
+        var creation = Assert.IsType<NewExpression>(f.Declare("""var boxed = new Box<string>("m");""").Initializer);
+
+        Assert.Same(constructor, creation.Constructor);
         Assert.Equal("Probe.GenericBox<String>", creation.Type.FullyQualifiedName);
     }
 
-    private IReadOnlyList<LocalDeclarationStatement> Locals(string statement, string extraPreamble = "")
+    internal static Method AddOverload(MemberType owner, string name, IMistType returns, IMistType parameter)
     {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble, out _);
-        var probe = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]);
-        var run = probe.MethodsList.Single(m => m.Name == "Run");
-
-        Assert.NotNull(run.Body);
-        return run.Body.Statements.OfType<LocalDeclarationStatement>().ToList();
+        var method = new Method(name, returns, [new Parameter("value", parameter)], DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = owner,
+        };
+        owner.MethodsList.Add(method);
+        return method;
     }
 
-    private static IMistType TypeOf(IReadOnlyList<LocalDeclarationStatement> locals, string name)
+    private static Constructor Box(TypeResolutionFragments f)
     {
-        return locals.Single(local => local.Local.Name == name).Local.Type;
+        var box = f.Generic("GenericBox", "T");
+        var constructor = new Constructor("GenericBox", box, [new Parameter("v", box.TypeParametersList[0])], DeclarationFragments.Public)
+        {
+            DeclaringType = box,
+        };
+        box.ConstructorsList.Add(constructor);
+        return constructor;
     }
 }

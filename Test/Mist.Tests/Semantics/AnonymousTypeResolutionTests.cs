@@ -1,42 +1,19 @@
-// Asserted on the MODEL: C# unifies its own anonymous types by the same rule, so a program that runs
-// cannot show whether Mist DECIDED two literals were one type or merely emitted something C# unified.
-
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class AnonymousTypeResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class AnonymousTypeResolutionTests
 {
-    public AnonymousTypeResolutionTests()
-        : base("MistAnonymousType_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Holder
-        {
-            public string Name { get; set; }
-
-            public int Count()
-            {
-                return 1;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var city = "Portland";
-        var held = new Holder();
-        """;
-
     [Fact]
     public void AMemberTakesTheTypeOfTheValueWrittenForIt()
     {
-        var anonymous = TypeOf("var v = new { N = 1, S = \"s\" };");
+        var f = new BindingFragments();
+        var anonymous = TypeOf(f, """new { N = 1, S = "s" }""");
 
         Assert.Equal(["N", "S"], anonymous.MemberNames);
         Assert.Equal(
@@ -47,69 +24,73 @@ public sealed class AnonymousTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AMemberIsReachableByName()
     {
-        Assert.Equal("Standard.Int32", TypeOfLocal("var read = v.N;", "var v = new { N = 1 };"));
+        var f = new BindingFragments();
+        var type = f.Built.Interner.GetOrCreateAnonymousType(["N"], [f.Built.Type("Int32")]);
+        _ = f.Local("v", type);
+
+        var read = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("v.N"), f.Binding, f.Builder);
+
+        Assert.Equal("Standard.Int32", read.Type.FullyQualifiedName);
     }
 
     [Fact]
     public void TwoLiteralsOfOneShapeReachTheSameInternedType()
     {
-        var (first, second) = TwoLocals("var second = new { X = 1, Y = 2 };", "var first = new { X = 1, Y = 2 };");
+        var f = new BindingFragments();
 
-        Assert.Same(first, second);
+        Assert.Same(TypeOf(f, "new { X = 1, Y = 2 }"), TypeOf(f, "new { X = 1, Y = 2 }"));
     }
 
     [Theory]
-    [InlineData("var second = new { Y = 2, X = 1 };")]
-    [InlineData("var second = new { X = 1, Z = 2 };")]
+    [InlineData("new { Y = 2, X = 1 }")]
+    [InlineData("new { X = 1, Z = 2 }")]
     public void ALiteralOfAnotherShapeReachesAnotherType(string second)
     {
-        var (one, other) = TwoLocals(second, "var first = new { X = 1, Y = 2 };");
+        var f = new BindingFragments();
 
-        Assert.NotSame(one, other);
+        Assert.NotSame(TypeOf(f, "new { X = 1, Y = 2 }"), TypeOf(f, second));
     }
 
     [Fact]
     public void AProjectedMemberTakesTheNameOfTheIdentifierProjected()
     {
-        Assert.Equal(["city"], TypeOf("var v = new { city };").MemberNames);
+        var f = new BindingFragments();
+        _ = f.Local("city", f.Built.Type("String"));
+
+        Assert.Equal(["city"], TypeOf(f, "new { city }").MemberNames);
     }
 
     [Fact]
     public void AProjectedMemberTakesTheNameOfTheMemberAccessTail()
     {
-        Assert.Equal(["Name"], TypeOf("var v = new { held.Name };").MemberNames);
+        var f = new BindingFragments();
+        var holder = HandBuiltModel.Class("Holder");
+        ClosingFragments.AddProperty(holder, "Name", f.Built.Type("String"), automatic: true, isStatic: false);
+        _ = f.Local("held", holder);
+
+        Assert.Equal(["Name"], TypeOf(f, "new { held.Name }").MemberNames);
     }
 
     [Fact]
     public void AProjectionEndingInNoName_IsRefused()
     {
-        var diagnostics = BuildRun("var v = new { held.Count() };");
+        var f = new BindingFragments();
+        var holder = HandBuiltModel.Class("Holder");
+        _ = BindingFragments.Member(holder, "Count", f.Built.Type("Int32"));
+        _ = f.Local("held", holder);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0416"));
+        _ = Assert.IsType<ErrorExpression>(Bind(f, "new { held.Count() }"));
+        Assert.Equal("MIST0416", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
-    private AnonymousType TypeOf(string statement)
+    private static AnonymousType TypeOf(BindingFragments f, string text)
     {
-        return InitializerOf<AnonymousObjectExpression>(statement).AnonymousType;
+        return Assert.IsType<AnonymousObjectExpression>(Bind(f, text)).AnonymousType;
     }
 
-    private string TypeOfLocal(string statement, string extraPreamble)
+    private static Expression Bind(BindingFragments f, string text)
     {
-        return SingleLocal(statement, extraTypes: "", extraPreamble).Type.FullyQualifiedName;
-    }
-
-    /// <summary>
-    /// Both locals out of ONE build, because interning is per model: two builds have two interners and
-    /// would answer NotSame however well the interning works.
-    /// </summary>
-    private (object First, object Second) TwoLocals(string statement, string extraPreamble)
-    {
-        var declared = BodyIn(statement, extraTypes: "", extraPreamble)
-            .Statements.OfType<LocalDeclarationStatement>()
-            .ToList();
-
-        return (
-            declared.First(declaration => declaration.Local.Name == "first").Local.Type,
-            declared.First(declaration => declaration.Local.Name == "second").Local.Type);
+        var node = Assert.IsType<AnonymousTypeExpressionPrimaryNode>(ParsedSyntax.Postfix(text).Target);
+        return AnonymousObjectBinder.Bind(node, f.Binding, f.Builder);
     }
 }

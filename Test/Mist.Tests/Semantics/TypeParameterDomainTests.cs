@@ -1,34 +1,49 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Model;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class TypeParameterDomainTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class TypeParameterDomainTests
 {
-    public TypeParameterDomainTests()
-        : base("MistDomains_")
+    private static string? Domain(string parameters, int ordinal)
     {
+        var f = new TypeResolutionFragments();
+        _ = f.RegisterArray();
+        foreach(var name in new[] { "Char", "Single", "Decimal" })
+        {
+            f.Binding.Register(f.Binding.Built.Type(name));
+        }
+
+        var alias = new TypeAlias("Small", "Probe", f.Binding.Types, null,
+            ParsedSyntax.Parse("public type Small = int >= 0;", MistParser.WithPositions.ParseTypeAliasDeclaration))
+        {
+            AliasedType = HandBuiltModel.Refined(f.Binding.Built.Type("Int32")),
+        };
+        f.Binding.Register(alias);
+        var type = Populate(f, parameters);
+
+        Assert.Empty(f.Binding.Diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
+        return type.TypeParametersList[ordinal].Domain?.FullyQualifiedName;
     }
 
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
-
-    private string? Domain(string declaration, string typeName, int ordinal)
+    private static ClassType Populate(TypeResolutionFragments f, string parameters)
     {
-        var model = BuildModel(statement: "", extraTypes: declaration, extraPreamble: "", out var diagnostics);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var type = Assert.IsAssignableFrom<IHasTypeParameters>(model.TypesByFQN[$"Probe.{typeName}"]);
-        return type.TypeParametersList[ordinal].Domain?.FullyQualifiedName;
+        var type = new ClassType("Subject", "Probe", f.Binding.Types, null, null);
+        var syntax = ParsedSyntax.Parse(parameters, MistParser.WithPositions.ParseTypeParameterList);
+        var domains = new TypeParameterDomainResolver(f.Binding.Builder, f.Resolver);
+        TypeParameterPopulator.Populate(type, type.Scope, type, syntax, f.Binding.Diagnostics, domains);
+        return type;
     }
 
     [Fact]
     public void OrdinaryParameter_RangesOverType()
     {
-        Assert.Equal("Standard.Type", Domain("public class Box<T> { }", "Box<>", ordinal: 0));
+        Assert.Equal("Standard.Type", Domain("<T>", ordinal: 0));
     }
 
     [Theory]
@@ -41,16 +56,16 @@ public sealed class TypeParameterDomainTests : ProgramModelProbe
     {
         Assert.Equal(
             expected,
-            Domain($"public class Buffer<Size:{keyword}> {{ }}", "Buffer<>", ordinal: 0));
+            Domain($"<Size:{keyword}>", ordinal: 0));
     }
 
     [Fact]
     public void MixedList_ResolvesEachSlotSeparately()
     {
-        const string declaration = "public class Grid<T, Rows:int> { }";
+        const string declaration = "<T, Rows:int>";
 
-        Assert.Equal("Standard.Type", Domain(declaration, "Grid<,>", ordinal: 0));
-        Assert.Equal("Standard.Int32", Domain(declaration, "Grid<,>", ordinal: 1));
+        Assert.Equal("Standard.Type", Domain(declaration, ordinal: 0));
+        Assert.Equal("Standard.Int32", Domain(declaration, ordinal: 1));
     }
 
     [Fact]
@@ -60,7 +75,7 @@ public sealed class TypeParameterDomainTests : ProgramModelProbe
         // and not a kind of its own.
         Assert.Equal(
             "Standard.Array<Type, unknown>",
-            Domain("public class F<params TArgs, TResult> { }", "F<,>", ordinal: 0));
+            Domain("<params TArgs, TResult>", ordinal: 0));
     }
 
     [Fact]
@@ -70,7 +85,7 @@ public sealed class TypeParameterDomainTests : ProgramModelProbe
         // alias, so rejecting it would refuse Standard itself.
         Assert.Equal(
             "Probe.Small",
-            Domain("public type Small = int >= 0; public class B<N:Small> { }", "B<>", ordinal: 0));
+            Domain("<N:Small>", ordinal: 0));
     }
 
     [Theory]
@@ -80,11 +95,16 @@ public sealed class TypeParameterDomainTests : ProgramModelProbe
     [InlineData("decimal")]
     public void DomainThatCannotCarryIdentity_IsRefused(string keyword)
     {
-        _ = BuildModel(
-            statement: "", extraTypes: $"public class Bad<V:{keyword}> {{ }}", extraPreamble: "",
-            out var diagnostics);
+        var f = new TypeResolutionFragments();
+        foreach(var name in new[] { "Single", "Decimal" })
+        {
+            f.Binding.Register(f.Binding.Built.Type(name));
+        }
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0407"));
+        _ = Populate(f, $"<V:{keyword}>");
+
+        var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0407");
+        Assert.Contains(keyword, error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -92,6 +112,6 @@ public sealed class TypeParameterDomainTests : ProgramModelProbe
     {
         Assert.Equal(
             "Standard.Array<Type, 3>",
-            Domain("public class K<Type[3]:TArgs> { }", "K<>", ordinal: 0));
+            Domain("<Type[3]:TArgs>", ordinal: 0));
     }
 }

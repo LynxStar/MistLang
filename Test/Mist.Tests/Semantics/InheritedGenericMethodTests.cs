@@ -1,88 +1,19 @@
 // The base's T is bound by the derived declaration's base clause and only then by the receiver, so a
-// closed base and a renamed one are the two shapes that tell composition from a receiver-only
-// substitution. See ProgramModelProbe for why these assert on the model.
+// closed base and a renamed one distinguish composition from a receiver-only substitution.
 
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class InheritedGenericMethodTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class InheritedGenericMethodTests
 {
-    public InheritedGenericMethodTests()
-        : base("MistInheritedGenericMethod_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public struct Container<T>
-        {
-            public T Value;
-
-            public Container(T value)
-            {
-                Value = value;
-            }
-
-            public T Get()
-            {
-                return Value;
-            }
-
-            public Container<T> With(T replacement)
-            {
-                return new Container<T>(replacement);
-            }
-        }
-
-        public struct IntBox : Container<int>
-        {
-            public int Extra;
-
-            public IntBox(int value, int extra) : base(value)
-            {
-                Extra = extra;
-            }
-        }
-
-        public struct Renamed<U> : Container<U>
-        {
-            public int Tag;
-
-            public Renamed(U value, int tag) : base(value)
-            {
-                Tag = tag;
-            }
-
-            public U Twice()
-            {
-                return Get();
-            }
-        }
-
-        public abstract Transformable<T>
-        {
-            T Transform(T input);
-        }
-
-        public class Doubler : Transformable<int>
-        {
-            public int Transform(int input)
-            {
-                return input * 2;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var box = new IntBox(42, 7);
-        var renamed = new Renamed<string>("r", 1);
-        """;
-
     [Theory]
     [InlineData("var got = box.Get();", "int")]
     [InlineData("var inner = renamed.Get();", "string")]
@@ -90,7 +21,7 @@ public sealed class InheritedGenericMethodTests : ProgramModelProbe
     [InlineData("var replaced = renamed.With(\"s\");", "Container<string>")]
     public void AnInheritedMethodAnswersThroughTheBaseClauseAndTheReceiver(string statement, string expected)
     {
-        var call = InitializerOf<InvocationExpression>(statement);
+        var call = Assert.IsType<InvocationExpression>(new Fixture().Types.Declare(statement).Initializer);
 
         Assert.NotNull(call.Method);
         Assert.Equal(expected, TypeDisplay.Mist(call.Type));
@@ -99,24 +30,60 @@ public sealed class InheritedGenericMethodTests : ProgramModelProbe
     [Fact]
     public void AConformerDeclarationHidesTheSlotItImplements()
     {
-        const string statement = "var doubled = new Doubler().Transform(21);";
-        var call = InitializerOf<InvocationExpression>(statement);
+        var f = new TypeResolutionFragments();
+        var integer = f.Binding.Built.Type("Int32");
+        var contract = new AbstractType("Transformable<>", "Probe", f.Binding.Types, null, null);
+        var parameter = DeclarationFragments.Parameter(contract, contract.Scope, "T");
+        _ = BindingFragments.Member(contract, "Transform", parameter, parameter);
+        var doubler = HandBuiltModel.Class("Doubler");
+        doubler.BaseAbstractTypes.Add(f.Binding.Built.Interner.GetOrCreateConstructedType(contract, [integer]));
+        var implementation = BindingFragments.Member(doubler, "Transform", integer, integer);
+        _ = f.Binding.Local("doubler", doubler);
 
-        Assert.Equal("Doubler", call.Method?.DeclaringType?.Name);
-        Assert.Empty(Errors(BuildRun(statement), "MIST0386"));
+        var call = Assert.IsType<InvocationExpression>(f.Declare("var doubled = doubler.Transform(21);").Initializer);
+
+        Assert.Same(implementation, call.Method);
+        Assert.DoesNotContain(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0386");
     }
 
     [Fact]
     public void ABareNameInsideTheDerivedTypeReachesTheInheritedMethod()
     {
-        var model = BuildModel("var twice = renamed.Twice();", extraTypes: "", extraPreamble: "", out var diagnostics);
-        var renamed = Assert.IsType<StructType>(model.TypesByFQN["Probe.Renamed<>"]);
-        var twice = renamed.MethodsList.Single(m => m.Name == "Twice");
-        var returned = Assert.IsType<ReturnStatement>(twice.Body!.Statements.Single());
-        var call = Assert.IsType<InvocationExpression>(returned.Value);
+        var f = new Fixture();
+        var body = new BindingContext(new BodyScope(new MethodScope(f.Renamed.Scope)), f.Renamed.TypeParametersList[0]);
 
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(
+            ParsedSyntax.Postfix("Get()"), body, f.Types.Binding.Builder));
+
+        Assert.Empty(f.Types.Binding.Diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
         Assert.Equal("Get", call.Method?.Name);
         Assert.Equal("U", TypeDisplay.Mist(call.Type));
+    }
+
+    private sealed class Fixture
+    {
+        public TypeResolutionFragments Types { get; } = new();
+
+        public StructType Renamed { get; }
+
+        public Fixture()
+        {
+            var f = Types.Binding;
+            var interner = f.Built.Interner;
+            var integer = f.Built.Type("Int32");
+            var container = HandBuiltModel.Struct("Container<>");
+            var value = DeclarationFragments.Parameter(container, container.Scope, "T");
+            _ = BindingFragments.Member(container, "Get", value);
+            _ = BindingFragments.Member(container, "With", interner.GetOrCreateConstructedType(container, [value]), value);
+
+            var box = HandBuiltModel.Struct("IntBox");
+            box.BaseType = interner.GetOrCreateConstructedType(container, [integer]);
+            Renamed = HandBuiltModel.Struct("Renamed<>");
+            var renamed = DeclarationFragments.Parameter(Renamed, Renamed.Scope, "U");
+            Renamed.BaseType = interner.GetOrCreateConstructedType(container, [renamed]);
+
+            _ = f.Local("box", box);
+            _ = f.Local("renamed", interner.GetOrCreateConstructedType(Renamed, [f.Built.Type("String")]));
+        }
     }
 }

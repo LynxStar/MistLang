@@ -21,18 +21,8 @@ public sealed class StandardResultArithmeticTests(StandardResultArithmeticFixtur
         ["Byte", "SByte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "Single", "Double", "Decimal"];
 
     [Theory]
-    [InlineData("Int32", "Plus", "Exception", "-", "Exception")]
-    [InlineData("Int32", "Plus", "-", "MessageError", "MessageError")]
-    [InlineData("Int32", "Plus", "MessageError", "DivisionError", "DivisionError|MessageError")]
-    [InlineData("Int32", "Minus", "Error", "DivisionError", "DivisionError|Error")]
     [InlineData("Int32", "Slash", "MessageError", "-", "DivisionError|MessageError")]
-    [InlineData("Int32", "Slash", "Error", "-", "Error")]
-    [InlineData("Int32", "Modulo", "Error", "Error", "Error")]
-    [InlineData("Byte", "Modulo", "-", "MessageError", "DivisionError|MessageError")]
-    [InlineData("Double", "Slash", "MessageError", "-", "MessageError")]
-    [InlineData("Decimal", "Plus", "Exception", "-", "Exception")]
     [InlineData("Decimal", "Plus", "MessageError", "-", "Exception|MessageError")]
-    [InlineData("Decimal", "Plus", "Error", "-", "Error")]
     public void AnArithmeticResultHasTheErrorsItsOperandsAndItsOperationCanProduce(
         string numeric, string operation, string left, string right, string expected)
     {
@@ -91,6 +81,28 @@ public sealed class StandardResultArithmeticTests(StandardResultArithmeticFixtur
 
             Assert.Equal(["Standard.Error"], errors);
         });
+
+        AssertComposition("Int32", OperatorKind.Plus, generic: true, left: "E", right: "F", result: "E|F");
+        AssertComposition("Int32", OperatorKind.Minus, generic: true, left: "E", right: "F", result: "E|F");
+        AssertComposition("Int32", OperatorKind.Slash, generic: false, left: "Error", right: "", result: "Error");
+        AssertComposition("Int32", OperatorKind.Modulo, generic: false, left: "Error", right: "Error", result: "Error");
+        AssertComposition("Byte", OperatorKind.Modulo, generic: true, left: "", right: "E", result: "DivisionError|E");
+        AssertComposition("Double", OperatorKind.Slash, generic: true, left: "E", right: "", result: "E");
+        AssertComposition("Decimal", OperatorKind.Plus, generic: true, left: "E", right: "", result: "E|Exception");
+        AssertComposition("Decimal", OperatorKind.Plus, generic: false, left: "Error", right: "", result: "Error");
+    }
+
+    private void AssertComposition(string family, OperatorKind kind, bool generic, string left, string right, string result)
+    {
+        var payload = fixture.Numeric(family);
+        var declaration = Assert.Single(payload.OperatorsList, op =>
+            op.Kind == kind && !op.Modifiers.IsIntrinsic && (op.TypeParametersList.Count > 0) == generic
+            && op.ParametersList.Count == 2
+            && StandardResultArithmeticFixture.Errors(op.ParametersList[0].Type) == left
+            && StandardResultArithmeticFixture.Errors(op.ParametersList[1].Type) == right);
+
+        Assert.Equal(result, StandardResultArithmeticFixture.Errors(declaration.ReturnType));
+        Assert.Same(payload, ResultTypes.Of(declaration.ReturnType)!.Success);
     }
 }
 

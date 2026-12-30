@@ -1,163 +1,162 @@
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-/// <summary>
-/// Fixture A spreads into F the way Standard's Action spreads into Func. An unexpanded spread resolves to
-/// the pack ITSELF, which still resolves and emits, so expansion is asserted against the direct spelling
-/// rather than a shape.
-/// </summary>
-[Trait("Tier", "4")]
-public sealed class PackSpreadTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class PackSpreadTests
 {
-    public PackSpreadTests()
-        : base("MistPackSpread_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class F<params TArgs, TResult> { }
-        public type A<params TArgs> = F<TArgs..., void>;
-        """;
-
-    protected override string Preamble { get; } = "";
-
-    private IReadOnlyList<string> Slots(string fieldType)
-    {
-        var model = BuildModel(
-            statement: "",
-            extraTypes: $"public class Holder {{ public {fieldType} f; }}",
-            extraPreamble: "",
-            out var diagnostics);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var holder = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Holder"]);
-        var constructed = Assert.IsType<ConstructedType>(holder.FieldsList[0].Type);
-
-        return [.. constructed.TypeArguments.Select(a => a.Name)];
-    }
-
     [Fact]
     public void SpreadIntoATypeArgumentList_ExpandsInPlace()
     {
-        Assert.Equal(Slots("F<int, string, void>"), Slots("A<int, string>"));
+        var f = new Fixture();
+
+        Assert.Equal(f.Slots("F<int, string, void>"), f.Slots("A<int, string>"));
     }
 
     [Fact]
     public void EmptyPackSpread_ExpandsToNothing()
     {
-        // Written bare: the grammar has no empty argument list, so absorbing nothing is spelled
-        // by writing no arguments at all.
-        Assert.Equal(Slots("F<void>"), Slots("A"));
+        var f = new Fixture();
+
+        Assert.Equal(f.Slots("F<void>"), f.Slots("A"));
     }
 
-    /// <summary>
-    /// A spread in MEMBER position is one value, not several, so the member holds the tuple its
-    /// pack expands to. Substitution then fills it in: the elements arrive where the spread stood.
-    /// </summary>
     [Fact]
     public void SpreadMember_HoldsTheTupleItsPackExpandsTo()
     {
-        var model = BuildModel(
-            statement: "",
-            extraTypes: "public class Bundle<params TArgs> { public TArgs... Item; }"
-                + " public class Holder { public Bundle<int, string, bool> b; }",
-            extraPreamble: "",
-            out var diagnostics);
+        var f = new Fixture();
+        var bundle = f.Types.Generic("Bundle", "TArgs");
+        var parameter = bundle.TypeParametersList[0];
+        TypeResolutionFragments.Pack(parameter, TypePackKind.Unbracketed);
+        var spread = SpreadMember.AggregateType(f.Types.Resolve("TArgs...", bundle.Scope), f.Interner);
+        var closed = Assert.IsType<ConstructedType>(f.Types.Resolve("Bundle<int, string, bool>"));
 
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        var type = TypeSubstitution.ForReceiver(closed).Apply(spread, f.Interner);
 
-        var holder = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Holder"]);
-        var bundle = Assert.IsType<ConstructedType>(holder.FieldsList[0].Type);
-        var definition = Assert.IsType<ClassType>(bundle.Definition);
-
-        var closed = TypeSubstitution.ForReceiver(bundle)
-            .Apply(definition.FieldsList[0].Type, model.TypeInterner);
-
-        Assert.Equal(
-            ["Int32", "String", "Boolean"],
-            Assert.IsType<TupleType>(closed).ElementTypes.Select(e => e.Name));
+        Assert.Equal(["Int32", "String", "Boolean"], Assert.IsType<TupleType>(type).ElementTypes.Select(e => e.Name));
     }
 
-    private ImmutableArray<Diagnostic> Stems(string body)
-    {
-        _ = BuildModel(
-            statement: "",
-            extraTypes: $"public class S<params TArgs> {{ {body} }}",
-            extraPreamble: "",
-            out var diagnostics);
-
-        return diagnostics;
-    }
-
-    /// <summary>
-    /// A spread reserves a name FAMILY, not a name. How many projections it has is unknown where it
-    /// is declared, so the whole prefixed namespace has to be held rather than the names that
-    /// happen to exist for one instantiation.
-    /// </summary>
     [Theory]
-    [InlineData("public TArgs... Item; public int Item1;")]
-    [InlineData("public int Item1; public TArgs... Item;")]
-    [InlineData("public TArgs... Item; public TArgs... ItemExtra;")]
-    public void NameASpreadCouldClaim_IsRefused(string body)
+    [InlineData("Item", true, "Item1", false)]
+    [InlineData("Item1", false, "Item", true)]
+    [InlineData("Item", true, "ItemExtra", true)]
+    public void NameASpreadCouldClaim_IsRefused(string first, bool firstSpread, string second, bool secondSpread)
     {
-        _ = Assert.Single(Errors(Stems(body), "MIST0412"));
+        var f = new Fixture();
+        var owner = f.Types.Generic("S", "TArgs");
+        f.AddField(owner, first, firstSpread);
+        f.AddField(owner, second, secondSpread);
+
+        Validate(f, owner);
+
+        Assert.Equal("MIST0412", Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
-    /// <summary>
-    /// The reservation stops at what the family can actually name: a member merely starting with
-    /// the stem is not one of its projections.
-    /// </summary>
     [Fact]
     public void NameTheFamilyCannotClaim_IsAllowed()
     {
-        Assert.Empty(Errors(Stems("public TArgs... Item; public int ItemName; public int Other;"), "MIST0412"));
+        var f = new Fixture();
+        var owner = f.Types.Generic("S", "TArgs");
+        f.AddField(owner, "Item", spread: true);
+        f.AddField(owner, "ItemName", spread: false);
+        f.AddField(owner, "Other", spread: false);
+
+        Validate(f, owner);
+
+        Assert.DoesNotContain(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0412");
     }
 
-    /// <summary>
-    /// A fixed-size domain fixes the ARITY without fixing the element types, which is what lets a
-    /// projection be named inside its own declaration -- where the pack is still open and no
-    /// receiver exists to ask.
-    /// </summary>
     [Fact]
     public void FixedArityPack_HasProjectionsWhileStillOpen()
     {
-        // Every error, not just the unresolved-name one: calling Area() on the projection is what
-        // proves the whole-pack constraint reached the element, and that failure is a missing
-        // MEMBER rather than a missing name.
-        Assert.Empty(
-            Stems2("public abstract IShape { public int Area(); }"
-                    + " public struct Pair<Type[2]:TShapes> where TShapes : IShape"
-                    + " { public TShapes... Shape;"
-                    + "   public int Total() { return Shape1.Area() + Shape2.Area(); } }")
-                .Where(d => d.Severity == DiagnosticSeverity.Error));
+        var f = new Fixture();
+        var body = f.ProjectionBody();
+
+        var value = ExpressionBinder.BindExpression(ParsedSyntax.Expression("Shape1.Area() + Shape2.Area()"), body, f.Types.Binding.Builder);
+
+        Assert.Same(f.Types.Binding.Built.Type("Int32"), value.Type);
+        Assert.Empty(f.Types.Binding.Diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
     }
 
     [Fact]
     public void ProjectionPastAFixedArity_IsRefused()
     {
-        _ = Assert.Single(
-            Errors(
-                Stems2("public struct Pair<Type[2]:TShapes>"
-                    + " { public TShapes... Shape;"
-                    + "   public void Use() { var x = Shape3; } }"),
-                "MIST0296"));
-    }
+        var f = new Fixture();
+        var body = f.ProjectionBody();
 
-    private ImmutableArray<Diagnostic> Stems2(string types)
-    {
-        _ = BuildModel(statement: "", extraTypes: types, extraPreamble: "", out var diagnostics);
-        return diagnostics;
+        _ = ExpressionBinder.BindExpression(ParsedSyntax.Expression("Shape3"), body, f.Types.Binding.Builder);
+
+        _ = Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0296");
     }
 
     [Fact]
     public void SpreadPreservesOrder()
     {
-        Assert.NotEqual(Slots("A<int, string>"), Slots("A<string, int>"));
+        var f = new Fixture();
+
+        Assert.NotEqual(f.Slots("A<int, string>"), f.Slots("A<string, int>"));
+    }
+
+    private static void Validate(Fixture f, ClassType owner)
+    {
+        var node = ParsedSyntax.Parse("public class S<params TArgs> { }", MistParser.WithPositions.ParseTypeDeclaration);
+        SpreadMember.ValidateStems(owner, node, f.Types.Binding.Diagnostics);
+    }
+
+    private sealed class Fixture
+    {
+        public TypeResolutionFragments Types { get; } = new();
+        public TypeInterner Interner => Types.Binding.Built.Interner;
+
+        public Fixture()
+        {
+            _ = Types.RegisterArray();
+            var family = Types.Generic("F", "TArgs", "TResult");
+            TypeResolutionFragments.Pack(family.TypeParametersList[0], TypePackKind.Unbracketed);
+            var alias = Types.RegisterAlias("A<>", "public type A<params TArgs> = F<TArgs..., void>;", "TArgs");
+            TypeResolutionFragments.Pack(alias.TypeParametersList[0], TypePackKind.Unbracketed);
+            _ = Types.ResolveAliasesOnDemand();
+        }
+
+        public IReadOnlyList<string> Slots(string text)
+        {
+            var type = Assert.IsType<ConstructedType>(Types.Resolve(text));
+            Assert.Empty(Types.Binding.Diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            return [.. type.TypeArguments.Select(argument => argument.Name)];
+        }
+
+        public void AddField(ConcreteType owner, string name, bool spread)
+        {
+            var type = spread
+                ? SpreadMember.AggregateType(new SpreadType(owner.TypeParametersList[0]), Interner)
+                : Types.Binding.Built.Type("Int32");
+            owner.FieldsList.Add(new Field(name, type, default, DeclarationFragments.Public) { DeclaringType = owner });
+        }
+
+        public BindingContext ProjectionBody()
+        {
+            var f = Types.Binding;
+            var shape = new AbstractType("IShape", "Probe", f.Types, null, null);
+            _ = BindingFragments.Member(shape, "Area", f.Built.Type("Int32"));
+            var pair = new StructType("Pair<>", "Probe", f.Types, null, null);
+            var slot = DeclarationFragments.Parameter(pair, pair.Scope, "TShapes");
+            var domain = (MistType)Types.Resolver.ConstructArray(f.Built.Type("Type"), length: 2);
+            TypeResolutionFragments.Pack(slot, TypePackKind.Unbracketed, domain, length: 2);
+            slot.ConstraintsList.Add(new TypeConstraint(shape));
+            AddField(pair, "Shape", spread: true);
+            return new BindingContext(new BodyScope(new MethodScope(pair.Scope)), null);
+        }
     }
 }

@@ -1,89 +1,49 @@
-// Emission stays unprotected: NestedScoping and AssociatedTypes both fill every slot with a nested
-// type, and each is blocked behind a different threshold before it can bank. No sample reaches the
-// qualification forms under test -- classic refuses them -- so these cover the model instead.
-
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class NestedTypeResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class NestedTypeResolutionTests
 {
-    private const string FixtureTypes = """
-        public class Outer
-        {
-            public class Inner
-            {
-                public static string Read() { return "inner"; }
-            }
-        }
-
-        public class Level1
-        {
-            public class Level2
-            {
-                public class Level3
-                {
-                    public class Level4
-                    {
-                        public static string Depth() { return "deep"; }
-                    }
-                }
-            }
-        }
-
-        public class Box<T>
-        {
-            public class Wrapper
-            {
-                public T Item;
-            }
-        }
-        """;
-
-    public NestedTypeResolutionTests()
-        : base("MistNested_")
-    {
-    }
-
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        int[] numbers = [1, 2, 3];
-        """;
-
     [Fact]
     public void AStaticMemberOnANestedType_ResolvesThroughQualification()
     {
-        var invocation = InitializerOf<InvocationExpression>("var read = Outer.Inner.Read();");
-
-        Assert.NotNull(invocation.Method);
-        Assert.Equal("Read", invocation.Method.Name);
+        AssertStaticCall(["Outer", "Inner"], "Read", "Outer.Inner.Read()");
     }
 
     [Fact]
     public void QualificationChainsThroughFourLevelsOfNesting()
     {
-        var invocation = InitializerOf<InvocationExpression>(
-            "var deep = Level1.Level2.Level3.Level4.Depth();");
-
-        Assert.NotNull(invocation.Method);
-        Assert.Equal("Depth", invocation.Method.Name);
+        AssertStaticCall(["Level1", "Level2", "Level3", "Level4"], "Depth", "Level1.Level2.Level3.Level4.Depth()");
     }
 
     [Fact]
     public void ATypeParameterReachedByMemberAccess_StaysAMemberAccess()
     {
-        _ = InitializerOf<MemberAccessExpression>("var length = numbers.Length;");
+        var f = new TypeResolutionFragments();
+        _ = f.RegisterArray();
+        _ = f.Binding.Local("numbers", f.Resolver.ConstructArray(f.Binding.Built.Type("Int32"), length: null));
+
+        var bound = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("numbers.Length"), f.Binding.Binding, f.Binding.Builder);
+
+        _ = Assert.IsType<MemberAccessExpression>(bound);
     }
 
     [Fact]
     public void ANestedTypeIsRecordedOnItsDeclaringType()
     {
-        var outer = Declared("Probe.Outer");
+        var f = new BindingFragments();
 
+        var result = Register(f, "public class Outer { public class Inner { } }");
+
+        var outer = Assert.Single(result.Types);
         var nested = Assert.Single(outer.NestedTypes);
         Assert.Equal("Inner", nested.Name);
         Assert.Same(outer, nested.DeclaringType);
@@ -92,24 +52,54 @@ public sealed class NestedTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void ANestedTypeIsRegisteredUnderItsDottedPath()
     {
-        Assert.True(BuildModel("var unused = 1;", "", "", out _)
-            .TypesByFQN.ContainsKey("Probe.Level1.Level2.Level3.Level4"));
+        var f = new BindingFragments();
+
+        _ = Register(f, "public class Level1 { public class Level2 { public class Level3 { public class Level4 { } } } }");
+
+        Assert.True(f.Built.Model.TypesByFQN.ContainsKey("Probe.Level1.Level2.Level3.Level4"));
     }
 
     [Fact]
     public void ANestedTypeSeesTheEnclosingTypesTypeParameters()
     {
-        var wrapper = Assert.IsAssignableFrom<ConcreteType>(
-            Declared("Probe.Box<>").NestedTypes.Single(nested => nested.Name == "Wrapper"));
+        var f = new TypeResolutionFragments();
+        var box = f.Generic("Box", "T");
+        var node = ParsedSyntax.Parse("public class Wrapper { public T Item; }", MistParser.WithPositions.ParseTypeDeclaration);
+        var wrapper = new ClassType("Wrapper", "Probe", box.Scope, box, node);
+        var parameter = box.TypeParametersList[0];
 
-        var item = Assert.Single(wrapper.FieldsList);
-        _ = Assert.IsType<TypeParameter>(item.Type);
-        Assert.Equal("T", item.Type.Name);
+        new ConcreteTypeBuilder(f.Binding.Builder, f.Resolver).Build(wrapper);
+
+        Assert.Same(parameter, Assert.Single(wrapper.FieldsList).Type);
     }
 
-    private MemberType Declared(string fullyQualifiedName)
+    private static TypeBuilderResult Register(BindingFragments f, string text)
     {
-        var model = BuildModel("var unused = 1;", "", extraPreamble: "", out _);
-        return Assert.IsAssignableFrom<MemberType>(model.TypesByFQN[fullyQualifiedName]);
+        var node = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseCompilationUnit);
+        return new TypeBuilder(f.Builder).Build(f.Types, "Probe", node, MistAssembly.Synthetic);
+    }
+
+    private static void AssertStaticCall(string[] path, string methodName, string text)
+    {
+        var f = new BindingFragments();
+        var type = HandBuiltModel.Class(path[0]);
+        f.Register(type);
+        foreach(var name in path.Skip(1))
+        {
+            var nested = new ClassType(name, "Probe", type.Scope, type, null) { Modifiers = DeclarationFragments.Public };
+            type.NestedTypes.Add(nested);
+            _ = f.Built.Model.RegisterType(nested);
+            type = nested;
+        }
+
+        var method = new Method(methodName, f.Built.Type("String"), [], DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = type,
+        };
+        type.MethodsList.Add(method);
+
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), f.Binding, f.Builder));
+
+        Assert.Same(method, call.Method);
     }
 }

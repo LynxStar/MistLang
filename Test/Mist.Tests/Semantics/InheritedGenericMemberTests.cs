@@ -4,101 +4,19 @@
 // open parameter. A method's half of the same question is InheritedGenericMethodTests.
 
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class InheritedGenericMemberTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class InheritedGenericMemberTests
 {
-    public InheritedGenericMemberTests()
-        : base("MistInheritedGeneric_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Holder<T>
-        {
-            public T Value;
-
-            public int Count;
-
-            public Holder(T value)
-            {
-                Value = value;
-                Count = 1;
-            }
-
-            public T Echo(T given)
-            {
-                return given;
-            }
-
-            public T ReadOwn()
-            {
-                return Value;
-            }
-        }
-
-        public class SameName<T> : Holder<T>
-        {
-            public SameName(T value) : base(value)
-            {
-            }
-        }
-
-        public class Renamed<U> : Holder<U>
-        {
-            public Renamed(U value) : base(value)
-            {
-            }
-        }
-
-        public class TwoLevel<W> : Renamed<W>
-        {
-            public TwoLevel(W value) : base(value)
-            {
-            }
-        }
-
-        public class Pair<A, B>
-        {
-            public A First;
-
-            public B Second;
-
-            public Pair(A first, B second)
-            {
-                First = first;
-                Second = second;
-            }
-        }
-
-        public class Swapped<X, Y> : Pair<Y, X>
-        {
-            public Swapped(Y first, X second) : base(first, second)
-            {
-            }
-        }
-
-        public class HoldsAnArray<T> : Holder<T[]>
-        {
-            public HoldsAnArray(T[] value) : base(value)
-            {
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var same = new SameName<int>(1);
-        var renamed = new Renamed<string>("a");
-        var twoLevel = new TwoLevel<bool>(true);
-        var swapped = new Swapped<int, string>("a", 1);
-        var holdsArray = new HoldsAnArray<int>([1, 2]);
-        """;
-
     [Fact]
     public void AnInheritedGenericFieldTakesTheReceiversArgument()
     {
@@ -163,28 +81,85 @@ public sealed class InheritedGenericMemberTests : ProgramModelProbe
     [Fact]
     public void AnInheritedGenericFieldNamedBare_TakesTheBasesArgument()
     {
-        var model = BuildModel("", """
-            public class Counted : Holder<int>
-            {
-                public Counted() : base(1) { }
+        var f = new Fixture();
+        var counted = HandBuiltModel.Class("Counted", f.Close(f.Holder, f.Types.Binding.Built.Type("Int32")));
+        var body = new BindingContext(new BodyScope(new MethodScope(counted.Scope)), f.Types.Binding.Built.Type("Int32"));
 
-                public int Read() { return Value; }
-            }
-            """, "", out _);
+        var read = IdentifierBinder.BindName(Assert.IsType<Generated.IdentifierExpressionPrimaryNode>(ParsedSyntax.Postfix("Value").Target), "Value", body, f.Types.Binding.Builder);
 
-        var read = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Counted"]).MethodsList.Single(method => method.Name == "Read");
-        var returned = Assert.IsType<ReturnStatement>(Assert.Single(read.Body!.Statements));
-
-        Assert.Equal("Standard.Int32", returned.Value!.Type.FullyQualifiedName);
+        Assert.Equal("Standard.Int32", read.Type.FullyQualifiedName);
     }
 
-    private string TypeOf(string statement)
+    private static string TypeOf(string statement)
     {
-        return SingleLocal(statement).Type.FullyQualifiedName;
+        return new Fixture().Types.Declare(statement).Local.Type.FullyQualifiedName;
     }
 
-    private void BindsCleanly(string statement)
+    private static void BindsCleanly(string statement)
     {
-        Assert.Empty(BuildRun(statement).Where(d => d.Severity == DiagnosticSeverity.Error));
+        var f = new Fixture();
+        _ = f.Types.Declare(statement);
+
+        Assert.Empty(f.Types.Binding.Diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
+    }
+
+    private sealed class Fixture
+    {
+        public TypeResolutionFragments Types { get; } = new();
+
+        public ClassType Holder { get; }
+
+        public Fixture()
+        {
+            var f = Types.Binding;
+            var integer = f.Built.Type("Int32");
+            var text = f.Built.Type("String");
+            var boolean = f.Built.Type("Boolean");
+            ClosingFragments.AddProperty(text, "Length", integer, automatic: true, isStatic: false);
+            _ = Types.RegisterArray();
+
+            Holder = Types.Generic("Holder", "T");
+            var held = Holder.TypeParametersList[0];
+            AddField(Holder, "Value", held);
+            AddField(Holder, "Count", integer);
+            _ = BindingFragments.Member(Holder, "Echo", held, held);
+            _ = BindingFragments.Member(Holder, "ReadOwn", held);
+
+            var same = Derive("SameName", "T", Holder);
+            var renamed = Derive("Renamed", "U", Holder);
+            var two = Derive("TwoLevel", "W", renamed);
+
+            var pair = Types.Generic("Pair", "A", "B");
+            AddField(pair, "First", pair.TypeParametersList[0]);
+            AddField(pair, "Second", pair.TypeParametersList[1]);
+            var swapped = Types.Generic("Swapped", "X", "Y");
+            swapped.BaseType = Close(pair, swapped.TypeParametersList[1], swapped.TypeParametersList[0]);
+
+            var holdsArray = Types.Generic("HoldsAnArray", "T");
+            holdsArray.BaseType = Close(Holder, Types.Resolver.ConstructArray(holdsArray.TypeParametersList[0], length: null));
+
+            _ = f.Local("same", Close(same, integer));
+            _ = f.Local("renamed", Close(renamed, text));
+            _ = f.Local("twoLevel", Close(two, boolean));
+            _ = f.Local("swapped", Close(swapped, integer, text));
+            _ = f.Local("holdsArray", Close(holdsArray, integer));
+        }
+
+        public MistType Close(MistType definition, params IMistType[] arguments)
+        {
+            return Assert.IsType<ConstructedType>(Types.Binding.Built.Interner.GetOrCreateConstructedType(definition, arguments));
+        }
+
+        private ClassType Derive(string name, string parameter, ClassType baseType)
+        {
+            var derived = Types.Generic(name, parameter);
+            derived.BaseType = Close(baseType, derived.TypeParametersList[0]);
+            return derived;
+        }
+
+        private static void AddField(ConcreteType type, string name, IMistType value)
+        {
+            type.FieldsList.Add(new Field(name, value, default, DeclarationFragments.Public) { DeclaringType = type });
+        }
     }
 }

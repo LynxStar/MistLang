@@ -1,101 +1,46 @@
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class DeclarationDefaultAccessibilityTests : ProgramModelProbe
+[Trait("Tier", "1")]
+public sealed class DeclarationDefaultAccessibilityTests
 {
-    public DeclarationDefaultAccessibilityTests()
-        : base("MistDefaultAccess_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Bare
-        {
-            int slot;
-
-            Bare(int slot)
-            {
-                this.slot = slot;
-            }
-
-            int Read()
-            {
-                return slot;
-            }
-        }
-
-        public class Spelled
-        {
-            private Spelled()
-            {
-            }
-        }
-
-        public struct BareStruct
-        {
-            int slot;
-
-            BareStruct(int slot)
-            {
-                this.slot = slot;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
-    private ConcreteType TypeNamed(string name)
-    {
-        var model = Build($$"""
-            namespace Probe;
-
-            {{Fixtures}}
-            """, out _);
-
-        return Assert.IsType<ConcreteType>(model.TypesByFQN[$"Probe.{name}"], exactMatch: false);
-    }
-
     [Fact]
     public void ConstructorWithNoAccessModifier_IsPublic()
     {
-        var constructor = Assert.Single(TypeNamed("Bare").ConstructorsList);
-
-        Assert.Equal(Accessibility.Public, constructor.Modifiers.Accessibility);
+        var node = ParsedSyntax.Parse("Bare(int slot) { }", MistParser.WithPositions.ParseConstructorDeclaration);
+        Assert.Equal(Accessibility.Public, ModifierBuilder.Build(node, new DiagnosticBag(), HandBuiltModel.Class("Bare")).Accessibility);
     }
 
     [Fact]
     public void StructConstructorWithNoAccessModifier_IsPublic()
     {
-        var constructor = Assert.Single(TypeNamed("BareStruct").ConstructorsList);
-
-        Assert.Equal(Accessibility.Public, constructor.Modifiers.Accessibility);
+        var node = ParsedSyntax.Parse("BareStruct(int slot) { }", MistParser.WithPositions.ParseConstructorDeclaration);
+        Assert.Equal(Accessibility.Public, ModifierBuilder.Build(node, new DiagnosticBag(), HandBuiltModel.Struct("BareStruct")).Accessibility);
     }
 
     [Fact]
     public void ConstructorSpelledPrivate_StaysPrivate()
     {
-        var constructor = Assert.Single(TypeNamed("Spelled").ConstructorsList);
-
-        Assert.Equal(Accessibility.Private, constructor.Modifiers.Accessibility);
+        var node = ParsedSyntax.Parse("private Spelled() { }", MistParser.WithPositions.ParseConstructorDeclaration);
+        Assert.Equal(Accessibility.Private, ModifierBuilder.Build(node, new DiagnosticBag(), HandBuiltModel.Class("Spelled")).Accessibility);
     }
 
     [Fact]
     public void MethodWithNoAccessModifier_StaysPrivate()
     {
-        var method = Assert.Single(TypeNamed("Bare").MethodsList, candidate => candidate.Name == "Read");
-
-        Assert.Equal(Accessibility.Private, method.Modifiers.Accessibility);
+        var node = ParsedSyntax.Parse("int Read() { return 0; }", MistParser.WithPositions.ParseMethodDeclaration);
+        Assert.Equal(Accessibility.Private, ModifierBuilder.Build(node, new DiagnosticBag(), HandBuiltModel.Class("Bare")).Accessibility);
     }
 
     [Fact]
     public void FieldWithNoAccessModifier_StaysPrivate()
     {
-        var field = Assert.Single(TypeNamed("Bare").FieldsList);
-
-        Assert.Equal(Accessibility.Private, field.Modifiers.Accessibility);
+        var node = ParsedSyntax.Parse("int slot;", MistParser.WithPositions.ParseFieldDeclaration);
+        Assert.Equal(Accessibility.Private, ModifierBuilder.Build(node, new DiagnosticBag(), HandBuiltModel.Class("Bare")).Accessibility);
     }
 }

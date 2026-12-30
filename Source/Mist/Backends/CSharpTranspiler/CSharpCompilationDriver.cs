@@ -14,7 +14,6 @@ namespace Mist.Backends.CSharpTranspiler;
 /// </summary>
 public sealed class CSharpCompilationDriver
 {
-    // Internal so in-process Roslyn verification tests reuse the same reference set.
     internal static readonly ImmutableArray<RoslynApi.MetadataReference> CoreReferences = BuildCoreReferences();
 
     private static readonly StringComparer PathComparer =

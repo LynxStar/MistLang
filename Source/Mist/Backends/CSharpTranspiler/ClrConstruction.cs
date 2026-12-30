@@ -7,14 +7,14 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler;
 
 /// <summary>
-/// What CLR code constructs by reflection, read from the annotations .NET gives its trimmer: a type parameter or a
-/// <c>System.Type</c> whose constructors a member names, and a member that reaches code no reference names, which is how
-/// deserializers are marked, some only on the member that reads, so a constructor counts as marked when a member of
-/// the type it builds is. <see cref="TypeParameter.ClrConstructs"/> holds the answer for a type parameter. A type
-/// passed as a value is known only where it is written there, so any other yields <see cref="UnknownType"/>, which stands
-/// for every type. A member marked that way, or one that names constructors nothing public reaches, may also make the
-/// object without running a constructor, and nothing in the annotations tells such a member from one that runs it.
-/// An attribute whose assembly the program does not reference has no name to read, so it counts as every annotation here.
+/// What CLR code constructs by reflection, read from the annotations .NET gives its trimmer. <see cref="AccessedMembers"/>
+/// names constructors of a type parameter or a <c>System.Type</c>. <see cref="Unreferenced"/> marks deserializers, some
+/// only on the member that reads, so a constructor counts as marked when a member of the type it builds is.
+/// <see cref="TypeParameter.ClrConstructs"/> holds the answer for a type parameter. A type passed as a value is known
+/// only where it is written there, so any other yields <see cref="UnknownType"/>, which stands for every type.
+/// A member marked unreferenced, or one that names non-public constructors, may also make the object without running a
+/// constructor, and no annotation tells which. An attribute whose assembly the program does not reference has no name
+/// to read, so it counts as every annotation here.
 /// </summary>
 internal static class ClrConstruction
 {

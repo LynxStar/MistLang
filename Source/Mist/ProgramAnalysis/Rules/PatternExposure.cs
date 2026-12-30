@@ -9,8 +9,8 @@ using static Mist.ProgramModel.Construction.Binding.ConvertedValue;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-// A converted tuple must match exactly. A reference array can expose its element through
-// a wider view, but a value array keeps the exact element storage.
+// A converted tuple must match exactly, or element by element where both tuple types are closed. A reference array can
+// expose its element through a wider view, but a value array keeps the exact element storage.
 internal sealed class PatternExposure(IUnionRepresentation representation, Func<IMistType, bool> isOwnedValue, CloneDerivation clones)
 {
     public bool CanBe(ConvertedValue handed, IMistType name, IMistType tested)

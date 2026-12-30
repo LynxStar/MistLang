@@ -140,7 +140,6 @@ internal static class ExtensionProjector
             return;
         }
 
-        // Everything else may name both levels, so it resolves against the method.
         var returnType = resolver.ResolveInbound(
             method.ReturnType,
             methodScope,
@@ -160,9 +159,8 @@ internal static class ExtensionProjector
 
         extensionBlock.ResolvedReceiverType = receiverType;
 
-        // NOT static, though the CLR method is. An extension block's members are reached THROUGH a
-        // receiver, which is what `self` names and what makes them instance-shaped in Mist; a
-        // Mist-declared block marks none of them static either.
+        // Not static, though the CLR method is: an extension block's members are reached through a
+        // receiver, and a Mist-declared block marks none of them static either.
         var modifiers = new MemberModifiers
         {
             Accessibility = Accessibility.Public,

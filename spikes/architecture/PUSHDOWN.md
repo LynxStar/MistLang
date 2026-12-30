@@ -145,6 +145,10 @@ the loop; it is one build and two short test runs per condition.
   that case, keep the old test, and report both results.
 - Do not touch a sample, the baseline, a spec or anything under `spikes/`.
 - Do not add a thread-static, thread-local or async-local field.
+- A warning in code you wrote for this task is yours to remove by fixing that code (a
+  helper that uses no instance state becomes static, an unused value goes). The root
+  `AGENTS.md` rule to stop and wait applies only to a warning you cannot remove without
+  suppressing it or changing code outside your task. Do not stop for the first kind.
 
 ## Done means
 

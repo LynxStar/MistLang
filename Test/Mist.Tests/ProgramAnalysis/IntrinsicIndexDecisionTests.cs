@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -14,10 +16,10 @@ public sealed class IntrinsicIndexDecisionTests
     [Theory]
     [Trait("Tier", "4")]
     [InlineData("int[3] value = [10, 20, 30]; var e = value[1];", "ArrayBounds", "Standard.Int32")]
-    [InlineData("Span<int> value = stackalloc int[3]; var e = value[1];", "SpanBounds", "Standard.Int32")]
-    [InlineData("ReadOnlySpan<int> readOnlySpan = stackalloc int[3]; var e = readOnlySpan[1];", "SpanBounds", "Standard.Int32")]
+    [InlineData("Span<int> value = stackalloc int[3]; var e = value[1];", "SpanBounds", "Standard.Int32", true)]
+    [InlineData("ReadOnlySpan<int> readOnlySpan = stackalloc int[3]; var e = readOnlySpan[1];", "SpanBounds", "Standard.Int32", true)]
     [InlineData("string value = \"abc\"; var e = value[1];", "Standard.Int32", "Standard.Char")]
-    public void StandardDeclarationsSupplyTheBoundParameterAndNoIndexer(string statement, string parameter, string element)
+    public void StandardDeclarationsSupplyTheBoundParameterAndNoIndexer(string statement, string parameter, string element, bool span = false)
     {
         var (model, body) = BindStandard(statement);
         var access = LastAccess(body);
@@ -25,6 +27,20 @@ public sealed class IntrinsicIndexDecisionTests
         Assert.Null(access.Indexer);
         Assert.Equal(parameter, access.ParameterType?.FullyQualifiedName);
         Assert.Same(model.TypesByFQN[element], access.Type);
+        if(span)
+        {
+            var local = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
+            var erased = Assert.IsType<ConstructedType>(local.Local.Type);
+            var stack = Assert.IsType<StackallocExpression>(local.Initializer);
+            var known = Assert.IsType<ConstructedType>(stack.Type);
+            var definition = Assert.IsType<StructType>(erased.Definition);
+
+            Assert.True(definition.IsRef);
+            Assert.Same(definition, known.Definition);
+            Assert.Equal(3L, Assert.IsType<LiftedType>(known.TypeArguments[1]).Value);
+            Assert.IsNotType<LiftedType>(erased.TypeArguments[1]);
+            Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+        }
     }
 
     [Fact]
@@ -81,25 +97,39 @@ public sealed class IntrinsicIndexDecisionTests
     public void AnIndexThatReachesInt_IsJudgedOnlyForItsBoundsAtEveryIntrinsicIndexer(string source, bool literal)
     {
         var h = new HandBuiltRefinements();
-        var types = new[]
+        var span = spanFamily("Span");
+        var readOnly = spanFamily("ReadOnlySpan");
+        var array = Assert.IsType<ConstructedType>(h.Sequence(length: 3));
+        var unsized = h.Built.Interner.GetOrCreateConstructedType(array.Definition,
+            [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
+        var types = new IMistType[]
         {
-            h.Sequence(length: 3),
-            h.Sequence(),
-            h.Sequence("Span", 3),
-            h.Sequence("ReadOnlySpan", 3),
+            array,
+            unsized,
+            span.Erased,
+            readOnly.Erased,
             h.String,
         };
         var statements = new List<Statement>();
         var writtenType = source switch
         {
-            "Color" => (ProgramModel.Contracts.Types.IMistType)HandBuiltModel.Enum("Color", h.Built.Type("Byte")),
+            "Color" => (IMistType)HandBuiltModel.Enum("Color", h.Built.Type("Byte")),
             "Counter" => HandBuiltModel.Class("Counter"),
             _ => h.Built.Type(source),
         };
         var local = Local(writtenType, "i");
         if(!literal)
         {
-            statements.Add(Give(local, h.Literal(source == "Char" ? (object)'a' : 1L, writtenType)));
+            var node = HandBuiltModel.Node();
+            var initializer = source switch
+            {
+                "Char" => h.Literal('a', writtenType),
+                "Color" => new MemberAccessExpression(node, new TypeReferenceExpression(node, writtenType), "Green", writtenType,
+                    member: new EnumMemberResult(new EnumMember("Green", false, h.Literal((byte)1, h.Built.Type("Byte"))), writtenType)),
+                "Counter" => (Expression)new NewExpression(node, writtenType, [], null, [], []),
+                _ => h.Literal(1),
+            };
+            statements.Add(Give(local, initializer));
         }
 
         foreach(var (receiverType, index) in types.Select((type, i) => (type, i)))
@@ -116,7 +146,14 @@ public sealed class IntrinsicIndexDecisionTests
                     [new ConversionFunction(conversion, writtenType, h.Int)]);
             }
 
-            statements.Add(Give(receiver, isString ? h.Literal("abc") : h.Array(3, index < 2 ? "Array" : index == 2 ? "Span" : "ReadOnlySpan", erased: index == 1)));
+            var initializer = index switch
+            {
+                2 => new StackallocExpression(HandBuiltModel.Node(), h.Int, h.Literal(3), span.Known),
+                3 => new StackallocExpression(HandBuiltModel.Node(), h.Int, h.Literal(3), readOnly.Known),
+                4 => h.Literal("abc"),
+                _ => h.Array(3),
+            };
+            statements.Add(Give(receiver, initializer));
             var element = isString ? h.Built.Type("Char") : h.Int;
             IndexExpression readAt()
             {
@@ -135,6 +172,20 @@ public sealed class IntrinsicIndexDecisionTests
         Assert.Empty(h.Built.Analyze(new AssignabilityAnalyzer(), body));
         Assert.All(h.Built.Analyze(new RefinementAnalyzer(), body),
             diagnostic => Assert.Contains(diagnostic.Number.Value, new[] { "MIST0274", "MIST0275" }));
+
+        (IMistType Known, IMistType Erased) spanFamily(string name)
+        {
+            var definition = new StructType(name + "<,>", "Standard", null, null, null)
+            {
+                Modifiers = new MemberModifiers { IsIntrinsic = true, IsRef = true },
+            };
+            var element = new TypeParameter("Element", 0, definition.Scope, definition);
+            var length = new TypeParameter("Length", 1, definition.Scope, definition) { IsDependent = true, Domain = h.Built.Type("Int32") };
+            definition.TypeParametersList.AddRange([element, length]);
+            var known = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, new LiftedType(h.Int, 3L)]);
+            var erased = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
+            return (known, erased);
+        }
     }
 
     private static (ProgramModel.Model.ProgramModel Model, Block Body) BindStandard(string statement)

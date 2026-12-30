@@ -28,6 +28,17 @@ public sealed class CastDecisionTests
     }
 
     [Fact]
+    public void TheByteLocalUsedByTheEnumCastAdmitsItsIntegerInitializer()
+    {
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var literal = HandBuiltModel.Literal(integer, 1);
+        var target = new ValueTarget(literal, integer, model.Type("Byte"), literal.Node, [literal]);
+
+        Assert.Null(Assignability.Judge(target, model.Interner));
+    }
+
+    [Fact]
     public void AnOptionalEnumResultCanBeCoalesced()
     {
         var fixture = new CastAdmissionModel();

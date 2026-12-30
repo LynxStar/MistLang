@@ -35,7 +35,21 @@ public sealed class CastAdmissionBindingTests
         var variant = new EnumMember("One", false, HandBuiltModel.Literal(f.Built.Type("Int32"), 1));
         rival.MembersList.Add(variant);
         f.Register(rival);
-        var local = written is string name && operand is not ("Rival" or "String") ? Declare(f, name, operandType) : null;
+        LocalVariable? local = null;
+        if(operand == "Byte")
+        {
+            var narrowed = Bind(f, "byte b = 1;");
+            var literal = Assert.IsType<LiteralExpression>(narrowed.Initializer);
+            Assert.Same(operandType, narrowed.Local.Type);
+            Assert.Same(fixture.Type("Int32"), literal.Type);
+            Assert.Equal(1, literal.Value);
+            local = narrowed.Local;
+        }
+        else if(written is string name && operand is not ("Rival" or "String"))
+        {
+            local = Declare(f, name, operandType);
+        }
+
         var declaration = Bind(f, statement);
         var cast = Assert.IsType<CastExpression>(declaration.Initializer);
 

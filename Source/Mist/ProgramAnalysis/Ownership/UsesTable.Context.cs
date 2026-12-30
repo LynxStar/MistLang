@@ -271,15 +271,6 @@ internal static partial class UsesTable
         return MemberSignature.Nothing with { Reads = [.. reads] };
     }
 
-    // A null entry is a drop that runs and that the model names no member for. A constrained parameter requires
-    // release even if its candidates name no drops. A declared Drop() still owes its slots and its base's drop. A value
-    // typed as a class may be any subclass of it, one typed by an abstract type that declares Drop() may be any type
-    // of the program that conforms to it, and a value a Drop() hands back is dropped in turn. A type is
-    // expanded once in one lookup and told by its structure, because closing a field's type builds a new type each
-    // time. Only a definition met inside its own expansion is cut: the same closing adds nothing, and another
-    // answers by its arguments, or a field that closes its own type over an ever larger argument would never repeat
-    // a type. That names every drop its fields could hold and may name one none holds. A closing met beside the
-    // first is expanded afresh, so two closings held side by side answer the same in either order.
     internal static List<Method?> Drops(IMistType type, BodyView view)
     {
         return Drops(type, view, out _);

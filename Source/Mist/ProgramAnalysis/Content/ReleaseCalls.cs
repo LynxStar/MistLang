@@ -218,6 +218,15 @@ internal static class ReleaseCalls
         return type.MethodsList.Find(method => method.Name == name && method.ParametersList.Count == 0 && !method.Modifiers.IsStatic);
     }
 
+    // A null entry is a drop that runs and that the model names no member for. A constrained parameter requires
+    // release even if its candidates name no drops. A declared Drop() still owes its slots and its base's drop, and
+    // the value it hands back is dropped in turn. A value typed as a class may be any subclass of it, and one typed by
+    // an abstract type that declares Drop() may be any type of the program that conforms to it. A type is expanded
+    // once per call and told by its structure, because closing a field's type builds a new type each time. Only a
+    // definition met inside its own expansion is cut: the same closing adds nothing, and another answers by its
+    // arguments, or a field that closes its own type over an ever larger argument would never repeat a type. That
+    // names every drop its fields could hold and may name one none holds. A closing met beside the first is expanded
+    // afresh, so two closings held side by side answer the same in either order.
     internal static List<Method?> Potential(IMistType type, CloneDerivation clones, CloneDerivation program, out bool constrained)
     {
         var within = new List<IMistType>();

@@ -12,6 +12,7 @@ using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.NewtypeFragments;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Semantics;
 
@@ -145,24 +146,38 @@ public sealed class NewtypeCloneTests
         puma.CloneSource = lion;
         puma.CloneSourceType = lion;
         puma.NewtypeDeclaration = ParsedSyntax.Parse("type Puma = new Lion;", MistParser.WithPositions.ParseNewtypeDeclaration);
-        var enroll = ParsedSyntax.Parse("public void Enroll() { Zoo.Admit(this); }", MistParser.WithPositions.ParseMethodDeclaration);
-        var broken = ParsedSyntax.Parse("public void Broken() { int count = \"many\"; }", MistParser.WithPositions.ParseMethodDeclaration);
+        var source = ParsedSyntax.Parse("""
+            public class Lion
+            {
+                public void Enroll() { Zoo.Admit(this); }
+                public void Broken() { int count = "many"; }
+            }
+            """, MistParser.WithPositions.ParseTypeBodyDeclaration);
+        var enroll = Assert.IsType<MethodMemberMemberDeclarationNode>(source.Members[0]).Method;
+        var broken = Assert.IsType<MethodMemberMemberDeclarationNode>(source.Members[1]).Method;
+        var argument = Assert.Single(descendants(enroll).OfType<ThisExpressionPrimaryNode>());
+        var initializer = Assert.Single(descendants(broken).OfType<StringLiteralExpressionPrimaryNode>());
         puma.MethodsList.Add(new Method("Broken", built.Type("Void"), [], DeclarationFragments.Public) { DeclarationNode = broken, DeclaringType = puma });
         puma.MethodsList.Add(new Method("Enroll", built.Type("Void"), [], DeclarationFragments.Public) { DeclarationNode = enroll, DeclaringType = puma });
         var bag = new DiagnosticBag();
 
-        void mismatch(MethodDeclarationNode member, IMistType from, IMistType to)
+        static IEnumerable<SyntaxNode> descendants(SyntaxNode node)
         {
-            bag.ReportAtNodeTyped(ProgramAnalysisDiagnostics.NoImplicitConversion, member, null,
+            return node.Children().OfType<SyntaxNode>().SelectMany(child => descendants(child).Prepend(child));
+        }
+
+        void mismatch(SyntaxNode expression, IMistType from, IMistType to)
+        {
+            bag.ReportAtNodeTyped(ProgramAnalysisDiagnostics.NoImplicitConversion, expression, null,
                 DiagnosticSnapshot.Type(from), DiagnosticSnapshot.Type(to), new OptionalValue(SlotKind.Text, null));
         }
 
-        mismatch(broken, built.Type("String"), built.Type("Int32"));
+        mismatch(initializer, built.Type("String"), built.Type("Int32"));
         var original = Assert.Single(bag.Admitted);
         CloneDiagnostics.Run([puma], _ =>
         {
-            mismatch(enroll, puma, lion);
-            mismatch(broken, built.Type("String"), built.Type("Int32"));
+            mismatch(argument, puma, lion);
+            mismatch(initializer, built.Type("String"), built.Type("Int32"));
         }, bag);
 
         var cloneFailure = Assert.Single(bag.Admitted, finding => finding.Number.Value == "MIST0418");

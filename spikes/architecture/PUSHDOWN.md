@@ -186,3 +186,12 @@ the same time: keep both sides when rebasing. Never force-push, never open a pul
 never push to another branch or repository. Do not create, change or close Carbonek tasks.
 Do not stop to ask a question: make the call a careful engineer would make and list it in
 the report under "For the owner".
+
+When two instructions seem to pull against each other, this is how to go on without
+stopping. A repository rule about what the code must be (zero warnings, the tier rules,
+`Test/AGENTS.md` rules such as the wall-clock collection) always holds: meet it by
+changing your own change, even where your brief says "nothing else". Between your brief
+and this file, the brief wins on which classes and cases are yours, and "What must not be
+lost" wins on everything else. A reviewer who finds such a gap returns ChangesRequested
+with the one thing to change. Stop only when a repository rule cannot be met without
+changing code outside your task; then say exactly which rule and which code.

@@ -1,5 +1,4 @@
-// Tier 3 (Component): the conversion kind between two types of a real model. These rows pin
-// ConversionClassifier's language decisions independently of emitted conversions.
+// Pins ConversionClassifier's language decisions independently of emitted conversions.
 
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;

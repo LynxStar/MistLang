@@ -1,7 +1,6 @@
-// Tier 3 (Component): what inference fixes a type parameter to when its arguments give it different
-// types -- the one type the others all convert to, or nothing, in which case the call is refused rather
-// than bound on a type no argument supplied. Asserted on the model, since emission states the fixed type
-// and Roslyn would compile several of the wrong answers. See ProgramModelProbe for the harness.
+// When arguments give a type parameter different types, inference fixes it to the one type the others all
+// convert to, or to nothing, in which case the call is refused rather than bound on a type no argument
+// supplied. See ProgramModelProbe for why these assert on the model.
 
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;

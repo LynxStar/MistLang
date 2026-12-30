@@ -1,4 +1,4 @@
-// Tier 3 (Component): readonly-context admissions; ReadonlyAnalyzer states why each is admitted.
+// ReadonlyAnalyzer states the privileges these admissions rest on.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

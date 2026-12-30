@@ -1,4 +1,4 @@
-// Tier 3: reference contracts preserve the declared storage refinement for both reading and writing.
+// Reference contracts preserve the declared storage refinement for both reading and writing.
 
 namespace Mist.Tests.ProgramAnalysis;
 

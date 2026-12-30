@@ -1,6 +1,3 @@
-// Tier 3 (Component): which conversion an implicit site calls, asserted on ImplicitConversionExpression against
-// a real ProgramModelBuilder run.
-
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;

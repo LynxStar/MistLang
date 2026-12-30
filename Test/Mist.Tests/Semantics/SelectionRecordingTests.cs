@@ -1,5 +1,4 @@
-// Tier 3 (Component): what an operator expression and an index access record. See ProgramModelProbe
-// for the harness and for why these assert on the model.
+// See ProgramModelProbe for why these assert on the model.
 
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;

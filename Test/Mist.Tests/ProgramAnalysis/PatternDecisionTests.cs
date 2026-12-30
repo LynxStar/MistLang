@@ -1,7 +1,4 @@
-// Tier 3 (Component): tests PatternAnalyzer deliberately admits: indeterminate inputs, unsealed
-// classes against abstracts, refinements, numeric or enum comparisons, widening arms and a final
-// catch-all. The analyzer states the input-flow and comparability rules; these rows also pin model
-// reach facts.
+// PatternAnalyzer states the input-flow and comparability rules.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

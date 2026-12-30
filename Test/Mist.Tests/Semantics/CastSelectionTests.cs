@@ -1,8 +1,5 @@
-// Tier 3 (Component): which conversion operator a cast selects, asserted on CastExpression.Operator
-// against a real ProgramModelBuilder run. See ProgramModelProbe for the harness.
-//
-// Several fixtures declare a competing operator to the same target on ANOTHER type on purpose. Taking
-// the first match found would pass a fixture where only one candidate exists.
+// Celsius and Weight both declare an operator to Kelvin on purpose: with a single candidate, taking the
+// first match found would pass.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;

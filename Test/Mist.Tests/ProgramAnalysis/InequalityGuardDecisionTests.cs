@@ -1,5 +1,3 @@
-// Tier 3: equivalent equality and inequality guards prove the same bound facts after clean binding.
-
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

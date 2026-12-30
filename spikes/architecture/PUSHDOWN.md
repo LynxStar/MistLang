@@ -178,6 +178,12 @@ Try to show that something was lost, and pass the change only if you cannot.
   from it? Then repeat at least one row in five yourself, in a scratch copy of the
   production code, and add three conditions of your own choosing. Restore from your copy,
   never with `git checkout`. Say which conditions you changed and which tests failed.
+- For a task whose classes test analysis rules: check that the replacement table pairs
+  every hand-built rule input with a binder test, for every distinct Mist text among the
+  old cases, as "A rule's input is model" says. If it does not, return ChangesRequested
+  with that as one finding ("pair every old case's text, not only the ones named so
+  far"), alongside any lost decision you found. Naming gaps a few at a time did not
+  converge on these tasks.
 - Run the full test suite, the build and the format check on the checkpoint yourself.
 - The workflow's handoff shows you the implementer's report first. That cannot be helped;
   say so, and do your own tracing from the old test files at the parent commit.

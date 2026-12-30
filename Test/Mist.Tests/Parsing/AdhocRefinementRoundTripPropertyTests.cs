@@ -30,7 +30,7 @@ public sealed class AdhocRefinementRoundTripScenario
     }
 }
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class AdhocRefinementRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

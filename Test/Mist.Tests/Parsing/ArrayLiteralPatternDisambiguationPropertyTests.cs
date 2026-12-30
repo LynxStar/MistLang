@@ -28,7 +28,7 @@ public sealed class PatternDisambiguationScenario
     }
 }
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class ArrayLiteralPatternDisambiguationPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

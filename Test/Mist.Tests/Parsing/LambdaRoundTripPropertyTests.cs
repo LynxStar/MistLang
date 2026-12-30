@@ -12,7 +12,7 @@ using Mist.Parsing.Contracts;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class LambdaRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

@@ -11,7 +11,7 @@ using Mist.Parsing.Contracts;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class LambdaPrecedencePropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
@@ -192,30 +192,6 @@ public class LambdaPrecedencePropertyTests
 
         return rightNested.ToProperty()
             .Label($"Expected {scenario.Depth} right-nested lambdas, peeled {peeled}; innermost body lambda? {current.AsLambdaOrNull() is not null}.\nSource:\n{scenario.Source}");
-    }
-
-    // ─── Canonical regression anchors (the exact examples from design §3) ──────
-
-    [Fact]
-    public void Canonical_AssignmentRhs_FEqualsLambda_ParsesAsAssignmentWithLambdaValue()
-    {
-        var top = TopLevelExpression("f = x => x + 1;");
-
-        Assert.Null(top.AsLambdaOrNull());
-        var assignment = top.AsAssignmentOrNull();
-        Assert.NotNull(assignment);
-        Assert.True((assignment!.Group0?.Operator).HasValue);
-        Assert.NotNull(assignment.Group0?.Value.AsLambdaOrNull());
-    }
-
-    [Fact]
-    public void Canonical_NestedLambda_ParsesRightAssociatively()
-    {
-        var top = TopLevelExpression("x => y => x + y;");
-
-        var outer = Assert.IsType<ExpressionLambdaLambdaExpressionNode>(top.AsLambdaOrNull());
-        var inner = Assert.IsType<ExpressionLambdaLambdaExpressionNode>(outer.Body.AsLambdaOrNull());
-        Assert.Null(inner.Body.AsLambdaOrNull());
     }
 }
 

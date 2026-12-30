@@ -70,7 +70,7 @@ public sealed class ClosingQualifierParseTests
     }
 
     [Fact]
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     public void SourceToMethodAstDistinguishesQualifiersFromTypeAndMethodArguments()
     {
         AssertSourceMembers(
@@ -84,7 +84,7 @@ public sealed class ClosingQualifierParseTests
     }
 
     [Fact]
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     public void SourceToPropertyAstDistinguishesTheClosingFromThePropertyType()
     {
         AssertSourceMembers(
@@ -94,7 +94,7 @@ public sealed class ClosingQualifierParseTests
     }
 
     [Fact]
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     public void SourceToUnqualifiedMemberAstKeepsOrdinaryGenericAndDottedReturnTypes()
     {
         AssertSourceMembers(
@@ -106,7 +106,7 @@ public sealed class ClosingQualifierParseTests
     }
 
     [Fact]
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     public void QualifiedMemberSyntaxSurvivesThePrintToParserBoundary()
     {
         var first = Parse("""

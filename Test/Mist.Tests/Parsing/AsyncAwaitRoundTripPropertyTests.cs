@@ -14,7 +14,7 @@ using Mist.Tests.Generators;
 namespace Mist.Tests.Parsing;
 
 /// Printed-text equality stands in for structural AST equality because the printer is deterministic and one-to-one on structure.
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class AsyncAwaitRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

@@ -73,7 +73,7 @@ public class EnumKeywordTests
         Assert.Equal("myEnum", tokens[0].Lexeme);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void Enum_AsVariableName_ProducesSyntaxError()
     {

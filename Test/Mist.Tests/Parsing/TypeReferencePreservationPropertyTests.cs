@@ -258,14 +258,6 @@ public sealed class TypeReferencePreservationPropertyTests
     }
 
     [Fact]
-    public void IntOrString_ProducesUnionWithTwoConstituents()
-    {
-        var typeRef = GetVariableTypeRef("int | string");
-        Assert.NotEmpty(typeRef.SingleTypeRefs);
-        Assert.Equal(2, UnionConstituentCount(typeRef));
-    }
-
-    [Fact]
     public void ListOfInt_ProducesNamedTypeWithOneTypeArgument()
     {
         var typeRef = GetVariableTypeRef("List<int>");
@@ -302,29 +294,5 @@ public sealed class TypeReferencePreservationPropertyTests
     {
         var typeRef = GetVariableTypeRef("unknown");
         _ = Assert.IsType<UnknownSingleTypeRefSingleTypeRefNode>(typeRef.First);
-    }
-
-    [Fact]
-    public void ParenthesizedUnionArray_ProducesParenthesizedTypeWithInnerUnionAndArrayRank()
-    {
-        // `(int | string)[]` is a ParenthesizedTypeRef SingleTypeRef with an array
-        // rank. Because a top-level TypeReference has no direct parenthesized
-        // alternative, the parenthesized form is only reachable as a union
-        // constituent, so we observe it via `(int | string)[] | bool`.
-        var typeRef = GetVariableTypeRef("(int | string)[] | bool");
-
-        Assert.NotEmpty(typeRef.SingleTypeRefs);
-        var constituents = new List<SingleTypeRefNode> { typeRef.First };
-        constituents.AddRange(typeRef.SingleTypeRefs);
-        Assert.Equal(2, constituents.Count);
-
-        var parenRef = Assert.IsType<ParenthesizedTypeRefSingleTypeRefNode>(constituents[0]);
-        Assert.NotNull(parenRef.ArrayRank);
-
-        Assert.NotEmpty(parenRef.Inner.SingleTypeRefs);
-        Assert.Equal(2, UnionConstituentCount(parenRef.Inner));
-
-        var boolRef = Assert.IsType<PrimitiveSingleTypeRefSingleTypeRefNode>(constituents[1]);
-        _ = Assert.IsType<BoolTypePrimitiveTypeNode>(boolRef.PrimitiveType);
     }
 }

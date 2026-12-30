@@ -71,7 +71,7 @@ public sealed class ConstructedGenericMemberAccessParseTests
     }
 
     [Theory]
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [InlineData("Box<int>.Make<string>(\"x\")")]
     [InlineData("Standard.Box<int>.Make<string>(\"x\")")]
     public void TheParserAndPrinterKeepConstructedReceiverAndMethodArgumentsSeparate(string call)

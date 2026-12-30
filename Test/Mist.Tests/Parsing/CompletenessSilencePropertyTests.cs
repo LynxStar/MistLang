@@ -12,7 +12,7 @@ using Mist.Parsing;
 namespace Mist.Tests.Parsing;
 
 /// **Validates: Requirements 3.2**
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class CompletenessSilencePropertyTests
 {
     private static readonly MistLexer Lexer = new();

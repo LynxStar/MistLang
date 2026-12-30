@@ -21,7 +21,7 @@ public class AsExpressionRoundTripPropertyTests
         return MistAsExpressionGenerator.GenAsExpressionProgram().ToArbitrary();
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Property(
         MaxTest = 100,
         Arbitrary = new[] { typeof(AsExpressionRoundTripPropertyTests) })]

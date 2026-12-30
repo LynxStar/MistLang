@@ -38,7 +38,7 @@ public class AbstractDefaultMethodParsingTests
     // Slot classification (no body) — Requirement 13.2
     // ═══════════════════════════════════════════════════════════════════════
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void MethodWithoutBody_IsClassifiedAsSlot()
     {
@@ -50,7 +50,7 @@ public class AbstractDefaultMethodParsingTests
         Assert.Equal("Name", methodMember.Method.Name.Lexeme);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void SlotWithParameters_IsClassifiedAsSlot()
     {
@@ -65,7 +65,7 @@ public class AbstractDefaultMethodParsingTests
     // Default classification (braced body) — Requirements 13.1, 13.4
     // ═══════════════════════════════════════════════════════════════════════
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void MethodWithBody_IsClassifiedAsDefault()
     {
@@ -78,7 +78,7 @@ public class AbstractDefaultMethodParsingTests
         _ = Assert.IsType<CallableBlockBodyCallableBodyNode>(methodMember.Method.Body);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void DefaultMethodWithEmptyBody_IsClassifiedAsDefault()
     {
@@ -93,7 +93,7 @@ public class AbstractDefaultMethodParsingTests
     // Mixed slots and defaults in any order — Requirement 13.5
     // ═══════════════════════════════════════════════════════════════════════
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void SlotsAndDefaults_MixedInAnyOrder_ClassifiedIndividually()
     {
@@ -124,7 +124,7 @@ public class AbstractDefaultMethodParsingTests
         _ = Assert.IsType<CallableBlockBodyCallableBodyNode>(member3.Method.Body);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void PropertySlotAlongsideDefaultMethod_BothParse()
     {
@@ -145,7 +145,7 @@ public class AbstractDefaultMethodParsingTests
         _ = Assert.IsType<CallableBlockBodyCallableBodyNode>(methodMember.Method.Body);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void DefaultMethodBodyContainingLambda_DoesNotTriggerPropertyError()
     {
@@ -169,7 +169,7 @@ public class AbstractDefaultMethodParsingTests
     // Property-with-body diagnostic — Requirement 13.3
     // ═══════════════════════════════════════════════════════════════════════
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void PropertyWithBlockAccessorBody_EmitsDiagnostic()
     {
@@ -185,7 +185,7 @@ public class AbstractDefaultMethodParsingTests
             diag.Message);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void PropertyWithExpressionAccessorBody_EmitsDiagnostic()
     {
@@ -196,7 +196,7 @@ public class AbstractDefaultMethodParsingTests
         Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void ExpressionBodiedProperty_EmitsDiagnostic()
     {
@@ -207,7 +207,7 @@ public class AbstractDefaultMethodParsingTests
         Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void ValidPropertySlot_DoesNotEmitDiagnostic()
     {
@@ -220,7 +220,7 @@ public class AbstractDefaultMethodParsingTests
         Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void NestedClassPropertyWithBody_InsideAbstract_IsNotFlagged()
     {
@@ -242,7 +242,7 @@ public class AbstractDefaultMethodParsingTests
             d => d.Number.Value == "MIST0127");
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Fact]
     public void NestedAbstractPropertyWithBody_IsFlagged()
     {

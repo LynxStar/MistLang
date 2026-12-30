@@ -44,7 +44,7 @@ public sealed class NonAnonymousContentSource
     }
 }
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class AnonymousTypeDisambiguationPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

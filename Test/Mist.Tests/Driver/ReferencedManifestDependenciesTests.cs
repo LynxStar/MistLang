@@ -1,8 +1,8 @@
 using System.Xml.Linq;
 using Mist.Backends.Contracts;
-using Mist.Backends.CSharpTranspiler;
 using Mist.Driver;
 using Mist.Driver.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Driver;
 
@@ -28,19 +28,25 @@ public sealed class ReferencedManifestDependenciesTests
                 "Microsoft.AspNetCore.App" = true
                 """);
 
-            var options = new CompilerOptions(app, [], BackendId.CSharp, "out", "bin", "App", "App");
-            var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser());
-            var result = driver.Compile(options, input =>
+            var source = Path.Combine(app, "Program.mist");
+            File.WriteAllText(source, "namespace App; public class Program { public static void Main() { Lib.Probe.Show(); } }");
+            File.WriteAllText(Path.Combine(lib, "Probe.mist"), "namespace Lib; public class Probe { public static void Show() { } }");
+
+            var output = Path.Combine(app, "out");
+            var options = new CompilerOptions(app, [source], BackendId.CSharp, output, Path.Combine(app, "bin"), "App", "App");
+            var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser(), ambientTypes: input =>
             {
                 Assert.Contains(input.ResolvedAssemblyPaths, path => Path.GetFileName(path) == "Microsoft.AspNetCore.Http.dll");
-                var project = XDocument.Parse(ProjectFileEmitter.Emit(input.Options, carriesEntryPoint: true));
-                Assert.Equal(
-                    ["Microsoft.AspNetCore.App"],
-                    project.Descendants("FrameworkReference").Select(e => e.Attribute("Include")?.Value));
-                return new CompilerResult(!input.Diagnostics.HasErrors, null, input.Diagnostics.ToImmutableArray());
+                return StubAmbientTypeSource.Instance;
             });
 
+            var result = driver.Compile(options);
+
             Assert.True(result.Succeeded, string.Join(Environment.NewLine, result.Diagnostics));
+            var project = XDocument.Load(Path.Combine(output, "App.csproj"));
+            Assert.Equal(
+                ["Microsoft.AspNetCore.App"],
+                project.Descendants("FrameworkReference").Select(e => e.Attribute("Include")?.Value));
         }
         finally
         {

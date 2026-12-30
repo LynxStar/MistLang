@@ -45,36 +45,40 @@ public sealed class FrameworkReferenceResolverTests
     }
 
     [Trait("Tier", "4")]
-    [Fact]
-    public void AspNetCore_ResolvesWhenInstalled_ElseEmitsMistFwref001()
+    [Theory]
+    [InlineData(TargetFramework, 10)]
+    [InlineData("net5.0", 5)]
+    public void AspNetCore_ResolvesWhenInstalled_ElseEmitsMistFwref001(string target, int major)
     {
         var diagnostics = new DiagnosticBag();
-        var result = FrameworkReferenceResolver.Resolve([new FrameworkReference(AspNetCore)], TargetFramework, diagnostics);
+        var result = FrameworkReferenceResolver.Resolve([new FrameworkReference(AspNetCore)], target, diagnostics);
         var root = SdkDiscovery.FindDotnetRoot();
         var pack = root is null ? null : Path.Combine(root, "packs", $"{AspNetCore}.Ref");
         var installed = pack is not null && Directory.Exists(pack)
             && Directory.EnumerateFiles(pack, "Microsoft.AspNetCore.Http.dll", SearchOption.AllDirectories)
-                .Any(path => Path.GetFileName(Path.GetDirectoryName(path)) == TargetFramework);
+                .Any(path => Path.GetFileName(Path.GetDirectoryName(path)) == target);
         if(installed || !result.Resolved.IsEmpty)
         {
             Assert.Empty(diagnostics.Admitted);
             Assert.Equal(0, result.FailureCount);
             var info = Assert.Single(result.Resolved);
             Assert.Equal(AspNetCore, info.Name);
-            Assert.Equal(10, Version.Parse(info.Version).Major);
+            Assert.Equal(major, Version.Parse(info.Version).Major);
+            Assert.NotNull(pack);
             Assert.NotEmpty(result.AssemblyPaths);
             Assert.All(result.AssemblyPaths, path =>
             {
                 Assert.True(File.Exists(path), path);
                 Assert.EndsWith(".dll", path);
-                Assert.EndsWith(Path.Combine(info.Version, "ref", TargetFramework), Path.GetDirectoryName(path));
+                Assert.Equal(Path.Combine(pack, info.Version, "ref", target), Path.GetDirectoryName(path));
             });
         }
         else
         {
+            Assert.Empty(result.Resolved);
             Assert.Empty(result.AssemblyPaths);
             Assert.Equal(1, result.FailureCount);
-            AssertMissing(diagnostics, TargetFramework);
+            AssertMissing(diagnostics, target);
         }
     }
 
@@ -139,6 +143,22 @@ public sealed class FrameworkReferenceResolverTests
         Assert.Equal("MIST0035", diag.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
         Assert.Contains(unknown, diag.Message);
+    }
+
+    [Trait("Tier", "2")]
+    [Fact]
+    public void ThePublicResolverForwardsEveryFrameworkInOrder()
+    {
+        var diagnostics = new DiagnosticBag();
+        var result = FrameworkReferenceResolver.Resolve(
+            [new FrameworkReference("Unknown.First"), new FrameworkReference("Unknown.Second")],
+            TargetFramework, diagnostics);
+
+        Assert.Equal(2, result.FailureCount);
+        var errors = diagnostics.ToImmutableArray();
+        Assert.Equal(["MIST0035", "MIST0035"], errors.Select(error => error.Number.Value));
+        Assert.Contains("Unknown.First", errors[0].Message);
+        Assert.Contains("Unknown.Second", errors[1].Message);
     }
 
     [Trait("Tier", "1")]

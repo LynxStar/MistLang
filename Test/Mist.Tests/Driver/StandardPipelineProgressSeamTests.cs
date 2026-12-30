@@ -109,6 +109,26 @@ public sealed class StandardPipelineProgressSeamTests : IDisposable
         Assert.StartsWith($"Failed to parse project file '{manifest}': ", error.Message);
     }
 
+    [Fact]
+    public void AReferenceFailureStopsLoadingAndReachesTheDriverResult()
+    {
+        File.WriteAllText(Path.Combine(scratchDir, "mist.toml"), """
+            name = "Probe"
+            [references]
+            Absent = { path = "Absent/mist.toml" }
+            """);
+
+        var result = Compile("namespace Probe; public class Program { public static void Main() { } }");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(["start 1", "complete 1"], reporter.Sequence);
+        Assert.Empty(reporter.DetailsOf("1"));
+        var error = Assert.Single(result.Diagnostics);
+        Assert.Equal("MIST0062", error.Number.Value);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Equal(Path.Combine(scratchDir, "Absent", "mist.toml"), error.Location.Path);
+    }
+
     private sealed class NoResolution : IResolutionDiagnosticListener
     {
         public void Receive(Diagnostic diagnostic)

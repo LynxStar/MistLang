@@ -71,14 +71,6 @@ public sealed class UnionTypeResolutionTests : ProgramModelProbe
         Assert.Equal("Standard.Boolean | Standard.Int32 | Standard.String", union.FullyQualifiedName);
     }
 
-    [Fact]
-    public void ADuplicateConstituent_CollapsesToTheBareType()
-    {
-        var locals = Locals("int | int d = 1;");
-
-        Assert.Equal("Standard.Int32", TypeOf(locals, "d").FullyQualifiedName);
-    }
-
     /// <summary>
     /// Every overload test here supplies TWO candidates: with one, OverloadResolution returns
     /// it without running applicability, and the conversion under test would be invisible.

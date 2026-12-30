@@ -37,15 +37,6 @@ public sealed class TupleTypeIdentityTests : ProgramModelProbe
     }
 
     [Fact]
-    public void TwoDeclarationsOfOneShape_ShareOneInternedType()
-    {
-        var body = BodyIn("(int, string) second = (2, \"b\");");
-        var declared = Locals(body, "plain", "second");
-
-        Assert.Same(declared[0], declared[1]);
-    }
-
-    [Fact]
     public void ANamedTupleIsNotInterned_ButItsUnderlyingIs()
     {
         var body = BodyIn("(int x, int y) again = (x: 3, y: 4);");

@@ -1,0 +1,61 @@
+using Mist.Common.Diagnostics;
+using Mist.Common.Source;
+using Mist.Generated;
+using Grammar = Mist.Parsing.Grammar;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
+
+namespace Mist.Tests.Helpers;
+
+internal static class ParsedSyntax
+{
+    public static StatementNode Statement(string text)
+    {
+        return Parse(text, MistParser.WithPositions.ParseStatement);
+    }
+
+    public static ExpressionNode Expression(string text)
+    {
+        return Parse(text, MistParser.WithPositions.ParseExpression);
+    }
+
+    public static PostfixNode Postfix(string text)
+    {
+        return Parse(text, MistParser.WithPositions.ParsePostfix);
+    }
+
+    public static T Parse<T>(string text, Grammar.Rule<T> rule) where T : SyntaxNode
+    {
+        var source = new Storm.Runtime.SourceText("fragment.mist", text);
+        var diagnostics = new Storm.Runtime.DiagnosticBag();
+        var stream = MistLexer.Lex(source, diagnostics);
+        var (node, end, farthest) = Grammar.Read(stream, rule, diagnostics);
+        if(diagnostics.HasErrors)
+        {
+            Assert.Fail(string.Join(Environment.NewLine, diagnostics.Messages) + Environment.NewLine + text);
+        }
+
+        var tokens = stream.DefaultChannelTokens;
+        if(node is null || end != tokens.Length - 1)
+        {
+            var token = tokens[Math.Min(farthest, tokens.Length - 1)];
+            var found = token.Kind == (int)TokenKind.EndOfFile ? "end of file" : $"'{token.Lexeme}'";
+            var message = DiagnosticRenderer.Render(ParserDiagnostics.ParseIncomplete, [new TextValue(found), new QuantityValue(token.Start.Line)]);
+            Assert.Fail($"{message}{Environment.NewLine}{text}");
+        }
+
+        SetOrigin(node, new ParsedOrigin(new SourceText(source.Path, text)));
+        return node;
+    }
+
+    private static void SetOrigin(SyntaxNode node, ParsedOrigin origin)
+    {
+        node.Origin = origin;
+        foreach(var child in node.Children())
+        {
+            if(child is not null)
+            {
+                SetOrigin(child, origin);
+            }
+        }
+    }
+}

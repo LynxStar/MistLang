@@ -174,8 +174,8 @@ infrastructure at hand pick the tier.
 
 | Tier | Scope | How many | Forbidden |
 |---|---|---|---|
-| 1 Unit | One function, input built directly | Most: hundreds to thousands | Lexer, parser, any upstream stage; file I/O; processes; Roslyn; the real ambient provider or scope resolver |
-| 2 Functional | One module's internal chain | Many: tens to low hundreds | Running upstream stages to make input; processes; Roslyn; another module's behavior |
+| 1 Unit | One function, input built directly | Most: hundreds to thousands | Any upstream stage, except the parser turning the test's own text into syntax; file I/O; processes; Roslyn; the real ambient provider or scope resolver |
+| 2 Functional | One module's internal chain | Many: tens to low hundreds | Running upstream stages to make input, except that parser; processes; Roslyn; another module's behavior |
 | 3 Component | One whole phase, real collaborators | Moderate: tens | Stages outside the domain; processes; Roslyn; asserting on stdout; property tests over 50 iterations |
 | 4 Integration | The seam between named stages | A handful per boundary, ~10–20 at most | Boundaries not under test; high-iteration property tests |
 | 5 System | One sample, whole pipeline | Sparse, justified per test | More than one test per sample; generated programs; coverage a lower tier already has |
@@ -199,7 +199,8 @@ expected cost and why lower tiers cannot prove it, and get explicit human approv
 exception. Count theory cases and repeated pipeline executions, not just classes or methods.
 
 - **The most common violation** is running the whole pipeline, or most of it, to check what one
-  stage does: a test that parses source and asserts on one property of the result.
+  stage does: a test that binds or compiles a whole program from source and asserts on one
+  property of the result.
   `CompilerDriver.Compile` runs every stage, so a test that calls it is Tier 4 or above however
   small its program is.
 - **A diagnostic is owned by the rule that reports it**, and is proven at that rule's tier: Tier 1,
@@ -212,7 +213,14 @@ exception. Count theory cases and repeated pipeline executions, not just classes
 - **The lexer, the parser and the printer are one module.** Source text to tree and back is the
   syntax module's own chain. A test that lexes its own literal string and checks the tree, or
   prints a tree and parses it again, is Tier 2, and its property tests may run at full iteration
-  counts. It is a higher tier the moment it hands the tree to binding, analysis or emission.
+  counts. Once it hands the tree to binding, analysis or emission it is no longer a test of this
+  module, and its tier is set by what runs on the tree.
+- **Text may make syntax, and only syntax.** A test at any tier may turn Mist text it holds into
+  syntax nodes with the parser alone, in memory, through the one shared helper in
+  `Test/Mist.Tests/Helpers`. The test stays short, shows the program, and cannot build a shape the
+  parser never produces; its tier is set by what then runs on those nodes. Text may not make a
+  bound program: running the binder over a whole program to check one decision is the violation
+  above.
 
 **These rules win.** A directory's AGENTS.md, a register entry or a spec's `tasks.md` that asks for
 a test at a tier these rules forbid is wrong. Do not follow it: flag the conflict to the user.

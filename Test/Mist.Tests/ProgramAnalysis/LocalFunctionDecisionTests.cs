@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -44,6 +45,27 @@ public sealed class LocalFunctionDecisionTests
             : HandBuiltModel.Block(initialized, declaration, Need(call, h.Int));
 
         Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), root));
+    }
+
+    [Fact]
+    public void AFunctionInAWithTailReadsItsIntroducedBinding()
+    {
+        var h = new HandBuiltRefinements();
+        var binding = Local(h.Int, "w");
+        var input = new Parameter("x", h.Int);
+        var local = new LocalVariable("x", h.Int) { Parameter = input };
+        var returned = h.Binary(Read(local), BinaryOperatorKind.Multiply, Read(binding.Local), h.Int);
+        var function = new Method("Twice", h.Int, [input], default)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(returned, h.Int)),
+        };
+        var site = HandBuiltModel.Node();
+        var call = new InvocationExpression(site,
+            new MethodReferenceExpression(site, function), [h.Literal(2L)], h.Int, function, [h.Int]);
+        var tail = HandBuiltModel.Block(new LocalFunctionStatement(function, [local]), Need(call, h.Int));
+        var with = new WithBlockStatement(h.Literal(1L), tail, binding.Local);
+
+        Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), HandBuiltModel.Block(with)));
     }
 
     [Fact]

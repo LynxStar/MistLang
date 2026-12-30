@@ -9,7 +9,7 @@ namespace Mist.ProgramModel.Construction;
 
 /// <summary>
 /// Whether a type has a default an instance can be built from. A union with void defaults to void, an
-/// intrinsic to what C# says, an enum to its marked variant; a class or struct defaults to an
+/// intrinsic to what C# says, an enum to its marked variant, a flags enum to zero; a class or struct defaults to an
 /// instance the emitter synthesizes, which exists only when the type states a zero -- a default block,
 /// or no instance constructor of its own, a declared one being construction however few parameters it
 /// takes -- its base has a default, which the derived default starts from without running any base

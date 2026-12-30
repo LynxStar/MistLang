@@ -8,7 +8,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Names one scope declares twice (mist-language-v1 Requirement 6.5). Methods share a name as overloads
-/// (method-overloading Requirement 1.1), so a pair of them is <see cref="OverloadSignature"/>'s to judge.
+/// (method-overloading Requirement 1.1), so a pair of them is
+/// <see cref="ProgramModel.Construction.Binding.OverloadSignature"/>'s to judge.
 /// </summary>
 internal static class DuplicateNames
 {

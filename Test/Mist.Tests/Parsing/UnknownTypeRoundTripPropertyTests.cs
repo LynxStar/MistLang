@@ -2,8 +2,8 @@
 //
 // Validates: Requirement 14.4
 //
-// Printed-text equality stands in for structural AST equality because the printer is deterministic
-// and one-to-one on structure. The node-type assertions catch `unknown` collapsing into another node type.
+// AsyncAwaitRoundTripPropertyTests says why printed text stands in for the AST. That text cannot show
+// `unknown` parsed as an ordinary type name, so the facts also assert the node type.
 
 using FsCheck;
 using FsCheck.Fluent;
@@ -242,9 +242,7 @@ public class UnknownTypeRoundTripPropertyTests
 
     public static Gen<UnknownPositionScenario> GenScenario()
     {
-        // Pick a 3-bit mask (1..7) indicating which of the three positions
-        // carry an `unknown`-bearing type. The all-zero mask is excluded so
-        // every generated scenario exercises the feature at ≥ 1 position.
+        // Zero is excluded so every scenario carries `unknown` in at least one position.
         var genMask = Gen.Choose(1, 7);
         var genUnknown = Gen.Elements(UnknownBearingTypes);
         var genNonUnknown = Gen.Elements(NonUnknownTypes);
@@ -266,10 +264,7 @@ public class UnknownTypeRoundTripPropertyTests
         Arbitrary = new[] { typeof(UnknownTypeRoundTripPropertyTests) })]
     public Property RoundTrip_PrintParsePrintPreservesUnknownInAllPositions(UnknownPositionScenario scenario)
     {
-        // Precondition: the scenario mentions `unknown` somewhere. (Guaranteed
-        // by GenScenario's mask >= 1 choice, but asserted explicitly so a
-        // future change to the generator can't silently make the property
-        // vacuous.)
+        // GenScenario guarantees this; checked so that a change to it cannot make the property vacuous.
         if(!scenario.MentionsUnknown)
         {
             return false.ToProperty().Label($"scenario did not mention unknown: {scenario}");

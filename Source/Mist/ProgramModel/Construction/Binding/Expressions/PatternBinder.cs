@@ -13,9 +13,9 @@ using Storm.Runtime;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// Resolves the pattern of an <c>is</c> expression, walking the same or/and/unary/primary chain the
-/// grammar spells. A form not yet carried answers null, so the caller parks the whole <c>is</c>
-/// unresolved rather than holding a half-bound pattern that emission would have to second-guess.
+/// Resolves the pattern of an <c>is</c>, a switch arm or a refinement, walking the same
+/// or/and/unary/primary chain the grammar spells. Null means some part formed no pattern at all; a
+/// returned pattern can still be marked <see cref="Pattern.IsFailed"/>.
 /// <para>
 /// A binding is declared into the scope in effect as the pattern binds, which is the scope the caller
 /// chose for it -- see <see cref="StatementBinder"/>, which makes that the guarded block's. Whether a
@@ -90,9 +90,7 @@ internal static partial class PatternBinder
         var narrowed = scrutineeType;
 
         // Each operand sees what its predecessors proved, not the original scrutinee, so `Dog and var d`
-        // binds d as Dog. C# narrows a conjunction's input the same way, and emission hands the pattern
-        // straight to it -- typing d against the wider type here would put the model at odds with the C#
-        // it produced.
+        // binds d as Dog, as it does in C#.
         foreach(var operand in unaryPatterns)
         {
             if(BindUnary(operand, narrowed, bindingsPermitted, ctx, context, scrutineeFailed) is not { } bound)
@@ -175,8 +173,7 @@ internal static partial class PatternBinder
     /// A DOTTED bare name reads as an enum variant before it reads as a type, and that order is forced:
     /// a Mist enum variant is a VALUE, so <c>Direction.North</c> names no type at all, and resolving it
     /// as one reports an unresolved type before the value reading is ever tried. The probe therefore
-    /// goes through the scope's own lookup rather than <see cref="ScopeResolver.ResolveNamedType"/>,
-    /// which reports what it cannot find.
+    /// must not report what it cannot find, which <see cref="ScopeResolver.ResolveNamedType"/> would.
     /// </summary>
     private static Pattern BindBareType(
         PrimaryPatternNode node,
@@ -671,7 +668,7 @@ internal static partial class PatternBinder
 
     /// <summary>
     /// The constituent a test narrows through. Identity is tried across ALL constituents before
-    /// containment is tried at all: <c>Animal | int</c> narrows to Dog through the Animal accessor, but
+    /// containment is tried at all: <c>Animal | int</c> narrows to Dog through Animal, but
     /// an exact constituent must never be answered by a wider one that merely also contains it.
     /// </summary>
     internal static IMistType? MatchConstituent(UnionType union, IMistType tested)

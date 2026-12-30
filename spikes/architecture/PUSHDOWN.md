@@ -103,6 +103,10 @@ Your report carries a replacement table, one line per old case or theory row: th
 and case, and what now proves it (the new test and row), or "removed: repeats <test>", or
 "kept as Tier 4: <boundary>". A reader must be able to pick any old case and find its line.
 
+This section wins over any count. When a decision can be protected only by a
+source-driven case the keep table does not name, keep that case as Tier 4 and give the
+reason in the report. Do not stop for it.
+
 If the audit's entry is wrong (the function it names cannot take the input, or the
 decision really is made only inside a walk over a whole program), do not force it: leave
 that class's cases as they are, and say so in the report with what you found. That is a

@@ -1,7 +1,6 @@
-// Purity Requirement 13.3: the compiler reads no culture itself. A literal read or written through the current
-// culture compiles to a different program on a machine that writes numbers differently, which a run under one
-// culture cannot see, so each row runs under German and Swedish: both write the decimal separator as a comma,
-// German writes a period between groups, and Swedish writes its minus as U+2212.
+// Purity Requirement 13.3: the compiler reads no culture itself. A literal read through the current culture compiles
+// to a different program on another machine, which a run under one culture cannot see, so rows run under German and
+// Swedish: both write the decimal separator as a comma, and German writes a period between groups.
 
 using System.Globalization;
 using Mist.Generated;

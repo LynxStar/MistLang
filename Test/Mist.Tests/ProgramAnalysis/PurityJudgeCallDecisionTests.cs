@@ -1,11 +1,9 @@
-// PurityJudge.ChainedOf names the Implicit_Constructor of a base that declares no constructor by the base type itself.
 // A defaultable base's Field_Initializers are pure expressions (defaultability Requirement 6.1), so a pure constructor
-// may chain to it. Nothing holds those of a base over an intrinsic base pure (defaultability Requirement 9.8), so one
-// that keeps no pure promise makes the chain a refused call.
+// may chain to its Implicit_Constructor, which PurityJudge.ChainedOf names by the base type. Nothing holds those of a
+// base over an intrinsic base pure (defaultability Requirement 9.8), so a chain to one with no pure promise is refused.
 //
-// A method that is pure only while its receiver is frozen is admitted on a frozen receiver in a pure scope but not in a
-// local one, which may not read a frozen input's state (purity Requirement 5.2). The refusal says what the call would
-// need (purity Requirement 10.2), so it never tells a local scope that a frozen receiver would do.
+// A local scope may not read a frozen input's state (purity Requirement 5.2), so a refusal, which says what the call
+// would need (purity Requirement 10.2), never tells one that a frozen receiver would do.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

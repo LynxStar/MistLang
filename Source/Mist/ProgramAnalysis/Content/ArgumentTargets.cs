@@ -9,8 +9,7 @@ namespace Mist.ProgramAnalysis.Content;
 
 /// <summary>
 /// A null argument represents a spread whose count the binder proves. A null target represents an open
-/// or mismatched pack, judged as a whole by <see cref="Unpaired"/>. Flattened collection arguments target
-/// <see cref="ParamsCollection"/>'s element; closed value-pack arguments target their positional element.
+/// or mismatched pack, judged as a whole by <see cref="Unpaired"/>.
 /// </summary>
 internal static class ArgumentTargets
 {

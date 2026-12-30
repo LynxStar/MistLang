@@ -61,7 +61,7 @@ public sealed class ProjectReferenceResolverTests
     public void DirectoryWithoutMistToml_ReportsNoProjectFile()
     {
         var rootDir = CreateTempDir();
-        var emptyDir = CreateTempDir(); // exists but has no mist.toml
+        var emptyDir = CreateTempDir();
         try
         {
             WriteToml(rootDir, """name = "Root" """);
@@ -136,7 +136,6 @@ public sealed class ProjectReferenceResolverTests
             Assert.True(diagnostics.HasErrors);
             var diags = diagnostics.ToImmutableArray();
             _ = Assert.Single(diags);
-            // The inner parse error for missing name should be propagated
             Assert.Equal("MIST0052", diags[0].Number.Value);
             Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
         }
@@ -187,7 +186,6 @@ public sealed class ProjectReferenceResolverTests
 
             Assert.False(diagnostics.HasErrors);
 
-            // D, B, C should each appear exactly once
             Assert.Equal(3, result.Length);
 
             var canonicalPaths = result.Select(r => r.CanonicalTomlPath).ToList();
@@ -245,7 +243,7 @@ public sealed class ProjectReferenceResolverTests
     [Fact]
     public void TwoNodeCycle_ReportsCircularReferenceWithBothNodes()
     {
-        // Graph: Root → A → B → A (cycle between A and B)
+        // Graph: Root → A → B → A
         var rootDir = CreateTempDir();
         var dirA = CreateTempDir();
         var dirB = CreateTempDir();

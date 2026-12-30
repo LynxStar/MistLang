@@ -175,8 +175,8 @@ internal sealed partial class LifetimePlan(FlowGraphs? flowGraphs, IReadOnlyDict
     }
 
     /// <summary>
-    /// What is left of a release a whole-body approximation decided: a path that handed a followed parameter on does
-    /// not release it.
+    /// What is left of a release a whole-body approximation decided: a path that handed a followed owner on does not
+    /// release it.
     /// </summary>
     public LifetimeRelease Narrowed(object owner, LifetimeRelease approximated)
     {

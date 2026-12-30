@@ -7,9 +7,7 @@ using Mist.Parsing.Contracts;
 namespace Mist.Tests.Parsing;
 
 /// <summary>
-/// Structural AST equivalence is asserted by comparing the two printed outputs.
-/// Because the pretty printer is deterministic and one-to-one on structure,
-/// equality of printed outputs is a strong proxy for structural equivalence.
+/// <see cref="AsyncAwaitRoundTripPropertyTests"/> says why comparing printed text stands in for comparing trees.
 /// **Validates: Requirements 8.1, 8.2**
 /// </summary>
 [Trait("Tier", "4")]

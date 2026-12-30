@@ -1,6 +1,4 @@
-// Tier 2 (Functional): the judge's, the inference's and the readonly amendment's edge cases, each a
-// hand-built fragment judged where the promise is read. The linear
-// drop, the frozen method group and the laundered write are rows of PurityRefusalTests.
+// The linear drop, the frozen method group and the laundered write are rows of PurityRefusalTests.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;

@@ -79,7 +79,6 @@ public sealed class FieldEffectLiftedReturnTests
         Assert.Equal(low is { } from && high is { } to ? Admitted.Between(from, to) : null, new LiftedReturns(new FlowGraphs()).Of(property));
     }
 
-    // Requirement 18.1: a use reads the lift of the member it names.
     [Fact]
     [Trait("Tier", "1")]
     public void EachPropertyReadLiftsTheReturnOfTheGetterItNames()

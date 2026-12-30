@@ -550,11 +550,6 @@ public static class MistPatternGenerator
     // Expression helpers
     // ═══════════════════════════════════════════════════════════════════════
 
-    /// <remarks>
-    /// The relational-pattern <c>Constant</c> property is bounded to <see cref="VoidCoalescingNode"/>
-    /// (the structural analogue of Roslyn's coalescing precedence floor), so this returns the
-    /// <c>VoidCoalescing</c> node from the built expression chain.
-    /// </remarks>
     private static VoidCoalescingNode MakeConstantExpression(string value)
     {
         return MistAstGenerator.WrapPrimary(

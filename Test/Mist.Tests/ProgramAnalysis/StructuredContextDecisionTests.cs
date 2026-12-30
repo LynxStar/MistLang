@@ -1,6 +1,3 @@
-// Tier 1 (Unit): what a context key is, and the two declaration decisions that stand on it, over types
-// built by hand.
-
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;

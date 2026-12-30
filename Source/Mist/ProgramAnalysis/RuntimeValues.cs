@@ -155,7 +155,7 @@ internal static class RuntimeValues
             ?? (written is null ? slot : TypeSubstitution.ForReceiver(
             MemberInheritance.StaticReceiver(Ancestry.Unwrap(written), slot.DeclaringType as MemberType) as ConstructedType
             ?? written as ConstructedType).Apply(slot, null));
-        // Requirement 10.4 admits a refinement-only static call only when the member cannot observe this argument.
+        // Runtime-dependent-values Requirement 10.4 admits a static call through a refinement only when the member cannot observe this argument.
         return source is RefinementArgument ? null : source;
     }
 

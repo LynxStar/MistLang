@@ -74,7 +74,7 @@ internal static class LentValues
     }
 
     /// <summary>
-    /// The receivers a root holds beyond what it lends: an if statement ends them once its condition has run.
+    /// An if statement ends these once its condition has run.
     /// </summary>
     public static List<Expression> Receivers(FlowGraphs flowGraphs, Expression root)
     {

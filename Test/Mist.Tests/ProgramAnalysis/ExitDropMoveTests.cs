@@ -1,7 +1,3 @@
-// The linear task is the value here because a relevant one handed on is deliberately absent: drop-semantics
-// Requirements 4.4, 6.3 and 7.6 keep a relevant local's scope-exit drop wherever its value went, and the
-// compiler elides it, a disagreement recorded in Carbonek rather than pinned.
-
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;

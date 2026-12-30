@@ -8,7 +8,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-// A route is a chain of binding edges. Each value reached becomes the owner of the next edge.
+// One edge of a path through the bindings: the value it reaches is the owner of the next edge.
 internal readonly record struct SlotRoute(MemberHolder Holder)
 {
     public SlotRoute(Value owner, object member) : this(new MemberHolder(owner, member))

@@ -5,8 +5,7 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis.Content;
 
 /// <summary>
-/// The members a construct calls on a value without writing the call: what a pattern reads of its scrutinee, what a loop
-/// begins with, and what a from-end index or a slice counts. A member of a nested value is called on that value alone.
+/// The members a construct calls on a value without writing the call. A member of a nested value is called on that value alone.
 /// </summary>
 internal static class ImplicitReceiverCalls
 {

@@ -1,5 +1,3 @@
-// Tier 2 (Functional): the purity, readonly, conformance, ownership, pattern and assignability rules judge hand-built purity fragments.
-
 using Mist.Common.Diagnostics;
 using Mist.Tests.Helpers;
 

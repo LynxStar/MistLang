@@ -204,7 +204,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     /// <summary>
     /// The type a test names, which a constant after it in one conjunction is compared at. Over a type parameter the
     /// input itself stays open, since closing the parameter with a union leaves a later type test answerable, while C#
-    /// converts the constant to the named type whatever the closing is. It is refused only where C# is certain to.
+    /// converts the constant to the named type whatever the closing is.
     /// </summary>
     private static IMistType? Named(Pattern pattern)
     {
@@ -387,8 +387,6 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
-        // C# compares more with an optional than Comparability lists, such as a constant with System.IComparable?.
-        // Those stay silent, so an optional is refused only where C# is certain to refuse the pattern.
         if(Comparability.IsIndeterminate(held) || comparison.Bound.Type is ErrorType)
         {
             return null;
@@ -399,6 +397,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             return ProgramAnalysisDiagnostics.PatternConstantMismatch;
         }
 
+        // C# compares more than Comparability lists, such as a constant with System.IComparable?. Those stay silent,
+        // so an optional or a type named by an earlier test is refused only where C# is certain to refuse the pattern.
         if((input is UnionType || isNamed) && !isNewtype)
         {
             return OptionalFinding(comparison, held, interner);

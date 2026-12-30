@@ -57,6 +57,10 @@ public sealed class IntrinsicCloneTests
         Assert.Same(age.CloneSource, left.TargetType);
         Assert.Same(age, left.SourceParameter.Type);
         var label = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Label"]);
+        var text = model.TypesByFQN["Standard.String"];
+        var unwrapped = Assert.Single(label.CastOperatorsList, conversion => conversion.CopiesClone && conversion.IsImplicit);
+        Assert.Same(text, unwrapped.TargetType);
+        Assert.Same(label, unwrapped.SourceParameter.Type);
         var length = Assert.Single(label.PropertiesList, property => property.Name == "Length");
         Assert.Equal("Standard.Int32", length.Type.FullyQualifiedName);
         var isEven = Assert.Single(age.MethodsList, method => method.Name == "IsEven" && method.ParametersList.Count == 0);

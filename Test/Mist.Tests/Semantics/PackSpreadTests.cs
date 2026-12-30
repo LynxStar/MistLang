@@ -2,11 +2,10 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
-using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -36,29 +35,25 @@ public sealed class PackSpreadTests
     public void SpreadMember_HoldsTheTupleItsPackExpandsTo()
     {
         var f = new Fixture();
-        var bundle = f.Types.Generic("Bundle", "TArgs");
-        var parameter = bundle.TypeParametersList[0];
-        TypeResolutionFragments.Pack(parameter, TypePackKind.Unbracketed);
-        var spread = SpreadMember.AggregateType(f.Types.Resolve("TArgs...", bundle.Scope), f.Interner);
+        var bundle = f.BuildPackClass("Bundle", "public TArgs... Item;");
+        var spread = Assert.Single(bundle.FieldsList);
         var closed = Assert.IsType<ConstructedType>(f.Types.Resolve("Bundle<int, string, bool>"));
 
-        var type = TypeSubstitution.ForReceiver(closed).Apply(spread, f.Interner);
+        var type = TypeSubstitution.ForReceiver(closed).Apply(spread.Type, f.Interner);
 
+        Assert.Empty(f.Types.Binding.Diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
         Assert.Equal(["Int32", "String", "Boolean"], Assert.IsType<TupleType>(type).ElementTypes.Select(e => e.Name));
     }
 
     [Theory]
-    [InlineData("Item", true, "Item1", false)]
-    [InlineData("Item1", false, "Item", true)]
-    [InlineData("Item", true, "ItemExtra", true)]
-    public void NameASpreadCouldClaim_IsRefused(string first, bool firstSpread, string second, bool secondSpread)
+    [InlineData("public TArgs... Item; public int Item1;")]
+    [InlineData("public int Item1; public TArgs... Item;")]
+    [InlineData("public TArgs... Item; public TArgs... ItemExtra;")]
+    public void NameASpreadCouldClaim_IsRefused(string fields)
     {
         var f = new Fixture();
-        var owner = f.Types.Generic("S", "TArgs");
-        f.AddField(owner, first, firstSpread);
-        f.AddField(owner, second, secondSpread);
 
-        Validate(f, owner);
+        _ = f.BuildPackClass("S", fields);
 
         var error = Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error);
         Assert.Equal("MIST0412", error.Number.Value);
@@ -68,12 +63,8 @@ public sealed class PackSpreadTests
     public void NameTheFamilyCannotClaim_IsAllowed()
     {
         var f = new Fixture();
-        var owner = f.Types.Generic("S", "TArgs");
-        f.AddField(owner, "Item", spread: true);
-        f.AddField(owner, "ItemName", spread: false);
-        f.AddField(owner, "Other", spread: false);
 
-        Validate(f, owner);
+        _ = f.BuildPackClass("S", "public TArgs... Item; public int ItemName; public int Other;");
 
         Assert.DoesNotContain(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0412");
     }
@@ -109,12 +100,6 @@ public sealed class PackSpreadTests
         Assert.NotEqual(f.Slots("A<int, string>"), f.Slots("A<string, int>"));
     }
 
-    private static void Validate(Fixture f, ClassType owner)
-    {
-        var node = ParsedSyntax.Parse("public class S<params TArgs> { }", MistParser.WithPositions.ParseTypeDeclaration);
-        SpreadMember.ValidateStems(owner, node, f.Types.Binding.Diagnostics);
-    }
-
     private sealed class Fixture
     {
         public TypeResolutionFragments Types { get; } = new();
@@ -138,12 +123,15 @@ public sealed class PackSpreadTests
             return [.. type.TypeArguments.Select(argument => argument.Name)];
         }
 
-        public void AddField(ConcreteType owner, string name, bool spread)
+        public ClassType BuildPackClass(string name, string fields)
         {
-            var type = spread
-                ? SpreadMember.AggregateType(new SpreadType(owner.TypeParametersList[0]), Interner)
-                : Types.Binding.Built.Type("Int32");
-            owner.FieldsList.Add(new Field(name, type, default, DeclarationFragments.Public) { DeclaringType = owner });
+            var declaration = ParsedSyntax.Parse($"public class {name}<params TArgs> {{ {fields} }}", MistParser.WithPositions.ParseTypeDeclaration);
+            var owner = new ClassType($"{name}<>", "Probe", Types.Binding.Types, null, declaration);
+            var slot = DeclarationFragments.Parameter(owner, owner.Scope, "TArgs");
+            TypeResolutionFragments.Pack(slot, TypePackKind.Unbracketed);
+            Types.Binding.Register(owner);
+            new ConcreteTypeBuilder(Types.Binding.Builder, Types.Resolver).Build(owner);
+            return owner;
         }
 
         public BindingContext ProjectionBody()
@@ -151,12 +139,15 @@ public sealed class PackSpreadTests
             var f = Types.Binding;
             var shape = new AbstractType("IShape", "Probe", f.Types, null, null);
             _ = BindingFragments.Member(shape, "Area", f.Built.Type("Int32"));
-            var pair = new StructType("Pair<>", "Probe", f.Types, null, null);
+            var declaration = ParsedSyntax.Parse(
+                "public struct Pair<Type[2]:TShapes> { public TShapes... Shape; }",
+                MistParser.WithPositions.ParseTypeDeclaration);
+            var pair = new StructType("Pair<>", "Probe", f.Types, null, declaration);
             var slot = DeclarationFragments.Parameter(pair, pair.Scope, "TShapes");
             var domain = (MistType)Types.Resolver.ConstructArray(f.Built.Type("Type"), length: 2);
             TypeResolutionFragments.Pack(slot, TypePackKind.Unbracketed, domain, length: 2);
             slot.ConstraintsList.Add(new TypeConstraint(shape));
-            AddField(pair, "Shape", spread: true);
+            new ConcreteTypeBuilder(f.Builder, Types.Resolver).Build(pair);
             return new BindingContext(new BodyScope(new MethodScope(pair.Scope)), null);
         }
     }

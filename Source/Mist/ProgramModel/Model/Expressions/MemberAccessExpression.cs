@@ -23,8 +23,7 @@ internal sealed class MemberAccessExpression(
     public Expression Receiver { get; } = receiver;
 
     /// <summary>
-    /// Whether the access is conditional (<c>receiver?.member</c>), short-circuiting to
-    /// absence when the receiver is absent. The <see cref="Type"/> is then already lifted.
+    /// A <c>receiver?.member</c> access, whose <see cref="Type"/> is already lifted.
     /// </summary>
     public bool IsConditional { get; } = isConditional;
 

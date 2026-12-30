@@ -15,9 +15,9 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// A cast is sugar for calling a conversion function, so its type is that function's return type
 /// rather than the type written. The two part for a declared operator whose result only widens into the
 /// written type, and for an enum reached from a value that is not already one: the enum's lookup function
-/// takes its underlying type and answers the optional enum, since no variant need hold the value (enums
-/// spec, Requirement 15). <see cref="ParameterType"/> is the called function's parameter, which the
-/// operand is matched against as an argument is.
+/// answers the optional enum, since no variant need hold the value (enums spec, Requirement 15).
+/// <see cref="ParameterType"/> is the called function's parameter, which the operand is matched against
+/// as an argument is.
 /// </para>
 /// </summary>
 internal sealed class CastExpression(

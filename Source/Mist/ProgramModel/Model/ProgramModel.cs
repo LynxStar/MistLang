@@ -8,9 +8,6 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Model;
 
-/// <summary>
-/// Populated by the builder; consumers read it through <see cref="IProgramModel"/>.
-/// </summary>
 // Suppressed: the class name matches the feature namespace by design.
 [SuppressMessage("Naming", "CA1724:Type names should not match namespaces", Justification = "Intentional - the class represents the concept that the namespace is named after")]
 public sealed class ProgramModel : IProgramModel

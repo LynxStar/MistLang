@@ -61,7 +61,7 @@ public sealed class TypeRefScenario
     }
 }
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public sealed class TypeReferencePreservationPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

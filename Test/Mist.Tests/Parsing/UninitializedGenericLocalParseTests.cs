@@ -4,7 +4,7 @@ using Mist.Generated;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public sealed class UninitializedGenericLocalParseTests
 {
     [Theory]

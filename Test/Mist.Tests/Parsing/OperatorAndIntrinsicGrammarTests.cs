@@ -7,7 +7,7 @@ namespace Mist.Tests.Parsing;
 
 /// The grammar accepts a <c>;</c> body on any operator, method or constructor; whether one is legal there is a semantic check.
 /// **Validates: Requirements 4.1, 4.3, 4.4, 4.5, 5.1, 5.2, 5.11**
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class OperatorAndIntrinsicGrammarTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

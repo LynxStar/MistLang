@@ -15,7 +15,7 @@ namespace Mist.Tests.Parsing;
 /// <summary>
 /// The <c>WhenGuard</c> rule in <c>Mist.storm</c> says why a guard is bounded to <c>VoidCoalescing</c>.
 /// </summary>
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class SwitchGuardLambdaPrecedencePropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

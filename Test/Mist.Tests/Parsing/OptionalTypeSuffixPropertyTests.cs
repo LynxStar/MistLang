@@ -143,7 +143,7 @@ public sealed class OptionalTypeSuffixPropertyTests
     // **Validates: Requirements 1.1, 1.2**
     // ═══════════════════════════════════════════════════════════════════════
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(OptionalTypeSuffixPropertyTests) })]
     public Property OptionalSuffix_SetsOptionalField(OptionalTypeSuffixScenario scenario)
     {
@@ -173,7 +173,7 @@ public sealed class OptionalTypeSuffixPropertyTests
     // **Validates: Requirements 1.4**
     // ═══════════════════════════════════════════════════════════════════════
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(OptionalTypeSuffixPropertyTests) })]
     public Property OptionalSuffix_ParsesInAllTypePositions(TypePositionScenario scenario)
     {
@@ -198,7 +198,7 @@ public sealed class OptionalTypeSuffixPropertyTests
     // **Validates: Requirements 1.6**
     // ═══════════════════════════════════════════════════════════════════════
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("int")]
     [InlineData("string")]
@@ -215,7 +215,7 @@ public sealed class OptionalTypeSuffixPropertyTests
         _ = Assert.NotNull(primitiveRef.Optional);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("int", "string")]
     [InlineData("bool", "int")]
@@ -232,7 +232,7 @@ public sealed class OptionalTypeSuffixPropertyTests
         _ = Assert.NotNull(primSingle.Optional);
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("MyClass")]
     [InlineData("Foo")]
@@ -256,7 +256,7 @@ public sealed class OptionalTypeSuffixPropertyTests
     // double optional such as `(T?)?` parses, and program analysis refuses it (MIST0213).
     // ═══════════════════════════════════════════════════════════════════════
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("int")]
     [InlineData("string")]

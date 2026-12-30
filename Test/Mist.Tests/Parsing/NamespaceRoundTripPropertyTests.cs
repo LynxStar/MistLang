@@ -12,7 +12,7 @@ using Mist.Tests.Generators;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class NamespaceRoundTripPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

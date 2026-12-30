@@ -21,7 +21,7 @@ public class PatternMatchingRoundTripPropertyTests
         return MistPatternGenerator.GenAnyPatternProgram().ToArbitrary();
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Property(
         MaxTest = 100,
         Arbitrary = new[] { typeof(PatternMatchingRoundTripPropertyTests) })]

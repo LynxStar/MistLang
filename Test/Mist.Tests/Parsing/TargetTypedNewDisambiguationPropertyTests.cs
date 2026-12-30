@@ -26,7 +26,7 @@ public sealed class NewDisambiguationScenario
     }
 }
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class TargetTypedNewDisambiguationPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

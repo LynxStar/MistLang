@@ -8,7 +8,7 @@ namespace Mist.Tests.Parsing;
 /// <summary>
 /// Validates: Requirements 1.3, 1.4 of the unknown-type feature.
 /// </summary>
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class UnknownTypeParserTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

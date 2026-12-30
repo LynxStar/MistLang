@@ -10,7 +10,7 @@ namespace Mist.Tests.Parsing;
 /// <see cref="AsyncAwaitRoundTripPropertyTests"/> says why comparing printed text stands in for comparing trees.
 /// **Validates: Requirements 8.1, 8.2**
 /// </summary>
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public class TopLevelStatementRoundTripTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();

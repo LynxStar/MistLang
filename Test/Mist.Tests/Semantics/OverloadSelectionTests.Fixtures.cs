@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -23,7 +24,10 @@ public sealed partial class OverloadSelectionTests
         _ = Method(sizer, "Of", f.Int, true, f.Int);
         _ = Method(sizer, "Of", f.Int, true, f.Int, f.Int);
         _ = Method(sizer, "Of", f.Int, true, f.Int, f.Int, f.Int);
-        _ = Method(f.Class("Plain"), "Once", f.Int, true, f.Int);
+        var plainDeclaration = ParsedSyntax.Parse("public class Plain { }", MistParser.WithPositions.ParseTypeDeclaration);
+        var plain = new ClassType("Plain", "Probe", new Scope(null), null, plainDeclaration) { Modifiers = DeclarationFragments.Public };
+        f.Fragment.Register(plain);
+        _ = Method(plain, "Once", f.Int, true, f.Int);
 
         f.Local("p", printer);
         f.Local("i", f.Int);
@@ -84,7 +88,6 @@ public sealed partial class OverloadSelectionTests
 
         f.Local("small", byteType);
         f.Local("mid", ushortType);
-        f.Local("signedTwo", sbyteType);
         add("Signs", unsigned, shortType);
         add("WideSigns", f.Type("UInt64"), longType);
         add("ConstantSigns", byteType, sbyteType);

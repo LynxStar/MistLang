@@ -217,7 +217,6 @@ public sealed partial class OverloadSelectionTests
     [InlineData("var chosen = Signs.Take((uint)small);", "Standard.UInt32")]
     [InlineData("var chosen = ConstantSigns.Take((sbyte)2);", "Standard.SByte")]
     [InlineData("var chosen = ConstantSigns.Take((byte)2);", "Standard.Byte")]
-    [InlineData("var chosen = ConstantSigns.Take(signedTwo);", "Standard.SByte")]
     public void BetweenIntegralParametersNeitherContaining_OneTheArgumentAloneReachesIsChosen(string statement, string expectedParameterType)
     {
         var invocation = NumericOverloads().Initializer<InvocationExpression>(statement);
@@ -225,6 +224,18 @@ public sealed partial class OverloadSelectionTests
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
         Assert.Equal(expectedParameterType, parameter.Type.FullyQualifiedName);
+    }
+
+    [Fact]
+    public void ALiteralStoredInAnExplicitlyTypedLocal_SelectsTheSignedOverload()
+    {
+        var f = NumericOverloads();
+        _ = f.Declare("sbyte signedTwo = 2;");
+        var invocation = f.Initializer<InvocationExpression>("var chosen = ConstantSigns.Take(signedTwo);");
+
+        Assert.NotNull(invocation.Method);
+        var parameter = Assert.Single(invocation.Method.ParametersList);
+        Assert.Equal("Standard.SByte", parameter.Type.FullyQualifiedName);
     }
 
     [Theory]

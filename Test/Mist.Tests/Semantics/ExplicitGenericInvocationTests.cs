@@ -51,7 +51,9 @@ public sealed class ExplicitGenericInvocationTests
         var stated = Assert.IsType<MethodReferenceExpression>(packed.Receiver).TypeArguments;
 
         var pack = Assert.IsType<TypePackValue>(Assert.IsType<LiftedType>(Assert.Single(stated)).Value);
-        Assert.Equal(new[] { f.Int, f.String, f.Type("Boolean") }, pack.Elements);
+        var expected = new[] { f.Int, f.String, f.Type("Boolean") };
+        Assert.Equal(expected, pack.Elements);
+        Assert.Equal(expected, Assert.IsType<CallForm>(packed.Form).Arguments.Select(argument => argument.Target));
     }
 
     private static InvocationExpression Bind(CallFragments f, ClassType owner, string text)
@@ -67,7 +69,8 @@ public sealed class ExplicitGenericInvocationTests
 
     private static Method Describe(CallFragments f, ClassType owner)
     {
-        var method = Generic(owner, "Describe", true, ["TArgs"], _ => f.Int, p => [p[0]]);
+        var method = Generic(owner, "Describe", true, ["TArgs"], _ => f.Int,
+            p => [f.Built.Interner.GetOrCreateTupleType([new SpreadType(p[0])])]);
         var pack = Assert.Single(method.TypeParametersList);
         pack.IsDependent = true;
         pack.PackKind = TypePackKind.Unbracketed;

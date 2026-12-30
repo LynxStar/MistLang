@@ -56,7 +56,10 @@ public sealed class SignatureHidingTests
         _ = Indexer(indexed, f.Int, f.String);
         var readable = Abstract(f, "IReadable");
         readable.BaseAbstractTypes.Add(indexed);
-        f.Local("readable", readable);
+        var row = f.Class("Row");
+        row.BaseAbstractTypes.Add(readable);
+        _ = Indexer(row, f.Int, f.String);
+        _ = f.Declare("IReadable readable = new Row();");
 
         var index = f.Bind<IndexExpression>("readable[1]");
 

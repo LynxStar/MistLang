@@ -83,6 +83,33 @@ public sealed class AnalysisInputBindingTests
         Assert.Same(dog, Assert.IsType<TypeTestPattern>(selection.Arms[1].Pattern).NarrowedType);
     }
 
+    [Fact]
+    public void AnEnumVariantBindsAsAnEqualityComparisonAgainstTheDeclaredMember()
+    {
+        var f = new BindingFragments();
+        var underlying = f.Built.Type("Byte");
+        var color = HandBuiltModel.Enum("Color", underlying);
+        var red = new EnumMember("Red", false, HandBuiltModel.Literal(underlying, 0L));
+        var green = new EnumMember("Green", false, HandBuiltModel.Literal(underlying, 1L));
+        color.MembersList.AddRange([red, green]);
+        f.Register(color);
+        _ = f.Local("color", color);
+
+        var test = Assert.IsType<IsPatternExpression>(Bind(f, "color is Color.Red"));
+
+        Assert.Same(color, test.Scrutinee.Type);
+        var comparison = Assert.IsType<ComparisonPattern>(test.Pattern);
+        Assert.Equal(ComparisonKind.Equal, comparison.Kind);
+        Assert.Same(color, comparison.NarrowedType);
+        var access = Assert.IsType<MemberAccessExpression>(comparison.Bound);
+        Assert.Same(color, access.Type);
+        Assert.Equal("Red", access.MemberName);
+        Assert.Same(color, Assert.IsType<TypeReferenceExpression>(access.Receiver).ReferencedType);
+        var result = Assert.IsType<EnumMemberResult>(access.Member);
+        Assert.Same(red, result.Member);
+        Assert.Same(color, result.DeclaringType);
+    }
+
     [Theory]
     [InlineData("subject is { Name: string name }", "Name", "String")]
     [InlineData("subject is { Age: > 2 }", "Age", "Int32")]

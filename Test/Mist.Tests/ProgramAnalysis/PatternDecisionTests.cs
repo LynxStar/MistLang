@@ -47,22 +47,31 @@ public sealed class PatternDecisionTests
     [InlineData("Int64", "greater")]
     [InlineData("Int32", "equal")]
     [InlineData("Int64", "equal")]
-    [InlineData("Color", "equal")]
     [InlineData("mixed", "equal")]
     [InlineData("error bound", "less")]
     public void AComparisonUsesTheHeldTypeAndBound(string held, string relation)
     {
         var input = Type(held);
-        Expression bound = held switch
-        {
-            "Color" => Literal(input, 0L),
-            "error bound" => new ErrorExpression(Node()),
-            _ => values.Literal(3L),
-        };
+        Expression bound = held == "error bound" ? new ErrorExpression(Node()) : values.Literal(3L);
         var kind = relation == "equal" ? ComparisonKind.Equal : relation == "greater" ? ComparisonKind.GreaterThan : ComparisonKind.LessThan;
         var pattern = new ComparisonPattern(Node(), input, kind, bound);
 
         Assert.Null(PatternAnalyzer.ComparisonFinding(pattern, input, values.Built.Interner));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnEnumMemberIsAdmittedAsAnEqualityBound()
+    {
+        var underlying = values.Built.Type("Byte");
+        var color = Enum("Color", underlying);
+        var red = new EnumMember("Red", false, Literal(underlying, 0L));
+        color.MembersList.Add(red);
+        var bound = new MemberAccessExpression(Node(), new TypeReferenceExpression(Node(), color), red.Name, color,
+            member: new EnumMemberResult(red, color));
+        var pattern = new ComparisonPattern(Node(), color, ComparisonKind.Equal, bound);
+
+        Assert.Null(PatternAnalyzer.ComparisonFinding(pattern, color, values.Built.Interner)?.Number.Value);
     }
 
     [Theory]
@@ -181,7 +190,6 @@ public sealed class PatternDecisionTests
             "error bound" => values.Int,
             "AdultAge" => values.Refine(values.Int, ComparisonKind.GreaterThanOrEqual, 18L, "AdultAge"),
             "mixed" => values.Built.Interner.GetOrCreateUnionType([values.Int, values.String]),
-            "Color" => Enum("Color", values.Built.Type("Byte")),
             _ => values.Built.Type(name),
         };
     }

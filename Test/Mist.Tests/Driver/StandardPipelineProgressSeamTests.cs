@@ -38,14 +38,13 @@ public sealed class StandardPipelineProgressSeamTests : IDisposable
     public void ACompileReportsEveryStageOnceInOrderAndNoSummary()
     {
         var result = Compile("""
-            using Standard;
-
             namespace Probe;
 
             public class Program
             {
                 public static void Main()
                 {
+                    Console.WriteLine("reached");
                 }
             }
             """);
@@ -65,6 +64,7 @@ public sealed class StandardPipelineProgressSeamTests : IDisposable
         Assert.Equal(["1 top-level constructs"], reporter.DetailsOf("4"));
         Assert.Equal(result.PrimaryOutputArtifactPath, reporter.DetailsOf("6")[^1]);
         Assert.NotNull(observedInput);
+        Assert.Equal<string>(["Standard"], observedInput.Compilation.GlobalUsings);
         var userUnit = Assert.Single(observedInput.Compilation.Units, unit => !unit.IsStdlib);
         Assert.Equal("Probe", userUnit.NamespaceRoot);
         Assert.Equal(scratchDir, userUnit.ProjectFolder);
@@ -135,6 +135,7 @@ public sealed class StandardPipelineProgressSeamTests : IDisposable
             OutputDirectory: Path.Combine(scratchDir, "out"),
             BinDirectory: Path.Combine(scratchDir, "bin"),
             ProjectName: "Probe",
-            NamespaceRoot: "Probe"));
+            NamespaceRoot: "Probe",
+            GlobalUsings: ["Standard"]));
     }
 }

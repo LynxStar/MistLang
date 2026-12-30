@@ -1,8 +1,8 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -85,31 +85,25 @@ public sealed class ListRuleTests
     public void CountCannotBeReadAfterMovingTheList()
     {
         var model = new HandBuiltModel();
-        var list = HandBuiltModel.OwnedClass("List");
-        var count = new Property("Count", model.Type("Int32"), new MemberModifiers { IsLocal = true, IsReadonly = true })
-        {
-            DeclaringType = list,
-            Getter = FieldEffectFragments.Accessor(isAuto: true),
-        };
-        list.PropertiesList.Add(count);
-        var constructor = new Constructor("List", list, [], default) { DeclaringType = list, Body = HandBuiltModel.Block() };
-        list.ConstructorsList.Add(constructor);
-        var shelf = HandBuiltModel.Class("Shelf");
-        var parameter = new Parameter("xs", list, new ParameterModifier(false, false, OwnershipKind.Owned));
-        var take = new Method("Take", model.Type("Void"), [parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = shelf };
-        shelf.MethodsList.Add(take);
+        var f = new ListTransferFragments(model);
+        var creation = new NewExpression(ParsedSyntax.Expression("new List<Page>()"), f.Pages, [], f.Constructor, [], []);
+        var xs = new LocalVariable("xs", f.Pages) { InfersOwnership = true, FailureSource = creation };
+        var fresh = new LocalDeclarationStatement(xs, creation);
+        var call = ParsedSyntax.Postfix("Shelf.Take(xs)");
+        var method = Assert.IsType<MethodCallSuffixPostfixSuffixNode>(Assert.Single(call.Suffix));
+        var callee = new MemberAccessExpression(method, new TypeReferenceExpression(call.Target, f.Shelf),
+            "Take", f.Take.ReturnType, member: new MethodGroupResult([f.Take]));
+        var transfer = new InvocationExpression(call, callee, [new LocalReferenceExpression(method.Arguments!.Argument, xs)],
+            f.Take.ReturnType, f.Take, [f.Pages]);
 
-        var xs = new LocalVariable("xs", list) { Ownership = OwnershipKind.Owned };
-        var fresh = new LocalDeclarationStatement(xs, new NewExpression(HandBuiltModel.Node(), list, [], constructor, [], []));
-        var transfer = new InvocationExpression(ParsedSyntax.Expression("Shelf.Take(xs)"), new MethodReferenceExpression(HandBuiltModel.Node(), take),
-            [HandBuiltRefinements.Read(xs)], take.ReturnType, take, [list]);
-        var site = ParsedSyntax.Expression("xs");
-        var read = new MemberAccessExpression(ParsedSyntax.Expression("xs.Count"), new LocalReferenceExpression(site, xs), "Count", count.Type,
-            member: new PropertyResult(count, list, []));
-        var body = HandBuiltModel.Block(fresh, new ExpressionStatement(transfer), new ExpressionStatement(read));
+        var access = ParsedSyntax.Postfix("xs.Count");
+        var read = new MemberAccessExpression(access, new LocalReferenceExpression(access.Target, xs), "Count", f.Count.Type,
+            member: new PropertyResult(f.Count, f.List, []));
+        var target = new LocalVariable("a", f.Count.Type) { InfersOwnership = true, FailureSource = read };
+        var body = HandBuiltModel.Block(fresh, new ExpressionStatement(transfer), new LocalDeclarationStatement(target, read));
 
-        var error = Assert.Single(model.Analyze(new OwnershipCheckAnalyzer(), body, [list, shelf]));
+        var error = Assert.Single(model.Analyze(new OwnershipCheckAnalyzer(), body, [f.List, f.Page, f.Shelf]));
         Assert.Equal("MIST0227", error.Number.Value);
-        Assert.Equal(DiagnosticHelper.ResolveLocation(site).Location, error.Location);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(access.Target).Location, error.Location);
     }
 }

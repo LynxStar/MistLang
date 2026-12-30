@@ -3,10 +3,6 @@ using Mist.Backends.Contracts;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Driver;
 using Mist.Tests.Helpers;
 
@@ -61,14 +57,8 @@ public sealed class ResolvedPackagesReachV2CompilationTests : IDisposable
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Newtonsoft.Json.dll"), assembly);
 
         var progress = new RecordingProgressReporter();
-        var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser(), progress, ambientTypes: input =>
-        {
-            Assert.Equal(assembly, Assert.Single(input.ResolvedAssemblyPaths));
-            Assert.True(File.Exists(assembly));
-            return new PackageTypes();
-        });
-
-        var result = driver.Compile(new CompilerOptions(
+        var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser(), progress);
+        var options = new CompilerOptions(
             ProjectFolder: scratchDir,
             SourcePaths: ImmutableArray.Create(sourcePath),
             Backend: new BackendId("csharp"),
@@ -77,7 +67,14 @@ public sealed class ResolvedPackagesReachV2CompilationTests : IDisposable
             ProjectName: "PackageProbe",
             NamespaceRoot: "PackageProbe",
             Packages: [new NuGetPackageReference("Newtonsoft.Json", "13.0.3")],
-            VerboseResolution: true), restore: (_, folder) => RestoreFixture.Assets(folder, packages: scratchDir));
+            VerboseResolution: true);
+
+        var result = driver.Compile(options, input =>
+        {
+            Assert.Equal(assembly, Assert.Single(input.ResolvedAssemblyPaths));
+            Assert.True(File.Exists(assembly));
+            return new StandardPipeline(progress).Execute(input);
+        }, restore: (_, folder) => RestoreFixture.Assets(folder, packages: scratchDir));
 
         var details = progress.DetailsOf("1.5");
         Assert.Equal("Package Resolution", Assert.Single(progress.Events, e => e.Kind == "start" && e.StageId == "1.5").Title);
@@ -95,34 +92,5 @@ public sealed class ResolvedPackagesReachV2CompilationTests : IDisposable
             errors.Count == 0,
             $"A declared package's assemblies did not reach the v2 Roslyn compilation:\n{string.Join("\n", errors)}");
         Assert.True(result.Succeeded);
-    }
-
-    // Binding knows the signature independently, so only Roslyn needs the resolved DLL to accept the call.
-    private sealed class PackageTypes : IAmbientTypeSource
-    {
-        public void BuildAndRegister(ProgramModel.Model.ProgramModel model)
-        {
-            StandardInteropAmbient.Register(model);
-            var json = new ClassType("JsonConvert", "Newtonsoft.Json", null, null, null)
-            {
-                Assembly = MistAssembly.Ambient,
-                ClrMetadataName = "Newtonsoft.Json.JsonConvert",
-            };
-            var modifiers = new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public, IsClrProjected = true };
-            json.MethodsList.Add(new Method("SerializeObject", model.TypesByFQN["Standard.String"],
-                [new Parameter("value", UnknownType.Instance)], modifiers)
-            { DeclaringType = json });
-            _ = model.GetOrAddNamespace(json.NamespaceName);
-            _ = model.RegisterType(json);
-        }
-
-        public Type? FindClrType(string fullName)
-        {
-            return StubAmbientTypeSource.Instance.FindClrType(fullName);
-        }
-
-        public void Dispose()
-        {
-        }
     }
 }

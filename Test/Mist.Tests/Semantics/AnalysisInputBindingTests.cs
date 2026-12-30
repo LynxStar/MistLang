@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -83,5 +84,31 @@ public sealed class AnalysisInputBindingTests
         var read = Assert.IsType<IndexExpression>(declaration.Initializer);
         Assert.Same(indexer, read.Indexer);
         Assert.Same(slot, read.ParameterType);
+    }
+
+    [Fact]
+    public void AnInferredListOfLinearPagesReachesTheOwnedParameterAsTheSameLocal()
+    {
+        var f = new BindingFragments();
+        var types = new ListTransferFragments(f.Built);
+        f.Register(types.Page);
+        f.Register(types.List);
+        f.Register(types.Shelf);
+
+        var creation = ParsedSyntax.Statement("var xs = new List<Page>();");
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(creation, f.Binding, f.Builder));
+        var transfer = ParsedSyntax.Statement("Shelf.Take(xs);");
+        var statement = Assert.IsType<ExpressionStatement>(StatementBinder.BindStatement(transfer, f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.Same(types.Constructor, Assert.IsType<NewExpression>(declaration.Initializer).Constructor);
+        Assert.True(declaration.Local.InfersOwnership);
+        Assert.Equal(OwnershipKind.Unrestricted, declaration.Local.Ownership);
+        Assert.Same(types.Pages, declaration.Local.Type);
+        var call = Assert.IsType<InvocationExpression>(statement.Expression);
+        Assert.Same(types.Take, call.Method);
+        Assert.NotNull(call.ParameterTypes);
+        Assert.Same(types.Pages, Assert.Single(call.ParameterTypes));
+        Assert.Same(declaration.Local, Assert.IsType<LocalReferenceExpression>(Assert.Single(call.Arguments)).Local);
     }
 }

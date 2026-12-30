@@ -15,6 +15,7 @@ namespace Mist.Tests.Driver;
 /// The driver's own stop decisions before the pipeline runs, and what it hands the pipeline about external
 /// assemblies. A stopped compile uses a lexer and parser that throw, so a stop that fails to stop is a failure.
 /// </summary>
+[Collection(nameof(BuildChainEnvironment))]
 [Trait("Tier", "4")]
 public sealed class CompilerDriverOrchestrationTests : IDisposable
 {
@@ -27,6 +28,33 @@ public sealed class CompilerDriverOrchestrationTests : IDisposable
         {
             try { Directory.Delete(scratchDir, recursive: true); } catch(IOException) { }
         }
+    }
+
+    [Fact]
+    public void ARootManifestAlreadyInTheInheritedBuildChain_IsACycleReportedBeforeLoading()
+    {
+        var manifest = Path.Combine(scratchDir, ProjectFileParser.FileName);
+        var outer = Path.Combine(Path.GetTempPath(), "mist-outer-" + Guid.NewGuid().ToString("N"), ProjectFileParser.FileName);
+        var inherited = Environment.GetEnvironmentVariable(BuildChain.VariableName);
+        Environment.SetEnvironmentVariable(BuildChain.VariableName, BuildChain.Format([outer, manifest]));
+
+        CompilerResult result;
+        try
+        {
+            result = StoppingDriver().Compile(Options(Path.Combine(scratchDir, "nested", "..")));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(BuildChain.VariableName, inherited);
+        }
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.PrimaryOutputArtifactPath);
+        var cycle = Assert.Single(result.Diagnostics);
+        Assert.Equal(DriverDiagnostics.ReferenceCycle.Number, cycle.Number);
+        Assert.Equal($"Reference cycle: {outer} -> {manifest} -> {manifest}.", cycle.Message);
+        Assert.Equal(manifest, cycle.Location.Path);
+        Assert.Empty(reporter.Events);
     }
 
     [Fact]
@@ -120,3 +148,6 @@ public sealed class CompilerDriverOrchestrationTests : IDisposable
         }
     }
 }
+
+[CollectionDefinition(nameof(BuildChainEnvironment), DisableParallelization = true)]
+public sealed class BuildChainEnvironment;

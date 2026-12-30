@@ -6,6 +6,11 @@ namespace Mist.Tests.Integration;
 
 public sealed class StandardListRulesTests
 {
+    private const string Types = """
+        public linear class Page { public Page() { } public void Drop() { } }
+        public class Shelf { public static void Take(owned List<Page> xs) { } }
+        """;
+
     private static readonly string[] Promises = ["intrinsic ", "local ", "readonly ", "Target."];
 
     [Fact]
@@ -41,7 +46,7 @@ public sealed class StandardListRulesTests
 
     private static List<string> Errors(string statements)
     {
-        var model = StandardModelProbe.Build(statements, out var binding);
+        var model = StandardModelProbe.Build(statements, out var binding, Types);
         var findings = new DiagnosticBag();
         _ = ProgramAnalysisRunner.Run(model, findings);
 

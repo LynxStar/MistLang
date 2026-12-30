@@ -24,9 +24,10 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// reasons recorded on each.
 /// </para>
 /// <para>
-/// A single closed candidate is returned without consulting the relation to select it. There is
-/// nothing to select between, so applicability could only serve to refuse, and whether an argument
-/// suits the one candidate able to take it is a type check rather than a selection.
+/// A single closed candidate is returned without consulting the relation to select it, unless the
+/// caller asks for <c>judgesLone</c>. There is nothing to select between, so applicability could only
+/// serve to refuse, and whether an argument suits the one candidate able to take it is a type check
+/// rather than a selection.
 /// </para>
 /// <para>
 /// A generic candidate is closed before any of that. Closing precedes selection because an open

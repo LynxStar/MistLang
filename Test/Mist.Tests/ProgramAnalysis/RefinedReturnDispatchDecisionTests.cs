@@ -1,4 +1,7 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -200,7 +203,7 @@ public sealed class RefinedReturnDispatchDecisionTests
     [InlineData("PositiveInt", "NonNegativeInt", "MIST0284")]
     public void BindingAnInheritedMappedMethodSuppliesItsClosedReturnToAnalysis(string promised, string produced, string? expected)
     {
-        var findings = RefinedReturnContractDecisionTests.Analyse($$"""
+        var model = StandardModelProbe.Build("", out var binding, $$"""
             type PositiveInt = int > 0;
             type NonNegativeInt = int >= 0;
             public abstract IFactory<TOut, TIn> { TOut Make(TIn value); }
@@ -209,7 +212,21 @@ public sealed class RefinedReturnDispatchDecisionTests
             with Factory : IFactory<{{promised}}, {{produced}}> { Text as Make; }
             """);
 
-        Assert.Equal(expected is null ? [] : new[] { expected }, findings.Select(finding => finding.Number.Value));
+        Assert.Empty(binding.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var type = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Factory"]);
+        var baseType = Assert.IsType<ConstructedType>(type.BaseType);
+        var baseDefinition = Assert.IsType<ClassType>(baseType.Definition);
+        var conformance = Assert.Single(type.ConformancesList);
+        var mapping = Assert.IsType<MethodMapping>(Assert.Single(conformance.Mappings));
+        Assert.Equal("Make", mapping.Target.Name);
+        Assert.Same(Assert.Single(baseDefinition.MethodsList, method => method.Name == "Text"), mapping.Source);
+        Assert.Equal(produced, TypeSubstitution.ForReceiver(baseType).Apply(mapping.Source.ReturnType, model.TypeInterner).Name);
+        Assert.Equal(promised, mapping.Target.ReturnType.Name);
+        var findings = new DiagnosticBag();
+
+        _ = ProgramAnalysisRunner.Run(model, findings);
+
+        Assert.Equal(expected is null ? [] : new[] { expected }, findings.ToImmutableArray().Select(finding => finding.Number.Value));
     }
 
     [Theory]

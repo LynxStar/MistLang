@@ -1,158 +1,205 @@
-// OperatorAnalyzer and PositionAnalyzer own these rules.
-
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltModel;
+using static Mist.Tests.Helpers.HandBuiltRefinements;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "4")]
-public sealed class OperatorDecisionTests : ProgramModelProbe
+public sealed class OperatorDecisionTests
 {
-    private static readonly string[] Ids =
-    [
-        "MIST0200", "MIST0201", "MIST0202",
-        "MIST0205", "MIST0206",
-        "MIST0207", "MIST0211", "MIST0213",
-    ];
-
-    public OperatorDecisionTests()
-        : base("MistOperator_")
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AUserUnaryOperatorTypesTheExpressionByItsReturnType()
     {
+        var model = new HandBuiltModel();
+        var money = Struct("Money");
+        var boolean = model.Type("Boolean");
+        var negation = new Operator(OperatorKind.Exclamation, boolean, [new Parameter("money", money)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = money,
+        };
+        money.OperatorsList.Add(negation);
+
+        var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.LogicalNot, money, model.Interner);
+
+        Assert.Same(boolean, choice.Type);
+        Assert.Same(negation, choice.Selected?.Declaration);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Int32", "LessThan", "Int64")]
+    [InlineData("Int32", "Equal", "Double")]
+    [InlineData("String", "Equal", "String")]
+    [InlineData("Boolean", "LogicalAnd", "Boolean")]
+    [InlineData("Color", "Equal", "Color")]
+    [InlineData("Color", "LessThan", "Color")]
+    [InlineData("Money", "Equal", "Money")]
+    [InlineData("Money", "Add", "Money")]
+    [InlineData("anonymous", "Equal", "anonymous")]
+    [InlineData("AdultAge", "Add", "Int32")]
+    [InlineData("String", "Add", "Int32")]
+    [InlineData("Int32", "Add", "String")]
+    [InlineData("Int32", "Multiply", "Int64")]
+    [InlineData("Int32", "Divide", "Double")]
+    [InlineData("String", "LessThan", "Int32", "MIST0200")]
+    public void TheOperandTypesDetermineBinaryAdmissibility(string left, string op, string right, string? expected = null)
+    {
+        var h = new HandBuiltRefinements();
+        var money = Struct("Money");
+        foreach(var (kind, result) in new[] { (OperatorKind.Plus, money), (OperatorKind.EqualEqual, h.Bool) })
+        {
+            money.OperatorsList.Add(new Operator(kind, result, [new Parameter("left", money), new Parameter("right", money)],
+                new MemberModifiers { IsStatic = true })
+            { DeclaringType = money });
+        }
+
+        var color = Enum("Color", h.Built.Type("Byte"));
+        var box = new AnonymousType(["X"], [h.Int]);
+        IMistType type(string name)
+        {
+            return name switch
+            {
+                "Color" => color,
+                "Money" => money,
+                "anonymous" => box,
+                "AdultAge" => h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 18L, "AdultAge"),
+                _ => h.Built.Type(name),
+            };
+        }
+
+        var binary = System.Enum.Parse<BinaryOperatorKind>(op);
+        var finding = OperatorDecision.Binary(binary, type(left), type(right), known => h.Built.Type(known.Name), h.Built.Interner);
+
+        Assert.Equal(expected, finding?.Number.Value);
     }
 
     [Fact]
-    public void AUserUnaryOperatorTypesTheExpressionByItsReturnType()
+    [Trait("Tier", "2")]
+    public void AnInvalidComparisonReportsAtTheBinaryExpression()
     {
-        var negated = InitializerOf<UnaryExpression>("var empty = !new Money();");
+        var model = new HandBuiltModel();
+        var comparison = new BinaryExpression(Node(30), Literal(model.Type("String"), "a"),
+            BinaryOperatorKind.LessThan, Literal(model.Type("Int32"), 1L), ErrorType.Instance);
 
-        Assert.Equal("Standard.Boolean", negated.Type.FullyQualifiedName);
+        var finding = Assert.Single(model.Analyze(new OperatorAnalyzer(), comparison));
+
+        Assert.Equal("MIST0200", finding.Number.Value);
+        Assert.Equal(30, Assert.IsType<SourceRange>(finding.Location).Offset);
     }
 
-    protected override string Fixtures { get; } = """
-        public class Dog
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true, null)]
+    [InlineData(false, "MIST0205")]
+    public void ConditionalAccessRequiresAnOptionalReceiver(bool optional, string? expected)
+    {
+        var model = new HandBuiltModel();
+        var dog = Class("Dog");
+        dog.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var receiver = optional ? model.Interner.GetOrCreateUnionType([dog, model.Type("Void")]) : dog;
+
+        Assert.Equal(expected, OperatorDecision.Conditional(receiver)?.Number.Value);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void CoalescingAssignmentAdmitsOptionalStorage()
+    {
+        var model = new HandBuiltModel();
+        var optional = model.Interner.GetOrCreateUnionType([model.Type("Int32"), model.Type("Void")]);
+
+        Assert.Null(OperatorDecision.Coalescing(optional, assigns: true));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("coalescing assignment", null)]
+    [InlineData("local assignment", null)]
+    [InlineData("static own parameter", null)]
+    [InlineData("nested reads outer parameter", null)]
+    [InlineData("nonstatic capture", null)]
+    [InlineData("optional value", null)]
+    [InlineData("static capture", "MIST0211")]
+    public void APositionIsJudgedInItsBoundContext(string form, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var optional = h.Built.Interner.GetOrCreateUnionType([h.Int, h.Built.Type("Void")]);
+        var one = h.Literal(1L);
+        var captured = Local(h.Int, "captured", 37);
+        var x = Local(h.Int, "x");
+        var y = Local(h.Int, "y");
+        var functionType = h.Built.Interner.GetOrCreateFunctionType([h.Int], h.Int);
+        var inner = new LambdaExpression(Node(), [y.Local], h.Binary(y, BinaryOperatorKind.Add, x, h.Int), null, false, functionType);
+        var innerLocal = Local(functionType, "inner");
+        var invoke = new InvocationExpression(Node(), innerLocal, [one], h.Int, null, [h.Int]);
+        var sum = h.Binary(x, BinaryOperatorKind.Add, one, h.Int);
+        var own = Local(h.Int, "y");
+        Statement root = form switch
         {
-            public string Name = "d";
+            "coalescing assignment" => Evaluate(new AssignmentExpression(Node(), Local(optional, "opt"), one, h.Int, isCoalescing: true)),
+            "local assignment" => Block(Give(own, one), Evaluate(Assign(own, h.Literal(2L)))),
+            "static own parameter" => Evaluate(new LambdaExpression(Node(), [x.Local], null,
+                Block(Give(own, sum), new ReturnStatement(own, h.Int)), true, functionType)),
+            "nested reads outer parameter" => Evaluate(new LambdaExpression(Node(), [x.Local], null,
+                Block(Give(innerLocal, inner), new ReturnStatement(invoke, h.Int)), true, functionType)),
+            "nonstatic capture" or "static capture" => Block(Give(captured, one),
+                Evaluate(new LambdaExpression(Node(), [x.Local], h.Binary(x, BinaryOperatorKind.Add, captured, h.Int),
+                    null, form == "static capture", functionType))),
+            "optional value" => Give(Local(optional, "o"), one),
+            _ => throw new ArgumentOutOfRangeException(nameof(form)),
+        };
+        if(form == "optional value")
+        {
+            h.Built.Model.OptionalApplications.Record(h.Int, Node());
         }
 
-        public struct Money
+        var findings = h.Built.Analyze(new PositionAnalyzer(), root);
+        if(expected is null)
         {
-            public int Cents = 0;
-
-            public static Money operator +(Money left, Money right)
-            {
-                return new Money();
-            }
-
-            public static bool operator ==(Money left, Money right)
-            {
-                return left.Cents == right.Cents;
-            }
-
-            public static bool operator !=(Money left, Money right)
-            {
-                return left.Cents != right.Cents;
-            }
-
-            public static bool operator !(Money money)
-            {
-                return money.Cents == 0;
-            }
+            Assert.Empty(findings);
         }
-
-        public enum Color : byte { Red, Green }
-
-        type AdultAge = int >= 18;
-
-        public class Holder
+        else
         {
-            public int f = 1;
-            public static int s = 2;
-
-            public func<int, int> Plain() { return x => x + f; }
-            public func<int, int> Fixed() { return static x => x + s; }
+            var finding = Assert.Single(findings);
+            Assert.Equal(expected, finding.Number.Value);
+            Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset);
         }
-        """;
-
-    protected override string Preamble { get; } = """
-        int a = 1;
-        long b = 2;
-        double d = 1.5;
-        string s = "a";
-        bool p = true;
-        Color color = Color.Red;
-        Dog dog = new Dog();
-        Money money = new Money();
-        AdultAge adult = (AdultAge)20;
-        int | void opt = void;
-        Dog | void maybe = void;
-        var box = new { X = 1 };
-        var box2 = new { X = 2 };
-        """;
-
-    [Theory]
-    [InlineData("bool r = a < b;")]
-    [InlineData("bool r = a == d;")]
-    [InlineData("bool r = s == \"b\";")]
-    [InlineData("bool r = p && false;")]
-    [InlineData("bool r = color == Color.Red;")]
-    [InlineData("bool r = color < Color.Green;")]
-    [InlineData("bool r = money == money;")]
-    [InlineData("Money r = money + money;")]
-    [InlineData("bool r = box == box2;")]
-    [InlineData("int r = adult + 5;")]
-    [InlineData("string r = s + 1;")]
-    [InlineData("string r = 1 + s;")]
-    [InlineData("long r = a * b;")]
-    [InlineData("double r = a / d;")]
-    public void AnOperatorTheLanguageAdmits_IsAdmitted(string statement)
-    {
-        AssertSilent(statement);
     }
 
-    [Theory]
-    [InlineData("var n = maybe?.Name;")]
-    [InlineData("opt ??= 1;")]
-    [InlineData("int k = 1; k = 2;")]
-    [InlineData("func<int, int> f = static x => { int y = x + 1; return y; };")]
-    [InlineData("func<int, int> g = static x => { func<int, int> h = y => y + x; return h(1); };")]
-    [InlineData("int captured = 1; func<int, int> f = x => x + captured;")]
-    [InlineData("int? o = 1;")]
-    public void APositionUsedAsIntended_IsAdmitted(string statement)
+    [Fact]
+    [Trait("Tier", "4")]
+    public void BindingAnUnresolvedComparisonOperandDoesNotProduceAnAnalysisFinding()
     {
-        AssertSilent(statement);
-    }
-
-    [Theory]
-    [InlineData("bool r = nothing < 1;")]
-    [InlineData("var n = nothing?.Name;")]
-    public void AnOperandThatAlreadyFailed_IsNotReportedAgain(string statement)
-    {
-        AssertSilent(statement);
-    }
-
-    [Theory]
-    [InlineData("bool r = s < 1;")]
-    [InlineData("var n = dog?.Name;")]
-    [InlineData("int captured = 1; func<int, int> f = static x => x + captured;")]
-    public void AFindingIsReportedOnce(string statement)
-    {
-        _ = Assert.Single(Analyse(statement));
-    }
-
-    private void AssertSilent(string statement)
-    {
-        Assert.Empty(Analyse(statement));
-    }
-
-    private List<Diagnostic> Analyse(string statement)
-    {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
+        using var probe = new ComparisonProbe();
+        var model = probe.Build(out var binding);
+        Assert.Equal("MIST0296", Assert.Single(binding.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).Number.Value);
         var findings = new DiagnosticBag();
 
         _ = ProgramAnalysisRunner.Run(model, findings);
 
-        return [.. findings.ToImmutableArray().Where(d => Ids.Contains(d.Number.Value))];
+        Assert.Empty(findings.ToImmutableArray());
+    }
+
+    private sealed class ComparisonProbe() : ProgramModelProbe("MistOperator_")
+    {
+        protected override string Fixtures => "";
+        protected override string Preamble => "";
+
+        public ProgramModel.Model.ProgramModel Build(out System.Collections.Immutable.ImmutableArray<Diagnostic> binding)
+        {
+            return BuildModel("bool r = nothing < 1;", "", "", out binding);
+        }
     }
 }

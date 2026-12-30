@@ -1,0 +1,157 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltModel;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+public sealed class NewtypeConversionRuleTests
+{
+    private readonly NewtypeConversionFragments f = new();
+
+    [Trait("Tier", "1")]
+    [Theory]
+    [InlineData("Position", "Point", null)]
+    [InlineData("Cash", "Money", null)]
+    [InlineData("Position", "unknown", null)]
+    [InlineData("Gauge", "Point", null)]
+    [InlineData("IntPair", "Pair<int,string>", null)]
+    [InlineData("Kept<int>", "Held<int>", null)]
+    [InlineData("Swapped<int,string>", "Pair<string,int>", null)]
+    [InlineData("Kept<int>", "Wrapper", null)]
+    [InlineData("(Kept<int>,int)", "(Held<int>,int)", null)]
+    [InlineData("Point", "Position", "MIST0158")]
+    [InlineData("Position", "Coord", "MIST0158")]
+    [InlineData("Actor", "Entity", "MIST0158")]
+    [InlineData("IntPair", "Pair<string,int>", "MIST0157")]
+    [InlineData("Kept<int>", "Held<string>", "MIST0157")]
+    [InlineData("Swapped<int,string>", "Pair<int,string>", "MIST0157")]
+    [InlineData("Held<int>", "Kept<int>", "MIST0158")]
+    [InlineData("Kept<int>|Entity", "Held<int>|Entity", "MIST0157")]
+    public void ACopyIsImplicitOnlyInItsPermittedDirection(string from, string to, string? diagnostic)
+    {
+        Assert.Equal(diagnostic, Assignability.Judge(f[from], f[to], f.Interner)?.Number.Value);
+    }
+
+    [Trait("Tier", "1")]
+    [Theory]
+    [InlineData("Point", "Position", "Point", null)]
+    [InlineData("Money", "Cash", "Money", null)]
+    [InlineData("Position", "Coord", "Point", null)]
+    [InlineData("Reading", "Position", "Point", null)]
+    [InlineData("Pair<int,string>", "IntPair", "Pair<int,string>", null)]
+    [InlineData("Held<int>", "Kept<int>", "Held<int>", null)]
+    [InlineData("Held<string>", "Kept<string>", "Held<string>", null)]
+    [InlineData("Pair<string,int>", "Swapped<int,string>", "Pair<string,int>", null)]
+    [InlineData("Held<string>", "Kept<int>", "Held<int>", "MIST0151")]
+    [InlineData("Tagged<int,string>", "Packed<int,string>", null, "MIST0149")]
+    public void ACastJudgesTheOperandAgainstTheSelectedClosedParameter(string from, string to, string? parameter, string? diagnostic)
+    {
+        var target = f[to];
+        IReadOnlyList<ConversionFunction> selected = parameter is null ? [] : [NewtypeConversionFragments.CopyInto(target, f[parameter])];
+        var cast = new CastExpression(Node(30), Literal(f[from]), target, selected, target);
+
+        Assert.Equal(diagnostic, CastAnalyzer.Judge(cast, f.Interner, CloneConversionRefusals.None)?.Number.Value);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASelectedCopyThatCannotTakeTheOperandReportsTheCastArgumentMismatch()
+    {
+        var target = f["Kept<int>"];
+        var from = Literal(f["Held<string>"], offset: 20);
+        var selected = NewtypeConversionFragments.CopyInto(target, f["Held<int>"]);
+        var cast = new CastExpression(Node(30), from, target, [selected], target);
+
+        var diagnostic = Assert.Single(f.Built.Analyze(new CastAnalyzer(), cast));
+
+        Assert.Equal("MIST0151", diagnostic.Number.Value);
+        Assert.Equal(30, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Trait("Tier", "2")]
+    [Theory]
+    [InlineData("Node<int>", "Chain<int>", "'Node<int> | void' in the source is a 'Chain<int> | void'")]
+    [InlineData("Node<int>", "IntChain", "'Node<int> | void' in the source is a 'IntChain | void'")]
+    [InlineData("Chain<int>", "Node<int>", "'Node<int> | void' in the source is a 'Chain<int> | void'")]
+    public void ACopyThatDoesNotHold_NamesTheFieldAndSaysWhatWouldSayHowToCopyIt(string from, string to, string slots)
+    {
+        var value = Literal(f[from], offset: 30);
+        var target = f[to];
+        var toNewtype = from == "Node<int>";
+        var findings = toNewtype
+            ? f.Built.Analyze(new CastAnalyzer(), new CastExpression(value.Node, value, target, [], target))
+            : f.Built.Analyze(new AssignabilityAnalyzer(), new LocalDeclarationStatement(
+                new LocalVariable("dest", target), value));
+
+        var refusal = Assert.Single(findings);
+        Assert.Equal("MIST0153", refusal.Number.Value);
+        Assert.Equal(30, Assert.IsType<SourceRange>(refusal.Location).Offset);
+        Assert.Contains("does not hold at 'Next'", refusal.Message);
+        Assert.Contains(slots, refusal.Message);
+        Assert.Contains("implements no 'IClonable<Node<int>>'", refusal.Message);
+    }
+
+    [Trait("Tier", "2")]
+    [Theory]
+    [InlineData("Crate<Entity>", "Crated<Entity>")]
+    [InlineData("Crated<Entity>", "Crate<Entity>")]
+    public void ADerivedCopyCannotUseAnInstantiationThatCannotBeCloned(string from, string to)
+    {
+        f.Built.Model.Clones = new CloneDerivation([f.Entity, f.Crate, f.Crated]);
+        var cast = new CastExpression(Node(30), Literal(f[from]), f[to], [f.DerivedCopy(f[from], f[to])], f[to]);
+
+        var diagnostic = Assert.Single(f.Built.Analyze(new OperatorAnalyzer(), cast));
+
+        Assert.Equal("MIST0506", diagnostic.Number.Value);
+        Assert.Equal(30, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Trait("Tier", "1")]
+    [Theory]
+    [InlineData("Position", "Point", "MIST0193")]
+    [InlineData("Cash", "Money", "MIST0193")]
+    [InlineData("Money", "Cash", "MIST0193")]
+    [InlineData("Position?", "Point", "MIST0193")]
+    [InlineData("Kept<int>", "Held<int>", "MIST0193")]
+    [InlineData("unknown", "Position", null)]
+    [InlineData("unknown", "Point", null)]
+    [InlineData("int", "long", null)]
+    public void ATypePatternDistinguishesACopyFromTheTypeItself(
+        string from, string to, string? diagnostic)
+    {
+        var tested = f[to];
+        var pattern = new TypeTestPattern(Node(30), tested, null);
+
+        Assert.Equal(diagnostic, PatternAnalyzer.TypeFinding(pattern, f[from], f.Interner, asksOnly: true)?.Number.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("negation")]
+    [InlineData("arm")]
+    public void ACopyDoesNotBecomeATypeTestUnderANegationOrInAnArm(string position)
+    {
+        var source = f["Point"];
+        var held = new LocalReferenceExpression(Node(), new LocalVariable("position", f["Position"]));
+        var typeTest = new TypeTestPattern(Node(30), source, position == "arm" ? new LocalVariable("p", source) : null);
+        Expression expression = position == "negation"
+            ? new IsPatternExpression(Node(), held, new NegatedPattern(Node(), held.Type, typeTest), f.Built.Type("Boolean"))
+            : new SwitchExpression(Node(), held,
+                [new SwitchArm(Node(20), typeTest, null, Literal(f["int"], 1L)),
+                    new SwitchArm(Node(40), new CatchAllPattern(Node(40), held.Type, null), null, Literal(f["int"], 0L))],
+                f["int"]);
+
+        var diagnostic = Assert.Single(f.Built.Analyze(new PatternAnalyzer(), expression));
+
+        Assert.Equal("MIST0193", diagnostic.Number.Value);
+        Assert.Equal(30, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+}

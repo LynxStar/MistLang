@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
@@ -14,23 +13,16 @@ using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltRefinements;
-using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.ProgramAnalysis;
 
 public sealed class SpanLengthDecisionTests
 {
-    [Theory]
+    [Fact]
     [Trait("Tier", "4")]
-    [InlineData("Span<int>")]
-    [InlineData("ReadOnlySpan<int>")]
-    [InlineData("Span<int, unknown>")]
-    [InlineData("ReadOnlySpan<int, unknown>")]
-    [InlineData("Array<int, unknown>")]
-    [InlineData("int[]")]
-    public void AnErasedLength_IsTypedByTheSlotsDomainWithoutAKnownValue(string type)
+    public void AnErasedLength_IsTypedByTheSlotsDomainWithoutAKnownValue()
     {
-        var model = Build($"public static int Read({type} span) {{ int n = span.Length; return n; }}", out var nodes);
+        Build("public static int Read(Span<int> span) { int n = span.Length; return n; }", out var nodes);
         var length = Assert.Single(nodes.OfType<MemberAccessExpression>(), access => access.MemberName == "Length");
         var parameter = Assert.IsType<TypeParameter>(Assert.IsType<TypeResult>(length.Member).Type);
 
@@ -42,17 +34,13 @@ public sealed class SpanLengthDecisionTests
         Assert.False(requirement.Values.Contains(-1));
         Assert.Null(Requirement.Constant(length));
         Assert.Null(Lengths.Typed(length.Receiver.Type));
-        Assert.Empty(Findings(model));
     }
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "4")]
-    [InlineData("Span<int, 3>")]
-    [InlineData("ReadOnlySpan<int, 3>")]
-    [InlineData("Array<int, 3>")]
-    public void AKnownLength_KeepsItsLiftedValueInTheReceiversTypeAndIndexSpecialization(string type)
+    public void AKnownLength_KeepsItsLiftedValueInTheReceiversTypeAndIndexSpecialization()
     {
-        var model = Build($"public static int Read({type} span) {{ var n = span.Length; return span[2]; }}", out var nodes);
+        Build("public static int Read(Array<int, 3> span) { var n = span.Length; return span[2]; }", out var nodes);
         var length = Assert.Single(nodes.OfType<MemberAccessExpression>(), access => access.MemberName == "Length");
         var lifted = Assert.IsType<LiftedType>(Assert.IsType<ConstructedType>(length.Receiver.Type).TypeArguments[1]);
         var element = Assert.Single(nodes.OfType<IndexExpression>());
@@ -61,7 +49,6 @@ public sealed class SpanLengthDecisionTests
         Assert.Equal("ZeroOrPositiveInt", length.Type.Name);
         Assert.Equal(3L, Lengths.Exact(Lengths.Typed(length.Receiver.Type)));
         Assert.NotNull(element.ParameterType);
-        Assert.Empty(Findings(model));
     }
 
     [Theory]
@@ -170,13 +157,11 @@ public sealed class SpanLengthDecisionTests
         span.Check(null, Give(total, h.Literal(0L)), loop, span.Return(total));
     }
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "4")]
-    [InlineData("Span<int>")]
-    [InlineData("ReadOnlySpan<int>")]
-    public void ASliceCall_ResolvesItsDeclaredSlotsAndRetainsItsErasedLength(string type)
+    public void ASliceCall_ResolvesItsDeclaredSlotsAndRetainsItsErasedLength()
     {
-        var model = Build($"public static int Read({type} span) {{ if(span.Length >= 2) {{ var slice = span.Slice(0, 2); return slice[1]; }} return 0; }}", out var nodes);
+        Build("public static int Read(ReadOnlySpan<int> span) { if(span.Length >= 2) { var slice = span.Slice(0, 2); return slice[1]; } return 0; }", out var nodes);
         var slice = Assert.Single(nodes.OfType<InvocationExpression>());
         var result = Assert.IsType<ConstructedType>(slice.Type);
 
@@ -187,39 +172,67 @@ public sealed class SpanLengthDecisionTests
         Assert.Equal("Standard.Int32", slice.ParameterTypes[1].FullyQualifiedName);
         Assert.IsNotType<LiftedType>(result.TypeArguments[1]);
         Assert.Null(Lengths.Typed(result));
-        Assert.Empty(Findings(model));
     }
 
     [Theory]
-    [Trait("Tier", "4")]
-    [InlineData("int", "Standard.Int32")]
-    [InlineData("bool", "Standard.Boolean")]
-    [InlineData("char", "Standard.Char")]
-    public void AnErasedUserDependentInstanceRead_UsesItsOwnDomain(string domain, string expected)
+    [Trait("Tier", "1")]
+    [InlineData("Span")]
+    [InlineData("ReadOnlySpan")]
+    [InlineData("Array")]
+    public void AnErasedSequenceLengthExposesTheDomainButNoValue(string type)
     {
-        var model = Build(
-            $"public static {domain} Read(Meter<unknown> meter) {{ return meter.Value; }}",
-            out var nodes,
-            $"public class Meter<Value:{domain}> {{ }}");
-        var value = Assert.Single(nodes.OfType<MemberAccessExpression>());
+        var span = new SpanAccess(type);
+        var length = span.Length;
+        var slot = Assert.IsType<TypeParameter>(Assert.IsType<TypeResult>(length.Member).Type);
+        var closing = Assert.IsType<ConstructedType>(length.Receiver.Type);
 
-        Assert.Equal(expected, ConversionClassifier.Normalized(value.Type, model.TypeInterner).FullyQualifiedName);
-        Assert.Null(Requirement.Constant(value));
-        Assert.Empty(Findings(model));
+        Assert.Same(slot.Domain, length.Type);
+        Assert.Null(Requirement.Constant(length));
+        Assert.Null(Lengths.Typed(closing));
     }
 
-    [Fact]
-    [Trait("Tier", "4")]
-    public void AnErasedOrdinaryTypeParameter_RemainsTheTopType()
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Span")]
+    [InlineData("ReadOnlySpan")]
+    [InlineData("Array")]
+    public void AKnownSpanLengthReachesIndexAnalysis(string type)
     {
-        var model = Build(
-            "public static unknown Read(Box<unknown> box) { return box.Value; }",
-            out var nodes,
-            "public class Box<T> { public T Value { get; set; } }");
-        var value = Assert.Single(nodes.OfType<MemberAccessExpression>());
+        var span = new SpanAccess(type, length: 3L);
+        var h = span.Values;
+        var length = span.Length;
+        var element = span.Element(h.Literal(2L));
+        var closing = Assert.IsType<ConstructedType>(length.Receiver.Type);
 
-        Assert.Same(UnknownType.Instance, value.Type);
-        Assert.Empty(Findings(model));
+        Assert.Equal(3L, Lengths.Exact(Lengths.Typed(closing)));
+        span.Check(null, span.Return(element));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Span")]
+    [InlineData("ReadOnlySpan")]
+    public void AGuardedSliceKeepsAnErasedResultAndProvesItsSecondElement(string type)
+    {
+        var span = new SpanAccess(type);
+        var h = span.Values;
+        var start = h.Literal(0L);
+        var count = h.Literal(2L);
+        var host = Assert.IsType<StructType>(Assert.IsType<ConstructedType>(span.Receiver.Type).Definition);
+        var sliceMethod = new Method("Slice", span.Receiver.Type,
+            [new Parameter("start", span.Element(start).ParameterType!), new Parameter("length", h.Int)], new MemberModifiers { IsIntrinsic = true })
+        {
+            DeclaringType = host,
+        };
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), span.Receiver, "Slice",
+            sliceMethod.ReturnType, member: new MethodGroupResult([sliceMethod]));
+        var call = new InvocationExpression(HandBuiltModel.Node(), receiver, [start, count], sliceMethod.ReturnType, sliceMethod, [sliceMethod.ParametersList[0].Type, h.Int]);
+        var slice = Local(call.Type, "slice");
+        var read = new IndexExpression(HandBuiltModel.Node(), slice, h.Literal(1L), h.Int) { ParameterType = h.Int };
+        var guard = h.Binary(span.Length, BinaryOperatorKind.GreaterThanOrEqual, count);
+
+        Assert.Null(Lengths.Typed(call.Type));
+        span.Check(null, If(guard, Give(slice, call), span.Return(read)), span.Return(start));
     }
 
     private sealed class SpanAccess
@@ -231,18 +244,22 @@ public sealed class SpanLengthDecisionTests
         private readonly IMistType erasedLength;
         private readonly RefinedType bounds;
 
-        public SpanAccess(string type)
+        public SpanAccess(string type, long? length = null)
         {
             var h = Values;
-            var definition = new StructType(type + "<,>", "Standard", new Scope(null), null, null)
-            { Modifiers = new MemberModifiers { IsIntrinsic = true, IsRef = true } };
+            var isArray = type == "Array";
+            var definition = isArray
+                ? (ConcreteType)new ClassType("Array<,>", "Standard", new Scope(null), null, null)
+                : new StructType(type + "<,>", "Standard", new Scope(null), null, null);
+            definition.Modifiers = new MemberModifiers { IsIntrinsic = true, IsRef = !isArray };
             var nonnegative = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0L, "ZeroOrPositiveInt");
             lengthParameter = new TypeParameter("Length", 1, definition.Scope, definition) { IsDependent = true, Domain = nonnegative };
             definition.TypeParametersList.Add(new TypeParameter("T", 0, definition.Scope, definition));
             definition.TypeParametersList.Add(lengthParameter);
             erasedLength = nonnegative;
             bounds = h.Refine(nonnegative, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), lengthParameter), "SpanBounds");
-            var sequence = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, UnknownType.Instance]);
+            var argument = length is { } known ? (IMistType)new LiftedType(nonnegative, known) : new UnknownValueType(nonnegative);
+            var sequence = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, argument]);
             receiver = Parameter(sequence, "span").Local;
             index = Parameter(h.Int, "i").Local;
         }
@@ -291,21 +308,13 @@ public sealed class SpanLengthDecisionTests
         }
     }
 
-    private static ProgramModelClass Build(string members, out List<object> nodes, string extraTypes = "")
+    private static void Build(string members, out List<object> nodes)
     {
-        var model = StandardModelProbe.Build("", out var diagnostics, $"{extraTypes} public class Spans {{ {members} }}");
+        var model = StandardModelProbe.Build("", out var diagnostics, $"public class Spans {{ {members} }}");
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
         var declaring = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Spans"]);
         nodes = [.. declaring.MethodsList.SelectMany(method => BodyWalker.DescendantsAndSelf(Assert.IsType<Block>(method.Body)))];
         Assert.DoesNotContain(nodes.OfType<Expression>(), expression => expression.Type is ErrorType);
-        return model;
-    }
-
-    private static ImmutableArray<Diagnostic> Findings(ProgramModelClass model)
-    {
-        var diagnostics = new DiagnosticBag();
-        _ = ProgramAnalysisRunner.Run(model, diagnostics);
-        return diagnostics.ToImmutableArray();
     }
 }

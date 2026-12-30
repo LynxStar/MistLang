@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -72,5 +73,28 @@ internal static class NewtypeFragments
         var local = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
         Assert.Empty(f.Diagnostics.Admitted);
         return local;
+    }
+
+    public static T Copy<T>(T clone, ConcreteType root, IMistType source, TypeInterner interner, bool derived = false)
+        where T : ConcreteType
+    {
+        clone.CloneSource = root;
+        clone.CloneSourceType = source;
+        var openClone = clone.TypeParametersList.Count == 0
+            ? (IMistType)clone
+            : interner.GetOrCreateConstructedType(clone, clone.TypeParametersList);
+        clone.CastOperatorsList.Add(MakeCopy(openClone, source, clone, isImplicit: !derived, derived));
+        clone.CastOperatorsList.Add(MakeCopy(source, openClone, clone, isImplicit: false, derived));
+        return clone;
+    }
+
+    private static CastOperator MakeCopy(IMistType from, IMistType to, ConcreteType clone, bool isImplicit, bool derived)
+    {
+        return new CastOperator(to, new Parameter("value", from), isImplicit, DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = clone,
+            CopiesClone = true,
+            CopiesDerivedClone = derived,
+        };
     }
 }

@@ -4,7 +4,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -194,78 +193,6 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         unknown boxedPosition = position;
         """;
 
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("Point leavesAStructClone = position;")]
-    [InlineData("Money leavesAReadonlyClassClone = cash;")]
-    [InlineData("Position entersByCast = (Position)point;")]
-    [InlineData("Cash entersAReadonlyClassByCast = (Cash)money;")]
-    [InlineData("Coord crossesThroughTheSource = (Coord)position;")]
-    [InlineData("Position entersThroughADeclaredImplicit = (Position)reading;")]
-    [InlineData("unknown widensThroughTheSource = position;")]
-    [InlineData("Point leavesFreeAfterADeclaredImplicit = new Gauge();")]
-    [InlineData("Pair<int, string> leavesAConstructedSource = intPair;")]
-    [InlineData("IntPair entersAConstructedSourceByCast = (IntPair)pair;")]
-    [InlineData("Held<int> leavesAGenericClone = kept;")]
-    [InlineData("Kept<int> entersAGenericCloneByCast = (Kept<int>)new Held<int>(4);")]
-    [InlineData("Kept<string> entersAtAnotherInstance = (Kept<string>)new Held<string>(\"s\");")]
-    [InlineData("Pair<string, int> leavesAPermutedStruct = swapped;")]
-    [InlineData("Swapped<int, string> entersAPermutedStructByCast = (Swapped<int, string>)new Pair<string, int>(\"d\", 4);")]
-    [InlineData("Wrapper leavesAGenericCloneFreeBeforeADeclaredImplicit = kept;")]
-    [InlineData("(Held<int>, int) leavesAGenericCloneElementwise = keptInATuple;")]
-    public void AConversionOfACopyableSource_IsAdmitted(string statement)
-    {
-        Assert.Empty(Analyse(statement));
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("var aStructCloneTested = position is Point;", "MIST0193")]
-    [InlineData("var aReadonlyCloneTested = cash is Money;", "MIST0193")]
-    [InlineData("var aSourceTestedAgainstItsClone = money is Cash;", "MIST0193")]
-    [InlineData("var aCloneTestedUnderNegation = position is not Point;", "MIST0193")]
-    [InlineData("var aCloneTestedInAnArm = position switch { Point p => 1, _ => 0 };", "MIST0193")]
-    [InlineData("var anOptionalCloneTested = maybePosition is Point;", "MIST0193")]
-    [InlineData("var aGenericCloneTested = kept is Held<int>;", "MIST0193")]
-    [InlineData("var aCloneTestedPastItsSource = position as Point;", "MIST0403")]
-    [InlineData("var aSourceTestedAgainstItsCloneByAs = point as Position;", "MIST0403")]
-    public void ATypeTestBetweenACloneAndItsSource_IsRefused(string statement, string expected)
-    {
-        Assert.Equal(expected, Assert.Single(Analyse(statement)).Number.Value);
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("var atRuntimeTheCloneAnswersItself = boxedPosition is Position;")]
-    [InlineData("var atRuntimeTheSourceAnswersFalse = boxedPosition is Point;")]
-    [InlineData("var aWideningIsStillContainment = point.X is long;")]
-    public void ATestNothingButACopyWouldDecide_IsStillAdmitted(string statement)
-    {
-        Assert.Empty(Analyse(statement));
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("Position entersWithoutACast = point;", "MIST0158")]
-    [InlineData("Coord crossesWithoutACast = position;", "MIST0158")]
-    [InlineData("Entity leavesAMutableClassOnlyByCast = actor;", "MIST0158")]
-    [InlineData("Pair<string, int> leavesOnlyForItsOwnArguments = intPair;", "MIST0157")]
-    [InlineData("Held<string> leavesOnlyForItsOwnInstance = kept;", "MIST0157")]
-    [InlineData("Pair<int, string> leavesOnlyAsItsSourcePermutes = swapped;", "MIST0157")]
-    [InlineData("Kept<int> entersAGenericCloneWithoutACast = new Held<int>(4);", "MIST0158")]
-    [InlineData("Kept<int> entersFromAnotherInstance = (Kept<int>)new Held<string>(\"s\");", "MIST0151")]
-    [InlineData("Crated<Entity> entersAnInstanceThatCannotBeCopied = (Crated<Entity>)new Crate<Entity>(entity);", "MIST0506")]
-    [InlineData("Crate<Entity> leavesAnInstanceThatCannotBeCopied = (Crate<Entity>)new Crated<Entity>(entity);", "MIST0506")]
-    [InlineData("Held<int> | Entity aUnionLeavesOnlyAsItsConstituentsAre = keptOrEntity;", "MIST0157")]
-    [InlineData("Chain<int> aSelfTypedSlotCopiesNothing = (Chain<int>)new Node<int>(1);", "MIST0153")]
-    [InlineData("IntChain aSelfTypedSlotCopiesNothingWhenClosed = (IntChain)new Node<int>(1);", "MIST0153")]
-    [InlineData("Node<int> aSelfTypedSlotLeavesNothingEither = new Chain<int>(1);", "MIST0153")]
-    [InlineData("Packed<int, string> aPackConvertsNothing = (Packed<int, string>)new Tagged<int, string>(1);", "MIST0149")]
-    public void AConversionTheSourceDoesNotAdmit_IsRefused(string statement, string expected)
-    {
-        Assert.Equal(expected, Assert.Single(Analyse(statement)).Number.Value);
-    }
-
     [Theory]
     [Trait("Tier", "3")]
     [InlineData("Actor entersAMutableClassByCast = (Actor)entity;")]
@@ -275,54 +202,6 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
     public void ACastBetweenAMutableClassAndItsNewtype_CopiesThroughTheDerivedClone(string statement)
     {
         Assert.Empty(Analyse(statement));
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("Chain<int> intoTheNewtype = (Chain<int>)new Node<int>(1);", "'Node<int> | void' in the source is a 'Chain<int> | void'")]
-    [InlineData("IntChain intoAClosedNewtype = (IntChain)new Node<int>(1);", "'Node<int> | void' in the source is a 'IntChain | void'")]
-    [InlineData("Node<int> outOfTheNewtype = new Chain<int>(1);", "'Node<int> | void' in the source is a 'Chain<int> | void'")]
-    public void ACopyThatDoesNotHold_NamesTheFieldAndSaysWhatWouldSayHowToCopyIt(string statement, string slots)
-    {
-        var refusal = Assert.Single(Analyse(statement));
-
-        Assert.Contains("does not hold at 'Next'", refusal.Message);
-        Assert.Contains(slots, refusal.Message);
-        Assert.Contains("implements no 'IClonable<Node<int>>'", refusal.Message);
-    }
-
-    [Trait("Tier", "4")]
-    [Fact]
-    public void ACastToTheNewtype_CallsItsConversionFromTheSource()
-    {
-        var cast = InitializerOf<CastExpression>("var entered = (Position)point;");
-
-        Assert.True(cast.Operator?.CopiesClone);
-        Assert.Equal("Probe.Point", cast.ParameterType?.FullyQualifiedName);
-        Assert.Equal("Probe.Position", cast.Type.FullyQualifiedName);
-    }
-
-    [Trait("Tier", "4")]
-    [Fact]
-    public void ACastToAnInstanceOfAGenericNewtype_CallsItsConversionAtThatInstance()
-    {
-        var cast = InitializerOf<CastExpression>("var entered = (Swapped<int, string>)new Pair<string, int>(\"d\", 4);");
-
-        Assert.True(cast.Operator?.CopiesClone);
-        Assert.Equal("Probe.Pair<String, Int32>", cast.ParameterType?.FullyQualifiedName);
-        Assert.Equal("Probe.Swapped<Int32, String>", cast.Type.FullyQualifiedName);
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("Point | Entity intoACarrier = position;", "Probe.Point")]
-    [InlineData("Held<int> | Entity anInstanceIntoACarrier = kept;", "Probe.Held<Int32>")]
-    public void ALeaveIntoAUnion_IsRecordedAsTheCopyItCalls(string statement, string result)
-    {
-        var conversion = InitializerOf<ImplicitConversionExpression>(statement);
-
-        Assert.True(conversion.Operator?.CopiesClone);
-        Assert.Equal(result, conversion.Type.FullyQualifiedName);
     }
 
     [Fact]
@@ -358,82 +237,6 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
 
         Assert.True(conversion.Operator?.CopiesClone);
         Assert.Equal("Probe.Money", conversion.Type.FullyQualifiedName);
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("Point? intoAnOptional = position;")]
-    [InlineData("Held<int>? anInstanceIntoAnOptional = kept;")]
-    public void ALeaveCSharpCarriesUnaided_StaysContainment(string statement)
-    {
-        Assert.Empty(Analyse(statement));
-        Assert.IsNotType<ImplicitConversionExpression>(DeclarationIn(statement, "", "").Initializer);
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("var onAClosedNewtype = position.Doubled();")]
-    [InlineData("var onAnInstanceOfAGenericNewtype = kept.Doubled();")]
-    public void AnExtensionDeclaredForTheSource_IsNotTheNewtypes(string statement)
-    {
-        Assert.Equal("MIST0301", Assert.Single(Analyse(statement)).Number.Value);
-    }
-
-    [Trait("Tier", "4")]
-    [Fact]
-    public void AnExtensionDeclaredForTheSource_StillReachesTheSource()
-    {
-        var invocation = InitializerOf<InvocationExpression>("var onTheSource = point.Doubled();");
-
-        Assert.Equal("Doubled", invocation.Method?.Name);
-    }
-
-    [Trait("Tier", "4")]
-    [Theory]
-    [InlineData("Plain", 2)]
-    [InlineData("Open<>", 0)]
-    public void ACloneInsideAGenericOverASourceTheNamespaceCannotName_ConvertsNothing(string encloser, int conversions)
-    {
-        var model = BuildModel(
-            statement: "",
-            extraTypes: """
-                public class Vault
-                {
-                    protected readonly class Src<T>
-                    {
-                        public T Item { get; }
-
-                        public Src(T item) { this.Item = item; }
-                    }
-                }
-
-                public class Plain : Vault
-                {
-                    private type W<V> = new Vault.Src<V>;
-                }
-
-                public class Open<U> : Vault
-                {
-                    private type W<V> = new Vault.Src<V>;
-                }
-                """,
-            extraPreamble: "",
-            out var diagnostics);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var clone = Assert.IsAssignableFrom<ConcreteType>(Assert.Single(model.TypesByFQN[$"Probe.{encloser}"].NestedTypes));
-
-        Assert.Equal(conversions, clone.CastOperatorsList.Count);
-    }
-
-    [Trait("Tier", "4")]
-    [Fact]
-    public void ANewtypeArgument_RanksItsSourceAboveAWiderParameter()
-    {
-        var invocation = InitializerOf<InvocationExpression>("var chosen = Sink.Take(position);");
-
-        Assert.Equal("Probe.Point", Assert.Single(invocation.Method!.ParametersList).Type.FullyQualifiedName);
     }
 
     private List<Diagnostic> Analyse(string statement)

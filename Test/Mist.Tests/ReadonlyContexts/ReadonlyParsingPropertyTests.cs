@@ -358,7 +358,7 @@ public class ReadonlyParsingPropertyTests
             .Label($"Expected {scenario.ExpectedStatementCount} statements in readonly block body, got {actualStmtCount}.\nSource:\n{scenario.Source}");
     }
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(ReadonlyParsingPropertyTests) })]
     public Property RoundTrip_ReadonlySyntax_PrintParseIsIdempotent(ReadonlyRoundTripScenario scenario)
     {

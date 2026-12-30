@@ -144,6 +144,25 @@ public sealed class LocalBindingContractBinderTests
     }
 
     [Fact]
+    public void AForeachRangeEndpointReadsTheIteratorLocal()
+    {
+        var fragments = new BindingFragments();
+        var integer = fragments.Built.Type("Int32");
+        var array = fragments.Built.Type("Array<,>");
+        fragments.Register(array);
+        fragments.Register(fragments.Built.Type("Range"));
+        var syntax = ParsedSyntax.Statement("foreach(var end in [3, 1]) { Range window = 0..end; }");
+
+        var loop = Assert.IsType<ForEachStatement>(StatementBinder.BindStatement(syntax, fragments.Binding, fragments.Builder));
+
+        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+        Assert.Same(integer, loop.Variable.Type);
+        var initializer = Assert.IsType<LocalDeclarationStatement>(Assert.Single(loop.Body.Statements)).Initializer;
+        var range = Assert.IsType<RangeExpression>(initializer);
+        Assert.Same(loop.Variable, Assert.IsType<LocalReferenceExpression>(range.End).Local);
+    }
+
+    [Fact]
     public void AForeachBodyShadowsItsReadonlyIteratorAndKeepsCollectionIdentity()
     {
         var f = new BindingFragments();

@@ -4,8 +4,10 @@
 
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -42,54 +44,82 @@ public sealed class NewtypeLiteralDecisionTests
         }
         """;
 
-    [Trait("Tier", "4")]
+    [Trait("Tier", "1")]
     [Theory]
-    [InlineData("Age declared = 30;")]
-    [InlineData("Age assigned = (Age)1; assigned = 31;")]
-    [InlineData("Age negative = -5;")]
-    [InlineData("Age[] elements = [40, 41];")]
-    [InlineData("Meters widened = 2;")]
-    [InlineData("Label text = \"x\";")]
-    [InlineData("var initialized = new Person { Name = \"Arthur\" };")]
-    [InlineData("Id<string> generic = 5;")]
-    [InlineData("Id<string>[] genericElements = [6, 7];")]
-    public void ALiteralInASlotWhoseNewtypeIsInSight_IsAdmitted(string statement)
+    [InlineData("argument", "Int32", false, "MIST0158")]
+    [InlineData("operand", "Int32", false, "MIST0158")]
+    [InlineData("expression lambda", "Int32", false, "MIST0158")]
+    [InlineData("block lambda", "Int32", false, "MIST0158")]
+    [InlineData("out of range", "Byte", true, "MIST0157")]
+    public void AnUnconvertedValueCannotEnterTheNewtype(string site, string sourceName, bool outOfRange, string diagnostic)
     {
-        Assert.Empty(Errors(Analyse(statement)));
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var source = built.Type(sourceName);
+        var clone = NewtypeFragments.Copy(HandBuiltModel.Struct("Age"), source, source, built.Interner);
+        Expression value = site == "operand"
+            ? new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 30L), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer)
+            : HandBuiltModel.Literal(integer, outOfRange ? 300L : 30L);
+
+        Assert.Equal(diagnostic, Assignability.Judge(value, clone, built.Interner)?.Number.Value);
     }
 
-    [Trait("Tier", "4")]
+
     [Theory]
-    [InlineData("Sink.Take(30);", "MIST0158")]
-    [InlineData("Age operand = 30 + 1;", "MIST0158")]
-    [InlineData("func<Age> result = () => 30;", "MIST0158")]
-    [InlineData("func<Age> returned = () => { return 30; };", "MIST0158")]
-    [InlineData("Small tooLarge = 300;", "MIST0157")]
-    public void ALiteralAnywhereElse_IsRefused(string statement, string expected)
+    [Trait("Tier", "2")]
+    [InlineData("Int32", 30)]
+    [InlineData("Int32", -5)]
+    [InlineData("Double", 2)]
+    [InlineData("String", 0)]
+    public void ARecordedLiteralCopyIsAValidCast(string sourceName, int number)
     {
-        Assert.Equal(expected, Assert.Single(Errors(Analyse(statement))).Number.Value);
+        var built = new HandBuiltModel();
+        var source = built.Type(sourceName);
+        var clone = NewtypeFragments.Copy(HandBuiltModel.Struct("LiteralCopy"), source, source, built.Interner);
+        var literalType = sourceName == "String" ? source : built.Type("Int32");
+        var literal = HandBuiltModel.Literal(literalType, sourceName == "String" ? "text" : (long)Math.Abs(number), offset: 30);
+        Expression operand = number < 0
+            ? new UnaryExpression(literal.Node, UnaryOperatorKind.Negate, literal, literalType)
+            : literal;
+        var conversion = new ConversionFunction(clone.CastOperatorsList[1], source, clone);
+        var cast = new CastExpression(operand.Node, operand, clone, [conversion], clone);
+
+        Assert.Empty(built.Analyze(new CastAnalyzer(), cast));
     }
 
-    [Trait("Tier", "4")]
-    [Fact]
-    public void AnAdmittedLiteral_IsTheCastToTheNewtype()
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("argument", "MIST0158")]
+    [InlineData("operand", "MIST0158")]
+    [InlineData("expression lambda", "MIST0158")]
+    [InlineData("block lambda", "MIST0158")]
+    [InlineData("out of range", "MIST0157")]
+    public void AValueTargetReportsAtTheUnconvertedValue(string site, string diagnosticId)
     {
-        var model = Build("Age declared = 30;", out _);
-        var cast = Assert.IsType<CastExpression>(LastLocal(model).Initializer);
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var tooLarge = site == "out of range";
+        var source = tooLarge ? built.Type("Byte") : integer;
+        var target = NewtypeFragments.Copy(HandBuiltModel.Struct("LiteralCopy"), source, source, built.Interner);
+        var value = HandBuiltModel.Literal(integer, tooLarge ? 300L : 30L, offset: 30);
+        var signature = built.Interner.GetOrCreateFunctionType([], target);
+        var take = new Method("Take", built.Type("Void"), [new Parameter("item", target)], new MemberModifiers { IsStatic = true });
+        var reference = new MethodReferenceExpression(HandBuiltModel.Node(20), take);
+        var binary = new BinaryExpression(value.Node, value, BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer);
+        var body = site switch
+        {
+            "argument" => new ExpressionStatement(new InvocationExpression(reference.Node, reference, [value], take.ReturnType, take, [target])),
+            "operand" => (Statement)new LocalDeclarationStatement(new LocalVariable("storage", target), binary),
+            "expression lambda" => new ExpressionStatement(new LambdaExpression(HandBuiltModel.Node(), [], value, null, false, signature)),
+            "block lambda" => new ExpressionStatement(new LambdaExpression(HandBuiltModel.Node(), [], null,
+                HandBuiltModel.Block(new ReturnStatement(value, target)), false, signature)),
+            _ => new LocalDeclarationStatement(new LocalVariable("storage", target), value),
+        };
 
-        Assert.True(cast.Operator?.CopiesClone);
-        Assert.Equal("Probe.Age", cast.Type.FullyQualifiedName);
-    }
+        var diagnostic = Assert.Single(built.Analyze(new AssignabilityAnalyzer(), HandBuiltModel.Block(body)));
 
-    [Trait("Tier", "4")]
-    [Fact]
-    public void ALiteralAdmittedIntoAGenericNewtype_IsTheCastToThatInstance()
-    {
-        var model = Build("Id<string> generic = 5;", out _);
-        var cast = Assert.IsType<CastExpression>(LastLocal(model).Initializer);
-
-        Assert.True(cast.Operator?.CopiesClone);
-        Assert.Equal("Probe.Id<String>", cast.Type.FullyQualifiedName);
+        Assert.Equal(diagnosticId, diagnostic.Number.Value);
+        Assert.Equal(30, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
     // A newtype over an intrinsic newtype is the intrinsic's contract renamed twice: it wraps the one backing
@@ -110,15 +140,6 @@ public sealed class NewtypeLiteralDecisionTests
             castOperator => Assert.Contains("Probe.Age", new[] { castOperator.TargetType.FullyQualifiedName, castOperator.SourceParameter.Type.FullyQualifiedName }));
         Assert.Equal("Probe.Years", admitted.Type.FullyQualifiedName);
         Assert.Equal("Probe.Age", Assert.IsType<CastExpression>(admitted.Operand).Type.FullyQualifiedName);
-    }
-
-    private static List<Diagnostic> Analyse(string statement)
-    {
-        var model = Build(statement, out var buildDiagnostics);
-        var findings = new DiagnosticBag();
-        _ = ProgramAnalysisRunner.Run(model, findings);
-
-        return [.. buildDiagnostics, .. findings.ToImmutableArray()];
     }
 
     private static ProgramModelClass Build(string statement, out ImmutableArray<Diagnostic> diagnostics)

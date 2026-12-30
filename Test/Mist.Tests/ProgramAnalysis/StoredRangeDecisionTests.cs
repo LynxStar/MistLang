@@ -159,13 +159,14 @@ public sealed class StoredRangeDecisionTests
         Assert.Equal("MIST0275", Assert.Single(Findings(body)).Number.Value);
     }
 
-    [Theory]
-    [InlineData("foreach(var end in [3, 1]) { Range window = 0..end; var slice = numbers[window]; var last = slice[0]; }", "")]
-    [Trait("Tier", "4")]
-    public void AnUnknownForeachBound_ProvidesNoSliceLength(string loop, string types)
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnUnknownForeachBound_ProvidesNoSliceLength()
     {
-        var model = BuildResolved(loop, types);
-        var body = Body(model);
+        var end = Local(flow.Values.Int, "end");
+        var loop = new ForEachStatement(end.Local, flow.ArrayLiteral(3, 1),
+            HandBuiltModel.Block(Give(flow.Window, flow.To(end)), flow.ReadWindow(0)));
+        var body = flow.WithNumbers(loop);
         var inspected = false;
 
         Solution(body).Replay((state, step) =>
@@ -175,12 +176,12 @@ public sealed class StoredRangeDecisionTests
                 return;
             }
 
-            Assert.NotNull(Held(state, BoundLocal(body, "window")).Slice);
+            Assert.NotNull(Held(state, flow.Window.Local).Slice);
             inspected = true;
         });
 
         Assert.True(inspected);
-        Assert.Equal("MIST0275", Assert.Single(Findings(model)).Number.Value);
+        Assert.Equal("MIST0275", Assert.Single(Findings(body)).Number.Value);
     }
 
     [Fact]

@@ -464,19 +464,104 @@ public sealed class RefinementInputBindingTests
     }
 
     [Theory]
+    [InlineData("Positive", "Double", "-2.5")]
+    [InlineData("Unit", "Double", "0.5")]
+    [InlineData("Outside", "Double", "-2.5")]
+    [InlineData("NotZero", "Double", "-0.0")]
+    [InlineData("FloatUnit", "Single", "0.5f")]
+    [InlineData("Tenth", "Double", "0.1f")]
+    [InlineData("FloatTenth", "Single", "0.05f")]
+    [InlineData("DecimalUnit", "Decimal", "0.5m")]
+    [InlineData("Named", "String", """ "x" """)]
+    [InlineData("Other", "String", """ "y" """)]
+    [InlineData("Escaped", "String", """ "a\n\"b\\c" """)]
+    [InlineData("Letters", "String", """ "abc" """)]
+    [InlineData("Either", "String", """ "a" """)]
+    [InlineData("Digits", "String", """ "12" """)]
+    [InlineData("Quoted", "String", """ "a\"b" """)]
+    [InlineData("Apostrophe", "String", """ "a'" """)]
+    [InlineData("NotLetters", "String", """ "123" """)]
+    [InlineData("LetterOrDigit", "String", """ "abc" """)]
+    [InlineData("IgnoreCase", "String", """ "I" """)]
+    [InlineData("GlobalIgnoreCase", "String", """ "I" """)]
+    [InlineData("Slow", "String", """ "aaa" """)]
+    public void ExplicitlyTypedLocalsRetainTheirRegisteredRefinement(string name, string baseType, string initializer)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        f.Register(f.Built.Type("Decimal"));
+        var refined = RegisterRefinement(f, name, baseType);
+        var body = Bind(f, $"{name} first = {initializer}; {name} value = first;");
+        var first = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
+        var copy = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]);
+
+        Assert.Same(refined, first.Local.Type);
+        Assert.Same(refined, copy.Local.Type);
+        Assert.Same(first.Local, Assert.IsType<LocalReferenceExpression>(copy.Initializer).Local);
+    }
+
+    [Theory]
+    [InlineData("Positive", "Double", "double Take(Positive p) { return p; } var value = Take(2.5);")]
+    [InlineData("Positive", "Double", "double Take(Positive p) { return p; } var value = Take(-2.5);")]
+    [InlineData("Letters", "String", """string Take(Letters p) { return p; } var value = Take("abc");""")]
+    [InlineData("LetterOrDigit", "String", """string Take(LetterOrDigit p) { return p; } var value = Take("abc");""")]
+    [InlineData("LetterOrDigit", "String", """string Take(LetterOrDigit p) { return p; } var value = Take("abc1");""")]
+    [InlineData("FloatTenth", "Single", "float Take(FloatTenth p) { return p; } var value = Take(0.05f);")]
+    [InlineData("FloatTenth", "Single", "float Take(FloatTenth p) { return p; } var value = Take(0.1f);")]
+    public void ACallRetainsItsNamedRefinementInTheParameterSlot(string name, string baseType, string statements)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        var refined = RegisterRefinement(f, name, baseType);
+        var body = Bind(f, statements);
+        var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
+        var value = Assert.Single(body.Statements.OfType<LocalDeclarationStatement>());
+        var call = Assert.IsType<InvocationExpression>(value.Initializer);
+
+        Assert.Same(function.Function, call.Method);
+        Assert.Same(refined, Assert.Single(function.Function.ParametersList).Type);
+        Assert.NotNull(call.ParameterTypes);
+        Assert.Same(refined, Assert.Single(call.ParameterTypes));
+    }
+
+    [Theory]
+    [InlineData("Positive", "Double", "Positive Make() { return 2.5; } Positive value = Make();")]
+    [InlineData("NotLetters", "String", """NotLetters Make() { return "123"; } NotLetters value = Make();""")]
+    public void ACallRetainsItsNamedRefinementInTheResult(string name, string baseType, string statements)
+    {
+        var f = new BindingFragments();
+        var refined = RegisterRefinement(f, name, baseType);
+        var body = Bind(f, statements);
+        var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
+        var value = Assert.Single(body.Statements.OfType<LocalDeclarationStatement>());
+        var call = Assert.IsType<InvocationExpression>(value.Initializer);
+
+        Assert.Same(function.Function, call.Method);
+        Assert.Same(refined, function.Function.ReturnType);
+        Assert.Same(refined, call.Type);
+        Assert.Same(refined, value.Local.Type);
+    }
+
+    [Theory]
     [InlineData("Positive", "Double", "Positive Make() { return -2.5; }")]
     [InlineData("NotLetters", "String", """NotLetters Make() { return "abc"; }""")]
     public void ALocalFunctionReturnRetainsItsDeclaredRefinedTarget(string name, string baseType, string declaration)
     {
         var f = new BindingFragments();
-        var refined = HandBuiltModel.Refined(f.Built.Type(baseType), name);
-        f.Register(refined);
+        var refined = RegisterRefinement(f, name, baseType);
         var body = Bind(f, declaration);
         var function = Assert.IsType<LocalFunctionStatement>(Assert.Single(body.Statements));
         var returned = Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements));
 
         Assert.Same(refined, function.Function.ReturnType);
         Assert.Same(refined, returned.TargetType);
+    }
+
+    private static RefinedType RegisterRefinement(BindingFragments f, string name, string baseType)
+    {
+        var refined = HandBuiltModel.Refined(f.Built.Type(baseType), name);
+        f.Register(refined);
+        return refined;
     }
 
     private static Block Bind(BindingFragments f, string statements)

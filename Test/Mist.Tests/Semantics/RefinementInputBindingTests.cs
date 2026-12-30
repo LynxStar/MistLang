@@ -68,7 +68,6 @@ public sealed class RefinementInputBindingTests
     }
 
     [Theory]
-    [InlineData("double", "> 0.0", "comparison")]
     [InlineData("double", ">= 0.0 and <= 1.0", "and")]
     [InlineData("double", "(< 0.0 or > 1.0)", "or")]
     [InlineData("double", "not 0.0", "not value")]
@@ -90,18 +89,13 @@ public sealed class RefinementInputBindingTests
     [InlineData("string", "`(?i)i`", "regex", "(?i)i")]
     [InlineData("int", "not 0", "not value")]
     [InlineData("int", "0", "comparison")]
-    [InlineData("int", ">= -1 and <= 1", "and")]
     public void AWherePredicateRetainsItsOperatorsAndBounds(
         string type, string predicate, string shape, string? regex = null, string? alternative = null)
     {
         var f = new BindingFragments();
         f.Register(f.Built.Type("Single"));
         f.Register(f.Built.Type("Decimal"));
-        var body = Bind(f, $"void Check({type} value) where value {predicate} {{ }}");
-        var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
-        var parameter = Assert.IsType<RefinedType>(Assert.Single(function.Function.ParametersList).Type);
-        Assert.True(parameter.IsAnonymous);
-        Assert.Same(parameter, Assert.Single(function.Parameters).Type);
+        var parameter = BindWhereParameter(f, type, predicate);
         switch(shape)
         {
             case "comparison": _ = Assert.IsType<ComparisonPattern>(parameter.Predicate); break;
@@ -119,6 +113,39 @@ public sealed class RefinementInputBindingTests
         }
     }
 
+    [Fact]
+    public void ARealParameterWherePredicateRetainsItsExclusiveLowerBound()
+    {
+        var f = new BindingFragments();
+        var type = f.Built.Type("Double");
+        var parameter = BindWhereParameter(f, "double", "> 0.0");
+
+        Assert.Same(type, parameter.BaseType);
+        AssertComparison(parameter.Predicate, ComparisonKind.GreaterThan, type, 0.0);
+    }
+
+    [Fact]
+    public void AnIntegralParameterWherePredicateRetainsItsOrderedInclusiveBounds()
+    {
+        var f = new BindingFragments();
+        var type = f.Built.Type("Int32");
+        var parameter = BindWhereParameter(f, "int", ">= -1 and <= 1");
+
+        Assert.Same(type, parameter.BaseType);
+        var conjunction = Assert.IsType<ConjunctionPattern>(parameter.Predicate);
+        Assert.Collection(conjunction.Operands,
+            lower =>
+            {
+                var comparison = Assert.IsType<ComparisonPattern>(lower);
+                Assert.Equal(ComparisonKind.GreaterThanOrEqual, comparison.Kind);
+                var negated = Assert.IsType<UnaryExpression>(comparison.Bound);
+                Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
+                Assert.Same(type, negated.Type);
+                AssertLiteral(negated.Operand, type, 1);
+            },
+            upper => AssertComparison(upper, ComparisonKind.LessThanOrEqual, type, 1));
+    }
+
     [Theory]
     [InlineData("type Positive = double > 0.0;", "Double", nameof(ComparisonKind.GreaterThan), "Double", 0.0)]
     [InlineData("type Tenth = double <= 0.1;", "Double", nameof(ComparisonKind.LessThanOrEqual), "Double", 0.1)]
@@ -126,6 +153,7 @@ public sealed class RefinementInputBindingTests
     [InlineData("""type Named = string "x";""", "String", nameof(ComparisonKind.Equal), "String", "x")]
     [InlineData("""type Escaped = string "a\n\"b\\c";""", "String", nameof(ComparisonKind.Equal), "String", """a\n\"b\\c""")]
     [InlineData("""type Apostrophe = string "a'";""", "String", nameof(ComparisonKind.Equal), "String", "a'")]
+    [InlineData("type Zero = int 0;", "Int32", nameof(ComparisonKind.Equal), "Int32", 0)]
     public void ARefinedAliasRetainsItsComparison(string declaration, string baseType, string kind, string boundType, object value)
     {
         var f = new BindingFragments();
@@ -175,6 +203,7 @@ public sealed class RefinementInputBindingTests
     [Theory]
     [InlineData("type NotZero = double not 0.0;", "Double", 0.0)]
     [InlineData("""type Other = string not "x";""", "String", "x")]
+    [InlineData("type NonZero = int not 0;", "Int32", 0)]
     public void ARefinedAliasRetainsItsNegatedEquality(string declaration, string type, object value)
     {
         var f = new BindingFragments();
@@ -202,6 +231,16 @@ public sealed class RefinementInputBindingTests
         AssertRegexPredicate(bound, shape, regex, alternative);
     }
 
+    private static RefinedType BindWhereParameter(BindingFragments f, string type, string predicate)
+    {
+        var body = Bind(f, $"void Check({type} value) where value {predicate} {{ }}");
+        var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
+        var parameter = Assert.IsType<RefinedType>(Assert.Single(function.Function.ParametersList).Type);
+        Assert.True(parameter.IsAnonymous);
+        Assert.Same(parameter, Assert.Single(function.Parameters).Type);
+        return parameter;
+    }
+
     private static Pattern? BindAlias(BindingFragments f, string declaration, IMistType baseType)
     {
         var syntax = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeAliasDeclaration);
@@ -219,9 +258,14 @@ public sealed class RefinementInputBindingTests
     {
         var comparison = Assert.IsType<ComparisonPattern>(pattern);
         Assert.Equal(kind, comparison.Kind);
-        var bound = Assert.IsType<LiteralExpression>(comparison.Bound);
-        Assert.Same(type, bound.Type);
-        Assert.Equal(value, bound.Value);
+        AssertLiteral(comparison.Bound, type, value);
+    }
+
+    private static void AssertLiteral(Expression expression, IMistType type, object value)
+    {
+        var literal = Assert.IsType<LiteralExpression>(expression);
+        Assert.Same(type, literal.Type);
+        Assert.Equal(value, literal.Value);
     }
 
     private static void AssertRegexPredicate(Pattern? predicate, string shape, string expected, string? alternative)

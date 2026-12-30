@@ -9,9 +9,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
-/// <see cref="Covered"/> refuses nothing C# would run, so an enum has no domain there: its arms are emitted
-/// as equality guards, which C# never judges. <see cref="Admits"/> asks what values exist, so there an enum
-/// is its variants.
+/// <see cref="Covered"/> refuses nothing C# would run, so an enum other than a flags enum has no domain there: its
+/// arms are emitted as equality guards, which C# never judges. <see cref="Admits"/> asks what values exist, so there
+/// an enum is its variants.
 /// </summary>
 internal static class MatchedValues
 {

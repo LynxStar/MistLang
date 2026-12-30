@@ -1,5 +1,3 @@
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -11,18 +9,17 @@ namespace Mist.Tests.Semantics;
 public sealed class InferenceThroughOptionalsTests
 {
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("Int32", false)]
-    [InlineData("String", false)]
-    [InlineData("String", true)]
-    public void AnArgumentInAnOptionalSlotInfersFromThePresentConstituent(string name, bool nested)
+    [Trait("Tier", "2")]
+    [InlineData("Api.Bare(3)", "int", false)]
+    [InlineData("Api.Bare(\"w\")", "string", false)]
+    [InlineData("Api.Nested(new Box<string>(\"w\"))", "string", true)]
+    public void AnArgumentInAnOptionalSlotInfersFromThePresentConstituent(string text, string expected, bool nested)
     {
-        var h = new HandBuiltModel();
-        var (method, box) = OptionalMethod(h, nested);
-        var present = h.Type(name);
-        IMistType actual = nested ? new ConstructedType(box, [present]) : present;
+        var f = new CallFragments();
 
-        Assert.Same(present, Infer(h, method, actual));
+        var call = BindOptionalCall(f, text, nested);
+
+        Assert.Equal(expected, TypeDisplay.Mist(call.Type));
     }
 
     [Theory]
@@ -32,24 +29,21 @@ public sealed class InferenceThroughOptionalsTests
     public void TheArgumentStillBindsAgainstTheWholeOptional(string text, string expected, bool nested)
     {
         var f = new CallFragments();
-        var (method, box) = OptionalMethod(f.Built, nested);
-        f.Fragment.Register(method.DeclaringType!);
-        f.Fragment.Register(box);
-
-        var call = Assert.IsType<InvocationExpression>(f.BindPostfix(text));
+        var call = BindOptionalCall(f, text, nested);
 
         Assert.Equal(expected, TypeDisplay.Mist(Assert.Single(call.ParameterTypes!)));
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void AnOptionalArgumentInfersItsOwnPresentConstituent()
     {
-        var h = new HandBuiltModel();
-        var (method, _) = OptionalMethod(h, nested: false);
-        var present = h.Type("Int32");
+        var f = new CallFragments();
+        f.Local("maybe", f.Optional(f.Int));
 
-        Assert.Same(present, Infer(h, method, new UnionType([present, h.Type("Void")])));
+        var call = BindOptionalCall(f, "Api.Bare(maybe)", nested: false);
+
+        Assert.Equal("int", TypeDisplay.Mist(call.Type));
     }
 
     [Theory]
@@ -75,11 +69,12 @@ public sealed class InferenceThroughOptionalsTests
         _ = Assert.Single(f.Errors("MIST0391"));
     }
 
-    private static IMistType? Infer(HandBuiltModel h, Method method, IMistType actual)
+    private static InvocationExpression BindOptionalCall(CallFragments f, string text, bool nested)
     {
-        var inferred = TypeArgumentInference.Infer(method, [HandBuiltModel.Literal(actual)], TypeSubstitution.Empty, h.Interner, null, out var conflict);
-        Assert.Null(conflict);
-        return Assert.Single(inferred);
+        var (method, box) = OptionalMethod(f.Built, nested);
+        f.Fragment.Register(method.DeclaringType!);
+        f.Fragment.Register(box);
+        return Assert.IsType<InvocationExpression>(f.BindPostfix(text));
     }
 
     private static (Method Method, ClassType Box) OptionalMethod(HandBuiltModel h, bool nested)

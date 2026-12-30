@@ -75,7 +75,7 @@ internal sealed class CallFragments
         return method;
     }
 
-    public static Constructor Constructor(ClassType owner, params IMistType[] inputs)
+    public static Constructor Constructor(ConcreteType owner, params IMistType[] inputs)
     {
         var name = owner.Name.Split('<')[0];
         var ctor = new Constructor(owner.Name, owner, inputs.Select((type, index) => new Parameter($"p{index}", type)).ToList(), Public)

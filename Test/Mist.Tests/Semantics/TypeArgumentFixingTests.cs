@@ -1,5 +1,3 @@
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -14,40 +12,51 @@ public sealed class TypeArgumentFixingTests
     private const string NotInferredId = "MIST0391";
 
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("Int32", "Int64", "Int64")]
-    [InlineData("Int64", "Int32", "Int64")]
-    [InlineData("Dog", "Animal", "Animal")]
-    [InlineData("unknown", "Int32", "unknown")]
-    [InlineData("NonNegative", "Int32", "Int32")]
-    [InlineData("Int32", "NonNegative", "Int32")]
-    [InlineData("Feet", "Meters", "Meters")]
-    public void DifferingBoundsFixToTheOneTheOthersAllConvertTo(string left, string right, string expected)
+    [Trait("Tier", "2")]
+    [InlineData("Api.Pick(1, 2L)", "long")]
+    [InlineData("Api.Pick(2L, 1)", "long")]
+    [InlineData("Api.Pick(new Dog(), new Animal())", "Animal")]
+    [InlineData("Api.Pick(u, 1)", "unknown")]
+    [InlineData("Api.Pick(n, 4)", "int")]
+    [InlineData("Api.Pick(4, n)", "int")]
+    [InlineData("Api.Pick(new Feet(3), new Meters(1))", "Meters")]
+    public void DifferingBoundsFixToTheOneTheOthersAllConvertTo(string text, string expected)
     {
-        var h = new HandBuiltModel();
-        var types = BoundTypes(h);
-        var method = Pick(HandBuiltModel.Class("Api"));
-        var arguments = new[] { HandBuiltModel.Literal(types[left]), HandBuiltModel.Literal(types[right]) };
+        var f = new CallFragments();
+        _ = Pick(f.Class("Api"));
+        var animal = f.Class("Animal");
+        _ = f.Class("Dog", animal);
+        f.Local("u", UnknownType.Instance);
+        f.Local("n", HandBuiltModel.Refined(f.Int, "NonNegative"));
+        var feet = HandBuiltModel.Struct("Feet");
+        var meters = HandBuiltModel.Struct("Meters");
+        _ = Constructor(feet, f.Int);
+        _ = Constructor(meters, f.Int);
+        _ = HandBuiltModel.Conversion(feet, feet, meters);
+        f.Fragment.Register(feet);
+        f.Fragment.Register(meters);
 
-        var inferred = TypeArgumentInference.Infer(method, arguments, TypeSubstitution.Empty, h.Interner, null, out var conflict);
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix(text));
 
-        Assert.Same(types[expected], Assert.Single(inferred));
-        Assert.Null(conflict);
+        Assert.Equal(expected, TypeDisplay.Mist(call.Type));
+        Assert.Empty(f.Errors(ConflictId));
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void RefinementsTheOthersReachOnlyThroughTheirBaseFixToOneOfThemRatherThanConflict()
     {
-        var h = new HandBuiltModel();
-        var types = BoundTypes(h);
-        var method = Pick(HandBuiltModel.Class("Api"));
-        var arguments = new[] { HandBuiltModel.Literal(types["NonNegative"]), HandBuiltModel.Literal(types["Positive"]) };
+        var f = new CallFragments();
+        _ = Pick(f.Class("Api"));
+        var nonNegative = HandBuiltModel.Refined(f.Int, "NonNegative");
+        var positive = HandBuiltModel.Refined(f.Int, "Positive");
+        f.Local("n", nonNegative);
+        f.Local("p", positive);
 
-        var inferred = TypeArgumentInference.Infer(method, arguments, TypeSubstitution.Empty, h.Interner, null, out var conflict);
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("Api.Pick(n, p)"));
 
-        Assert.Contains(Assert.IsType<RefinedType>(Assert.Single(inferred)), new[] { types["NonNegative"], types["Positive"] });
-        Assert.Null(conflict);
+        Assert.Contains(Assert.IsType<RefinedType>(call.Type), new[] { nonNegative, positive });
+        Assert.Empty(f.Errors(ConflictId));
     }
 
     [Theory]
@@ -113,26 +122,5 @@ public sealed class TypeArgumentFixingTests
     private static Method Pick(ClassType owner)
     {
         return Generic(owner, "Pick", true, ["T"], p => p[0], p => [p[0], p[0]]);
-    }
-
-    private static Dictionary<string, IMistType> BoundTypes(HandBuiltModel h)
-    {
-        var animal = HandBuiltModel.Class("Animal");
-        var feet = HandBuiltModel.Struct("Feet");
-        var meters = HandBuiltModel.Struct("Meters");
-        _ = HandBuiltModel.Conversion(feet, feet, meters);
-
-        return new()
-        {
-            ["Int32"] = h.Type("Int32"),
-            ["Int64"] = h.Type("Int64"),
-            ["unknown"] = UnknownType.Instance,
-            ["Animal"] = animal,
-            ["Dog"] = HandBuiltModel.Class("Dog", animal),
-            ["NonNegative"] = HandBuiltModel.Refined(h.Type("Int32"), "NonNegative"),
-            ["Positive"] = HandBuiltModel.Refined(h.Type("Int32"), "Positive"),
-            ["Feet"] = feet,
-            ["Meters"] = meters,
-        };
     }
 }

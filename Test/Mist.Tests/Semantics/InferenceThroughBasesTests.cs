@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -11,23 +12,25 @@ namespace Mist.Tests.Semantics;
 public sealed class InferenceThroughBasesTests
 {
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData(false, "Int32")]
-    [InlineData(true, "String")]
-    public void AnArgumentConformingToAConstructionOfTheParameterInfersThroughIt(bool generic, string expected)
+    [Trait("Tier", "2")]
+    [InlineData("Api.First(new IntHolder())", "int")]
+    [InlineData("Api.First(new Wrapper<string>(\"w\"))", "string")]
+    public void AnArgumentConformingToAConstructionOfTheParameterInfersThroughIt(string text, string expected)
     {
-        var h = new HandBuiltModel();
+        var f = new CallFragments();
         var (holder, method) = Setup();
-        var fixedType = h.Type(expected);
-        var conformer = HandBuiltModel.Class(generic ? "Wrapper<>" : "IntHolder");
-        var element = generic ? Parameter(conformer, "T") : (MistType)fixedType;
-        conformer.BaseAbstractTypes.Add(new ConstructedType(holder, [element]));
-        var argumentType = generic ? new ConstructedType(conformer, [fixedType]) : (MistType)conformer;
+        f.Fragment.Register(method.DeclaringType!);
+        var fixedConformer = f.Class("IntHolder");
+        fixedConformer.BaseAbstractTypes.Add(new ConstructedType(holder, [f.Int]));
+        var genericConformer = f.Class("Wrapper<>");
+        var element = Parameter(genericConformer, "T");
+        genericConformer.BaseAbstractTypes.Add(new ConstructedType(holder, [element]));
+        _ = Constructor(genericConformer, element);
 
-        var choice = OverloadResolution.Select([method], [HandBuiltModel.Literal(argumentType)], null, null, h.Interner);
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix(text));
 
-        Assert.Same(method, choice.Selected);
-        Assert.Same(fixedType, choice.Substitution.Apply(method.ReturnType, h.Interner));
+        Assert.Same(method, call.Method);
+        Assert.Equal(expected, TypeDisplay.Mist(call.Type));
     }
 
     [Fact]

@@ -78,6 +78,15 @@ shape or a fact the binder records, a binder test on parsed text shows that the 
 produces what the rule test builds by hand. Use the one that exists, or add it beside the
 binder's tests, and name it in the replacement table next to the rows that lean on it.
 
+Do that pairing for every distinct Mist text among your classes' old cases, before the
+first review and not only where a review points. Reviews of these tasks kept finding one
+more binder fact that only the old whole-program case had checked. For each such text:
+parse it, bind it with the binder function, and assert what the rule test builds by hand
+(node kinds, types including refined and alias-backed ones, constants and literals with
+their types, operand order, the selected member or operator). A fact that comes from the
+real Standard declarations and cannot be shown on hand-built types keeps a Tier 4 case,
+as "What must not be lost" says.
+
 A binder step that turns a declaration's syntax into model is a function with syntax
 input like any other: its tests parse the declaration text and call that step. A test that
 needs an earlier local in scope may bind that local's parsed statement through the same

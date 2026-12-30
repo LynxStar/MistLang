@@ -21,9 +21,8 @@ internal sealed class EnumMember(
     internal BigInteger? FlagBits { get; set; }
 
     /// <summary>
-    /// Phase 2 parks a written initializer unbound and Phase 3 replaces it, as a field initializer is;
-    /// a variant that writes none has one SYNTHESIZED there from the inference rule for the base. So
-    /// every variant carries an expression by the time anything reads this.
+    /// Phase 2 parks a written initializer unbound and Phase 3 replaces it, as a field initializer is. Phase 3
+    /// also synthesizes one for a variant that writes none, leaving null only where no value can be worked out.
     /// </summary>
     public Expression? Value { get; internal set; } = value;
 }

@@ -26,8 +26,7 @@ internal sealed record TypeResult(
 
 /// <summary>Overload resolution is deferred to the invocation site.</summary>
 /// <param name="LessSpecific">
-/// The methods of extension blocks whose receiver another block found is more specific than, for a use that none of
-/// <see cref="Methods"/> answers.
+/// Methods of less specific extension blocks, for a use that none of <see cref="Methods"/> answers.
 /// </param>
 internal sealed record MethodGroupResult(
     IReadOnlyList<Method> Methods,

@@ -8,9 +8,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel;
 
 /// <summary>
-/// The value a compile-time constant default computes, as the emitted C# computes it, or null where that
-/// is not known here. Integral values are carried as Int128 and wrap to their type, as Mist's arithmetic
-/// does; floating-point and decimal values compute in their own CLR type.
+/// The value a compile-time constant computes, as the emitted C# computes it, or null where that is not
+/// known here. Integral values are carried as Int128 and wrap to their type, as Mist's arithmetic does.
 /// </summary>
 internal static class DefaultConstant
 {

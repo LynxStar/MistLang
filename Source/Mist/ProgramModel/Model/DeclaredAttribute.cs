@@ -10,13 +10,11 @@ namespace Mist.ProgramModel.Model;
 /// <para>
 /// Separate from <see cref="AttributeData"/>, the same concept read back from compiled metadata,
 /// because the payloads cannot share a type. A metadata argument is already a value; a declared one
-/// stays an unevaluated <see cref="Expression"/>, which buys unary minus, enum member access and type
-/// literals without a constant folder, and <see cref="Expression"/> is internal where
-/// <see cref="AttributeData"/> is a public contract.
+/// stays an unevaluated <see cref="Expression"/>, which is internal where <see cref="AttributeData"/>
+/// is a public contract.
 /// </para>
 /// <para>
-/// Never both on one declaration: a member is projected from an assembly or declared in source, and
-/// the empty list is the one that says which.
+/// Never both on one declaration: a member is projected from an assembly or declared in source.
 /// </para>
 /// </summary>
 internal sealed class DeclaredAttribute(

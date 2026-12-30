@@ -25,8 +25,8 @@ internal static class TypeDisplay
     }
 
     /// <summary>
-    /// The spelling that emitted names and overload grouping are keyed by. It keeps an erased span length and a
-    /// pack's structural name, so correcting how a message spells either cannot rename or regroup a member.
+    /// The spelling overload resolution groups candidates by and the projection inspector prints. It keeps an erased
+    /// span length and a pack's structural name, so correcting how a message spells either cannot regroup a member.
     /// </summary>
     public static string Structural(IMistType type)
     {

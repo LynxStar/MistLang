@@ -9,12 +9,11 @@ using Storm.Runtime;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// Whether each call of a body is answered by the most specific extension blocks. A call is met again by every
-/// trial and binding around it, and a call nested n deep would be tried 2^n times if each meeting asked again. The
-/// answer is kept under everything around the call that a trial can change, since a lambda tried under several
-/// parameter types can have the calls inside it answered differently under each, but only for the locals whose names
-/// the call's text holds: one it cannot mention would only have the same question asked again. Which scope holds
-/// a local is left out, since a trial binds in a scope of its own what the binding after it puts in the enclosing one.
+/// Whether each call of a body is answered by the most specific extension blocks. Every trial and binding around a
+/// call meets it again, so a call nested n deep would be tried 2^n times if each meeting asked again. The answer is
+/// kept under everything around the call that a trial can change, since a lambda tried under several parameter types
+/// can have the calls inside it answered differently under each. A local the call does not name is left out, and so is
+/// the scope that holds one, since a trial binds in a scope of its own what the binding after it puts in the enclosing one.
 /// </summary>
 internal sealed class ExtensionReadings
 {

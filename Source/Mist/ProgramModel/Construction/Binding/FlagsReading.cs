@@ -1,7 +1,7 @@
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// Shared by every context of one body, so that a choice of overload made without flags literals makes them
+/// Carried to every context of one body, so that a choice of overload made without flags literals makes them
 /// arrays in the lambdas and blocks it tries too, and learns whether one of those could have been a flags value.
 /// </summary>
 internal sealed class FlagsReading

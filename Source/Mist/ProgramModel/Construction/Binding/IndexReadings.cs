@@ -8,8 +8,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// Whether each index met by the binding now running stands as its position has it written, in the order they
 /// were met. An index is tried before it is bound, and every index inside it is met by both, so the binding that
 /// follows a trial takes the trial's answers instead of trying each of them again: without that an index nested
-/// n deep is tried 2^n times. An answer is taken only for the same index against the same target, and the first
-/// one that is not ends the taking.
+/// n deep is tried 2^n times.
 /// </summary>
 internal sealed class IndexReadings
 {

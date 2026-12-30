@@ -39,9 +39,6 @@ internal static partial class OverloadResolution
     /// <param name="typeArguments">
     /// Null means infer. Empty is not the same: it admits only non-generic candidates.
     /// </param>
-    /// <param name="erasesLengths">
-    /// Whether a sized array may also reach a parameter that erases its length.
-    /// </param>
     /// <param name="retypesArrays">
     /// Whether an array literal may take its element type from the parameter, for a caller no candidate answered without that.
     /// </param>
@@ -269,9 +266,9 @@ internal static partial class OverloadResolution
     /// conformer's `Transform(Widget)` answers the slot it implements, `Transform(T)` at T = Widget, so
     /// a declaration beats an ABSTRACT's; but nothing may hide a class's member, so between two classes
     /// the INHERITED declaration stands and the deriving one -- which DeclarationShapeAnalyzer refuses where it
-    /// is written -- answers nothing. Judged on the closed signatures, since two coincide only once the
-    /// base's parameters are substituted. A later declaration repeating an earlier one's signature on
-    /// the same type is likewise answered by the first.
+    /// is written -- answers nothing, unless <see cref="InheritedConditions"/> sets them apart. Judged on the
+    /// closed signatures, since two coincide only once the base's parameters are substituted. A later
+    /// declaration repeating an earlier one's signature on the same type is likewise answered by the first.
     /// </summary>
     internal static List<Method> WithoutHidden(
         List<Method> candidates, Func<Method, TypeSubstitution> substitutionOf, TypeInterner interner)
@@ -560,8 +557,7 @@ internal static partial class OverloadResolution
     /// </para>
     /// <para>
     /// Flags are optional because a caller without an argument list has nothing to read them from. A
-    /// caller that omits them gets the type-only behaviour, which is what a lone candidate would have
-    /// received anyway -- applicability is consulted only from two candidates up.
+    /// caller that omits them gets the type-only behaviour.
     /// </para>
     /// </summary>
     private static bool IsApplicable<T>(

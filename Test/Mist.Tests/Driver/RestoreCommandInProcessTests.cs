@@ -46,6 +46,29 @@ public sealed class RestoreCommandInProcessTests
         Assert.Equal(failures == 0 ? "" : $"error MIST0036: Missing{Environment.NewLine}", errors.ToString());
     }
 
+    [Theory]
+    [Trait("Tier", "4")]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void RestoreCommandReportsTheResolvedPackageEvenWithAnInvalidSibling(bool invalidSibling, int failures)
+    {
+        var json = new NuGetPackageReference("Newtonsoft.Json", "13.0.3");
+
+        var (exitCode, output, errorOutput) = Restore(
+            invalidSibling ? [json, new NuGetPackageReference("NonExistentPkg", "bad-version")] : [json], []);
+
+        Assert.Equal(failures, exitCode);
+        Assert.Equal(["Restored Newtonsoft.Json 13.0.3 (net6.0)", $"1 succeeded, {failures} failed"], Lines(output));
+        if(invalidSibling)
+        {
+            Assert.StartsWith("error MIST0036: Package 'NonExistentPkg'", Assert.Single(Lines(errorOutput)));
+        }
+        else
+        {
+            Assert.Empty(errorOutput);
+        }
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void RestoreFailure_InvalidVersion_ExitNonZero_MistPkg002()

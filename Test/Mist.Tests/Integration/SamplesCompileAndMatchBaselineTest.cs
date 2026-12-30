@@ -139,7 +139,7 @@ public sealed class SamplesCompileAndMatchBaselineTest : IDisposable
     /// Runs in place rather than through the helper's scratch output: the facade in the sample's own
     /// App/bin is the claim, and the bridge writes Lib/bin in the sample whatever the output flags
     /// say. MistCommand sends the bridge's nested `mist build` to the compiler under test instead of
-    /// the `mist` on PATH. This is the one test that runs MSBuild.
+    /// the `mist` on PATH.
     /// </summary>
     [Fact]
     [Trait("Tier", "5")]

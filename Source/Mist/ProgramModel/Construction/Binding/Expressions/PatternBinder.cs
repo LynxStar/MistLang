@@ -23,8 +23,7 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// clear it, because matching under either establishes no value for a name to hold.
 /// </para>
 /// <para>
-/// Grouping is NOT modelled. A parenthesized pattern binds to whatever it wraps, and emission
-/// re-derives the parentheses from precedence, as it does for expressions.
+/// Grouping is NOT modelled: a parenthesized pattern binds to whatever it wraps.
 /// </para>
 /// </summary>
 internal static partial class PatternBinder
@@ -178,12 +177,6 @@ internal static partial class PatternBinder
     /// as one reports an unresolved type before the value reading is ever tried. The probe therefore
     /// goes through the scope's own lookup rather than <see cref="ScopeResolver.ResolveNamedType"/>,
     /// which reports what it cannot find.
-    /// <para>
-    /// What comes out is an ordinary equality comparison, because that is what matching a variant IS --
-    /// the same <see cref="ComparisonPattern"/> a constant pattern binds to, differing only in what the
-    /// bound expression is. Emission owns the consequence: a variant lowers to a static readonly field,
-    /// which C# will not admit as a constant pattern.
-    /// </para>
     /// </summary>
     private static Pattern BindBareType(
         PrimaryPatternNode node,
@@ -466,14 +459,8 @@ internal static partial class PatternBinder
     }
 
     /// <summary>
-    /// The minimum length matching requires is NOT computed here: C# derives it from the pattern's own
-    /// shape, so stating it again would be a second authority on the same fact.
-    /// <para>
-    /// An <c>unknown</c> scrutinee is REFUSED where a tuple pattern would type-test it, and the
-    /// asymmetry is C#'s rather than a gap here. A tuple pattern can name the ValueTuple ahead of
-    /// itself, but a C# list pattern requires a countable scrutinee at compile time, so there is no
-    /// type to name first without a second emission shape.
-    /// </para>
+    /// An <c>unknown</c> scrutinee is REFUSED where a tuple pattern would type-test it: a tuple pattern's
+    /// elements name the tuple type to test for, and a list pattern's name no one indexable type.
     /// </summary>
     private static Pattern? BindListPattern(
         ListPatternPrimaryPatternNode node,

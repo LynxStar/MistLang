@@ -196,10 +196,8 @@ internal static partial class OperatorBinder
                     return MakeUnary(node, UnaryOperatorKind.LogicalNot, operand, choice.Type, choice, ctx, context);
                 }
 
-            // Alone among the unary arms this does not answer with its operand's type. `^1` is an
-            // OFFSET FROM THE END and not the integer 1, so an element access has to be able to tell
-            // the two apart to know whether it was handed a position or a count -- which is what makes
-            // the offset a type here rather than a spelling the emitter recovers.
+            // `^1` is an OFFSET FROM THE END and not the integer 1. An element access tells the two
+            // apart by type, so the offset has one of its own.
             case FromEndExpressionUnaryNode fromEnd:
                 {
                     var operand = BindUnary(fromEnd.Operand, ctx, context);

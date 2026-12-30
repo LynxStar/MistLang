@@ -1,9 +1,7 @@
-// Tier 3 (Component): what a member named through an instantiation binds to. A static resolves with the
-// instantiation's substitution, so `Box<int>.Make(3)` is an int, and Standard's combinators resolve at
-// the instantiation named rather than at the alias's void. A nested type is carried UNDER the
-// instantiation -- `Box<int>.Wrapper` is a construction of the nested definition enclosed by `Box<int>`,
-// distinct from `Box<string>.Wrapper`, with Box's T bound in its members -- and the same type whether
-// inferred from a member or written in a type position.
+// A nested type is carried UNDER the instantiation it is named through: `Box<int>.Wrapper` is a construction
+// of the nested definition enclosed by `Box<int>`, distinct from `Box<string>.Wrapper`, with Box's T bound in
+// its members, and the same type whether inferred from a member or written in a type position. Standard's
+// combinators resolve at the instantiation named rather than at the alias's void.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;

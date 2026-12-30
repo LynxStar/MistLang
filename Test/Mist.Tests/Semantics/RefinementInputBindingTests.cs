@@ -23,6 +23,7 @@ public sealed class RefinementInputBindingTests
     [InlineData("0u", "UInt32", 0u)]
     [InlineData("0.1", "Double", 0.1)]
     [InlineData("0.1f", "Single", 0.1f)]
+    [InlineData("0.05f", "Single", 0.05f)]
     [InlineData("0.5m", "Decimal", 0.5)]
     [InlineData("1.5m", "Decimal", 1.5)]
     [InlineData(""" "a\n\"b\\c" """, "String", """a\n\"b\\c""")]
@@ -329,6 +330,21 @@ public sealed class RefinementInputBindingTests
         AssertLiteral(reverse ? comparison.Left : comparison.Right, integer, 0);
     }
 
+    [Fact]
+    public void ARealLocalGuardRetainsItsInclusiveLowerBound()
+    {
+        var f = new BindingFragments();
+        var type = f.Built.Type("Double");
+        var input = Assert.IsType<LocalReferenceExpression>(f.Local("input", type));
+        var body = Bind(f, "if(input >= 0.0) { return; }");
+        var branch = Assert.IsType<IfStatement>(Assert.Single(body.Statements));
+        var comparison = Assert.IsType<BinaryExpression>(branch.Condition);
+
+        Assert.Equal(BinaryOperatorKind.GreaterThanOrEqual, comparison.OperatorKind);
+        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(comparison.Left).Local);
+        AssertLiteral(comparison.Right, type, 0.0);
+    }
+
     private static BinaryExpression BindEqualityGuard(BindingFragments f, string guard, bool equal, bool negated)
     {
         var branch = Assert.Single(Bind(f, $"if({guard}) {{ return; }}").Statements.OfType<IfStatement>());
@@ -445,6 +461,22 @@ public sealed class RefinementInputBindingTests
 
                 break;
         }
+    }
+
+    [Theory]
+    [InlineData("Positive", "Double", "Positive Make() { return -2.5; }")]
+    [InlineData("NotLetters", "String", """NotLetters Make() { return "abc"; }""")]
+    public void ALocalFunctionReturnRetainsItsDeclaredRefinedTarget(string name, string baseType, string declaration)
+    {
+        var f = new BindingFragments();
+        var refined = HandBuiltModel.Refined(f.Built.Type(baseType), name);
+        f.Register(refined);
+        var body = Bind(f, declaration);
+        var function = Assert.IsType<LocalFunctionStatement>(Assert.Single(body.Statements));
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements));
+
+        Assert.Same(refined, function.Function.ReturnType);
+        Assert.Same(refined, returned.TargetType);
     }
 
     private static Block Bind(BindingFragments f, string statements)

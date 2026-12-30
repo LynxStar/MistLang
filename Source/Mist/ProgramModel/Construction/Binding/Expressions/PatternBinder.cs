@@ -14,8 +14,8 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
 /// Resolves the pattern of an <c>is</c>, a switch arm or a refinement, walking the same
-/// or/and/unary/primary chain the grammar spells. A pattern that cannot be bound answers null, so no
-/// caller holds a half-bound one.
+/// or/and/unary/primary chain the grammar spells. Null means some part formed no pattern at all; a
+/// returned pattern can still be marked <see cref="Pattern.IsFailed"/>.
 /// <para>
 /// A binding is declared into the scope in effect as the pattern binds, which is the scope the caller
 /// chose for it -- see <see cref="StatementBinder"/>, which makes that the guarded block's. Whether a
@@ -173,7 +173,7 @@ internal static partial class PatternBinder
     /// A DOTTED bare name reads as an enum variant before it reads as a type, and that order is forced:
     /// a Mist enum variant is a VALUE, so <c>Direction.North</c> names no type at all, and resolving it
     /// as one reports an unresolved type before the value reading is ever tried. The probe therefore
-    /// must not report what it cannot find, as <see cref="ScopeResolver.ResolveNamedType"/> does.
+    /// must not report what it cannot find, which <see cref="ScopeResolver.ResolveNamedType"/> would.
     /// </summary>
     private static Pattern BindBareType(
         PrimaryPatternNode node,

@@ -9,9 +9,9 @@ namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// The tuples a pure function reads from around it that something can write after it captured them (purity Requirement
-/// 16.4). <see cref="OriginSurvey.Assigned"/> refuses every captured local that is assigned anywhere. A tuple's elements
-/// are asked in flow order instead, because a program that finishes writing them before the capture is valid. A path
-/// through the tuple's own declaration reaches a new variable, which the function did not capture.
+/// 16.4). An assignment anywhere refuses a captured local (<see cref="OriginSurvey.Assigned"/>), but writes to a
+/// tuple's elements are judged in flow order: a program that finishes them before the capture is valid. A path through
+/// the tuple's own declaration reaches a new variable, which the function did not capture.
 /// </summary>
 internal static class CapturedTupleWrites
 {

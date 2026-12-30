@@ -44,7 +44,6 @@ internal static class UnknownViewReferences
             && (HeldCopy(receiver) ?? UnknownViewPlaces.CopyWritten(receiver)) is { } copy && ValueWrites.By(flowGraphs, member) ? (copy, name) : null;
     }
 
-    /// <summary>The instance member an expression runs, and what it runs it on.</summary>
     public static (Expression Receiver, object Member, string Name)? Reached(Expression expression)
     {
         return CallTarget.OnCopy(expression);

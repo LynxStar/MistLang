@@ -4,7 +4,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.Tests.Helpers;
@@ -49,11 +48,9 @@ public sealed class ExtensionReceiverScopeTests
     {
         var f = new BindingFragments();
         var block = Extension(f);
-        var property = new Property("Doubled", f.Built.Type("Int32"), DeclarationFragments.Public)
-        {
-            Getter = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(ParsedSyntax.Expression("zzzNoSuchIdentifier")) },
-        };
-        block.PropertiesList.Add(property);
+        var declaration = ParsedSyntax.Parse("public int Doubled => zzzNoSuchIdentifier;", MistParser.WithPositions.ParsePropertyDeclaration);
+        var builder = new PropertyBuilder(f.Builder, f.Builder.Resolver, new AccessorBuilder(f.Builder));
+        builder.Resolve(declaration, block);
 
         MemberBinder.BindExtensions([block], f.Builder);
 

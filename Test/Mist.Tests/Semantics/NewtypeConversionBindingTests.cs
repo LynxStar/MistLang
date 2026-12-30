@@ -400,6 +400,36 @@ public sealed class NewtypeConversionBindingTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
+    public void AWrittenCloneSourceKeepsItsForwardedPackSpread()
+    {
+        var binding = new BindingFragments();
+        var taggedDeclaration = ParsedSyntax.Parse("public struct Tagged<T, params TRest> { }",
+            MistParser.WithPositions.ParseTypeDeclaration);
+        var tagged = new StructType("Tagged<,>", "Probe", binding.Types, null, taggedDeclaration);
+        var taggedParams = Assert.IsType<BodyTypeTypeDeclarationNode>(taggedDeclaration).TypeBody.TypeParams;
+        TypeParameterPopulator.Populate(tagged, tagged.Scope, tagged, taggedParams, binding.Diagnostics);
+        var packDomain = Definition(f["Tagged<int,string>"]).TypeParametersList[1].Domain;
+        tagged.TypeParametersList[1].Domain = packDomain;
+        binding.Register(tagged);
+        var declaration = ParsedSyntax.Parse("type Packed<T, params TRest> = new Tagged<T, TRest...>;",
+            MistParser.WithPositions.ParseNewtypeDeclaration);
+        var clone = new Newtype("Packed<,>", "Probe", binding.Types, null, declaration);
+        TypeParameterPopulator.Populate(clone, clone.Scope, clone, declaration.TypeParams, binding.Diagnostics);
+        clone.TypeParametersList[1].Domain = packDomain;
+
+        new NewtypeBuilder(binding.Builder, binding.Builder.Resolver).Build(clone);
+
+        Assert.Empty(binding.Diagnostics.ToImmutableArray());
+        var source = Assert.IsType<ConstructedType>(clone.SourceType);
+        Assert.Same(tagged, source.Definition);
+        Assert.Same(clone.TypeParametersList[0], source.TypeArguments[0]);
+        var pack = Assert.IsType<TypePackValue>(Assert.IsType<LiftedType>(source.TypeArguments[1]).Value);
+        var spread = Assert.IsType<SpreadType>(Assert.Single(pack.Elements));
+        Assert.Same(clone.TypeParametersList[1], spread.Operand);
+    }
+
+    [Fact]
     [Trait("Tier", "1")]
     public void ANewtypeArgument_RanksItsSourceAboveAWiderParameter()
     {

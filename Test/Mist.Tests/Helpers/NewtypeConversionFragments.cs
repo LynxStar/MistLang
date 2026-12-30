@@ -82,7 +82,8 @@ internal sealed class NewtypeConversionFragments
         Pack(tagged, packDomain);
         Pack(packed, packDomain);
         packed.CloneSource = tagged;
-        packed.CloneSourceType = Interner.GetOrCreateConstructedType(tagged, packed.TypeParametersList);
+        var forwardedPack = Interner.LiftPack(packDomain, new TypePackValue([new SpreadType(packed.TypeParametersList[1])]));
+        packed.CloneSourceType = Interner.GetOrCreateConstructedType(tagged, [packed.TypeParametersList[0], forwardedPack]);
         var stringPack = Interner.LiftPack(packDomain, new TypePackValue([Built.Type("String")]));
         _ = Close("Tagged<int,string>", tagged, types["int"], stringPack);
         _ = Close("Packed<int,string>", packed, types["int"], stringPack);

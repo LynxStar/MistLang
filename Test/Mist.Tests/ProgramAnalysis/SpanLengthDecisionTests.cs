@@ -22,9 +22,10 @@ public sealed class SpanLengthDecisionTests
     [Trait("Tier", "4")]
     public void AnErasedLength_IsTypedByTheSlotsDomainWithoutAKnownValue()
     {
-        Build("public static int Read(Span<int> span) { int n = span.Length; return n; }", out var nodes);
+        Build("public static int Read(Span<int> span) { int n = span.Length; span.Slice(0, 2); return n; }", out var nodes);
         var length = Assert.Single(nodes.OfType<MemberAccessExpression>(), access => access.MemberName == "Length");
         var parameter = Assert.IsType<TypeParameter>(Assert.IsType<TypeResult>(length.Member).Type);
+        var slice = Assert.Single(nodes.OfType<InvocationExpression>());
 
         Assert.Same(parameter.Domain, length.Type);
         Assert.Equal("Standard.Int32", ConversionRelation.Unrefined(length.Type).FullyQualifiedName);
@@ -34,6 +35,8 @@ public sealed class SpanLengthDecisionTests
         Assert.False(requirement.Values.Contains(-1));
         Assert.Null(Requirement.Constant(length));
         Assert.Null(Lengths.Typed(length.Receiver.Type));
+        Assert.NotNull(slice.ParameterTypes);
+        Assert.Equal("Standard.Int32", slice.ParameterTypes[1].FullyQualifiedName);
     }
 
     [Fact]
@@ -170,6 +173,7 @@ public sealed class SpanLengthDecisionTests
 
         Assert.Equal("Standard.ZeroOrPositiveInt", domain.FullyQualifiedName);
         Assert.Same(domain, length.Type);
+        Assert.Null(Lengths.Typed(length.Receiver.Type));
         Assert.Equal("Slice", slice.Method?.Name);
         Assert.NotNull(slice.ParameterTypes);
         Assert.Equal(2, slice.ParameterTypes.Count);

@@ -101,7 +101,9 @@ public sealed class ErasedSlotBindingTests
         f.Register(definition);
         if(type != "Array")
         {
-            var alias = new TypeAlias(type + "<>", "Standard", f.Types, null, new TypeAliasDeclarationNode());
+            var aliasDeclaration = ParsedSyntax.Parse($"public type {type}<T> = {type}<T, unknown>;",
+                MistParser.WithPositions.ParseTypeAliasDeclaration);
+            var alias = new TypeAlias(type + "<>", "Standard", f.Types, null, aliasDeclaration);
             var element = DeclarationFragments.Parameter(alias, alias.Scope, "T");
             alias.AliasedType = f.Built.Interner.GetOrCreateConstructedType(definition, [element, new UnknownValueType(domain)]);
             f.Register(alias);

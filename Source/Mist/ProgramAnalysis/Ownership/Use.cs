@@ -5,11 +5,13 @@ using Mist.ProgramModel.Model.Patterns;
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// One action on one place. <see cref="Until"/> names what ends the grant a lending action makes: a lease
-/// name or a task. Null means the call that makes it, so the grant is gone once the call is judged.
-/// <see cref="For"/> is what the use is made for, kept for its report only: the <c>Parameter</c> an argument
-/// fills, the member a receiver is called on, or the <see cref="ReadThrough"/> of a context read. It takes no
-/// part in equality, so a use the walk keeps or compares is the same use whatever its report would name.
+/// One action on one place. <see cref="Until"/> is the local or node whose end ends the grant a lending
+/// action makes, or the <see cref="RetainedBy"/> storage that keeps it. Null means the call that makes it, so
+/// the grant is gone once the call is judged. <see cref="For"/> is what the use is made for, kept for reports
+/// only: the <c>Parameter</c> an argument fills, the member a receiver is called on, the local a lease is bound
+/// to, the <see cref="MoveDestination"/> or <see cref="PatternMove"/> of a move, or the
+/// <see cref="ReadThrough"/> of a context read. It takes no part in equality, so a use the walk keeps or
+/// compares is the same use whatever its report would name.
 /// </summary>
 internal readonly record struct Use(Place Place, Holder Holder, UseAction Action, object At, object? Until = null, UseRole Role = UseRole.Operand, object? For = null, bool InstalledValue = false)
 {

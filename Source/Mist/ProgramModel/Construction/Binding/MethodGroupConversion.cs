@@ -108,10 +108,11 @@ internal static class MethodGroupConversion
 
     /// <summary>
     /// What the one overload taking exactly these parameter types returns, for a call that learns its own
-    /// type arguments from a group's result, or null where no overload or several do. The same choice
-    /// <see cref="Convert"/> makes, with the result left for the overload to say -- a Catch group's
-    /// task-adapted return (<see cref="ClrCatch.Adapt"/>), so an outer generic method learns the shape its
-    /// reference produces rather than the declared one.
+    /// type arguments from a group's result. Where no overload or several do, the answer is null, unless
+    /// <paramref name="admitsRefusedEnum"/> is set and an overload's bound refuses an enum: the first such
+    /// overload then answers. The same choice <see cref="Convert"/> makes, with the result left for the
+    /// overload to say -- a Catch group's task-adapted return (<see cref="ClrCatch.Adapt"/>), so an outer
+    /// generic method learns the shape its reference produces rather than the declared one.
     /// </summary>
     internal static IMistType? ResultType(
         MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, TypeInterner interner,

@@ -57,7 +57,7 @@ internal sealed class MethodGroupExpression : Expression
     public IReadOnlyList<Method> LessSpecific { get; init; } = [];
 
     /// <summary>
-    /// Selection needs it to substitute -- see <c>OverloadResolution.ParameterType</c>.
+    /// Selection substitutes its arguments into each candidate's signature.
     /// </summary>
     public ConstructedType? ReceiverConstructed { get; }
 

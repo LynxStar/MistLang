@@ -115,9 +115,8 @@ internal static class ConversionRelation
             return true;
         }
 
-        // The one containment an indeterminate type does have: a value typed by a type parameter is a
-        // value of that same parameter, so an open `T` argument reaches a `T` parameter of the same
-        // declaration. Judged by reference, since two declarations may both name theirs `T`.
+        // A value typed by a type parameter is a value of that same parameter, so an open `T` argument reaches
+        // a `T` parameter of the same declaration. Not judged by name, since two declarations may both use `T`.
         if(from is TypeParameter parameter && (parameter.IsSameParameter(to) || (from is AssociatedType && IsIdentity(from, to))))
         {
             return true;

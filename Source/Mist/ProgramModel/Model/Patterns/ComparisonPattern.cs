@@ -6,8 +6,8 @@ namespace Mist.ProgramModel.Model.Patterns;
 
 /// <summary>
 /// A comparison of the scrutinee against a constant. A constant pattern is the
-/// <see cref="ComparisonKind.Equal"/> case rather than a kind of its own, because the two differ only in
-/// the operator.
+/// <see cref="ComparisonKind.Equal"/> case rather than a kind of its own. <see cref="IsExactEquality"/>
+/// marks a written <c>==</c>, which asks a flags enum for exactly these flags rather than at least them.
 /// <para>
 /// Narrows to the scrutinee's own type: a value test says nothing about which type holds it, and the
 /// type-selection case -- picking a constituent out of a union -- belongs to type-test narrowing.

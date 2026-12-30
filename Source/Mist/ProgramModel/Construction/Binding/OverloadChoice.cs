@@ -5,8 +5,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// A null <see cref="Selected"/> from <see cref="OverloadResolution.Select"/> leaves exactly one of the
-/// five failure members set, since each carries a different diagnostic.
+/// A null <see cref="Selected"/> from <see cref="OverloadResolution.Select"/> leaves exactly one of five failures
+/// set, each with its own diagnostic, which a <see cref="RefusedEnum"/> set beside it replaces.
 /// </summary>
 internal sealed class OverloadChoice<T>(CallForm? form = null)
     where T : class, IOverload
@@ -36,7 +36,7 @@ internal sealed class OverloadChoice<T>(CallForm? form = null)
     public IReadOnlyList<T> Ambiguous { get; init; } = [];
 
     /// <summary>
-    /// The arity matches, empty unless every one of them failed applicability.
+    /// The closed candidates a refusal names, empty unless none of them applies.
     /// </summary>
     public IReadOnlyList<T> Unresolvable { get; init; } = [];
 

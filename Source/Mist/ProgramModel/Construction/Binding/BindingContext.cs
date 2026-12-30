@@ -56,8 +56,8 @@ internal sealed class BindingContext
     public bool IsAsyncContext { get; set; }
 
     /// <summary>
-    /// Whether what is being bound stands outside every body, as an initializer and a constructor chain's arguments do.
-    /// Nothing there can wait for a task, so a conditional call keeps the one it yields. A lambda written there is a body.
+    /// Set for an initializer and a constructor chain's arguments, which stand outside every body. Nothing there can wait
+    /// for a task, so a conditional call keeps the one it yields. A lambda there is a body: ask <see cref="InLambda"/> too.
     /// </summary>
     public bool IsOutsideBody { get; init; }
 

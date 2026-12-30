@@ -8,11 +8,12 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
 /// Whether two overloads have the same signature: as many type parameters of their own, and position
-/// by position the same passing and the same parameter type. Duplicates within one type,
+/// by position the same passing and the same parameter type. Between two methods Mist declares,
+/// <see cref="Repeats"/> also asks for the same constraints, which <see cref="Of"/> leaves out. Duplicates within one type,
 /// redeclarations of inherited members and hiding all ask it here; each caller picks the two members and
 /// reads an inherited one through the substitution that reaches it, since a member hides what the
 /// deriving type sees. A refinement reads as its base, as applicability reads it; a member's own type
-/// parameter reads as its position, so a Take over its own T repeats a Take over its own U while a
+/// parameter reads as its position, so a Take over its own T repeats an equally constrained Take over its own U while a
 /// parameter of the declaring type stays itself. Mist declaration checks distinguish reference from
 /// value passing, while CLR override lookup and conformance mapping require the exact direction.
 /// The type is walked rather than read as one qualified name, because a construction spells its arguments by simple name, and

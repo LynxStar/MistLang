@@ -12,9 +12,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
-/// What a member's signature promises about the object it is called on: whether its value depends on nothing but that
-/// object's own fields, and whether a call can leave another reference to the object behind. A task keeps running after
-/// the call that started it returns, so a member that starts one keeps a reference even when it stores none.
+/// Whether a member's value depends on nothing but the fields of the object it is called on, and whether a call can leave
+/// another reference to that object behind. A task keeps running after the call that started it returns, so a member that
+/// starts one keeps a reference even when it stores none.
 /// </summary>
 internal static class ObjectMembers
 {

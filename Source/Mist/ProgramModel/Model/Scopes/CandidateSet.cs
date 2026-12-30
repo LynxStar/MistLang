@@ -107,16 +107,14 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     }
 
     /// <summary>
-    /// Every method candidate as one overload set, and one declaration per signature. WHICH one it
-    /// keeps is the language's: a conformer's implementation answers an abstract's slot at any depth.
-    /// Among the remaining declarations the nearer one wins, except between two CLASSES where
-    /// nothing may hide, so the inherited declaration is
-    /// the one that stands and the nearer one, which DeclarationShapeAnalyzer refuses where it is written,
-    /// answers nothing. A derived <c>Clone</c> is the exception: every deriving class has its own, returning that class
-    /// and copying the actual class, so the nearer one stands, as does the one a struct declares over the one its base derives.
-    /// Same name and a different signature is another overload
-    /// and both are kept, as is a signature naming a type that did not resolve, which has no identity to coincide with -- dropping
-    /// one would answer a call with "no such member" on top of the unresolved type already reported.
+    /// Every method candidate as one overload set, with one declaration per signature unless constraints or closings
+    /// set two apart. WHICH one it keeps is the language's: a conformer's implementation answers an abstract's slot at
+    /// any depth. Among the remaining declarations the nearer one wins, except between two CLASSES, where nothing may
+    /// hide: the inherited declaration stands and the nearer one, which DeclarationShapeAnalyzer refuses where it is
+    /// written, answers nothing. A derived <c>Clone</c> is the exception: every deriving class has its own, copying the
+    /// actual class, so the nearer one stands, as does the one a struct declares over the one its base derives. A
+    /// signature naming a type that did not resolve has no identity to coincide with and is always kept: dropping it
+    /// would answer a call with "no such member" on top of the unresolved type already reported.
     /// </summary>
     private (List<Method> Methods, Dictionary<Method, IReadOnlyList<ConstructedType>>? Paths) MergeMethods(
         IMistType? receiver, TypeInterner? nativeSlotInterner)

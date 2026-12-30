@@ -50,8 +50,8 @@ internal static class OverloadFailure
 
     /// <summary>
     /// Reports whichever failure a null <see cref="OverloadChoice{T}.Selected"/> stands for. One place for
-    /// all of them rather than a test per call site: every failure member but the one that fired is empty,
-    /// so a site examining only some of them reports a tie between no candidates at all.
+    /// all of them rather than a test per call site, since a site examining only some of them reports a tie
+    /// between no candidates at all.
     /// </summary>
     /// <param name="description">
     /// Names the callee, and appears mid-sentence in every message, so it is lower case and carries
@@ -150,8 +150,8 @@ internal static class OverloadFailure
     }
 
     /// <summary>
-    /// The tied candidates as parameter lists, spelled the way source spells types, so the reader can
-    /// match them against what they wrote.
+    /// The candidates as parameter lists, spelled the way source spells types, so the reader can match
+    /// them against what they wrote.
     /// </summary>
     internal static string DescribeSignatures<T>(IReadOnlyList<T> candidates)
         where T : class, IOverload

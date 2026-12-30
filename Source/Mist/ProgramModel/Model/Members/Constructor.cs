@@ -32,9 +32,9 @@ internal sealed class Constructor(
     public List<Expression> ChainArgumentsList { get; } = [];
 
     /// <summary>
-    /// Which constructor the chain's arguments selected, and the type each was bound against, for
-    /// the reason <see cref="InvocationExpression.Method"/> records its selection. Null
-    /// when there is no chain, or the chained type names no constructor to choose between.
+    /// Which constructor the chain's arguments selected, for the reason
+    /// <see cref="InvocationExpression.Method"/> records its selection. Null when there is no chain or
+    /// nothing was selected.
     /// </summary>
     public Constructor? ChainedConstructor { get; internal set; }
 

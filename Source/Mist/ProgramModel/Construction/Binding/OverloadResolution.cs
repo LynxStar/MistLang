@@ -24,9 +24,10 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// reasons recorded on each.
 /// </para>
 /// <para>
-/// A single closed candidate is returned without consulting the relation to select it. There is
-/// nothing to select between, so applicability could only serve to refuse, and whether an argument
-/// suits the one candidate able to take it is a type check rather than a selection.
+/// A single closed candidate is returned without consulting the relation to select it, unless the
+/// caller asks for <c>judgesLone</c>. There is nothing to select between, so applicability could only
+/// serve to refuse, and whether an argument suits the one candidate able to take it is a type check
+/// rather than a selection.
 /// </para>
 /// <para>
 /// A generic candidate is closed before any of that. Closing precedes selection because an open
@@ -38,9 +39,6 @@ internal static partial class OverloadResolution
 {
     /// <param name="typeArguments">
     /// Null means infer. Empty is not the same: it admits only non-generic candidates.
-    /// </param>
-    /// <param name="erasesLengths">
-    /// Whether a sized array may also reach a parameter that erases its length.
     /// </param>
     /// <param name="retypesArrays">
     /// Whether an array literal may take its element type from the parameter, for a caller no candidate answered without that.
@@ -269,9 +267,9 @@ internal static partial class OverloadResolution
     /// conformer's `Transform(Widget)` answers the slot it implements, `Transform(T)` at T = Widget, so
     /// a declaration beats an ABSTRACT's; but nothing may hide a class's member, so between two classes
     /// the INHERITED declaration stands and the deriving one -- which DeclarationShapeAnalyzer refuses where it
-    /// is written -- answers nothing. Judged on the closed signatures, since two coincide only once the
-    /// base's parameters are substituted. A later declaration repeating an earlier one's signature on
-    /// the same type is likewise answered by the first.
+    /// is written -- answers nothing, unless <see cref="InheritedConditions"/> sets them apart. Judged on the
+    /// closed signatures, since two coincide only once the base's parameters are substituted. A later
+    /// declaration repeating an earlier one's signature on the same type is likewise answered by the first.
     /// </summary>
     internal static List<Method> WithoutHidden(
         List<Method> candidates, Func<Method, TypeSubstitution> substitutionOf, TypeInterner interner)
@@ -530,7 +528,8 @@ internal static partial class OverloadResolution
 
     /// <summary>
     /// Whether the tied candidates can be told apart in a message. They cannot when two render
-    /// identically and neither a parameter nor a constraint names two declarations that only share a simple name, which means
+    /// identically, neither a parameter nor a constraint names two declarations that only share a simple name, and
+    /// <see cref="InheritedConditions"/> does not set the two apart, which means
     /// <see cref="ConversionRelation.IsIdentity"/> failed to separate types that a fully qualified name
     /// does not distinguish -- a lifted value's type among them. Refusing a call on that basis would
     /// report a tie between two signatures the user sees as one, so the call is bound instead.
@@ -560,8 +559,7 @@ internal static partial class OverloadResolution
     /// </para>
     /// <para>
     /// Flags are optional because a caller without an argument list has nothing to read them from. A
-    /// caller that omits them gets the type-only behaviour, which is what a lone candidate would have
-    /// received anyway -- applicability is consulted only from two candidates up.
+    /// caller that omits them gets the type-only behaviour.
     /// </para>
     /// </summary>
     private static bool IsApplicable<T>(

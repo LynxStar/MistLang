@@ -23,8 +23,8 @@ internal static partial class MatchedSpaces
         return nullable && IsReference(definition) ? WithNull(product) : product;
     }
 
-    // Dimensions use declaration identity: hidden or unrelated members can share names, while the
-    // same member on the same receiver resolves to one declaration across arms.
+    // Dimensions use declaration identity, except property reads when refusing: hidden or unrelated members can
+    // share names, while the same member on the same receiver resolves to one declaration across arms.
     private static ValueAlgebra<object> MemberProduct(IMistType structure, IEmittedConversions? refusing)
     {
         var boxes = new Boxes([]);

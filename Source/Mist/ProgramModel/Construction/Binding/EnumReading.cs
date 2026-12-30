@@ -5,7 +5,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// Shared by every context of one body. A choice between overloads takes an enum value as its underlying value only
+/// Carried to every context of one body. A choice between overloads takes an enum value as its underlying value only
 /// where nothing takes it as the enum it is, and that has to hold for the whole choice: another form of an array
 /// literal, a less specific extension or another parameter type of a lambda around the call comes first. So an inner
 /// call that finds nothing says what it wanted, and the outermost choice alone is made again.

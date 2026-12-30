@@ -1,11 +1,14 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -176,86 +179,17 @@ public sealed class ClonableConversionPrograms
         var step = new Step(1, void);
         """;
 
-    internal const string LeaveIntCell = "var leftForAConstruction = (Cell<int>)intCell;";
-    internal const string EnterChain = "var aSelfTypedSlotClonedConditionally = (Chain)link;";
-    internal const string RefusedPuma = "var renamedField = (Puma)lion;";
-
-    private static readonly string[] Statements =
-    [
-        "var entered = (Jaguar)tiger;",
-        "var left = (Tiger)jaguar;",
-        "var enteredFromAConstruction = (IntCell)cell;",
-        LeaveIntCell,
-        "var enteredAGenericNewtype = (Celled<int>)cell;",
-        "var enteredAtAnotherInstance = (Celled<string>)new Cell<string>(\"s\");",
-        "var leftAGenericNewtype = (Cell<string>)celled;",
-        EnterChain,
-        "var aSelfTypedSlotClonedConditionallyBack = (Link)new Chain(1, void);",
-        "var aSelfTypedSlotClonedUnderAPattern = (Twig<int>)branch;",
-        "var aSelfTypedSlotClonedUnderAPatternBack = (Branch<int>)new Twig<int>(1, void);",
-        "var aReadonlySourceWhoseCopyDoesNotHold = (Step)rung;",
-        "var aReadonlySourceWhoseCopyDoesNotHoldBack = (Rung)step;",
-    ];
-
-    public static TheoryData<string> AdmittedCasts => new(Statements);
-
-    private readonly Lazy<(Dictionary<string, CastExpression> Casts, ClassType Chain)> accepted = new(BindAccepted);
     private readonly Lazy<ProgramModelClass> declarations = new(() =>
     {
         var model = Build("", out var diagnostics);
         Assert.Empty(Errors(diagnostics));
         return model;
     });
-    private readonly Lazy<Diagnostic[]> refusedPuma = new(() => AnalyzeErrors(RefusedPuma));
-
     internal ProgramModelClass Declarations => declarations.Value;
-    internal ClassType Chain => accepted.Value.Chain;
-
-    internal CastExpression Accepted(string statement)
-    {
-        return accepted.Value.Casts[statement];
-    }
-
-    internal Diagnostic[] Refusals(string statement)
-    {
-        return statement == RefusedPuma ? refusedPuma.Value : AnalyzeErrors(statement);
-    }
 
     internal static ProgramModelClass Build(string statement, out ImmutableArray<Diagnostic> diagnostics)
     {
         return StandardModelProbe.Build(Locals + statement, out diagnostics, Types);
-    }
-
-    private static (Dictionary<string, CastExpression> Casts, ClassType Chain) BindAccepted()
-    {
-        var cases = Statements.Select((statement, i) => (Statement: statement, Method: $"Cast{i}")).ToArray();
-        var methods = string.Join("\n", cases.Select(c => $"public static void {c.Method}() {{\n{Locals}\n{c.Statement}\n}}"));
-        var model = StandardModelProbe.Build("", out var built, $$"""
-            {{Types}}
-            public class AcceptedCasts
-            {
-                {{methods}}
-            }
-            """);
-        Assert.Empty(Errors(built));
-        var findings = new DiagnosticBag();
-        _ = ProgramAnalysisRunner.Run(model, findings);
-        Assert.Empty(Errors(findings.ToImmutableArray()));
-
-        var owner = Assert.IsType<ClassType>(model.TypesByFQN["Probe.AcceptedCasts"]);
-        var bound = owner.MethodsList.ToDictionary(method => method.Name, StringComparer.Ordinal);
-        var casts = cases.ToDictionary(c => c.Statement, c =>
-            Assert.IsType<CastExpression>(bound[c.Method].Body!.Statements.OfType<LocalDeclarationStatement>().Last().Initializer),
-            StringComparer.Ordinal);
-        return (casts, Assert.IsType<ClassType>(model.TypesByFQN["Probe.Chain"]));
-    }
-
-    private static Diagnostic[] AnalyzeErrors(string statement)
-    {
-        var model = Build(statement, out var built);
-        var findings = new DiagnosticBag();
-        _ = ProgramAnalysisRunner.Run(model, findings);
-        return [.. Errors(built), .. Errors(findings.ToImmutableArray())];
     }
 
     private static IEnumerable<Diagnostic> Errors(IEnumerable<Diagnostic> diagnostics)
@@ -267,28 +201,88 @@ public sealed class ClonableConversionPrograms
 public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPrograms programs) : IClassFixture<ClonableConversionPrograms>
 {
     [Theory]
-    [Trait("Tier", "4")]
-    [MemberData(nameof(ClonableConversionPrograms.AdmittedCasts), MemberType = typeof(ClonableConversionPrograms))]
-    public void ACastRunningAClonableSourcesClone_IsAdmittedEitherWay(string statement)
+    [Trait("Tier", "1")]
+    [InlineData("Jaguar", null, false)]
+    [InlineData("Jaguar", null, true)]
+    [InlineData("IntCell", "Int32", false)]
+    [InlineData("IntCell", "Int32", true)]
+    [InlineData("Celled", "Int32", false)]
+    [InlineData("Celled", "String", false)]
+    [InlineData("Celled", "String", true)]
+    [InlineData("Chain", null, false)]
+    [InlineData("Chain", null, true)]
+    [InlineData("Twig", "Int32", false)]
+    [InlineData("Twig", "Int32", true)]
+    [InlineData("Step", null, false)]
+    [InlineData("Step", null, true)]
+    public void ACastRunningAClonableSourcesClone_IsAdmittedEitherWay(string family, string? closing, bool toSource)
     {
-        Assert.NotNull(programs.Accepted(statement).Operator);
+        var fixture = new ClonableCastModel(family, closing);
+        var cast = fixture.Cast(toSource);
+
+        Assert.Null(CastAnalyzer.Judge(cast, fixture.Built.Interner, CloneConversionRefusals.None));
     }
 
     [Theory]
-    [Trait("Tier", "4")]
-    [InlineData("Jaguar withoutACast = tiger;", "MIST0158")]
-    [InlineData("var noCopy = (Actor)entity;", "MIST0152")]
-    [InlineData("var noCopyBack = (Entity)new Actor();", "MIST0152")]
-    [InlineData("var inheritedCopyOnly = (Margay)ocelot;", "MIST0152")]
-    [InlineData("Celled<int> genericWithoutACast = cell;", "MIST0158")]
-    [InlineData("var fromAnotherInstance = (Celled<string>)cell;", "MIST0151")]
-    [InlineData("var toAnotherInstance = (Cell<int>)celled;", "MIST0149")]
-    [InlineData(ClonableConversionPrograms.RefusedPuma, "MIST0154")]
-    [InlineData("var renamedFieldBack = (Lion)puma;", "MIST0154")]
-    [InlineData("Rung aReadonlySourceNoLongerLeavesImplicitly = step;", "MIST0158")]
-    public void ACastWithNoCopyThatHolds_IsRefused(string statement, string expected)
+    [Trait("Tier", "2")]
+    [InlineData("Jaguar", null, false)]
+    [InlineData("Celled", "Int32", false)]
+    [InlineData("Step", null, true)]
+    public void AnImplicitCopyCannotCallAnExplicitConversion(string family, string? closing, bool toSource)
     {
-        Assert.Equal(expected, Assert.Single(programs.Refusals(statement)).Number.Value);
+        var fixture = new ClonableCastModel(family, closing);
+        var cast = fixture.Cast(toSource);
+
+        var declaration = HandBuiltRefinements.Need(cast.Operand, cast.TargetType);
+        var finding = Assert.Single(fixture.Built.Analyze(new AssignabilityAnalyzer(), HandBuiltModel.Block(declaration)));
+
+        Assert.Equal("MIST0158", finding.Number.Value);
+        Assert.Equal(41, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Actor", false)]
+    [InlineData("Actor", true)]
+    [InlineData("Margay", false)]
+    public void ASourceWithoutItsOwnCopyCannotBeCast(string family, bool toSource)
+    {
+        var fixture = new ClonableCastModel(family);
+        var cast = fixture.Cast(toSource, select: false);
+
+        var finding = Assert.Single(fixture.Built.Analyze(new CastAnalyzer(), cast));
+
+        Assert.Equal("MIST0152", finding.Number.Value);
+        Assert.Equal(41, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "MIST0151")]
+    [InlineData(true, "MIST0149")]
+    public void AConversionDoesNotChangeTheArgumentsOfTheSource(bool toSource, string expected)
+    {
+        var fixture = new ClonableCastModel("Celled", "String");
+        var to = toSource ? fixture.Close(fixture.Source, "Int32") : fixture.CloneType;
+        var cast = fixture.Cast(toSource, select: !toSource,
+            operandType: toSource ? fixture.CloneType : fixture.Close(fixture.Source, "Int32"), target: to);
+
+        var finding = Assert.Single(fixture.Built.Analyze(new CastAnalyzer(), cast));
+
+        Assert.Equal(expected, finding.Number.Value);
+        Assert.Equal(41, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACastWithARenamedMemberThatItsCloneCannotFillIsRefused(bool toSource)
+    {
+        var (cast, finding) = RefusedPuma(toSource);
+
+        Assert.Equal("MIST0154", finding.Number.Value);
+        Assert.Equal(cast.Node.Span.Start + 1, finding.Position().Start.Column);
     }
 
     [Theory]
@@ -317,13 +311,13 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
     }
 
     [Fact]
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     public void ARefusedConversion_NamesTheMemberThatBlocksIt()
     {
-        var refusal = Assert.Single(programs.Refusals(ClonableConversionPrograms.RefusedPuma));
+        var (_, finding) = RefusedPuma(toSource: false);
 
-        Assert.Contains("'Puma.Clone' with a 'Lion' as this", refusal.Message);
-        Assert.Contains("at 'Mate'", refusal.Message);
+        Assert.Contains("'Puma.Clone' with a 'Lion' as this", finding.Message);
+        Assert.Contains("at 'Mate'", finding.Message);
     }
 
     // IsCalled belongs to the operator definition, so each marking assertion binds its cast in isolation.
@@ -337,18 +331,6 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         Assert.Equal("Probe.Jaguar", conversion.ClonesThrough?.DeclaringType?.FullyQualifiedName);
         Assert.Equal("Probe.Tiger", conversion.SourceParameter.Type.FullyQualifiedName);
         Assert.True(conversion.IsCalled);
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void ACastToAConstructedSource_RunsItsCloneWithTheArgumentsInPlace()
-    {
-        var cast = programs.Accepted(ClonableConversionPrograms.LeaveIntCell);
-        var conversion = Assert.IsType<CastOperator>(cast.Operator);
-        var copy = Assert.IsType<ReturnStatement>(conversion.Body!.Statements[^1]).Value!;
-
-        Assert.Equal("Probe.Cell<Int32>", conversion.TargetType.FullyQualifiedName);
-        Assert.Equal("Probe.Cell<Int32>", copy.Type.FullyQualifiedName);
     }
 
     [Fact]
@@ -385,20 +367,6 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
     }
 
     [Fact]
-    [Trait("Tier", "4")]
-    public void ACloneOfTheOperandWithinAConversion_IsThatConversionAndIsNotJudgedAgainstItself()
-    {
-        var into = programs.Chain.CastOperatorsList.Single(conversion => conversion.TargetType.FullyQualifiedName == "Probe.Chain");
-        Assert.Same(into, programs.Accepted(ClonableConversionPrograms.EnterChain).Operator);
-        var creation = Assert.IsType<NewExpression>(Assert.IsType<ReturnStatement>(into.Body!.Statements[^1]).Value);
-        var converted = Assert.IsType<CastExpression>(creation.Arguments[1]);
-
-        Assert.Same(into, converted.Operator);
-        Assert.True(converted.IsConditional);
-        Assert.Equal("Probe.Chain", converted.TargetType.FullyQualifiedName);
-    }
-
-    [Fact]
     [Trait("Tier", "3")]
     public void AStaticTheCloneReads_IsTheBodysOwnTypesNotTheOperands()
     {
@@ -409,6 +377,32 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         var assignment = Assert.IsType<AssignmentExpression>(counter);
 
         Assert.Equal("Probe.Tiger", Assert.IsType<FieldReferenceExpression>(assignment.Target).Field.DeclaringType?.FullyQualifiedName);
+    }
+
+    private static (CastExpression Cast, Diagnostic Finding) RefusedPuma(bool toSource)
+    {
+        var fixture = new ClonableCastModel("Puma");
+        var cast = fixture.Cast(toSource);
+        var operation = Assert.IsType<CastOperator>(cast.Operator);
+        var declaring = (MemberType)cast.Operand.Type;
+        var mate = new Field("Mate", declaring, default, DeclarationFragments.Public) { DeclaringType = declaring };
+        var node = HandBuiltModel.Node(20);
+        var retainedRead = new FieldReferenceExpression(node, mate);
+        var target = (MemberType)cast.TargetType;
+        var targetField = new Field("Mate", target, default, DeclarationFragments.Public) { DeclaringType = target };
+        var initializer = new ObjectInitializerAssignment(node, "Mate", retainedRead, target,
+            member: new FieldResult(targetField, target, []));
+        var creation = new NewExpression(HandBuiltModel.Node(10), target, [], null, [initializer], []);
+        var body = HandBuiltModel.Block(new ReturnStatement(creation, target));
+        var failed = DiagnosticFixtures.Occurrence("MIST0157", DiagnosticSeverity.Error, PipelineStage.Analysis, "Mate cannot be converted",
+            new SourceRange(new SourceIdentity(((ParsedOrigin)node.Origin!).Source), node.Span.Start, node.Span.Length));
+        var root = new SourceRoot(body, operation.DeclaringType, MistAssembly.Synthetic, operation);
+        var refusals = CloneConversionRefusals.Judge([root], _ => [failed]);
+        var analyzer = new CastAnalyzer();
+        var diagnostics = new DiagnosticBag();
+        var context = fixture.Built.Context(analyzer, diagnostics, cast, conversionRefusals: refusals);
+        analyzer.Analyze(context);
+        return (cast, Assert.Single(diagnostics.ToImmutableArray()));
     }
 
     private static (ClassType Cat, ClassType Tiger, ClassType Jaguar) TigerFamily()

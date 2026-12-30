@@ -13,6 +13,11 @@ internal static class ParsedSyntax
         return Parse(text, MistParser.WithPositions.ParseStatement);
     }
 
+    public static BlockNode Block(string text)
+    {
+        return Assert.IsType<BlockStatementStatementNode>(Statement(text)).BlockStatement;
+    }
+
     public static ExpressionNode Expression(string text)
     {
         return Parse(text, MistParser.WithPositions.ParseExpression);

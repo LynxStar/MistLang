@@ -124,15 +124,17 @@ internal sealed class HandBuiltModel
     public AnalysisContext Context(
         IProgramAnalyzer analyzer, DiagnosticBag diagnostics, object? root = null,
         IReadOnlyList<MistType>? types = null, MistType? owner = null, object? member = null,
-        IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null)
+        IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null,
+        IReadOnlyDictionary<CastOperator, ConversionRefusal>? conversionRefusals = null)
     {
         var bodies = root is null ? Array.Empty<SourceRoot>() : [new SourceRoot(root, owner, MistAssembly.Synthetic, member)];
-        return Context(analyzer, diagnostics, bodies, types, extensions, failures, graphs);
+        return Context(analyzer, diagnostics, bodies, types, extensions, failures, graphs, conversionRefusals);
     }
 
     public AnalysisContext Context(
         IProgramAnalyzer analyzer, DiagnosticBag diagnostics, IReadOnlyList<SourceRoot> bodies,
-        IReadOnlyList<MistType>? types = null, IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null)
+        IReadOnlyList<MistType>? types = null, IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null,
+        IReadOnlyDictionary<CastOperator, ConversionRefusal>? conversionRefusals = null)
     {
         var nodes = new List<object>();
         var roots = new Dictionary<object, SourceRoot>(ReferenceEqualityComparer.Instance);
@@ -145,7 +147,7 @@ internal sealed class HandBuiltModel
         }
 
         return new AnalysisContext(Model, new AnalysisScope(types ?? [], bodies, extensions ?? [], []), nodes, roots, assignments,
-            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, CloneConversionRefusals.None,
+            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, conversionRefusals ?? CloneConversionRefusals.None,
             graphs ?? standaloneGraphs, failures: failures);
     }
 

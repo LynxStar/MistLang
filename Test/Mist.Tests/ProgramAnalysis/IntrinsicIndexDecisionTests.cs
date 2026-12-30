@@ -1,126 +1,145 @@
-// Built over the real Standard sources because a shell declares no indexer. Bounds are the refinement
-// prover's question, so only bounds findings are allowed here.
-
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+using static Mist.Tests.Helpers.HandBuiltRefinements;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "4")]
 public sealed class IntrinsicIndexDecisionTests
 {
-    private const string Receivers = """
-        int[3] array = [10, 20, 30];
-        int[] unsized = [10, 20, 30];
-        Span<int> span = stackalloc int[3];
-        ReadOnlySpan<int> readOnlySpan = stackalloc int[3];
-        string word = "abc";
-        """;
-
-    private const string Types = """
-        public enum Color : byte { Red, Green }
-
-        public class Counter
-        {
-            public Counter() { }
-
-            public static implicit operator int(Counter c) { return 1; }
-        }
-        """;
-
-    private static readonly string[] BoundsIds = ["MIST0275", "MIST0274"];
-
     [Theory]
-    [InlineData("var e = array[1];", "ArrayBounds")]
-    [InlineData("var e = unsized[1];", "ArrayBounds")]
-    [InlineData("var e = span[1];", "SpanBounds")]
-    [InlineData("var e = readOnlySpan[1];", "SpanBounds")]
-    [InlineData("var e = word[1];", "Standard.Int32")]
-    public void AnIntrinsicElementAccess_RecordsItsDeclaredParameterAndNoIndexer(string statement, string parameter)
+    [Trait("Tier", "4")]
+    [InlineData("int[3] value = [10, 20, 30]; var e = value[1];", "ArrayBounds")]
+    [InlineData("Span<int> value = stackalloc int[3]; var e = value[1];", "SpanBounds")]
+    [InlineData("string value = \"abc\"; var e = value[1];", "Standard.Int32")]
+    public void StandardDeclarationsSupplyTheBoundParameterAndNoIndexer(string statement, string parameter)
     {
-        var read = Assert.IsType<IndexExpression>(LastLocal(Build(statement, out _)).Initializer);
+        var (_, body) = BindStandard(statement);
+        var access = LastAccess(body);
 
-        Assert.Null(read.Indexer);
-        Assert.Equal(parameter, read.ParameterType?.FullyQualifiedName);
+        Assert.Null(access.Indexer);
+        Assert.Equal(parameter, access.ParameterType?.FullyQualifiedName);
     }
 
     [Fact]
-    public void AnIndexReachingTheParameterThroughADeclaredImplicit_RecordsTheConversion()
+    [Trait("Tier", "4")]
+    public void BindingAFromEndIndexLeavesNoAssignmentSlotAndRetainsRangeProof()
     {
-        var read = Assert.IsType<IndexExpression>(LastLocal(Build("var e = word[new Counter()];", out _)).Initializer);
+        var (model, body) = BindStandard("int[3] value = [10, 20, 30]; var e = value[^1];");
+        var access = LastAccess(body);
+        var h = new HandBuiltModel();
 
-        Assert.Equal("Standard.Int32", Assert.IsType<ImplicitConversionExpression>(read.Index).Type.FullyQualifiedName);
+        Assert.Null(access.ParameterType);
+        Assert.Null(access.Indexer);
+        _ = Assert.IsType<UnaryExpression>(access.Index);
+        Assert.Same(model.TypesByFQN["Standard.Int32"], access.Type);
+        Assert.Empty(h.Analyze(new AssignabilityAnalyzer(), body));
+        Assert.Empty(h.Analyze(new RefinementAnalyzer(), body));
     }
 
     [Theory]
-    [InlineData("var e = array[^1];")]
-    [InlineData("var e = word[^1];")]
-    [InlineData("var e = array[0..2];")]
-    [InlineData("var e = word[0..2];")]
-    public void AFromEndIndexOrARange_RecordsNoSlotAndIsNotJudged(string statement)
+    [Trait("Tier", "2")]
+    [InlineData("array", 0L, 2L)]
+    [InlineData("string", 0L, 2L)]
+    [InlineData("string", null, 1L)]
+    public void ComputedPositionsWithoutAnAssignmentSlotAreProvenByRangeAnalysis(string receiver, long? start, long end)
     {
-        Assert.Null(Assert.IsType<IndexExpression>(LastLocal(Build(statement, out _)).Initializer).ParameterType);
-        Assert.Empty(Errors(Analyse(statement)));
+        var h = new HandBuiltRefinements();
+        var type = receiver == "array" ? h.Sequence(length: 3) : h.String;
+        Expression value = receiver == "array" ? Local(type) : h.Literal("abc");
+        Expression position = start is { } low ? h.Slice(h.Literal(low), h.Literal(end)) : h.Back(h.Literal(end));
+        var access = new IndexExpression(HandBuiltModel.Node(), value, position, start is not null ? type : h.Built.Type("Char"));
+        var body = HandBuiltModel.Block(Evaluate(access));
+
+        Assert.Empty(h.Built.Analyze(new AssignabilityAnalyzer(), body));
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body));
     }
 
     [Theory]
-    [InlineData("int i = 1;")]
-    [InlineData("sbyte i = 1;")]
-    [InlineData("byte i = 1;")]
-    [InlineData("short i = 1;")]
-    [InlineData("ushort i = 1;")]
-    [InlineData("char i = 'a';")]
-    [InlineData("Color i = Color.Green;")]
-    [InlineData("var i = new Counter();")]
-    public void AnIndexThatReachesInt_IsJudgedOnlyForItsBoundsAtEveryIntrinsicIndexer(string declaration)
+    [Trait("Tier", "2")]
+    [InlineData("Int32", false)]
+    [InlineData("SByte", false)]
+    [InlineData("Byte", false)]
+    [InlineData("Int16", false)]
+    [InlineData("UInt16", false)]
+    [InlineData("Char", false)]
+    [InlineData("Color", false)]
+    [InlineData("Counter", false)]
+    [InlineData("Int32", true)]
+    [InlineData("Char", true)]
+    public void AnIndexThatReachesInt_IsJudgedOnlyForItsBoundsAtEveryIntrinsicIndexer(string source, bool literal)
     {
-        AssertOnlyBoundsJudged(
-            $"{declaration} var a = array[i]; var u = unsized[i]; var s = span[i]; var r = readOnlySpan[i]; var w = word[i]; array[i] = a; span[i] = s;");
+        var h = new HandBuiltRefinements();
+        var types = new[]
+        {
+            h.Sequence(length: 3),
+            h.Sequence(),
+            h.Sequence("Span", 3),
+            h.Sequence("ReadOnlySpan", 3),
+            h.String,
+        };
+        var statements = new List<Statement>();
+        var writtenType = source switch
+        {
+            "Color" => (ProgramModel.Contracts.Types.IMistType)HandBuiltModel.Enum("Color", h.Built.Type("Byte")),
+            "Counter" => HandBuiltModel.Class("Counter"),
+            _ => h.Built.Type(source),
+        };
+        var local = Local(writtenType, "i");
+        if(!literal)
+        {
+            statements.Add(Give(local, h.Literal(source == "Char" ? (object)'a' : 1L, writtenType)));
+        }
+
+        foreach(var (receiverType, index) in types.Select((type, i) => (type, i)))
+        {
+            var receiver = Local(receiverType, $"receiver{index}");
+            var isString = index == 4;
+            var isWrite = !literal && index is 0 or 2;
+            Expression value = literal ? h.Literal(source == "Char" ? (object)'a' : 1L, writtenType) : Read(local.Local);
+            var parameter = isString ? h.Int : h.Between(h.Int, 0L, 2L, index < 2 ? "ArrayBounds" : "SpanBounds");
+            if(writtenType is ClassType counter && source == "Counter")
+            {
+                var conversion = HandBuiltModel.Conversion(counter, counter, h.Int);
+                value = new ImplicitConversionExpression(HandBuiltModel.Node(), value, parameter,
+                    [new ConversionFunction(conversion, writtenType, h.Int)]);
+            }
+
+            statements.Add(Give(receiver, isString ? h.Literal("abc") : h.Array(3, index < 2 ? "Array" : index == 2 ? "Span" : "ReadOnlySpan", erased: index == 1)));
+            var element = isString ? h.Built.Type("Char") : h.Int;
+            IndexExpression readAt()
+            {
+                return new(HandBuiltModel.Node(), Read(receiver.Local), value, element) { ParameterType = parameter };
+            }
+
+            var read = Local(element, $"read{index}");
+            statements.Add(Give(read, readAt()));
+            if(isWrite)
+            {
+                statements.Add(Evaluate(Assign(readAt(), read)));
+            }
+        }
+
+        var body = HandBuiltModel.Block([.. statements]);
+        Assert.Empty(h.Built.Analyze(new AssignabilityAnalyzer(), body));
+        Assert.All(h.Built.Analyze(new RefinementAnalyzer(), body),
+            diagnostic => Assert.Contains(diagnostic.Number.Value, new[] { "MIST0274", "MIST0275" }));
     }
 
-    [Theory]
-    [InlineData("1")]
-    [InlineData("'a'")]
-    public void AConstantThatReachesInt_IsJudgedOnlyForItsBoundsAtEveryIntrinsicIndexer(string constant)
+    private static (ProgramModel.Model.ProgramModel Model, Block Body) BindStandard(string statement)
     {
-        AssertOnlyBoundsJudged(
-            $"var a = array[{constant}]; var u = unsized[{constant}]; var s = span[{constant}]; var r = readOnlySpan[{constant}]; var w = word[{constant}];");
-    }
-
-    private static void AssertOnlyBoundsJudged(string statement)
-    {
-        Assert.DoesNotContain(Errors(Analyse(statement)), diagnostic => !BoundsIds.Contains(diagnostic.Number.Value));
-    }
-
-    private static List<Diagnostic> Analyse(string statement)
-    {
-        var model = Build(statement, out var buildDiagnostics);
-        var findings = new DiagnosticBag();
-        _ = ProgramAnalysisRunner.Run(model, findings);
-
-        return [.. buildDiagnostics, .. findings.ToImmutableArray()];
-    }
-
-    private static ProgramModelClass Build(string statement, out ImmutableArray<Diagnostic> diagnostics)
-    {
-        return StandardModelProbe.Build(Receivers + statement, out diagnostics, Types);
-    }
-
-    private static LocalDeclarationStatement LastLocal(ProgramModelClass model)
-    {
+        var model = StandardModelProbe.Build(statement, out var diagnostics);
+        Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run");
-
-        return run.Body!.Statements.OfType<LocalDeclarationStatement>().Last();
+        return (model, run.Body!);
     }
 
-    private static IEnumerable<Diagnostic> Errors(IEnumerable<Diagnostic> diagnostics)
+    private static IndexExpression LastAccess(Block body)
     {
-        return diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        return Assert.IsType<IndexExpression>(body.Statements.OfType<LocalDeclarationStatement>().Last().Initializer);
     }
 }

@@ -1,88 +1,106 @@
-using System.Collections.Immutable;
-using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltRefinements;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "4")]
-public sealed class InequalityGuardDecisionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class InequalityGuardDecisionTests
 {
-    public InequalityGuardDecisionTests()
-        : base("MistInequalityGuard_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        type NonZero = int not 0;
-        type Zero = int 0;
-        """;
-
-    protected override string Preamble { get; } = "";
-
     [Theory]
-    [InlineData("if(xs.Length != 0) { return xs[0]; } return 0;")]
-    [InlineData("if(0 != xs.Length) { return xs[0]; } return 0;")]
-    [InlineData("if(!(xs.Length == 0)) { return xs[0]; } return 0;")]
-    [InlineData("if(!(0 == xs.Length)) { return xs[0]; } return 0;")]
-    [InlineData("if(!(xs.Length != 0)) { return 0; } return xs[0];")]
-    [InlineData("if(!(0 != xs.Length)) { return 0; } return xs[0];")]
-    [InlineData("if(xs.Length != 0) { return xs[0]; } else { return 0; }")]
-    [InlineData("if(xs.Length != 0) { return xs[^1]; } return 0;")]
-    [InlineData("if(0 != xs.Length) { xs[0] = 1; return xs[0]; } return 0;")]
-    [InlineData("if(xs.Length == 0) { return 0; } return xs[0];")]
-    public void AnEquivalentNonemptyGuard_ProvesTheElementAccess(string body)
+    [InlineData(false, false, false, false, false, false, false)]
+    [InlineData(true, false, false, false, false, false, false)]
+    [InlineData(false, true, true, false, false, false, false)]
+    [InlineData(true, true, true, false, false, false, false)]
+    [InlineData(false, false, true, true, false, false, false)]
+    [InlineData(true, false, true, true, false, false, false)]
+    [InlineData(false, false, false, false, true, false, false)]
+    [InlineData(false, false, false, false, false, true, false)]
+    [InlineData(true, false, false, false, false, false, true)]
+    [InlineData(false, true, false, true, false, false, false)]
+    public void AnEquivalentNonemptyGuard_ProvesTheElementAccess(
+        bool reversed, bool equality, bool negated, bool earlyReturn, bool otherwise, bool fromEnd, bool write)
     {
-        var findings = Analyse($"public static int At(int[] xs) {{ {body} }}", out var nodes);
+        var h = new HandBuiltRefinements();
+        var xs = Local(h.Sequence(), "xs");
+        var condition = Compare(h, h.Length(xs), h.Literal(0L), reversed, equality, negated);
+        var index = fromEnd
+            ? new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), h.Back(h.Literal(1L)), h.Int)
+            : h.At(Read(xs.Local), h.Literal(0L));
+        var read = new ReturnStatement(index, h.Int);
+        var fallback = new ReturnStatement(h.Literal(0L), h.Int);
+        var access = write
+            ? HandBuiltModel.Block(Evaluate(Assign(h.At(Read(xs.Local), h.Literal(0L)), h.Literal(1L))), read)
+            : HandBuiltModel.Block(read);
+        var body = earlyReturn
+            ? HandBuiltModel.Block(If(condition, fallback), read)
+            : otherwise
+                ? HandBuiltModel.Block(new IfStatement(condition, access, HandBuiltModel.Block(fallback)))
+                : HandBuiltModel.Block(new IfStatement(condition, access, null), fallback);
 
-        Assert.NotEmpty(nodes.OfType<IndexExpression>());
-        Assert.Empty(findings);
-    }
-
-    [Theory]
-    [InlineData("if(i != -1 && xs.Length >= 2) { return xs[i]; } return 0;")]
-    [InlineData("if(-1 != i && xs.Length >= 2) { return xs[i]; } return 0;")]
-    [InlineData("if(!(i == -1) && xs.Length >= 2) { return xs[i]; } return 0;")]
-    [InlineData("if(!(i != -1)) { return 0; } if(xs.Length >= 2) { return xs[i]; } return 0;")]
-    public void AnInequalityWithinAnIntegralBound_ProvesTheElementAccess(string body)
-    {
-        var findings = Analyse(
-            $"public static int At(int[] xs, int i) where i >= -1 and <= 1 {{ {body} }}", out var nodes);
-
-        Assert.NotEmpty(nodes.OfType<IndexExpression>());
-        Assert.Empty(findings);
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body));
     }
 
     [Theory]
-    [InlineData("if(x != 0) { NonZero copy = x; return copy; } return 1;")]
-    [InlineData("if(0 != x) { NonZero copy = x; return copy; } return 1;")]
-    [InlineData("if(!(x == 0)) { NonZero copy = x; return copy; } return 1;")]
-    [InlineData("if(!(0 == x)) { NonZero copy = x; return copy; } return 1;")]
-    [InlineData("if(!(x != 0)) { return 1; } NonZero copy = x; return copy;")]
-    [InlineData("if(x != 0) { return 1; } Zero copy = x; return copy;")]
-    [InlineData("if(0 != x) { return 1; } Zero copy = x; return copy;")]
-    public void AnEquivalentIntegralGuard_ProvesTheLocalRefinement(string body)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void AnInequalityWithinAnIntegralBound_ProvesTheElementAccess(bool reversed, bool equality, bool earlyReturn)
     {
-        var findings = Analyse($"public static int At(int x) {{ {body} }}", out var nodes);
+        var h = new HandBuiltRefinements();
+        var xs = Local(h.Sequence(), "xs");
+        var minusOne = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, h.Literal(1L), h.Int);
+        var domain = RefinePattern(h.Int, new ConjunctionPattern(HandBuiltModel.Node(), h.Int,
+            [h.Compare(h.Int, ComparisonKind.GreaterThanOrEqual, minusOne), h.Compare(h.Int, ComparisonKind.LessThanOrEqual, 1L)]));
+        var i = Local(domain, "i");
+        var notMinusOne = Compare(h, i, new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, h.Literal(1L), h.Int),
+            reversed, equality, equality || earlyReturn);
+        var enough = h.Binary(h.Length(xs), BinaryOperatorKind.GreaterThanOrEqual, h.Literal(2L));
+        var read = new ReturnStatement(h.At(Read(xs.Local), Read(i.Local)), h.Int);
+        var fallback = new ReturnStatement(h.Literal(0L), h.Int);
+        var body = earlyReturn
+            ? HandBuiltModel.Block(If(notMinusOne, fallback), If(enough, read), new ReturnStatement(h.Literal(0L), h.Int))
+            : HandBuiltModel.Block(If(h.And(notMinusOne, enough), read), fallback);
 
-        Assert.Contains(nodes, node => node is LocalDeclarationStatement { Local.Name: "copy" });
-        Assert.Empty(findings);
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body));
     }
 
-    private ImmutableArray<Diagnostic> Analyse(string members, out List<object> nodes)
+    [Theory]
+    [InlineData(false, false, false, false, false)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(false, false, true, true, false)]
+    [InlineData(false, false, false, true, true)]
+    [InlineData(true, false, false, true, true)]
+    public void AnEquivalentIntegralGuard_ProvesTheLocalRefinement(
+        bool reversed, bool equality, bool negated, bool earlyReturn, bool needsZero)
     {
-        var model = BuildModel("", $"public class Guarded {{ {members} }}", "", out var buildDiagnostics);
-        Assert.Empty(buildDiagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var h = new HandBuiltRefinements();
+        var x = Local(h.Int, "x");
+        var zero = h.Compare(h.Int, ComparisonKind.Equal, 0L);
+        var target = RefinePattern(h.Int, needsZero ? zero : new NegatedPattern(HandBuiltModel.Node(), h.Int, zero));
+        var copy = Local(target, "copy");
+        var declaration = Give(copy, Read(x.Local));
+        var read = new ReturnStatement(Read(copy.Local), h.Int);
+        var fallback = new ReturnStatement(h.Literal(1L), h.Int);
+        var condition = Compare(h, x, h.Literal(0L), reversed, equality, negated);
+        var body = earlyReturn
+            ? HandBuiltModel.Block(If(condition, fallback), declaration, read)
+            : HandBuiltModel.Block(If(condition, declaration, read), fallback);
 
-        var guarded = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Guarded"]);
-        nodes = [.. guarded.MethodsList.SelectMany(method => BodyWalker.DescendantsAndSelf(Assert.IsType<Block>(method.Body)))];
-        Assert.DoesNotContain(nodes.OfType<Expression>(), expression => expression.Type is ErrorType);
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body));
+    }
 
-        var findings = new DiagnosticBag();
-        _ = ProgramAnalysisRunner.Run(model, findings);
-        return findings.ToImmutableArray();
+    private static Expression Compare(
+        HandBuiltRefinements h, Expression subject, Expression bound, bool reversed, bool equality, bool negated)
+    {
+        var kind = equality ? BinaryOperatorKind.Equal : BinaryOperatorKind.NotEqual;
+        var comparison = reversed ? h.Binary(bound, kind, subject) : h.Binary(subject, kind, bound);
+        return negated ? h.Not(comparison) : comparison;
     }
 }

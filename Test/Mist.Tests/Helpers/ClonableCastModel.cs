@@ -1,0 +1,106 @@
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using static Mist.Tests.Helpers.HandBuiltRefinements;
+
+namespace Mist.Tests.Helpers;
+
+internal sealed class ClonableCastModel
+{
+    public ClonableCastModel(string family, string? closing = null, BindingFragments? fragments = null)
+    {
+        Built = fragments?.Built ?? new HandBuiltModel();
+        var parentScope = fragments?.Types;
+        var sourceName = family switch
+        {
+            "Jaguar" => "Tiger",
+            "IntCell" or "Celled" => "Cell<>",
+            "Chain" => "Link",
+            "Twig" => "Branch<>",
+            "Step" => "Rung",
+            "Actor" => "Entity",
+            "Margay" => "Ocelot",
+            "Puma" => "Lion",
+            _ => throw new ArgumentOutOfRangeException(nameof(family)),
+        };
+        Source = new ClassType(sourceName, "Probe", parentScope, null, null);
+        var cloneScope = new CloneScope(parentScope, Source, parentScope ?? Source.Scope);
+        Clone = new ClassType(family is "Celled" or "Twig" ? family + "<>" : family, "Probe", cloneScope, null, null)
+        {
+            CloneSource = Source,
+        };
+        if(sourceName.EndsWith("<>", StringComparison.Ordinal))
+        {
+            Source.TypeParametersList.Add(new TypeParameter("T", 0, Source.Scope, Source));
+            if(family != "IntCell")
+            {
+                Clone.TypeParametersList.Add(new TypeParameter(family == "Celled" ? "C" : "T", 0, Clone.Scope, Clone));
+            }
+        }
+
+        SourceType = closing is null ? Source : Close(Source, closing);
+        CloneType = closing is null || Clone.TypeParametersList.Count == 0 ? Clone : Close(Clone, closing);
+        Clone.CloneSourceType = Source.TypeParametersList.Count == 0 ? Source
+            : family == "IntCell" ? Close(Source, "Int32") : Built.Interner.GetOrCreateConstructedType(Source, Clone.TypeParametersList);
+
+        cloneScope.Clone = Clone;
+        cloneScope.BindRoot(Clone.CloneSourceType);
+        if(family == "Step")
+        {
+            Source.Modifiers = Source.Modifiers with { IsReadonly = true };
+            Clone.Modifiers = Clone.Modifiers with { IsReadonly = true };
+        }
+
+        if(family == "Jaguar")
+        {
+            Source.BaseType = HandBuiltModel.Class("Cat");
+            Clone.BaseType = Source.BaseType;
+        }
+
+        if(family == "Margay")
+        {
+            Source.BaseType = HandBuiltModel.Class("Feline");
+            Clone.BaseType = Source.BaseType;
+        }
+
+        fragments?.Register(Source);
+        fragments?.Register(Clone);
+    }
+
+    public HandBuiltModel Built { get; }
+
+    public ClassType Source { get; }
+
+    public ClassType Clone { get; }
+
+    public IMistType SourceType { get; }
+
+    public IMistType CloneType { get; }
+
+    public IMistType Close(MemberType type, string argument)
+    {
+        return Built.Interner.GetOrCreateConstructedType(type, [Built.Type(argument)]);
+    }
+
+    public CastExpression Cast(bool toSource, bool select = true, IMistType? operandType = null, IMistType? target = null)
+    {
+        var parameter = toSource ? CloneType : SourceType;
+        var result = toSource ? SourceType : CloneType;
+        var method = new Method("Clone", result, [], DeclarationFragments.Public) { DeclaringType = toSource ? Source : Clone };
+        var op = new CastOperator(result, new Parameter("value", parameter), false, DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = Clone,
+            ClonesThrough = method,
+        };
+
+        if(select)
+        {
+            Clone.CastOperatorsList.Add(op);
+        }
+
+        return new CastExpression(HandBuiltModel.Node(40), Local(operandType ?? parameter, offset: 40), target ?? result,
+            select ? [new ConversionFunction(op, parameter, result)] : [], target ?? result);
+    }
+}

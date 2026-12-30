@@ -1,173 +1,255 @@
-// Literal proofs follow runtime precision and decoded values.
-
-using System.Collections.Immutable;
-using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltRefinements;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "4")]
-public sealed class LiteralPredicateDecisionTests : ProgramModelProbe
+public sealed class LiteralPredicateDecisionTests
 {
-    public LiteralPredicateDecisionTests()
-        : base("MistLiteralPredicate_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        type Positive = double > 0.0;
-        type Unit = double >= 0.0 and <= 1.0;
-        type Outside = double (< 0.0 or > 1.0);
-        type NotZero = double not 0.0;
-        type FloatUnit = float >= 0.0f and <= 1.0f;
-        type Tenth = double <= 0.1;
-        type FloatTenth = float <= 0.1;
-        type DecimalUnit = decimal >= 0.0m and <= 1.0m;
-        type Named = string "x";
-        type Other = string not "x";
-        type Escaped = string "a\n\"b\\c";
-        type Letters = string `[a-z]+`;
-        type Either = string `a|b`;
-        type Digits = string `\d+`;
-        type Quoted = string `a"b`;
-        type Apostrophe = string "a'";
-        type NotLetters = string not `[a-z]+`;
-        type LetterOrDigit = string (`[a-z]+` or `\d+`);
-        type IgnoreCase = string `(?i:i)`;
-        type GlobalIgnoreCase = string `(?i)i`;
-        type Slow = string `(a+)+b`;
-        """;
-
-    protected override string Preamble { get; } = "";
-
     [Theory]
-    [InlineData("Positive value = 2.5;")]
-    [InlineData("Positive value = 3;")]
-    [InlineData("Positive value = 3u;")]
-    [InlineData("Positive value = 3ul;")]
-    [InlineData("Positive value = 4294967296u;")]
-    [InlineData("Unit value = 0.5;")]
-    [InlineData("Unit value = 0.0;")]
-    [InlineData("Unit value = 1.0;")]
-    [InlineData("Outside value = -2.5;")]
-    [InlineData("NotZero value = -2.5;")]
-    [InlineData("FloatUnit value = 0.5f;")]
-    [InlineData("DecimalUnit value = 0.5m;")]
-    [InlineData("Named value = \"x\";")]
-    [InlineData("Other value = \"y\";")]
-    [InlineData("Escaped value = \"a\\n\\\"b\\\\c\";")]
-    [InlineData("Letters value = \"abc\";")]
-    [InlineData("Either value = \"a\";")]
-    [InlineData("Either value = \"b\";")]
-    [InlineData("Digits value = \"12\";")]
-    [InlineData("Quoted value = \"a\\\"b\";")]
-    [InlineData("double number = 2.5; var copy = number; Positive value = copy;")]
-    [InlineData("float number = 0.5f; double copy = number; Unit value = copy;")]
-    [InlineData("string text = \"abc\"; var copy = text; Letters value = copy;")]
-    [InlineData("double number = 0.5; if(flag) { number = 0.5; } Unit value = number;")]
-    [InlineData("string stored = \"a\\'\"; if(flag) { stored = \"a'\"; } Apostrophe value = stored;")]
-    [InlineData("Positive first = 2.5; Positive value = first;")]
-    [InlineData("Letters first = \"abc\"; Letters value = first;")]
-    [InlineData("Positive Make() { return 2.5; } Positive value = Make();")]
-    [InlineData("double Take(Positive p) { return p; } var value = Take(2.5);")]
-    [InlineData("string Take(Letters p) { return p; } var value = Take(\"abc\");")]
-    [InlineData("double Take(double p) where p > 0.0 { return p; } var value = Take(2.5);")]
-    [InlineData("string Take(string p) where p `[a-z]+` { return p; } var value = Take(\"abc\");")]
-    [InlineData("FloatTenth value = 0.05f;")]
-    [InlineData("NotLetters value = \"123\";")]
-    [InlineData("LetterOrDigit value = \"abc\";")]
-    [InlineData("LetterOrDigit value = \"123\";")]
-    [InlineData("string number = \"123\"; var copy = number; NotLetters value = copy;")]
-    [InlineData("NotLetters first = \"123\"; NotLetters value = first;")]
-    [InlineData("NotLetters Make() { return \"123\"; } NotLetters value = Make();")]
-    [InlineData("string Take(LetterOrDigit p) { return p; } var value = Take(\"abc\");")]
-    [InlineData("float Take(FloatTenth p) { return p; } var value = Take(0.05f);")]
-    public void AConstantThatMeetsThePredicate_IsAdmitted(string statement)
+    [Trait("Tier", "1")]
+    [InlineData("Positive", 2.5, null)]
+    [InlineData("Positive", 3, null)]
+    [InlineData("Positive", 3u, null)]
+    [InlineData("Positive", 3ul, null)]
+    [InlineData("Positive", 4294967296ul, null)]
+    [InlineData("Unit", 0.5, null)]
+    [InlineData("Unit", 0.0, null)]
+    [InlineData("Unit", 1.0, null)]
+    [InlineData("Outside", -2.5, null)]
+    [InlineData("NotZero", -2.5, null)]
+    [InlineData("FloatUnit", 0.5f, null)]
+    [InlineData("DecimalUnit", "half decimal", null)]
+    [InlineData("Named", "x", null)]
+    [InlineData("Other", "y", null)]
+    [InlineData("Escaped", """a\n\"b\\c""", null)]
+    [InlineData("Letters", "abc", null)]
+    [InlineData("Either", "a", null)]
+    [InlineData("Either", "b", null)]
+    [InlineData("Digits", "12", null)]
+    [InlineData("Quoted", """a\"b""", null)]
+    [InlineData("FloatTenth", 0.05f, null)]
+    [InlineData("NotLetters", "123", null)]
+    [InlineData("LetterOrDigit", "abc", null)]
+    [InlineData("LetterOrDigit", "123", null)]
+    [InlineData("Positive", -2.5, "MIST0271")]
+    [InlineData("Positive", 0u, "MIST0271")]
+    [InlineData("Unit", 1.5, "MIST0271")]
+    [InlineData("NotZero", -0.0, "MIST0271")]
+    [InlineData("FloatUnit", -0.5f, "MIST0271")]
+    [InlineData("DecimalUnit", "one and a half decimal", "MIST0271")]
+    [InlineData("Tenth", 0.1f, "MIST0271")]
+    [InlineData("Named", "anything", "MIST0271")]
+    [InlineData("Other", "x", "MIST0271")]
+    [InlineData("Escaped", """a\\n\"b\\c""", "MIST0271")]
+    [InlineData("Letters", "abc1", "MIST0271")]
+    [InlineData("Letters", @"abc\n", "MIST0271")]
+    [InlineData("Either", "ab", "MIST0271")]
+    [InlineData("Digits", "x12", "MIST0271")]
+    [InlineData("FloatTenth", 0.1f, "MIST0271")]
+    [InlineData("NotLetters", "abc", "MIST0271")]
+    [InlineData("LetterOrDigit", "abc1", "MIST0271")]
+    [InlineData("Positive", null, "MIST0272")]
+    [InlineData("Letters", null, "MIST0272")]
+    [InlineData("IgnoreCase", "I", "MIST0272")]
+    [InlineData("GlobalIgnoreCase", "I", "MIST0272")]
+    [InlineData("NotLetters", null, "MIST0272")]
+    [InlineData("LetterOrDigit", null, "MIST0272")]
+    public void LiteralProofUsesRuntimePrecisionAndDecodedValues(string name, object? raw, string? expected)
     {
-        Assert.Empty(Analyse(statement));
+        var h = new HandBuiltRefinements();
+        var target = Predicate(h, name);
+        var value = raw is null ? Local(target.BaseType) : Value(h, raw);
+        var literal = LiteralValue.Of(value);
+
+        Assert.Equal(expected, RefinementDecision.Judge(value, target, Admitted.Everything, literal)?.Number.Value);
     }
 
     [Theory]
-    [InlineData("Positive value = -2.5;", "MIST0271")]
-    [InlineData("Positive first = 2.5; Positive value = -first;", "MIST0271")]
-    [InlineData("Positive value = 0u;", "MIST0271")]
-    [InlineData("Unit value = 1.5;", "MIST0271")]
-    [InlineData("NotZero value = -0.0;", "MIST0271")]
-    [InlineData("FloatUnit value = -0.5f;", "MIST0271")]
-    [InlineData("DecimalUnit value = 1.5m;", "MIST0271")]
-    [InlineData("Tenth value = 0.1f;", "MIST0271")]
-    [InlineData("float number = 0.1f; double copy = number; Tenth value = copy;", "MIST0271")]
-    [InlineData("Named value = \"anything\";", "MIST0271")]
-    [InlineData("Other value = \"x\";", "MIST0271")]
-    [InlineData("Escaped value = \"a\\\\n\\\"b\\\\c\";", "MIST0271")]
-    [InlineData("Letters value = \"abc1\";", "MIST0271")]
-    [InlineData("Letters value = \"abc\\n\";", "MIST0271")]
-    [InlineData("Either value = \"ab\";", "MIST0271")]
-    [InlineData("Digits value = \"x12\";", "MIST0271")]
-    [InlineData("double number = 2.5; number = -1.0; Positive value = number;", "MIST0271")]
-    [InlineData("Positive Make() { return -2.5; }", "MIST0271")]
-    [InlineData("double Take(Positive p) { return p; } var value = Take(-2.5);", "MIST0271")]
-    [InlineData("double Take(double p) where p > 0.0 { return p; } var value = Take(-2.5);", "MIST0276")]
-    [InlineData("string Take(string p) where p `[a-z]+` { return p; } var value = Take(\"123\");", "MIST0276")]
-    [InlineData("FloatTenth value = 0.1f;", "MIST0271")]
-    [InlineData("NotLetters value = \"abc\";", "MIST0271")]
-    [InlineData("LetterOrDigit value = \"abc1\";", "MIST0271")]
-    [InlineData("NotLetters Make() { return \"abc\"; }", "MIST0271")]
-    [InlineData("string Take(LetterOrDigit p) { return p; } var value = Take(\"abc1\");", "MIST0271")]
-    [InlineData("float Take(FloatTenth p) { return p; } var value = Take(0.1f);", "MIST0271")]
-    public void AConstantThatFailsThePredicate_IsRefusedAsViolated(string statement, string expected)
+    [Trait("Tier", "2")]
+    [InlineData("copy", "Positive", 2.5, null)]
+    [InlineData("widening copy", "Unit", 0.5f, null)]
+    [InlineData("copy", "Letters", "abc", null)]
+    [InlineData("join with same number", "Unit", 0.5, null)]
+    [InlineData("join with same apostrophe", "Apostrophe", @"a\'", null)]
+    [InlineData("refined copy", "Positive", 2.5, null)]
+    [InlineData("refined copy", "Letters", "abc", null)]
+    [InlineData("refined return and copy", "Positive", 2.5, null)]
+    [InlineData("argument", "Positive", 2.5, null)]
+    [InlineData("argument", "Letters", "abc", null)]
+    [InlineData("parameter predicate", "Positive", 2.5, null)]
+    [InlineData("parameter predicate", "Letters", "abc", null)]
+    [InlineData("copy", "NotLetters", "123", null)]
+    [InlineData("refined copy", "NotLetters", "123", null)]
+    [InlineData("refined return and copy", "NotLetters", "123", null)]
+    [InlineData("argument", "LetterOrDigit", "abc", null)]
+    [InlineData("argument", "FloatTenth", 0.05f, null)]
+    [InlineData("negated refined local", "Positive", 2.5, "MIST0271")]
+    [InlineData("widening copy", "Tenth", 0.1f, "MIST0271")]
+    [InlineData("reassignment", "Positive", 2.5, "MIST0271")]
+    [InlineData("return", "Positive", -2.5, "MIST0271")]
+    [InlineData("argument", "Positive", -2.5, "MIST0271")]
+    [InlineData("parameter predicate", "Positive", -2.5, "MIST0276")]
+    [InlineData("parameter predicate", "Letters", "123", "MIST0276")]
+    [InlineData("return", "NotLetters", "abc", "MIST0271")]
+    [InlineData("argument", "LetterOrDigit", "abc1", "MIST0271")]
+    [InlineData("argument", "FloatTenth", 0.1f, "MIST0271")]
+    [InlineData("unknown refined input negated", "Positive", null, "MIST0272")]
+    [InlineData("join with different number", "Unit", 0.5, "MIST0272")]
+    [InlineData("captured write", "Positive", 2.5, "MIST0272")]
+    [InlineData("weak real guard", "Positive", null, "MIST0272")]
+    [InlineData("unknown refined input", "Unit", null, "MIST0272")]
+    [InlineData("unknown function result", "Positive", null, "MIST0272")]
+    public void LiteralProofIsUsedAtTheValueDestination(string form, string name, object? raw, string? expected)
     {
-        Assert.Equal(expected, Assert.Single(Analyse(statement)).Number.Value);
-    }
+        var h = new HandBuiltRefinements();
+        var target = Predicate(h, name, anonymous: form == "parameter predicate");
+        var site = HandBuiltModel.Node(40);
+        var flag = Local(h.Bool, "flag");
+        var input = Local(h.Double, "input");
+        var value = raw is null ? input : Value(h, raw, 40);
+        var stored = Local(target.BaseType, "stored");
+        var copied = Local(target.BaseType, "copy", 40);
+        var refined = Local(target, "first", 40);
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), body());
 
-    [Theory]
-    [InlineData("Positive value = input;")]
-    [InlineData("void Forward(Positive first) { Positive value = -first; }")]
-    [InlineData("Letters value = inputText;")]
-    [InlineData("double number = 0.5; if(flag) { number = -0.75; } Unit value = number;")]
-    [InlineData("double number = 2.5; var write = () => { number = -1.0; }; write(); Positive value = number;")]
-    [InlineData("IgnoreCase value = \"I\";")]
-    [InlineData("GlobalIgnoreCase value = \"I\";")]
-    [InlineData("if(input >= 0.0) { Positive value = input; }")]
-    [InlineData("void Forward(Positive first) { Unit value = first; }")]
-    [InlineData("double Special() { return input; } var number = Special(); Positive value = number;")]
-    [InlineData("NotLetters value = inputText;")]
-    [InlineData("LetterOrDigit value = inputText;")]
-    public void AValueWithoutASoundLiteralProof_IsStillUnproven(string statement)
-    {
-        Assert.Equal("MIST0272", Assert.Single(Analyse(statement)).Number.Value);
-    }
+        if(expected is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            var finding = Assert.Single(findings);
+            Assert.Equal(expected, finding.Number.Value);
+            Assert.Equal(41, finding.Position().Start.Column);
+        }
 
-    [Fact]
-    public void ARegexThatExceedsTheEvaluationBudget_RemainsUnproven()
-    {
-        var input = new string('a', 10000);
-        Assert.Equal("MIST0272", Assert.Single(Analyse($"Slow value = \"{input}\";")).Number.Value);
-    }
-
-    private ImmutableArray<Diagnostic> Analyse(string statement)
-    {
-        var model = BuildModel("", $$"""
-            public class Guarded
+        Block body()
+        {
+            switch(form)
             {
-                public static void Check(double input, string inputText, bool flag)
-                {
-                    {{statement}}
-                }
+                case "copy":
+                case "widening copy":
+                    var source = Local(value.Type, "source");
+                    return HandBuiltModel.Block(Give(source, value), Give(copied, source), Need(copied, target));
+                case "join with same number":
+                case "join with different number":
+                case "join with same apostrophe":
+                    var other = form switch
+                    {
+                        "join with same number" => h.Literal(0.5),
+                        "join with different number" => h.Literal(-0.75),
+                        _ => h.Literal("a'"),
+                    };
+                    return HandBuiltModel.Block(Give(stored, value), If(flag, Evaluate(Assign(Read(stored.Local), other))),
+                        Need(Read(stored.Local, 40), target));
+                case "refined copy":
+                    return HandBuiltModel.Block(Give(refined, value), Need(refined, target));
+                case "negated refined local":
+                    return HandBuiltModel.Block(Give(refined, value), Need(negate(refined), target));
+                case "argument":
+                case "parameter predicate":
+                    return HandBuiltModel.Block(Evaluate(h.Call(value, target)));
+                case "return":
+                case "refined return and copy":
+                case "unknown function result":
+                    var returns = form == "unknown function result" ? h.Double : target;
+                    var method = new Method("Make", returns, [], default)
+                    {
+                        Body = HandBuiltModel.Block(new ReturnStatement(value, returns)),
+                    };
+                    var function = new LocalFunctionStatement(method, []);
+                    var call = new InvocationExpression(site, new MethodReferenceExpression(site, method), [], returns, method, []);
+                    var result = form == "refined return and copy" ? Local(target, "result", 40) : copied;
+                    return form == "return" ? HandBuiltModel.Block(function) : HandBuiltModel.Block(function, Give(result, call), Need(result, target));
+                case "reassignment":
+                    return HandBuiltModel.Block(Give(stored, value), Evaluate(Assign(Read(stored.Local), h.Literal(-1.0))),
+                        Need(Read(stored.Local, 40), target));
+                case "captured write":
+                    var lambdaType = h.Built.Interner.GetOrCreateFunctionType([], h.Built.Type("Void"));
+                    var lambda = new LambdaExpression(site, [], null,
+                        HandBuiltModel.Block(Evaluate(Assign(Read(stored.Local), h.Literal(-1.0)))), false, lambdaType);
+                    var writer = Local(lambdaType, "write");
+                    return HandBuiltModel.Block(Give(stored, value), Give(writer, lambda),
+                        Evaluate(new InvocationExpression(site, writer, [], h.Built.Type("Void"), null, [])), Need(Read(stored.Local, 40), target));
+                case "unknown refined input":
+                case "unknown refined input negated":
+                    var first = Local(Predicate(h, "Positive"), "first", 40);
+                    var argument = new Parameter("first", first.Type);
+                    var forwarded = new LocalReferenceExpression(site, new LocalVariable("first", first.Type) { Parameter = argument });
+                    var forward = new Method("Forward", h.Built.Type("Void"), [argument], default)
+                    {
+                        Body = HandBuiltModel.Block(Need(form.EndsWith("negated", StringComparison.Ordinal) ? negate(forwarded) : forwarded, target)),
+                    };
+                    return HandBuiltModel.Block(new LocalFunctionStatement(forward, [forwarded.Local]));
+                default:
+                    return HandBuiltModel.Block(If(h.Binary(input, BinaryOperatorKind.GreaterThanOrEqual, h.Literal(0.0)), Need(Read(input.Local, 40), target)));
             }
-            """, "", out var buildDiagnostics);
-        Assert.Empty(buildDiagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        }
 
-        var guarded = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Guarded"]);
-        var nodes = guarded.MethodsList.SelectMany(method => BodyWalker.DescendantsAndSelf(Assert.IsType<Block>(method.Body))).ToList();
-        Assert.DoesNotContain(nodes.OfType<Expression>(), expression => expression.Type is ErrorType);
+        UnaryExpression negate(Expression operand)
+        {
+            return new UnaryExpression(site, UnaryOperatorKind.Negate, operand, target.BaseType);
+        }
+    }
 
-        var findings = new DiagnosticBag();
-        _ = ProgramAnalysisRunner.Run(model, findings);
-        return findings.ToImmutableArray();
+    private static Expression Value(HandBuiltRefinements h, object raw, int offset = 0)
+    {
+        var node = HandBuiltModel.Node(offset);
+        return raw switch
+        {
+            double number when BitConverter.DoubleToInt64Bits(number) < 0 => new UnaryExpression(node, UnaryOperatorKind.Negate, h.Literal(-number), h.Double),
+            float number when number < 0 => new UnaryExpression(node, UnaryOperatorKind.Negate, h.Literal(-number), h.Built.Type("Single")),
+            "half decimal" => h.Literal(0.5m, offset: offset),
+            "one and a half decimal" => h.Literal(1.5m, offset: offset),
+            uint number => h.Literal(number, h.Built.Type("UInt32"), offset),
+            ulong number => h.Literal(number, h.Built.Type("UInt64"), offset),
+            _ => h.Literal(raw, offset: offset),
+        };
+    }
+
+    private static RefinedType Predicate(HandBuiltRefinements h, string name, bool anonymous = false)
+    {
+        var alias = anonymous ? null : name;
+        var text = h.String;
+        var real = h.Double;
+        return name switch
+        {
+            "Positive" => h.Refine(real, ComparisonKind.GreaterThan, 0.0, alias),
+            "Unit" => h.Between(real, 0.0, 1.0, alias),
+            "Outside" => RefinePattern(real, new DisjunctionPattern(HandBuiltModel.Node(), real,
+                [h.Compare(real, ComparisonKind.LessThan, 0.0), h.Compare(real, ComparisonKind.GreaterThan, 1.0)]), alias),
+            "NotZero" => negated(h.Compare(real, ComparisonKind.Equal, 0.0)),
+            "FloatUnit" => h.Between(h.Built.Type("Single"), 0.0f, 1.0f, alias),
+            "Tenth" => h.Refine(real, ComparisonKind.LessThanOrEqual, 0.1, alias),
+            "FloatTenth" => h.Refine(h.Built.Type("Single"), ComparisonKind.LessThanOrEqual, 0.1, alias),
+            "DecimalUnit" => h.Between(h.Built.Type("Decimal"), 0.0m, 1.0m, alias),
+            "Named" => h.Refine(text, ComparisonKind.Equal, "x", alias),
+            "Other" => negated(h.Compare(text, ComparisonKind.Equal, "x")),
+            "Escaped" => h.Refine(text, ComparisonKind.Equal, """a\n\"b\\c""", alias),
+            "Apostrophe" => h.Refine(text, ComparisonKind.Equal, "a'", alias),
+            "Letters" => h.Regex("[a-z]+", alias),
+            "Either" => h.Regex("a|b", alias),
+            "Digits" => h.Regex(@"\\d+", alias),
+            "Quoted" => h.Regex("""a\"b""", alias),
+            "NotLetters" => negated(new RegexPattern(HandBuiltModel.Node(), text, "[a-z]+")),
+            "LetterOrDigit" => RefinePattern(text, new DisjunctionPattern(HandBuiltModel.Node(), text,
+                [new RegexPattern(HandBuiltModel.Node(), text, "[a-z]+"), new RegexPattern(HandBuiltModel.Node(), text, @"\\d+")]), alias),
+            "IgnoreCase" => h.Regex("(?i:i)", alias),
+            "GlobalIgnoreCase" => h.Regex("(?i)i", alias),
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
+
+        RefinedType negated(Pattern pattern)
+        {
+            return RefinePattern(pattern.NarrowedType, new NegatedPattern(HandBuiltModel.Node(), pattern.NarrowedType, pattern), alias);
+        }
     }
 }

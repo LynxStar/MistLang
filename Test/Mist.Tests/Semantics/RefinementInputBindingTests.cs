@@ -1,0 +1,250 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Semantics;
+
+[Trait("Tier", "2")]
+public sealed class RefinementInputBindingTests
+{
+    [Theory]
+    [InlineData("3", "Int32", 3)]
+    [InlineData("3u", "UInt32", 3u)]
+    [InlineData("3ul", "UInt64", 3ul)]
+    [InlineData("4294967296u", "UInt64", 4294967296ul)]
+    [InlineData("0u", "UInt32", 0u)]
+    [InlineData("0.1", "Double", 0.1)]
+    [InlineData("0.1f", "Single", 0.1f)]
+    [InlineData("0.5m", "Decimal", 0.5)]
+    [InlineData("1.5m", "Decimal", 1.5)]
+    [InlineData(""" "a\n\"b\\c" """, "String", """a\n\"b\\c""")]
+    [InlineData(""" "a\\n\"b\\c" """, "String", """a\\n\"b\\c""")]
+    [InlineData(""" "abc\n" """, "String", @"abc\n")]
+    [InlineData(""" "a\"b" """, "String", """a\"b""")]
+    public void WrittenLiteralsCarryTheirRuntimeTypesAndUninterpretedStringBodies(string spelling, string type, object value)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("UInt64"));
+        f.Register(f.Built.Type("Single"));
+        f.Register(f.Built.Type("Decimal"));
+        var bound = Assert.IsType<LiteralExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(spelling), f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(f.Built.Type(type), bound.Type);
+        Assert.Equal(type == "Decimal" ? Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture) : value, bound.Value);
+    }
+
+    [Theory]
+    [InlineData("-2.5", "Double")]
+    [InlineData("-0.0", "Double")]
+    [InlineData("-0.5f", "Single")]
+    [InlineData("-value", "Double")]
+    public void ARealNegationRetainsItsOperandAndOperator(string spelling, string type)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("value", f.Built.Type(type)));
+        var negated = Assert.IsType<UnaryExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(spelling), f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
+        Assert.Same(f.Built.Type(type), negated.Type);
+        if(spelling == "-value")
+        {
+            Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(negated.Operand).Local);
+        }
+        else
+        {
+            _ = Assert.IsType<LiteralExpression>(negated.Operand);
+        }
+    }
+
+    [Theory]
+    [InlineData("double", "> 0.0", "comparison")]
+    [InlineData("double", ">= 0.0 and <= 1.0", "and")]
+    [InlineData("double", "(< 0.0 or > 1.0)", "or")]
+    [InlineData("double", "not 0.0", "not value")]
+    [InlineData("float", ">= 0.0f and <= 1.0f", "and")]
+    [InlineData("double", "<= 0.1", "comparison")]
+    [InlineData("float", "<= 0.1", "mixed precision")]
+    [InlineData("decimal", ">= 0.0m and <= 1.0m", "and")]
+    [InlineData("string", """ "x" """, "comparison")]
+    [InlineData("string", """ not "x" """, "not value")]
+    [InlineData("string", """ "a\n\"b\\c" """, "comparison")]
+    [InlineData("string", """ "a'" """, "comparison")]
+    [InlineData("string", "`[a-z]+`", "regex")]
+    [InlineData("string", "`a|b`", "regex")]
+    [InlineData("string", @"`\d+`", "regex")]
+    [InlineData("string", """ `a"b` """, "regex")]
+    [InlineData("string", "not `[a-z]+`", "not regex")]
+    [InlineData("string", @"(`[a-z]+` or `\d+`)", "or")]
+    [InlineData("string", "`(?i:i)`", "regex")]
+    [InlineData("string", "`(?i)i`", "regex")]
+    [InlineData("int", "not 0", "not value")]
+    [InlineData("int", "0", "comparison")]
+    [InlineData("int", ">= -1 and <= 1", "and")]
+    public void AWherePredicateRetainsItsOperatorsAndBounds(string type, string predicate, string shape)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        f.Register(f.Built.Type("Decimal"));
+        var body = Bind(f, $"void Check({type} value) where value {predicate} {{ }}");
+        var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
+        var parameter = Assert.IsType<RefinedType>(Assert.Single(function.Function.ParametersList).Type);
+        Assert.True(parameter.IsAnonymous);
+        Assert.Same(parameter, Assert.Single(function.Parameters).Type);
+        switch(shape)
+        {
+            case "comparison": _ = Assert.IsType<ComparisonPattern>(parameter.Predicate); break;
+            case "and": Assert.All(Assert.IsType<ConjunctionPattern>(parameter.Predicate).Operands, bound => Assert.IsType<ComparisonPattern>(bound)); break;
+            case "or": Assert.Equal(2, Assert.IsType<DisjunctionPattern>(parameter.Predicate).Operands.Count); break;
+            case "not value": _ = Assert.IsType<ComparisonPattern>(Assert.IsType<NegatedPattern>(parameter.Predicate).Operand); break;
+            case "not regex": _ = Assert.IsType<RegexPattern>(Assert.IsType<NegatedPattern>(parameter.Predicate).Operand); break;
+            case "mixed precision":
+                var bound = Assert.IsType<ComparisonPattern>(parameter.Predicate);
+                Assert.Same(f.Built.Type("Single"), parameter.BaseType);
+                Assert.Same(f.Built.Type("Double"), bound.Bound.Type);
+                break;
+            default: _ = Assert.IsType<RegexPattern>(parameter.Predicate); break;
+        }
+    }
+
+    [Theory]
+    [InlineData("xs.Length != 0", false, false, false)]
+    [InlineData("0 != xs.Length", true, false, false)]
+    [InlineData("!(xs.Length == 0)", false, true, true)]
+    [InlineData("!(0 == xs.Length)", true, true, true)]
+    [InlineData("!(xs.Length != 0)", false, false, true)]
+    [InlineData("!(0 != xs.Length)", true, false, true)]
+    [InlineData("xs.Length == 0", false, true, false)]
+    public void SequenceLengthComparisonsRetainTheirOperandOrderAndNegation(string guard, bool reverse, bool equal, bool negated)
+    {
+        var fixture = new IntrinsicIndexBindingTests.Fixture();
+        var f = fixture.Fragments;
+        var array = f.Built.Type("Array<,>");
+        _ = f.Local("xs", f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]));
+        var branch = Assert.Single(Bind(f, $"if({guard}) {{ return; }}").Statements.OfType<IfStatement>());
+        var condition = negated ? Assert.IsType<UnaryExpression>(branch.Condition).Operand : branch.Condition;
+        var comparison = Assert.IsType<BinaryExpression>(condition);
+
+        Assert.Equal(equal ? BinaryOperatorKind.Equal : BinaryOperatorKind.NotEqual, comparison.OperatorKind);
+        var length = Assert.IsType<MemberAccessExpression>(reverse ? comparison.Right : comparison.Left);
+        Assert.Same(array.TypeParametersList[1], Assert.IsType<TypeResult>(length.Member).Type);
+        _ = Assert.IsType<LiteralExpression>(reverse ? comparison.Left : comparison.Right);
+        if(negated)
+        {
+            Assert.Equal(UnaryOperatorKind.LogicalNot, Assert.IsType<UnaryExpression>(branch.Condition).OperatorKind);
+        }
+    }
+
+    [Theory]
+    [InlineData("i != -1 && xs.Length >= 2", false, false, false)]
+    [InlineData("-1 != i && xs.Length >= 2", true, false, false)]
+    [InlineData("!(i == -1) && xs.Length >= 2", false, true, false)]
+    [InlineData("!(i != -1)", false, true, true)]
+    public void BoundedIndexGuardsRetainTheNegativeConstantAndLengthComparison(string guard, bool reversed, bool negated, bool separate)
+    {
+        var fixture = new IntrinsicIndexBindingTests.Fixture();
+        var f = fixture.Fragments;
+        var array = f.Built.Type("Array<,>");
+        _ = f.Local("xs", f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]));
+        var index = Assert.IsType<LocalReferenceExpression>(f.Local("i", fixture.Integer));
+        var text = separate ? $"if({guard}) {{ return; }} if(xs.Length >= 2) {{ return; }}" : $"if({guard}) {{ return; }}";
+        var branches = Bind(f, text).Statements.OfType<IfStatement>().ToList();
+        Expression compared;
+        BinaryExpression length;
+        if(separate)
+        {
+            Assert.Equal(2, branches.Count);
+            compared = branches[0].Condition;
+            length = Assert.IsType<BinaryExpression>(branches[1].Condition);
+        }
+        else
+        {
+            var and = Assert.IsType<BinaryExpression>(Assert.Single(branches).Condition);
+            Assert.Equal(BinaryOperatorKind.LogicalAnd, and.OperatorKind);
+            compared = and.Left;
+            length = Assert.IsType<BinaryExpression>(and.Right);
+        }
+
+        if(negated)
+        {
+            var not = Assert.IsType<UnaryExpression>(compared);
+            Assert.Equal(UnaryOperatorKind.LogicalNot, not.OperatorKind);
+            compared = not.Operand;
+        }
+
+        var comparison = Assert.IsType<BinaryExpression>(compared);
+        Assert.Equal(negated && !separate ? BinaryOperatorKind.Equal : BinaryOperatorKind.NotEqual, comparison.OperatorKind);
+        Assert.Same(index.Local, Assert.IsType<LocalReferenceExpression>(reversed ? comparison.Right : comparison.Left).Local);
+        var negative = Assert.IsType<UnaryExpression>(reversed ? comparison.Left : comparison.Right);
+        Assert.Equal(UnaryOperatorKind.Negate, negative.OperatorKind);
+        Assert.Equal(1, Assert.IsType<LiteralExpression>(negative.Operand).Value);
+        Assert.Equal(BinaryOperatorKind.GreaterThanOrEqual, length.OperatorKind);
+        Assert.Same(array.TypeParametersList[1], Assert.IsType<TypeResult>(Assert.IsType<MemberAccessExpression>(length.Left).Member).Type);
+    }
+
+    [Theory]
+    [InlineData("float input = 0.1f; double copy = input;", "copy")]
+    [InlineData("double input = 0.5; if(flag) { input = -0.75; } var copy = input;", "join")]
+    [InlineData("""string input = "a\'"; if(flag) { input = "a'"; } var copy = input;""", "join")]
+    [InlineData("double input = 2.5; input = -1.0; var copy = input;", "write")]
+    [InlineData("double input = 2.5; var write = () => { input = -1.0; }; write(); var copy = input;", "captured write")]
+    [InlineData("double Read() { return input; }", "return")]
+    [InlineData("double Take(double p) where p > 0.0 { return p; } var copy = Take(-2.5);", "argument")]
+    [InlineData("""string Take(string p) where p `[a-z]+` { return p; } var copy = Take("abc");""", "argument")]
+    public void TheBinderRecordsTheStorageAndDestinationUsedForProof(string spelling, string form)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        _ = f.Local("flag", f.Built.Type("Boolean"));
+        if(form == "return")
+        {
+            _ = f.Local("input", f.Built.Type("Double"));
+        }
+
+        var body = Bind(f, spelling);
+        var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
+        switch(form)
+        {
+            case "return":
+                Assert.Same(f.Built.Type("Double"), Assert.Single(nodes.OfType<ReturnStatement>()).TargetType);
+                break;
+            case "argument":
+                var function = Assert.Single(nodes.OfType<LocalFunctionStatement>());
+                var call = Assert.Single(nodes.OfType<InvocationExpression>());
+                Assert.Same(Assert.Single(function.Function.ParametersList).Type, Assert.Single(call.ParameterTypes!));
+                break;
+            default:
+                var local = body.Statements.OfType<LocalDeclarationStatement>().Single(statement => statement.Local.Name == "input");
+                var copy = body.Statements.OfType<LocalDeclarationStatement>().Single(statement => statement.Local.Name == "copy");
+                Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(copy.Initializer).Local);
+                if(form == "copy")
+                {
+                    Assert.Same(f.Built.Type("Single"), local.Local.Type);
+                    Assert.Same(f.Built.Type("Double"), copy.Local.Type);
+                }
+                else
+                {
+                    var target = Assert.IsType<LocalReferenceExpression>(Assert.Single(nodes.OfType<AssignmentExpression>()).Target);
+                    Assert.Same(local.Local, target.Local);
+                }
+
+                break;
+        }
+    }
+
+    private static Block Bind(BindingFragments f, string statements)
+    {
+        var syntax = ParsedSyntax.Block("{ " + statements + " }");
+        var block = BodyBinder.BindStatementList(syntax, syntax.Statements, f.Scope, f.Binding, f.Builder);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        return block;
+    }
+}

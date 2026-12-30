@@ -1,10 +1,7 @@
-// Tier 3 (Component) harness: real ambient shells, scope chain and interner; no Roslyn and no process
-// spawning.
+// Builds a model over real ambient shells, scope chain and interner; no Roslyn and no process spawning.
 //
-// WHY TESTS BUILT ON THIS ASSERT ON THE MODEL RATHER THAN ON OUTPUT. Emission re-writes a construct the
-// way source spelled it and lets Roslyn resolve it again -- a call, and equally a cast, since C# will
-// not let a conversion operator be called by name. So a program that prints the right answer is equally
-// consistent with Mist having chosen nothing, and only the model can distinguish the two.
+// Tests built on this assert on the model because it records the member Mist selected. Emission names an
+// overload or writes a cast and Roslyn resolves it again, so output shows only what Roslyn chose.
 
 using System.Collections.Immutable;
 using Mist.Backends.Contracts;
@@ -234,9 +231,8 @@ public abstract class ProgramModelProbe : IDisposable
         }
 
         /// <summary>
-        /// The shells carry no members. A property pattern over a string scrutinee needs Length, which
-        /// Standard.String really declares (Bootstrap/String.mist); without it such a claim would be
-        /// untestable rather than false.
+        /// A property pattern over a string scrutinee needs Length, which Standard.String declares
+        /// (Bootstrap/String.mist) and its shell does not.
         /// </summary>
         private static void DeclareStringLength(ProgramModelClass programModel)
         {

@@ -1,396 +1,278 @@
-// Celsius and Weight both declare an operator to Kelvin on purpose: with a single candidate, taking the
-// first match found would pass.
-
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class CastSelectionTests : ProgramModelProbe
+public sealed class CastSelectionTests
 {
-    private const string FixtureTypes = """
-        public class Fahrenheit
-        {
-            public Fahrenheit(double degrees) { }
-        }
-
-        public class Kelvin
-        {
-            public Kelvin(double degrees) { }
-        }
-
-        public class Celsius
-        {
-            public Celsius(double degrees) { }
-
-            public static implicit operator Fahrenheit(Celsius c) { return new Fahrenheit(1.0); }
-
-            public static explicit operator Kelvin(Celsius c) { return new Kelvin(1.0); }
-        }
-
-        public class Measurement
-        {
-            public Measurement() { }
-        }
-
-        public class Weight : Measurement
-        {
-            public Weight() { }
-
-            public static explicit operator Kelvin(Weight w) { return new Kelvin(2.0); }
-        }
-
-        public class Meters
-        {
-            public Meters(double v) { }
-        }
-
-        public class Feet
-        {
-            public Feet(double v) { }
-
-            public static implicit operator Feet(Meters m) { return new Feet(3.0); }
-        }
-
-        public class Unrelated
-        {
-            public Unrelated() { }
-        }
-        """;
-
-    private const string EnumTypes = """
-        public enum Rank : int
-        {
-            Low = 1,
-            High = 2
-        }
-
-        public enum Rival : int
-        {
-            One = 1
-        }
-        """;
-
-    private const string ChainTypes = """
-        public class Reading
-        {
-            public Reading() { }
-
-            public static implicit operator Meters(Reading r) { return new Meters(1.0); }
-        }
-
-        public class Tally
-        {
-            public Tally() { }
-
-            public static implicit operator int(Tally t) { return 1; }
-
-            public static implicit operator long(Tally t) { return 2L; }
-        }
-        """;
-
-    private const string TiedTypes = """
-        public class Yards
-        {
-            public Yards() { }
-        }
-
-        public class Fathom
-        {
-            public Fathom() { }
-
-            public static explicit operator Fathom(Meters m) { return new Fathom(); }
-
-            public static explicit operator Fathom(Yards y) { return new Fathom(); }
-        }
-
-        public class Sounding
-        {
-            public Sounding() { }
-
-            public static implicit operator Meters(Sounding s) { return new Meters(1.0); }
-
-            public static implicit operator Yards(Sounding s) { return new Yards(); }
-        }
-
-        public class Link
-        {
-            public Link() { }
-
-            public static explicit operator Anchor(Link l) { return new Anchor(); }
-        }
-
-        public class Anchor
-        {
-            public Anchor() { }
-
-            public static explicit operator Anchor(Link l) { return new Anchor(); }
-        }
-        """;
-
-    public CastSelectionTests()
-        : base("MistCast_")
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Celsius", "Kelvin", "Celsius", false)]
+    [InlineData("Weight", "Kelvin", "Weight", false)]
+    [InlineData("Celsius", "Fahrenheit", "Celsius", true)]
+    [InlineData("Meters", "Feet", "Feet", true)]
+    [InlineData("Car", "Label", "Vehicle", true)]
+    public void AnExplicitCast_SelectsTheOperatorFromTheAppropriateDeclaration(
+        string source, string destination, string owner, bool isImplicit)
     {
-    }
+        var model = new HandBuiltModel();
+        var celsius = HandBuiltModel.Class("Celsius");
+        var weight = HandBuiltModel.Class("Weight");
+        var kelvin = HandBuiltModel.Class("Kelvin");
+        var fahrenheit = HandBuiltModel.Class("Fahrenheit");
+        var meters = HandBuiltModel.Class("Meters");
+        var feet = HandBuiltModel.Class("Feet");
+        var vehicle = HandBuiltModel.Class("Vehicle");
+        var car = HandBuiltModel.Class("Car", vehicle);
+        var label = HandBuiltModel.Class("Label");
+        var types = new[] { celsius, weight, kelvin, fahrenheit, meters, feet, vehicle, car, label }
+            .ToDictionary(type => type.Name);
+        var expected = new Dictionary<(string, string), CastOperator>
+        {
+            [("Celsius", "Kelvin")] = HandBuiltModel.Conversion(celsius, celsius, kelvin, isImplicit: false),
+            [("Weight", "Kelvin")] = HandBuiltModel.Conversion(weight, weight, kelvin, isImplicit: false),
+            [("Celsius", "Fahrenheit")] = HandBuiltModel.Conversion(celsius, celsius, fahrenheit),
+            [("Meters", "Feet")] = HandBuiltModel.Conversion(feet, meters, feet),
+            [("Car", "Label")] = HandBuiltModel.Conversion(vehicle, vehicle, label),
+        };
 
-    protected override string Fixtures { get; } = FixtureTypes;
+        var choice = Assert.Single(CastOperatorSelection.Best(types[source], types[destination], model.Interner));
 
-    protected override string Preamble { get; } = """
-        var celsius = new Celsius(1.0);
-        var weight = new Weight();
-        var meters = new Meters(1.0);
-        Measurement asBase = new Weight();
-        var unrelated = new Unrelated();
-        """;
-
-    [Fact]
-    public void AnExplicitCast_SelectsTheExplicitOperatorOnTheSource()
-    {
-        var cast = SingleCast("var k = (Kelvin)celsius;");
-
-        Assert.NotNull(cast.Operator);
-        Assert.False(cast.Operator.IsImplicit);
-        Assert.Equal("Probe.Celsius", cast.Operator.SourceParameter.Type.FullyQualifiedName);
-        Assert.Equal("Probe.Kelvin", cast.Operator.TargetType.FullyQualifiedName);
+        Assert.Same(expected[(source, destination)], choice.Operator);
+        Assert.Same(types[owner], choice.Operator.DeclaringType);
+        Assert.Same(source == "Car" ? vehicle : types[source], choice.Parameter);
+        Assert.Same(types[destination], choice.Result);
+        Assert.Equal(isImplicit, choice.Operator.IsImplicit);
     }
 
     [Fact]
-    public void AnExplicitCast_SelectsTheOperatorOnTheActualSourceType()
-    {
-        var cast = SingleCast("var k = (Kelvin)weight;");
-
-        Assert.NotNull(cast.Operator);
-        Assert.Equal("Probe.Weight", cast.Operator.SourceParameter.Type.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void AnExplicitCast_MaySelectAnImplicitOperator()
-    {
-        var cast = SingleCast("var f = (Fahrenheit)celsius;");
-
-        Assert.NotNull(cast.Operator);
-        Assert.True(cast.Operator.IsImplicit);
-        Assert.Equal("Probe.Fahrenheit", cast.Operator.TargetType.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void ACast_FindsAnOperatorDeclaredByTheTargetType()
-    {
-        var cast = SingleCast("var f = (Feet)meters;");
-
-        Assert.NotNull(cast.Operator);
-        Assert.Equal("Probe.Meters", cast.Operator.SourceParameter.Type.FullyQualifiedName);
-        Assert.Equal("Probe.Feet", cast.Operator.TargetType.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void ACastFromADerivedSource_ReachesAnOperatorItsBaseDeclares()
-    {
-        var cast = SingleCast(
-            "var l = (Label)derived;",
-            extraTypes: """
-                public class Label
-                {
-                    public Label() { }
-                }
-
-                public class Vehicle
-                {
-                    public Vehicle() { }
-
-                    public static implicit operator Label(Vehicle v) { return new Label(); }
-                }
-
-                public class Car : Vehicle
-                {
-                    public Car() { }
-                }
-                """,
-            extraPreamble: "var derived = new Car();");
-
-        Assert.NotNull(cast.Operator);
-        Assert.Equal("Probe.Vehicle", cast.Operator.SourceParameter.Type.FullyQualifiedName);
-        Assert.Equal("Probe.Label", cast.Operator.TargetType.FullyQualifiedName);
-    }
-
-    /// <summary>
-    /// A downcast is a conversion the language provides, so there is no operator to record. Null here is
-    /// the absence of a USER-DEFINED conversion, never the claim that the cast is illegal -- see
-    /// CastOperatorSelection.
-    /// </summary>
-    [Fact]
+    [Trait("Tier", "1")]
     public void AnInheritanceDowncast_SelectsNoOperator()
     {
-        var cast = SingleCast("var w = (Weight)asBase;");
+        var model = new HandBuiltModel();
+        var measurement = HandBuiltModel.Class("Measurement");
+        var weight = HandBuiltModel.Class("Weight", measurement);
+        _ = HandBuiltModel.Conversion(weight, weight, HandBuiltModel.Class("Kelvin"), isImplicit: false);
 
+        Assert.Empty(CastOperatorSelection.Best(measurement, weight, model.Interner));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACastWithNoConversionAvailable_SelectsNoOperatorAndIsNotRefused()
+    {
+        var f = new BindingFragments();
+        var kelvin = f.DeclareClass("Kelvin");
+        var celsius = f.DeclareClass("Celsius");
+        _ = HandBuiltModel.Conversion(celsius, celsius, kelvin, isImplicit: false);
+        _ = f.Local("unrelated", HandBuiltModel.Class("Unrelated"));
+
+        var cast = f.BindExpression<CastExpression>("(Kelvin)unrelated");
+
+        Assert.False(f.Diagnostics.HasErrors);
         Assert.Null(cast.Operator);
     }
 
     [Fact]
-    public void ACastWithNoConversionAvailable_SelectsNoOperatorAndIsNotRefused()
-    {
-        var diagnostics = BuildRun("var x = (Kelvin)unrelated;");
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.Null(SingleCast("var x = (Kelvin)unrelated;").Operator);
-    }
-
-    [Fact]
+    [Trait("Tier", "2")]
     public void ACast_TypesTheExpressionAsItsTarget()
     {
-        Assert.Equal("Probe.Kelvin", SingleLocal("var k = (Kelvin)celsius;").Type.FullyQualifiedName);
+        var f = new BindingFragments();
+        var kelvin = f.DeclareClass("Kelvin");
+        var celsius = f.DeclareClass("Celsius");
+        _ = HandBuiltModel.Conversion(celsius, celsius, kelvin, isImplicit: false);
+        _ = f.Local("celsius", celsius);
+
+        var local = f.BindStatement<LocalDeclarationStatement>("var k = (Kelvin)celsius;");
+
+        Assert.Same(kelvin, local.Local.Type);
     }
 
     [Theory]
-    [InlineData("var r = (Rank)1;")]
-    [InlineData("var r = (Rank)Rival.One;")]
-    public void ACastToAnEnumFromAValue_IsTheLookupAnsweringTheOptionalEnum(string statement)
+    [Trait("Tier", "2")]
+    [InlineData("(Rank)1")]
+    [InlineData("(Rank)Rival.One")]
+    public void ACastToAnEnumFromAValue_IsTheLookupAnsweringTheOptionalEnum(string expression)
     {
-        var cast = SingleCast(statement, EnumTypes);
+        var f = new BindingFragments();
+        var rank = f.DeclareEnum("Rank", "Low", 1);
+        _ = f.DeclareEnum("Rival", "One", 1);
 
-        Assert.Equal("Probe.Rank", cast.TargetType.FullyQualifiedName);
-        Assert.Equal("Probe.Rank", OptionalUnion.InnerType(cast.Type)?.FullyQualifiedName);
-        Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, cast.LookupParameterType?.FullyQualifiedName);
+        var cast = f.BindExpression<CastExpression>(expression);
+
+        Assert.Same(rank, cast.TargetType);
+        Assert.Same(rank, OptionalUnion.InnerType(cast.Type));
+        Assert.Same(f.Built.Type("Int32"), cast.LookupParameterType);
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ACastToAnEnumFromTheEnum_IsNoLookup()
     {
-        var cast = SingleCast("var r = (Rank)Rank.Low;", EnumTypes);
+        var f = new BindingFragments();
+        var rank = f.DeclareEnum("Rank", "Low", 1);
 
-        Assert.Equal("Probe.Rank", cast.Type.FullyQualifiedName);
+        var cast = f.BindExpression<CastExpression>("(Rank)Rank.Low");
+
+        Assert.Same(rank, cast.Type);
         Assert.Null(cast.LookupParameterType);
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ACastWhoseOperandReachesTheParameterByADeclaredImplicit_CallsTheOperator()
     {
-        var cast = SingleCast("var f = (Feet)reading;", ChainTypes, "var reading = new Reading();");
+        var f = new BindingFragments();
+        var feet = f.DeclareClass("Feet");
+        var meters = f.DeclareClass("Meters");
+        var reading = f.DeclareClass("Reading");
+        var outer = HandBuiltModel.Conversion(feet, meters, feet);
+        var inner = HandBuiltModel.Conversion(reading, reading, meters);
+        _ = f.Local("reading", reading);
 
-        Assert.NotNull(cast.Operator);
-        Assert.Equal("Probe.Meters", cast.Operator.SourceParameter.Type.FullyQualifiedName);
-        Assert.Equal("Probe.Meters", cast.ParameterType?.FullyQualifiedName);
-        Assert.Equal("Probe.Feet", cast.Type.FullyQualifiedName);
+        var cast = f.BindExpression<CastExpression>("(Feet)reading");
+
+        Assert.Same(outer, cast.Operator);
+        Assert.Same(meters, cast.ParameterType);
+        Assert.Same(feet, cast.Type);
+        Assert.Same(inner, Assert.IsType<ImplicitConversionExpression>(cast.Operand).Operator);
     }
 
     [Theory]
-    [InlineData("var c = (Bin)2;", "Standard.Byte")]
-    [InlineData("var c = (Bin)300;", "Standard.Int64")]
-    public void ACastOfAnIntegerConstant_CallsTheOperatorWhoseParameterItFitsNarrowest(string statement, string expectedParameterType)
+    [Trait("Tier", "1")]
+    [InlineData(2, "Byte")]
+    [InlineData(300, "Int64")]
+    public void ACastOfAnIntegerConstant_CallsTheOperatorWhoseParameterItFitsNarrowest(int value, string expectedParameterType)
     {
-        var cast = SingleCast(
-            statement,
-            extraTypes: """
-                public class Bin
-                {
-                    public Bin() { }
+        var model = new HandBuiltModel();
+        var bin = HandBuiltModel.Class("Bin");
+        foreach(var parameter in new[] { "String", "Int64", "Byte" })
+        {
+            _ = HandBuiltModel.Conversion(bin, model.Type(parameter), bin, isImplicit: false);
+        }
 
-                    public static explicit operator Bin(string label) { return new Bin(); }
+        var choice = Assert.Single(CastOperatorSelection.Best(model.Type("Int32"), bin, model.Interner, value));
 
-                    public static explicit operator Bin(long size) { return new Bin(); }
-
-                    public static explicit operator Bin(byte size) { return new Bin(); }
-                }
-                """);
-
-        Assert.Equal(expectedParameterType, cast.Operator?.SourceParameter.Type.FullyQualifiedName);
+        Assert.Same(model.Type(expectedParameterType), choice.Parameter);
     }
 
     [Theory]
-    [InlineData("var g = (Gauge)small;", null)]
-    [InlineData("var g = (Gauge)(short)small;", "Standard.Int16")]
-    public void BetweenIntegralParametersNeitherContaining_TheCastTiesUntilTheOperandChooses(string statement, string? expectedParameterType)
+    [Trait("Tier", "2")]
+    [InlineData("(Gauge)small", null)]
+    [InlineData("(Gauge)(short)small", "Int16")]
+    public void BetweenIntegralParametersNeitherContaining_TheCastTiesUntilTheOperandChooses(
+        string expression, string? expectedParameterType)
     {
-        var cast = SingleCast(
-            statement,
-            extraTypes: """
-                public class Gauge
-                {
-                    public Gauge() { }
+        var f = new BindingFragments();
+        var gauge = f.DeclareClass("Gauge");
+        _ = HandBuiltModel.Conversion(gauge, f.Built.Type("UInt32"), gauge, isImplicit: false);
+        _ = HandBuiltModel.Conversion(gauge, f.Built.Type("Int16"), gauge, isImplicit: false);
+        _ = f.Local("small", f.Built.Type("Byte"));
 
-                    public static explicit operator Gauge(uint reading) { return new Gauge(); }
+        var cast = f.BindExpression<CastExpression>(expression);
 
-                    public static explicit operator Gauge(short reading) { return new Gauge(); }
-                }
-                """,
-            extraPreamble: "byte small = 2;");
-
-        Assert.Equal(expectedParameterType, cast.Operator?.SourceParameter.Type.FullyQualifiedName);
+        Assert.Equal(expectedParameterType, cast.Operator?.SourceParameter.Type.Name);
         Assert.Equal(expectedParameterType is null ? 2 : 0, cast.AmbiguousOperators.Count);
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnOperatorAnsweringTheWrittenType_OutranksOneWideningIntoIt()
     {
-        var cast = SingleCast("var l = (long)tally;", ChainTypes, "var tally = new Tally();");
+        var model = new HandBuiltModel();
+        var tally = HandBuiltModel.Class("Tally");
+        var wide = model.Type("Int64");
+        _ = HandBuiltModel.Conversion(tally, tally, model.Type("Int32"));
+        var exact = HandBuiltModel.Conversion(tally, tally, wide);
 
-        Assert.Equal(WellKnownTypes.Int64.FullyQualifiedName, cast.Operator?.TargetType.FullyQualifiedName);
+        Assert.Same(exact, Assert.Single(CastOperatorSelection.Best(tally, wide, model.Interner)).Operator);
     }
 
     [Theory]
-    [InlineData("var d = (double)tally;", "var tally = new Tally();")]
-    [InlineData("var f = (Fathom)sounding;", "var sounding = new Sounding();")]
-    [InlineData("var a = (Anchor)link;", "var link = new Link();")]
-    public void EquallyGoodOperators_AreRecordedAsATieAndNoneIsCalled(string statement, string preamble)
+    [Trait("Tier", "2")]
+    [InlineData("(double)tally")]
+    [InlineData("(Fathom)sounding")]
+    [InlineData("(Anchor)link")]
+    public void EquallyGoodOperators_AreRecordedAsATieAndNoneIsCalled(string expression)
     {
-        var cast = SingleCast(statement, ChainTypes + TiedTypes, preamble);
+        var f = new BindingFragments();
+        var tally = f.DeclareClass("Tally");
+        _ = HandBuiltModel.Conversion(tally, tally, f.Built.Type("Int32"));
+        _ = HandBuiltModel.Conversion(tally, tally, f.Built.Type("Int64"));
+        _ = f.Local("tally", tally);
+        var fathom = f.DeclareClass("Fathom");
+        var sounding = f.DeclareClass("Sounding");
+        foreach(var unit in new[] { "Meters", "Yards" })
+        {
+            var type = f.DeclareClass(unit);
+            _ = HandBuiltModel.Conversion(fathom, type, fathom, isImplicit: false);
+            _ = HandBuiltModel.Conversion(sounding, sounding, type);
+        }
+
+        _ = f.Local("sounding", sounding);
+        var anchor = f.DeclareClass("Anchor");
+        var link = f.DeclareClass("Link");
+        _ = HandBuiltModel.Conversion(link, link, anchor, isImplicit: false);
+        _ = HandBuiltModel.Conversion(anchor, link, anchor, isImplicit: false);
+        _ = f.Local("link", link);
+
+        var cast = f.BindExpression<CastExpression>(expression);
 
         Assert.Null(cast.Operator);
         Assert.Equal(2, cast.AmbiguousOperators.Count);
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ACastTheValueAlreadySatisfies_CallsNoOperatorAmongSeveralThatWidenIntoIt()
     {
-        var cast = SingleCast("var u = (unknown)celsius;");
+        var model = new HandBuiltModel();
+        var celsius = HandBuiltModel.Class("Celsius");
+        _ = HandBuiltModel.Conversion(celsius, celsius, HandBuiltModel.Class("Fahrenheit"));
+        _ = HandBuiltModel.Conversion(celsius, celsius, HandBuiltModel.Class("Kelvin"), isImplicit: false);
 
-        Assert.Null(cast.Operator);
-        Assert.Empty(cast.AmbiguousOperators);
+        Assert.Empty(CastOperatorSelection.Best(celsius, UnknownType.Instance, model.Interner));
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ACastCallingAnOperatorWhoseResultWidensIntoTheTarget_IsTypedAsThatResult()
     {
-        var cast = SingleCast(
-            "var m = (Measurement)scale;",
-            extraTypes: """
-                public class Scale
-                {
-                    public Scale() { }
+        var f = new BindingFragments();
+        var measurement = f.DeclareClass("Measurement");
+        var weight = f.DeclareClass("Weight", measurement);
+        var scale = f.DeclareClass("Scale");
+        _ = HandBuiltModel.Conversion(scale, scale, weight, isImplicit: false);
+        _ = f.Local("scale", scale);
 
-                    public static explicit operator Weight(Scale s) { return new Weight(); }
-                }
-                """,
-            extraPreamble: "var scale = new Scale();");
+        var cast = f.BindExpression<CastExpression>("(Measurement)scale");
 
-        Assert.Equal("Probe.Measurement", cast.TargetType.FullyQualifiedName);
-        Assert.Equal("Probe.Weight", cast.Type.FullyQualifiedName);
+        Assert.Same(measurement, cast.TargetType);
+        Assert.Same(weight, cast.Type);
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ACastToAConstructedType_CallsItsOperatorSubstitutedThroughItsArguments()
     {
-        var cast = SingleCast(
-            "var boxed = (Box<int>)7;",
-            extraTypes: """
-                public class Box<T>
-                {
-                    public Box() { }
+        var f = new BindingFragments();
+        var box = f.DeclareClass("Box<>");
+        var t = box.AddTypeParameter("T");
+        var open = f.Built.Interner.GetOrCreateConstructedType(box, [t]);
+        var conversion = HandBuiltModel.Conversion(box, t, open, isImplicit: false);
 
-                    public static explicit operator Box<T>(T value) { return new Box<T>(); }
-                }
-                """);
+        var cast = f.BindExpression<CastExpression>("(Box<int>)7");
 
-        Assert.NotNull(cast.Operator);
-        Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, cast.ParameterType?.FullyQualifiedName);
-        Assert.Equal("Probe.Box<Int32>", cast.Type.FullyQualifiedName);
-    }
-
-    private CastExpression SingleCast(string statement, string extraTypes = "", string extraPreamble = "")
-    {
-        return InitializerOf<CastExpression>(statement, extraTypes, extraPreamble);
+        Assert.Same(conversion, cast.Operator);
+        Assert.Same(f.Built.Type("Int32"), cast.ParameterType);
+        var result = Assert.IsType<ConstructedType>(cast.Type);
+        Assert.Same(box, result.Definition);
+        Assert.Same(f.Built.Type("Int32"), Assert.Single(result.TypeArguments));
     }
 }

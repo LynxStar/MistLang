@@ -1,117 +1,16 @@
-// Pins ConversionClassifier's language decisions independently of emitted conversions.
-
-using Mist.ProgramModel;
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class ConversionClassifierTests : ProgramModelProbe
+[Trait("Tier", "1")]
+public sealed class ConversionClassifierTests
 {
-    public ConversionClassifierTests()
-        : base("MistConversionClassifier_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Animal
-        {
-        }
-
-        public class Dog : Animal
-        {
-        }
-
-        public abstract IBox<T>
-        {
-        }
-
-        public class Box<T> : IBox<T>
-        {
-        }
-
-        public class Holder<T> where T : Animal
-        {
-        }
-
-        public class Kelvin
-        {
-        }
-
-        public class Celsius
-        {
-            public static explicit operator Kelvin(Celsius c)
-            {
-                return new Kelvin();
-            }
-        }
-
-        public class Level
-        {
-            public static implicit operator Level(int value)
-            {
-                return new Level();
-            }
-        }
-
-        public enum Color {
-            Red,
-            Green,
-            Blue
-        }
-
-        public enum Priority : int {
-            Low = 1,
-            High = 2
-        }
-
-        public enum Wide : long {
-            One = 1
-        }
-
-        type Meters = new double;
-        type Feet = new double;
-        type AdultAge = int >= 18;
-        type PositiveInt = int > 0;
-        type Pred<T> = func<T, bool>;
-
-        public class Sized<Count:PositiveInt>
-        {
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        Animal animal = new Dog();
-        Dog dog = new Dog();
-        int i = 1;
-        long l = 2;
-        double d = 1.0;
-        byte b = 1;
-        unknown u = 1;
-        int | string mixed = 1;
-        Box<int> box = new Box<int>();
-        IBox<int> intBox = box;
-        IBox<string> textBox = new Box<string>();
-        Color color = Color.Red;
-        Priority priority = Priority.Low;
-        Wide wide = Wide.One;
-        Meters meters = (Meters)1.0;
-        Feet feet = (Feet)1.0;
-        AdultAge adult = (AdultAge)20;
-        Celsius celsius = new Celsius();
-        Kelvin kelvin = new Kelvin();
-        Level level = new Level();
-        int[] arr = [1, 2];
-        var lit = [1, 2];
-        int[2] two = [1, 2];
-        int[3] three = [1, 2, 3];
-        func<int, bool> even = x => true;
-        """;
-
     [Theory]
     [InlineData("dog", "dog", "Identity")]
     [InlineData("dog", "animal", "Implicit")]
@@ -152,20 +51,20 @@ public sealed class ConversionClassifierTests : ProgramModelProbe
     [InlineData("arr", "lit", "Implicit")]
     [InlineData("lit", "two", "Identity")]
     [InlineData("two", "three", "None")]
-    public void TheClassificationBetweenTwoLocalsIsTheStatedOne(string from, string to, string expected)
+    public void TheClassificationBetweenTwoTypesIsTheStatedOne(string from, string to, string expected)
     {
-        var types = LocalTypes();
+        var types = Types();
 
-        Assert.Equal(expected, ConversionClassifier.Classify(types[from], types[to]).ToString());
+        Assert.Equal(Enum.Parse<ConversionKind>(expected), ConversionClassifier.Classify(types[from], types[to]));
     }
 
     [Fact]
     public void ATypeParameterIsWithinItsConstraintAndNothingBelowIt()
     {
-        var model = BuildModel("", extraTypes: "", extraPreamble: "", out _);
-        var parameter = Assert.Single(((ClassType)model.TypesByFQN["Probe.Holder<>"]).TypeParametersList);
-        var animal = model.TypesByFQN["Probe.Animal"];
-        var dog = model.TypesByFQN["Probe.Dog"];
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var parameter = HandBuiltModel.Class("Holder<>").AddTypeParameter("T");
+        parameter.ConstraintsList.Add(new TypeConstraint(animal));
 
         Assert.Equal(ConversionKind.Identity, ConversionClassifier.Classify(parameter, parameter));
         Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(parameter, animal));
@@ -176,9 +75,15 @@ public sealed class ConversionClassifierTests : ProgramModelProbe
     [Fact]
     public void AValueParameterIsWithinItsDomain()
     {
-        var model = BuildModel("", extraTypes: "", extraPreamble: "", out _);
-        var count = Assert.Single(((ClassType)model.TypesByFQN["Probe.Sized<>"]).TypeParametersList);
-        var integer = model.TypesByFQN[WellKnownTypes.Int32.FullyQualifiedName];
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var owner = HandBuiltModel.Class("Sized<>");
+        var count = new TypeParameter("Count", 0, owner.Scope, owner)
+        {
+            IsDependent = true,
+            Domain = HandBuiltModel.Refined(integer, "PositiveInt"),
+        };
+        owner.TypeParametersList.Add(count);
 
         Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(count, integer));
         Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(integer, count));
@@ -187,72 +92,109 @@ public sealed class ConversionClassifierTests : ProgramModelProbe
     [Fact]
     public void AConstructedAliasIsWhatItNamesOnceAnInternerCanExpandIt()
     {
-        var model = BuildModel("", extraTypes: "", extraPreamble: "", out _);
-        var integer = model.TypesByFQN[WellKnownTypes.Int32.FullyQualifiedName];
-        var unexpanded = model.TypeInterner.GetOrCreateConstructedType(model.TypesByFQN["Probe.Pred<>"], [integer]);
-        var function = ((ClassType)model.TypesByFQN["Probe.Probe"]).MethodsList.Single(m => m.Name == "Run").Body!
-            .Statements.OfType<LocalDeclarationStatement>()
-            .Single(declaration => declaration.Local.Name == "even").Local.Type;
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var boolean = model.Type("Boolean");
+        var alias = new TypeAlias("Pred<>", "Probe", new Scope(null), null,
+            ParsedSyntax.Parse("type Pred<T> = func<T, bool>;", MistParser.WithPositions.ParseTypeAliasDeclaration));
+        var t = alias.AddTypeParameter("T");
+        alias.AliasedType = model.Interner.GetOrCreateFunctionType([t], boolean);
+        var unexpanded = model.Interner.GetOrCreateConstructedType(alias, [integer]);
+        var function = model.Interner.GetOrCreateFunctionType([integer], boolean);
 
-        Assert.Equal(ConversionKind.Identity, ConversionClassifier.Classify(function, unexpanded, model.TypeInterner));
-        Assert.Equal(ConversionKind.Identity, ConversionClassifier.Classify(unexpanded, function, model.TypeInterner));
+        Assert.Equal(ConversionKind.Identity, ConversionClassifier.Classify(function, unexpanded, model.Interner));
+        Assert.Equal(ConversionKind.Identity, ConversionClassifier.Classify(unexpanded, function, model.Interner));
         Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(function, unexpanded));
     }
 
     [Fact]
     public void AFunctionTypeAndADelegateOfTheSameShapeReachEachOther()
     {
-        var model = Build(
-            """
-            namespace System;
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var boolean = model.Type("Boolean");
+        var delegateBase = new ClassType("MulticastDelegate", "System", new Scope(null), null, null);
+        var predicate = HandBuiltModel.Class("Predicate<>", delegateBase);
+        var argument = predicate.AddTypeParameter("T");
+        _ = BindingFragments.Member(predicate, "Invoke", boolean, argument);
+        var comparison = HandBuiltModel.Class("Comparison<>", delegateBase);
+        var compared = comparison.AddTypeParameter("T");
+        _ = BindingFragments.Member(comparison, "Invoke", integer, compared, compared);
+        var even = model.Interner.GetOrCreateFunctionType([integer], boolean);
+        var named = model.Interner.GetOrCreateConstructedType(predicate, [integer]);
+        var other = model.Interner.GetOrCreateConstructedType(comparison, [integer]);
 
-            public class MulticastDelegate
-            {
-            }
-
-            public class Predicate<T> : MulticastDelegate
-            {
-                public bool Invoke(T value) { return true; }
-            }
-
-            public class Comparison<T> : MulticastDelegate
-            {
-                public int Invoke(T left, T right) { return 0; }
-            }
-
-            public class Probe
-            {
-                public static void Run()
-                {
-                    func<int, bool> even = x => true;
-                    Predicate<int> named = new Predicate<int>();
-                    Comparison<int> other = new Comparison<int>();
-                }
-            }
-            """,
-            out _);
-        var locals = ((ClassType)model.TypesByFQN["System.Probe"]).MethodsList.Single(m => m.Name == "Run").Body!
-            .Statements.OfType<LocalDeclarationStatement>()
-            .ToDictionary(declaration => declaration.Local.Name, declaration => declaration.Local.Type);
-
-        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(locals["even"], locals["named"]));
-        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(locals["named"], locals["even"]));
-        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(locals["even"], locals["other"]));
+        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(even, named));
+        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(named, even));
+        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(even, other));
     }
 
     [Fact]
     public void ASentinelIsUnclassifiedRatherThanRefused()
     {
-        var types = LocalTypes();
+        var integer = new HandBuiltModel().Type("Int32");
 
-        Assert.Equal(ConversionKind.Unclassified, ConversionClassifier.Classify(ErrorType.Instance, types["i"]));
-        Assert.Equal(ConversionKind.Unclassified, ConversionClassifier.Classify(types["i"], ErrorType.Instance));
+        Assert.Equal(ConversionKind.Unclassified, ConversionClassifier.Classify(ErrorType.Instance, integer));
+        Assert.Equal(ConversionKind.Unclassified, ConversionClassifier.Classify(integer, ErrorType.Instance));
     }
 
-    private Dictionary<string, IMistType> LocalTypes()
+    private static Dictionary<string, IMistType> Types()
     {
-        return BodyIn("", extraTypes: "", extraPreamble: "")
-            .Statements.OfType<LocalDeclarationStatement>()
-            .ToDictionary(declaration => declaration.Local.Name, declaration => declaration.Local.Type);
+        var model = new HandBuiltModel();
+        var interner = model.Interner;
+        var integer = model.Type("Int32");
+        var wide = model.Type("Int64");
+        var number = model.Type("Double");
+        var octet = model.Type("Byte");
+        var text = model.Type("String");
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var abstraction = new AbstractType("IBox<>", "Probe", new Scope(null), null, null);
+        _ = abstraction.AddTypeParameter("T");
+        var box = HandBuiltModel.Class("Box<>");
+        var boxed = box.AddTypeParameter("T");
+        box.BaseAbstractTypes.Add(interner.GetOrCreateConstructedType(abstraction, [boxed]));
+        var celsius = HandBuiltModel.Class("Celsius");
+        var kelvin = HandBuiltModel.Class("Kelvin");
+        _ = HandBuiltModel.Conversion(celsius, celsius, kelvin, isImplicit: false);
+        var level = HandBuiltModel.Class("Level");
+        _ = HandBuiltModel.Conversion(level, integer, level);
+        var array = model.Type("Array<,>");
+        _ = array.AddTypeParameter("TValue");
+        array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true, Domain = integer });
+        var two = interner.GetOrCreateConstructedType(array, [integer, interner.LiftLiteral(integer, 2)]);
+        return new Dictionary<string, IMistType>(StringComparer.Ordinal)
+        {
+            ["dog"] = dog,
+            ["animal"] = animal,
+            ["i"] = integer,
+            ["l"] = wide,
+            ["d"] = number,
+            ["b"] = octet,
+            ["mixed"] = interner.GetOrCreateUnionType([integer, text]),
+            ["u"] = UnknownType.Instance,
+            ["box"] = interner.GetOrCreateConstructedType(box, [integer]),
+            ["intBox"] = interner.GetOrCreateConstructedType(abstraction, [integer]),
+            ["textBox"] = interner.GetOrCreateConstructedType(abstraction, [text]),
+            ["color"] = HandBuiltModel.Enum("Color", octet),
+            ["priority"] = HandBuiltModel.Enum("Priority", integer),
+            ["wide"] = HandBuiltModel.Enum("Wide", wide),
+            ["meters"] = Newtype("Meters", number),
+            ["feet"] = Newtype("Feet", number),
+            ["adult"] = HandBuiltModel.Refined(integer, "AdultAge"),
+            ["celsius"] = celsius,
+            ["kelvin"] = kelvin,
+            ["level"] = level,
+            ["arr"] = interner.GetOrCreateConstructedType(array, [integer, interner.GetOrCreateUnknownValue(integer)]),
+            ["lit"] = two,
+            ["two"] = two,
+            ["three"] = interner.GetOrCreateConstructedType(array, [integer, interner.LiftLiteral(integer, 3)]),
+        };
+    }
+
+    private static Newtype Newtype(string name, IMistType source)
+    {
+        var syntax = ParsedSyntax.Parse($"type {name} = new double;", MistParser.WithPositions.ParseNewtypeDeclaration);
+        return new Newtype(name, "Probe", new Scope(null), null, syntax) { SourceType = source };
     }
 }

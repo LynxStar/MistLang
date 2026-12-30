@@ -1,174 +1,26 @@
-// Function types and lambdas: what the result slot is, what a lambda's parameters and result are
-// typed by, and which overload a method group converts to. Asserted on the model because emission
-// maps a function type onto a CLR family that C# would often accept whatever Mist decided -- an
-// inferred parameter type, an inferred result, and an overload picked by target are each invisible
-// in output that merely runs.
-
+using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class FunctionTypeResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class FunctionTypeResolutionTests
 {
-    public FunctionTypeResolutionTests()
-        : base("MistFunctionType_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Doubler
-        {
-            public int Twice(int x)
-            {
-                return x * 2;
-            }
-        }
-
-        public class Overloaded
-        {
-            public static int Pick(int x)
-            {
-                return x;
-            }
-
-            public static string Pick(string s)
-            {
-                return s;
-            }
-
-            public static int Add(int a, int b)
-            {
-                return a + b;
-            }
-
-            public static void Sink(string s)
-            {
-            }
-
-            public static T Echo<T>(T value)
-            {
-                return value;
-            }
-
-            public static R Turn<T, R>(T value, R fallback)
-            {
-                return fallback;
-            }
-
-            public static T First<T>(T left, T right)
-            {
-                return left;
-            }
-
-            public static Pair<T, T> Fresh<T>()
-            {
-                return new Pair<T, T>();
-            }
-
-            public static int Apply(func<long, long> f)
-            {
-                return 0;
-            }
-
-            public static int Apply(func<string, string, string> f)
-            {
-                return 1;
-            }
-
-            public static int Either<T, R>(T | R value)
-            {
-                return 0;
-            }
-
-            public static int Counter = 0;
-
-            public static string Shown(int value)
-            {
-                return "plain";
-            }
-
-            public static string Shown<T>(T value)
-            {
-                return "generic";
-            }
-        }
-
-        public class Keeper<K>
-        {
-            public K Kept(K value)
-            {
-                return value;
-            }
-
-            public U Self<U>(U value)
-            {
-                return value;
-            }
-
-            public int Both<A, B>(A | B value)
-            {
-                return 0;
-            }
-
-            public K Through(K value)
-            {
-                func<K, K> kept = Kept;
-                func<K, K> echoed = Overloaded.Echo;
-                func<K, K> own = Self<K>;
-                func<bool | string, int> both = Both<bool, string>;
-                return own(echoed(kept(value)));
-            }
-
-            public string With<U>(U other)
-            {
-                return "with";
-            }
-        }
-
-        public abstract ITaker<K>
-        {
-            int Take(K? key);
-        }
-
-        public class Lifted<K> : ITaker<K>
-        {
-            public int Take(K? key)
-            {
-                return 1;
-            }
-
-            public int Take(int? number)
-            {
-                return 2;
-            }
-        }
-
-        public class Pair<A, B>
-        {
-            public int Take(A left)
-            {
-                return 1;
-            }
-
-            public int Take(B right)
-            {
-                return 2;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = "var seed = 1;";
-
     [Fact]
     public void TheLastTypeArgumentIsTheResultAndTheRestAreParameters()
     {
-        var function = Assert.IsType<FunctionType>(TypeOfLocal("func<int, string, bool> f = null;"));
+        var function = Assert.IsType<FunctionType>(TypeFragment().ResolveType("func<int, string, bool>"));
 
         Assert.Equal(
             ["Standard.Int32", "Standard.String"],
@@ -180,7 +32,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void ASoleTypeArgumentIsTheResultAndThereAreNoParameters()
     {
-        var function = Assert.IsType<FunctionType>(TypeOfLocal("func<bool> f = null;"));
+        var function = Assert.IsType<FunctionType>(TypeFragment().ResolveType("func<bool>"));
 
         Assert.Empty(function.ParameterTypes);
         Assert.Equal("Standard.Boolean", function.ReturnType.FullyQualifiedName);
@@ -189,18 +41,16 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void TwoSpellingsOfOneSignatureReachOneInternedType()
     {
-        var body = BodyIn("func<int, bool> second = null;", extraPreamble: "func<int, bool> first = null;");
-        var declared = body.Statements.OfType<LocalDeclarationStatement>().ToList();
 
-        Assert.Same(
-            declared.First(statement => statement.Local.Name == "first").Local.Type,
-            declared.First(statement => statement.Local.Name == "second").Local.Type);
+        var f = TypeFragment();
+
+        Assert.Same(f.ResolveType("func<int, bool>"), f.ResolveType("func<int, bool>"));
     }
 
     [Fact]
     public void AnArrayRankAfterAFunctionTypeMakesAnArrayOfFunctions()
     {
-        var array = Assert.IsType<ConstructedType>(TypeOfLocal("func<int, bool>[] fs = null;"));
+        var array = Assert.IsType<ConstructedType>(TypeFragment().ResolveType("func<int, bool>[]"));
 
         Assert.Equal("Standard.Array<,>", array.Definition.FullyQualifiedName);
         Assert.Equal("Standard.Boolean", Assert.IsType<FunctionType>(array.TypeArguments[0]).ReturnType.FullyQualifiedName);
@@ -209,7 +59,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void ASizedRankAfterAFunctionTypeCarriesItsLength()
     {
-        var array = Assert.IsType<ConstructedType>(TypeOfLocal("func<int, bool>[2] fs = null;"));
+        var array = Assert.IsType<ConstructedType>(TypeFragment().ResolveType("func<int, bool>[2]"));
 
         Assert.Equal(2L, Assert.IsType<LiftedType>(array.TypeArguments[1]).Value);
     }
@@ -217,18 +67,16 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void TheSuffixedSpellingAndTheParenthesizedOneReachOneInternedType()
     {
-        var body = BodyIn("func<int, bool>[] suffixed = null;", extraPreamble: "(func<int, bool>)[] parenthesized = null;");
-        var declared = body.Statements.OfType<LocalDeclarationStatement>().ToList();
 
-        Assert.Same(
-            declared.First(statement => statement.Local.Name == "parenthesized").Local.Type,
-            declared.First(statement => statement.Local.Name == "suffixed").Local.Type);
+        var f = TypeFragment();
+
+        Assert.Same(f.ResolveType("func<int, bool>[]"), f.ResolveType("(func<int, bool>)[]"));
     }
 
     [Fact]
     public void AnOptionalFunctionTypeIsTheUnionOfThatFunctionWithVoid()
     {
-        var union = Assert.IsType<UnionType>(TypeOfLocal("func<int, bool>? f = null;"));
+        var union = Assert.IsType<UnionType>(TypeFragment().ResolveType("func<int, bool>?"));
 
         Assert.Equal("Standard.Boolean", Assert.Single(union.Constituents.OfType<FunctionType>()).ReturnType.FullyQualifiedName);
         Assert.Contains(union.Constituents, constituent => constituent.FullyQualifiedName == "Standard.Void");
@@ -237,7 +85,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void BothSuffixesTogetherMakeTheArrayOptionalAndNotItsElement()
     {
-        var union = Assert.IsType<UnionType>(TypeOfLocal("func<int, bool>[]? fs = null;"));
+        var union = Assert.IsType<UnionType>(TypeFragment().ResolveType("func<int, bool>[]?"));
         var array = Assert.Single(union.Constituents.OfType<ConstructedType>());
 
         Assert.Equal("Standard.Array<,>", array.Definition.FullyQualifiedName);
@@ -247,28 +95,34 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AFunctionTypeAndATupleOfTheSameTypesAreNotTheSameType()
     {
-        var body = BodyIn("(int, bool) pair = (1, true);", extraPreamble: "func<int, bool> f = null;");
-        var declared = body.Statements.OfType<LocalDeclarationStatement>().ToList();
 
-        Assert.NotSame(
-            declared.First(statement => statement.Local.Name == "f").Local.Type,
-            declared.First(statement => statement.Local.Name == "pair").Local.Type);
+        var f = TypeFragment();
+
+        var function = Assert.IsType<FunctionType>(f.ResolveType("func<int, bool>"));
+        var tuple = Assert.IsType<TupleType>(f.ResolveType("(int, bool)"));
+
+        Assert.NotSame(function, tuple);
     }
 
     [Fact]
     public void CallingAFunctionTypedValueResultsInItsReturnType()
     {
-        var local = SingleLocal("var got = f(1);", extraPreamble: "func<int, bool> f = null;");
 
-        Assert.Equal("Standard.Boolean", local.Type.FullyQualifiedName);
+        var f = InvocationFragment();
+
+        var local = f.BindStatement<LocalDeclarationStatement>("var got = f(1);");
+
+        Assert.Same(f.Built.Type("Boolean"), local.Local.Type);
     }
 
     [Fact]
     public void CallingWithTheWrongNumberOfArgumentsIsRefused()
     {
-        var diagnostics = BuildRun("var got = f(1, 2);", extraPreamble: "func<int, bool> f = null;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0362"));
+        var f = InvocationFragment();
+        _ = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("f(1, 2)"), f.Binding, f.Builder);
+
+        AssertDiagnostic(f, "MIST0362", "(1, 2)");
     }
 
     [Fact]
@@ -291,17 +145,13 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AnUntypedLambdaParameterWithNoTargetIsRefused()
     {
-        var diagnostics = BuildRun("var f = x => x;");
-
-        _ = Assert.Single(Errors(diagnostics, "MIST0360"));
+        AssertBindingDiagnostic("var f = x => x;", "MIST0360", "x");
     }
 
     [Fact]
     public void ALambdaOfTheWrongArityForItsTargetIsRefused()
     {
-        var diagnostics = BuildRun("func<int, int> f = (x, y) => x;");
-
-        _ = Assert.Single(Errors(diagnostics, "MIST0359"));
+        AssertBindingDiagnostic("func<int, int> f = (x, y) => x;", "MIST0359", "(x, y) => x");
     }
 
     [Fact]
@@ -325,10 +175,8 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void ABlockLambdaWhoseReturnsDisagreeIsRefused()
     {
-        var diagnostics = BuildRun(
-            "var f = (int n) => { if (n > 0) { return 1; } return \"text\"; };");
-
-        _ = Assert.Single(Errors(diagnostics, "MIST0361"));
+        AssertBindingDiagnostic(
+            """var f = (int n) => { if (n > 0) { return 1; } return "text"; };""", "MIST0361", null);
     }
 
     /// <summary>
@@ -370,9 +218,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupOfTheWrongArityDoesNotConvert()
     {
-        var diagnostics = BuildRun("func<int, int> f = Overloaded.Add;");
-
-        _ = Assert.Single(Errors(diagnostics, "MIST0387"));
+        AssertBindingDiagnostic("func<int, int> f = Overloaded.Add;", "MIST0387", null);
     }
 
     /// <summary>
@@ -382,9 +228,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupWhoseParameterMerelyWidensDoesNotConvert()
     {
-        var diagnostics = BuildRun("func<long, int> f = Overloaded.Pick;");
-
-        _ = Assert.Single(Errors(diagnostics, "MIST0387"));
+        AssertBindingDiagnostic("func<long, int> f = Overloaded.Pick;", "MIST0387", null);
     }
 
     [Theory]
@@ -396,7 +240,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [InlineData("func<Pair<string, string>> f = Overloaded.Fresh;", "Fresh", "Standard.String")]
     public void AGenericMethodGroupTakesItsTypeArgumentsFromTheTarget(string statement, string method, string typeArguments)
     {
-        var reference = FunctionReferenceIn(statement, extraPreamble: "var keeper = new Keeper<int>();");
+        var reference = FunctionReferenceIn(statement);
 
         Assert.Equal(method, reference.Method.Name);
         Assert.Equal(typeArguments, string.Join(", ", reference.TypeArguments.Select(argument => argument.FullyQualifiedName)));
@@ -408,7 +252,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [InlineData("func<int, string, int> f = Overloaded.Echo;")]
     public void AGenericMethodGroupTheTargetLeavesOpenOrPullsTwoWaysDoesNotConvert(string statement)
     {
-        _ = Assert.Single(Errors(BuildRun(statement), "MIST0387"));
+        AssertBindingDiagnostic(statement, "MIST0387", null);
     }
 
     [Theory]
@@ -426,7 +270,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [InlineData("func<bool, string> f = keeper.With<bool>;", "With", "Standard.Boolean")]
     public void AGenericMethodGroupTakesTheTypeArgumentsStatedAfterItsName(string statement, string method, string typeArguments)
     {
-        var reference = FunctionReferenceIn(statement, extraPreamble: "var keeper = new Keeper<int>();");
+        var reference = FunctionReferenceIn(statement);
 
         Assert.Equal(method, reference.Method.Name);
         Assert.Equal(typeArguments, string.Join(", ", reference.TypeArguments.Select(argument => argument.FullyQualifiedName)));
@@ -445,13 +289,15 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [InlineData("func<int, int> f = Overloaded.Counter<int>;", "MIST0388")]
     public void StatedTypeArgumentsNoMethodCanTakeAreRefused(string statement, string expected)
     {
-        _ = Assert.Single(Errors(BuildRun(statement), expected));
+        AssertBindingDiagnostic(statement, expected, null);
     }
 
     [Fact]
     public void AGenericTypeNamedWithItsArgumentsWhereAnExpressionEndsIsATypeLiteral()
     {
-        var literal = InitializerOf<TypeLiteralExpression>("var named = Pair<int, string>;");
+        var f = MethodFragment();
+        var literal = Assert.IsType<TypeLiteralExpression>(
+            f.BindStatement<LocalDeclarationStatement>("var named = Pair<int, string>;").Initializer);
 
         Assert.Equal("Probe.Pair<Int32, String>", literal.ReferencedType.FullyQualifiedName);
     }
@@ -459,7 +305,30 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupMatchesAPositionTypedByTheEnclosingTypesOwnParameter()
     {
-        Assert.Empty(Errors(BuildRun(""), "MIST0387"));
+
+        var f = MethodFragment();
+        var keeper = Assert.IsType<ClassType>(Assert.IsType<ConstructedType>(f.ResolveType("Keeper<int>")).Definition);
+        var k = Assert.Single(keeper.TypeParametersList);
+        var kept = BindingFragments.Member(keeper, "Kept", k, k);
+        _ = AddGenericMethod(keeper, "Self", 1, args => ([args[0]], args[0]), isStatic: false);
+        _ = AddGenericMethod(keeper, "Both", 2,
+            args => ([f.Built.Interner.GetOrCreateUnionType(args)], f.Built.Type("Int32")), isStatic: false);
+        var scope = new BodyScope(new MethodScope(keeper.Scope));
+        var binding = new BindingContext(scope, k);
+
+        FunctionReferenceExpression bindReference(string statement)
+        {
+            var local = Assert.IsType<LocalDeclarationStatement>(
+                StatementBinder.BindStatement(ParsedSyntax.Statement(statement), binding, f.Builder));
+            return Assert.IsType<FunctionReferenceExpression>(local.Initializer);
+        }
+
+        Assert.Same(kept, bindReference("func<K, K> kept = Kept;").Method);
+        Assert.Same(k, Assert.Single(bindReference("func<K, K> echoed = Overloaded.Echo;").TypeArguments));
+        Assert.Same(k, Assert.Single(bindReference("func<K, K> own = Self<K>;").TypeArguments));
+        Assert.Equal([f.Built.Type("Boolean"), f.Built.Type("String")],
+            bindReference("func<bool | string, int> both = Both<bool, string>;").TypeArguments);
+        Assert.DoesNotContain(f.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0387");
     }
 
     [Theory]
@@ -467,11 +336,14 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [InlineData("var applied = Overloaded.Apply(Overloaded.Echo);")]
     public void AnInferredMethodGroupIsRecordedAsTheInstantiationItNames(string statement)
     {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
-        var echo = Assert.IsAssignableFrom<MemberType>(model.TypesByFQN["Probe.Overloaded"]).MethodsList.Single(method => method.Name == "Echo");
+
+        var f = MethodFragment();
+        var overloaded = Assert.IsType<ClassType>(f.ResolveType("Overloaded"));
+        var echo = overloaded.MethodsList.Single(method => method.Name == "Echo");
+        _ = f.BindStatement<LocalDeclarationStatement>(statement);
 
         Assert.Contains(
-            model.GenericCalls.All(),
+            f.Built.Model.GenericCalls.All(),
             call => ReferenceEquals(call.Method, echo) && call.TypeArguments is [{ FullyQualifiedName: "Standard.Int64" }]);
     }
 
@@ -482,8 +354,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupOfACoincidingPairConvertsToTheFixedOverload()
     {
-        var reference = FunctionReferenceIn(
-            "func<int?, int> f = lifted.Take;", extraPreamble: "var lifted = new Lifted<int>();");
+        var reference = ReferenceIn(LiftedFragment(), "func<int?, int> f = lifted.Take;");
 
         Assert.Equal("int | void", TypeDisplay.Mist(Assert.Single(reference.Method.ParametersList).Type));
     }
@@ -491,8 +362,7 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupConvertsToTheFillerAndNotTheSlotItAnswers()
     {
-        var reference = FunctionReferenceIn(
-            "func<string?, int> f = words.Take;", extraPreamble: "var words = new Lifted<string>();");
+        var reference = ReferenceIn(LiftedFragment(), "func<string?, int> f = words.Take;");
 
         Assert.IsNotType<AbstractType>(reference.Method.DeclaringType);
     }
@@ -500,16 +370,25 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupNoPositionSeparatesIsAmbiguous()
     {
-        var diagnostics = BuildRun("func<int, int> f = pair.Take;", extraPreamble: "var pair = new Pair<int, int>();");
+        var f = MethodFragment();
+        _ = f.BindStatement<LocalDeclarationStatement>("func<int, int> f = pair.Take;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0389"));
+        AssertDiagnostic(f, "MIST0389", null);
     }
 
     [Fact]
     public void AnInstanceMethodGroupKeepsItsReceiver()
     {
-        var reference = FunctionReferenceIn(
-            "func<int, int> f = d.Twice;", extraPreamble: "var d = new Doubler();");
+        var f = new BindingFragments();
+        var doubler = f.DeclareClass("Doubler");
+        var integer = f.Built.Type("Int32");
+        var twice = BindingFragments.Member(doubler, "Twice", integer, integer);
+        var receiver = Assert.IsType<LocalReferenceExpression>(f.Local("d", doubler));
+
+        var reference = ReferenceIn(f, "func<int, int> f = d.Twice;");
+
+        Assert.Same(twice, reference.Method);
+        Assert.Same(receiver.Local, Assert.IsType<LocalReferenceExpression>(reference.Receiver).Local);
 
         Assert.NotNull(reference.Receiver);
         Assert.Equal("Twice", reference.Method.Name);
@@ -518,50 +397,182 @@ public sealed class FunctionTypeResolutionTests : ProgramModelProbe
     [Fact]
     public void AnAliasOverAFunctionTypeClosesBothItsParametersAndItsResult()
     {
-        var function = Assert.IsType<FunctionType>(TypeOfLocal(
-            "Transform<int, string> f = null;",
-            extraTypes: "public type Transform<TIn, TOut> = func<TIn, TOut>;"));
 
-        Assert.Equal("Standard.Int32", Assert.Single(function.ParameterTypes).FullyQualifiedName);
-        Assert.Equal("Standard.String", function.ReturnType.FullyQualifiedName);
+        var f = TypeFragment();
+        var alias = DeclareAlias(f, "Transform<,>", "public type Transform<TIn, TOut> = func<TIn, TOut>;");
+        var input = alias.AddTypeParameter("TIn");
+        var output = alias.AddTypeParameter("TOut");
+        alias.AliasedType = f.Built.Interner.GetOrCreateFunctionType([input], output);
+
+        var function = Assert.IsType<FunctionType>(f.ResolveType("Transform<int, string>"));
+
+        Assert.Same(f.Built.Type("Int32"), Assert.Single(function.ParameterTypes));
+        Assert.Same(f.Built.Type("String"), function.ReturnType);
     }
 
     [Fact]
     public void AnAliasOverAFunctionTypeReachesTheSameInternedTypeAsSpellingItOut()
     {
-        var body = BodyIn(
-            "func<int, bool> spelled = null;",
-            extraTypes: "public type Predicate<T> = func<T, bool>;",
-            extraPreamble: "Predicate<int> aliased = null;");
 
-        var declared = body.Statements.OfType<LocalDeclarationStatement>().ToList();
+        var f = TypeFragment();
+        var alias = DeclareAlias(f, "Predicate<>", "public type Predicate<T> = func<T, bool>;");
+        var parameter = alias.AddTypeParameter("T");
+        alias.AliasedType = f.Built.Interner.GetOrCreateFunctionType([parameter], f.Built.Type("Boolean"));
 
-        Assert.Same(
-            declared.First(statement => statement.Local.Name == "aliased").Local.Type,
-            declared.First(statement => statement.Local.Name == "spelled").Local.Type);
+        Assert.Same(f.ResolveType("Predicate<int>"), f.ResolveType("func<int, bool>"));
     }
 
     [Fact]
     public void ANestedFunctionTypeCarriesAFunctionTypeAsItsResult()
     {
-        var function = Assert.IsType<FunctionType>(TypeOfLocal("func<int, func<int, int>> f = null;"));
+        var function = Assert.IsType<FunctionType>(TypeFragment().ResolveType("func<int, func<int, int>>"));
         var inner = Assert.IsType<FunctionType>(function.ReturnType);
 
         Assert.Equal("Standard.Int32", Assert.Single(inner.ParameterTypes).FullyQualifiedName);
     }
 
-    private IMistType TypeOfLocal(string statement, string extraTypes = "")
+    private static BindingFragments TypeFragment()
     {
-        return DeclarationIn(statement, extraTypes).Local.Type;
+        var f = new BindingFragments();
+        _ = f.DeclareArray();
+        return f;
     }
 
-    private LambdaExpression LambdaIn(string statement)
+    private static BindingFragments InvocationFragment()
     {
-        return InitializerOf<LambdaExpression>(statement);
+        var f = new BindingFragments();
+        _ = f.Local("f", f.Built.Interner.GetOrCreateFunctionType([f.Built.Type("Int32")], f.Built.Type("Boolean")));
+        return f;
     }
 
-    private FunctionReferenceExpression FunctionReferenceIn(string statement, string extraPreamble = "")
+    private static TypeAlias DeclareAlias(BindingFragments f, string name, string text)
     {
-        return InitializerOf<FunctionReferenceExpression>(statement, extraPreamble: extraPreamble);
+        var alias = new TypeAlias(name, "Probe", f.Types, null,
+            ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeAliasDeclaration));
+        f.Register(alias);
+        return alias;
+    }
+
+    private static LambdaExpression LambdaIn(string statement)
+    {
+        var f = new BindingFragments();
+        return Assert.IsType<LambdaExpression>(f.BindStatement<LocalDeclarationStatement>(statement).Initializer);
+    }
+
+    private static FunctionReferenceExpression FunctionReferenceIn(string statement)
+    {
+        return ReferenceIn(MethodFragment(), statement);
+    }
+
+    private static FunctionReferenceExpression ReferenceIn(BindingFragments f, string statement)
+    {
+        return Assert.IsType<FunctionReferenceExpression>(f.BindStatement<LocalDeclarationStatement>(statement).Initializer);
+    }
+
+    private static void AssertBindingDiagnostic(string statement, string expected, string? at)
+    {
+        var f = MethodFragment();
+        _ = f.BindStatement<LocalDeclarationStatement>(statement);
+        AssertDiagnostic(f, expected, at);
+    }
+
+    private static void AssertDiagnostic(BindingFragments f, string expected, string? at)
+    {
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray(),
+            d => d.Severity == DiagnosticSeverity.Error && d.Number.Value == expected);
+        if(at is not null)
+        {
+            var span = Assert.IsType<SourceRange>(diagnostic.Location);
+            Assert.Equal(at, span.File.Text.Contents.Substring(span.Offset, span.Length));
+        }
+    }
+
+    private static BindingFragments MethodFragment()
+    {
+        var f = new BindingFragments();
+        var interner = f.Built.Interner;
+        var integer = f.Built.Type("Int32");
+        var longType = f.Built.Type("Int64");
+        var text = f.Built.Type("String");
+        var overloaded = f.DeclareClass("Overloaded");
+        _ = AddMethod(overloaded, "Pick", [integer], integer);
+        _ = AddMethod(overloaded, "Pick", [text], text);
+        _ = AddMethod(overloaded, "Add", [integer, integer], integer);
+        _ = AddMethod(overloaded, "Sink", [text], f.Built.Type("Void"));
+        _ = AddGenericMethod(overloaded, "Echo", 1, args => ([args[0]], args[0]));
+        _ = AddGenericMethod(overloaded, "Turn", 2, args => ([args[0], args[1]], args[1]));
+        _ = AddGenericMethod(overloaded, "First", 1, args => ([args[0], args[0]], args[0]));
+        _ = AddGenericMethod(overloaded, "Either", 2, args => ([interner.GetOrCreateUnionType(args)], integer));
+        _ = AddMethod(overloaded, "Shown", [integer], text);
+        _ = AddGenericMethod(overloaded, "Shown", 1, args => ([args[0]], text));
+        _ = AddMethod(overloaded, "Apply", [interner.GetOrCreateFunctionType([longType], longType)], integer);
+        _ = AddMethod(overloaded, "Apply", [interner.GetOrCreateFunctionType([text, text], text)], integer);
+        overloaded.FieldsList.Add(new Field("Counter", integer, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = overloaded,
+        });
+
+        var keeper = f.DeclareClass("Keeper<>");
+        _ = keeper.AddTypeParameter("K");
+        _ = AddGenericMethod(keeper, "With", 1, args => ([args[0]], text), isStatic: false);
+        _ = f.Local("keeper", interner.GetOrCreateConstructedType(keeper, [integer]));
+
+        var pair = f.DeclareClass("Pair<,>");
+        var left = pair.AddTypeParameter("A");
+        var right = pair.AddTypeParameter("B");
+        _ = AddMethod(pair, "Take", [left], integer, isStatic: false);
+        _ = AddMethod(pair, "Take", [right], integer, isStatic: false);
+        _ = AddGenericMethod(overloaded, "Fresh", 1, args => ([], interner.GetOrCreateConstructedType(pair, [args[0], args[0]])));
+        _ = f.Local("pair", interner.GetOrCreateConstructedType(pair, [integer, integer]));
+        return f;
+    }
+
+    private static BindingFragments LiftedFragment()
+    {
+        var f = new BindingFragments();
+        var interner = f.Built.Interner;
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var nothing = f.Built.Type("Void");
+        var contract = new AbstractType("ITaker<>", "Probe", f.Types, null, null);
+        var slot = contract.AddTypeParameter("K");
+        _ = AddMethod(contract, "Take", [interner.GetOrCreateUnionType([slot, nothing])], integer, isStatic: false);
+        var lifted = f.DeclareClass("Lifted<>");
+        var k = lifted.AddTypeParameter("K");
+        lifted.BaseAbstractTypes.Add(interner.GetOrCreateConstructedType(contract, [k]));
+        _ = AddMethod(lifted, "Take", [interner.GetOrCreateUnionType([k, nothing])], integer, isStatic: false);
+        _ = AddMethod(lifted, "Take", [interner.GetOrCreateUnionType([integer, nothing])], integer, isStatic: false);
+        _ = f.Local("lifted", interner.GetOrCreateConstructedType(lifted, [integer]));
+        _ = f.Local("words", interner.GetOrCreateConstructedType(lifted, [text]));
+        return f;
+    }
+
+    private static Method AddMethod(MemberType owner, string name, IReadOnlyList<IMistType> parameters, IMistType result, bool isStatic = true)
+    {
+        var method = new Method(name, result, parameters.Select((p, i) => new Parameter($"p{i}", p)).ToList(),
+            DeclarationFragments.Public with { IsStatic = isStatic })
+        {
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope) { IsStatic = isStatic },
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private static Method AddGenericMethod(
+        MemberType owner, string name, int arity, Func<IMistType[], (IMistType[] Parameters, IMistType Result)> shape, bool isStatic = true)
+    {
+        var scope = new MethodScope(owner.Scope) { IsStatic = isStatic };
+        var parameters = Enumerable.Range(0, arity).Select(i => new TypeParameter($"T{i}", i, scope, null)).ToList();
+        var (inputs, result) = shape([.. parameters]);
+        var method = new Method(name, result, inputs.Select((p, i) => new Parameter($"p{i}", p)).ToList(),
+            DeclarationFragments.Public with { IsStatic = isStatic })
+        {
+            DeclaringType = owner,
+            Scope = scope,
+        };
+        method.TypeParametersList.AddRange(parameters);
+        owner.MethodsList.Add(method);
+        return method;
     }
 }

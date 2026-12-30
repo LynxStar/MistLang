@@ -1,148 +1,22 @@
+using System.Globalization;
+using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class ImplicitConversionSelectionTests : ProgramModelProbe
+public sealed class ImplicitConversionSelectionTests
 {
-    public ImplicitConversionSelectionTests()
-        : base("MistImplicitConversion_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public enum Priority : int { Low = 1, High = 6 }
-
-        public class Fahrenheit
-        {
-            public Fahrenheit() { }
-
-            public static int operator +(Fahrenheit a, Fahrenheit b) { return 1; }
-        }
-
-        public class Kelvin
-        {
-            public Kelvin() { }
-        }
-
-        public class Celsius
-        {
-            public Celsius() { }
-
-            public static implicit operator Fahrenheit(Celsius c) { return new Fahrenheit(); }
-
-            public static explicit operator Kelvin(Celsius c) { return new Kelvin(); }
-        }
-
-        public class Meters
-        {
-            public Meters() { }
-        }
-
-        public class Reading
-        {
-            public Reading() { }
-
-            public static implicit operator Meters(Reading r) { return new Meters(); }
-        }
-
-        public class Feet
-        {
-            public Feet() { }
-
-            public static implicit operator Feet(Meters m) { return new Feet(); }
-
-            public static implicit operator Feet(int value) { return new Feet(); }
-        }
-
-        public class Gauge
-        {
-            public Gauge() { }
-
-            public static implicit operator Gauge(uint reading) { return new Gauge(); }
-
-            public static implicit operator Gauge(short reading) { return new Gauge(); }
-        }
-
-        public class Tally
-        {
-            public Tally() { }
-
-            public static implicit operator int(Tally t) { return 1; }
-
-            public static implicit operator long(Tally t) { return 2L; }
-        }
-
-        public class Crate
-        {
-            public Crate() { }
-
-            public static implicit operator Crate(byte size) { return new Crate(); }
-
-            public static implicit operator Crate(string label) { return new Crate(); }
-        }
-
-        public class Sink
-        {
-            public Sink(Fahrenheit f) { }
-
-            public static int Take(Fahrenheit f) { return 1; }
-
-            public static Fahrenheit Back(Celsius c) { return c; }
-        }
-
-        public class Chained : Sink
-        {
-            public Chained(Celsius c) : base(c) { }
-        }
-
-        public class Box<T>
-        {
-            public Box() { }
-
-            public static implicit operator Box<T>(T value) { return new Box<T>(); }
-
-            public static implicit operator T(Box<T> box) { return default; }
-        }
-
-        public class IntBox : Box<int>
-        {
-            public IntBox() { }
-        }
-
-        public class Store
-        {
-            public static Fahrenheit Kept = new Celsius();
-
-            public Fahrenheit Held { get; set; } = new Celsius();
-
-            public Fahrenheit Current => new Celsius();
-
-            public Store() { }
-
-            public int this[Fahrenheit f] { get { return 1; } }
-
-            public void Add(Fahrenheit f) { }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var celsius = new Celsius();
-        var reading = new Reading();
-        var tally = new Tally();
-        byte small = 2;
-        func<Fahrenheit, int> take = f => 1;
-        Fahrenheit held = new Fahrenheit();
-        Fahrenheit? maybe = void;
-        bool flag = true;
-        var store = new Store();
-        """;
-
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("declaration")]
     [InlineData("assignment")]
     [InlineData("return")]
@@ -172,148 +46,352 @@ public sealed class ImplicitConversionSelectionTests : ProgramModelProbe
         Assert.Equal("Probe.Celsius", conversion.ParameterType?.FullyQualifiedName);
         Assert.Equal("Probe.Celsius", conversion.Operand.Type.FullyQualifiedName);
         Assert.Equal("Probe.Fahrenheit", conversion.Type.FullyQualifiedName);
+        Assert.Same(conversion.Type, conversion.TargetType);
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ADeconstructionFromATupleLiteral_ConvertsTheLiteralsElementsAndNotTheTargets()
     {
-        var deconstruction = BodyIn("(Fahrenheit first, int second) = (celsius, 1);").Statements.OfType<TupleDeconstructionStatement>().Single();
+        var f = new PlacementFragment();
+        var deconstruction = f.Binding.BindStatement<TupleDeconstructionStatement>("(Fahrenheit first, int second) = (celsius, 1);");
 
         Assert.All(deconstruction.ElementConversions, Assert.Null);
         _ = Assert.IsType<ImplicitConversionExpression>(Assert.IsType<TupleLiteralExpression>(deconstruction.Initializer).Elements[0]);
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void BetweenIntegralParametersNeitherContaining_TheConversionTies()
     {
-        Assert.Equal(2, Conversion("Gauge g = small;").AmbiguousOperators.Count);
+        Assert.Equal(2, Gauge("Byte").AmbiguousOperators.Count);
     }
 
     [Theory]
-    [InlineData("Gauge g = (short)small;", "Standard.Int16")]
-    [InlineData("Gauge g = (uint)small;", "Standard.UInt32")]
-    public void ACastToOneParameterType_ChoosesThatOperator(string statement, string expectedParameterType)
+    [Trait("Tier", "1")]
+    [InlineData("Int16")]
+    [InlineData("UInt32")]
+    public void ACastToOneParameterType_ChoosesThatOperator(string expectedParameterType)
     {
-        Assert.Equal(expectedParameterType, Conversion(statement).ParameterType?.FullyQualifiedName);
+        Assert.Equal(expectedParameterType, Gauge(expectedParameterType).ParameterType?.Name);
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnOperatorAnsweringTheSlotsType_OutranksOneWideningIntoIt()
     {
-        Assert.Equal(WellKnownTypes.Int64.FullyQualifiedName, Conversion("long l = tally;").Operator?.TargetType.FullyQualifiedName);
+        Assert.Equal(WellKnownTypes.Int64.FullyQualifiedName, Tally("Int64").Operator?.TargetType.FullyQualifiedName);
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void EquallyGoodOperators_AreRecordedAsATieAndNoneIsCalled()
     {
-        var conversion = Conversion("double d = tally;");
+        var conversion = Tally("Double");
 
         Assert.Null(conversion.Operator);
         Assert.Equal(2, conversion.AmbiguousOperators.Count);
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnEnumReachesAnOperatorOnItsUnderlyingValue_WhichIsLossless()
     {
-        var conversion = Conversion("Feet f = Priority.High;");
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var priority = HandBuiltModel.Enum("Priority", integer);
+        var meters = HandBuiltModel.Class("Meters");
+        var feet = HandBuiltModel.Class("Feet");
+        _ = HandBuiltModel.Conversion(feet, meters, feet);
+        var expected = HandBuiltModel.Conversion(feet, integer, feet);
+
+        var conversion = At(model, HandBuiltModel.Literal(priority, 6L), feet);
+
+        Assert.Same(expected, conversion.Operator);
 
         Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, conversion.ParameterType?.FullyQualifiedName);
         Assert.Equal("Probe.Priority", conversion.Operand.Type.FullyQualifiedName);
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnOperatorWhoseResultReachesTheSlotLosslessly_IsCalled()
     {
-        var conversion = Conversion("int | string u = tally;");
+        var conversion = Tally("Union");
 
         Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, conversion.Type.FullyQualifiedName);
         _ = Assert.IsType<UnionType>(conversion.TargetType);
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnIntegerConstant_CallsTheOperatorWhoseParameterItFits()
     {
-        Assert.Equal(WellKnownTypes.Byte.FullyQualifiedName, Conversion("Crate c = 2;").ParameterType?.FullyQualifiedName);
+        var model = new HandBuiltModel();
+        var crate = HandBuiltModel.Class("Crate");
+        var octet = model.Type("Byte");
+        _ = HandBuiltModel.Conversion(crate, octet, crate);
+        _ = HandBuiltModel.Conversion(crate, model.Type("String"), crate);
+
+        var value = new LiteralExpression(ParsedSyntax.Expression("2"), 2, model.Type("Int32"));
+
+        Assert.Same(octet, At(model, value, crate).ParameterType);
     }
 
     [Theory]
-    [InlineData("Box<int> boxed = 5;", "Standard.Int32", "Probe.Box<Int32>")]
-    [InlineData("Box<long> widened = 5;", "Standard.Int64", "Probe.Box<Int64>")]
-    [InlineData("int unboxed = new IntBox();", "Probe.Box<Int32>", "Standard.Int32")]
-    public void AConstructedTypesOperator_IsSubstitutedThroughItsArguments(string statement, string parameter, string result)
+    [Trait("Tier", "1")]
+    [InlineData("Int32", false, "Standard.Int32", "Probe.Box<Int32>")]
+    [InlineData("Int64", false, "Standard.Int64", "Probe.Box<Int64>")]
+    [InlineData("Int32", true, "Probe.Box<Int32>", "Standard.Int32")]
+    public void AConstructedTypesOperator_IsSubstitutedThroughItsArguments(string argument, bool unbox, string parameter, string result)
     {
-        var conversion = Conversion(statement);
+        var model = new HandBuiltModel();
+        var box = Box(model, model.Type(argument));
+        var integer = model.Type("Int32");
+        var source = unbox
+            ? HandBuiltModel.Literal(HandBuiltModel.Class("IntBox", box))
+            : new LiteralExpression(ParsedSyntax.Expression("5"), 5, integer);
+        var conversion = At(model, source, unbox ? integer : box);
 
         Assert.Equal(parameter, conversion.ParameterType?.FullyQualifiedName);
         Assert.Equal(result, conversion.Type.FullyQualifiedName);
     }
 
     [Theory]
-    [InlineData("unknown u = celsius;")]
-    [InlineData("long l = 5;")]
-    [InlineData("byte b = 2;")]
-    [InlineData("Feet f = reading;")]
-    [InlineData("Kelvin k = celsius;")]
-    [InlineData("Box<string> mismatched = 5;")]
-    public void AValueNeedingNoDeclaredImplicitOrMoreThanOne_IsLeftUnwrapped(string statement)
+    [Trait("Tier", "1")]
+    [InlineData("Celsius", "unknown")]
+    [InlineData("5", "Int64")]
+    [InlineData("2", "Byte")]
+    [InlineData("Reading", "Feet")]
+    [InlineData("Celsius", "Kelvin")]
+    [InlineData("5", "Box<String>")]
+    public void AValueNeedingNoDeclaredImplicitOrMoreThanOne_IsLeftUnwrapped(string source, string destination)
     {
-        var declaration = DeclarationIn(statement, extraTypes: "");
-
-        Assert.IsNotType<ImplicitConversionExpression>(declaration.Initializer);
-    }
-
-    private ImplicitConversionExpression Conversion(string statement)
-    {
-        return InitializerOf<ImplicitConversionExpression>(statement);
-    }
-
-    private Expression? ConvertedAt(string site)
-    {
-        return site switch
+        var model = new HandBuiltModel();
+        var celsius = HandBuiltModel.Class("Celsius");
+        var fahrenheit = HandBuiltModel.Class("Fahrenheit");
+        var kelvin = HandBuiltModel.Class("Kelvin");
+        _ = HandBuiltModel.Conversion(celsius, celsius, fahrenheit);
+        _ = HandBuiltModel.Conversion(celsius, celsius, kelvin, isImplicit: false);
+        var meters = HandBuiltModel.Class("Meters");
+        var reading = HandBuiltModel.Class("Reading");
+        var feet = HandBuiltModel.Class("Feet");
+        _ = HandBuiltModel.Conversion(reading, reading, meters);
+        _ = HandBuiltModel.Conversion(feet, meters, feet);
+        _ = HandBuiltModel.Conversion(feet, model.Type("Int32"), feet);
+        var value = source switch
         {
-            "declaration" => DeclarationIn("Fahrenheit f = celsius;", extraTypes: "").Initializer,
-            "assignment" => Assert.IsType<AssignmentExpression>(
-                BodyIn("held = celsius;").Statements.OfType<ExpressionStatement>().Last().Expression).Value,
-            "return" => MethodBody("Sink", "Back").Statements.OfType<ReturnStatement>().Single().Value,
-            "argument" => InitializerOf<InvocationExpression>("var taken = Sink.Take(celsius);").Arguments[0],
-            "construction" => InitializerOf<NewExpression>("var sink = new Sink(celsius);").Arguments[0],
-            "chain" => Assert.IsType<ClassType>(Model().TypesByFQN["Probe.Chained"]).ConstructorsList.Single().ChainArgumentsList[0],
-            "function value" => InitializerOf<InvocationExpression>("var called = take(celsius);").Arguments[0],
-            "field initializer" => Store().FieldsList.Single().Initializer,
-            "property initializer" => Store().PropertiesList.Single(p => p.Name == "Held").Initializer,
-            "getter" => Store().PropertiesList.Single(p => p.Name == "Current").Getter?.ExpressionBody,
-            "lambda result" => InitializerOf<LambdaExpression>("func<Celsius, Fahrenheit> convert = c => c;").Result,
-            "array element" => InitializerOf<ArrayLiteralExpression>("Fahrenheit[] temps = [celsius];").Elements[0],
-            "tuple element" => InitializerOf<TupleLiteralExpression>("(Fahrenheit, int) pair = (celsius, 1);").Elements[0],
-            "coalesce" => InitializerOf<CoalesceExpression>("Fahrenheit f = maybe ?? celsius;").Right,
-            "object initializer entry" => InitializerOf<NewExpression>("var stored = new Store { Held = celsius };").Initializer[0].Value,
-            "collection element" => InitializerOf<NewExpression>("var stored = new Store { celsius };").Initializer[0].Value,
-            "switch arm" => InitializerOf<SwitchExpression>("Fahrenheit f = flag switch { true => celsius, false => celsius };").Arms[0].Result,
-            "operator operand" => InitializerOf<BinaryExpression>("var sum = held + celsius;").Right,
-            "indexer argument" => InitializerOf<IndexExpression>("var item = store[celsius];").Index,
-            "foreach variable" => BodyIn("Celsius[] readings = [celsius]; foreach(Fahrenheit each in readings) { }")
-                .Statements.OfType<ForEachStatement>().Single().ElementConversion,
-            "deconstruction target" => BodyIn("(Celsius, int) pair = (celsius, 1); (Fahrenheit first, int second) = pair;")
-                .Statements.OfType<TupleDeconstructionStatement>().Single().ElementConversions[0],
+            "Celsius" => HandBuiltModel.Literal(celsius),
+            "Reading" => HandBuiltModel.Literal(reading),
+            _ => new LiteralExpression(ParsedSyntax.Expression(source), int.Parse(source, CultureInfo.InvariantCulture), model.Type("Int32")),
+        };
+        var target = destination switch
+        {
+            "unknown" => UnknownType.Instance,
+            "Feet" => feet,
+            "Kelvin" => kelvin,
+            "Box<String>" => Box(model, model.Type("String")),
+            _ => (IMistType)model.Type(destination),
+        };
+
+        Assert.Same(value, ImplicitConversions.At(value, target, model.Interner));
+    }
+
+    private static ImplicitConversionExpression At(HandBuiltModel model, Expression operand, IMistType target)
+    {
+        var conversion = Assert.IsType<ImplicitConversionExpression>(ImplicitConversions.At(operand, target, model.Interner));
+
+        Assert.Same(operand, conversion.Operand);
+        Assert.Same(target, conversion.TargetType);
+        return conversion;
+    }
+
+    private static ImplicitConversionExpression Gauge(string source)
+    {
+        var model = new HandBuiltModel();
+        var gauge = HandBuiltModel.Class("Gauge");
+        _ = HandBuiltModel.Conversion(gauge, model.Type("UInt32"), gauge);
+        _ = HandBuiltModel.Conversion(gauge, model.Type("Int16"), gauge);
+
+        return At(model, HandBuiltModel.Literal(model.Type(source)), gauge);
+    }
+
+    private static ImplicitConversionExpression Tally(string target)
+    {
+        var model = new HandBuiltModel();
+        var tally = HandBuiltModel.Class("Tally");
+        var integer = model.Type("Int32");
+        _ = HandBuiltModel.Conversion(tally, tally, integer);
+        _ = HandBuiltModel.Conversion(tally, tally, model.Type("Int64"));
+        var targetType = target == "Union"
+            ? model.Interner.GetOrCreateUnionType([integer, model.Type("String")])
+            : model.Type(target);
+
+        return At(model, HandBuiltModel.Literal(tally), targetType);
+    }
+
+    private static ConstructedType Box(HandBuiltModel model, IMistType argument)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var t = box.AddTypeParameter("T");
+        var open = model.Interner.GetOrCreateConstructedType(box, [t]);
+        _ = HandBuiltModel.Conversion(box, t, open);
+        _ = HandBuiltModel.Conversion(box, open, t);
+        return model.Interner.GetOrCreateConstructedType(box, [argument]);
+    }
+
+    private static Expression? ConvertedAt(string site)
+    {
+        var fragment = new PlacementFragment();
+        var f = fragment.Binding;
+        var direct = site switch
+        {
+            "declaration" => f.BindStatement<LocalDeclarationStatement>("Fahrenheit f = celsius;").Initializer,
+            "assignment" => f.BindExpression<AssignmentExpression>("held = celsius").Value,
+            "return" => Assert.IsType<ReturnStatement>(StatementBinder.BindStatement(
+                ParsedSyntax.Statement("return celsius;"), new BindingContext(f.Scope, fragment.Fahrenheit), f.Builder)).Value,
+            "argument" => f.BindExpression<InvocationExpression>("Sink.Take(celsius)").Arguments[0],
+            "construction" => f.BindExpression<NewExpression>("new Sink(celsius)").Arguments[0],
+            "chain" => fragment.BindChainArgument(),
+            "function value" => f.BindExpression<InvocationExpression>("take(celsius)").Arguments[0],
+            "field initializer" => fragment.BindStoredInitializer(field: true),
+            "property initializer" => fragment.BindStoredInitializer(field: false),
+            "getter" => fragment.BindGetter(),
+            "lambda result" => Assert.IsType<LambdaExpression>(
+                f.BindStatement<LocalDeclarationStatement>("func<Celsius, Fahrenheit> convert = c => c;").Initializer).Result,
+            "array element" => Assert.IsType<ArrayLiteralExpression>(
+                f.BindStatement<LocalDeclarationStatement>("Fahrenheit[] temps = [celsius];").Initializer).Elements[0],
+            "tuple element" => Assert.IsType<TupleLiteralExpression>(
+                f.BindStatement<LocalDeclarationStatement>("(Fahrenheit, int) temps = (celsius, 1);").Initializer).Elements[0],
+            "coalesce" => Assert.IsType<CoalesceExpression>(
+                f.BindStatement<LocalDeclarationStatement>("Fahrenheit f = maybe ?? celsius;").Initializer).Right,
+            "object initializer entry" => f.BindExpression<NewExpression>("new Store { Held = celsius }").Initializer[0].Value,
+            "collection element" => f.BindExpression<NewExpression>("new Store { celsius }").Initializer[0].Value,
+            "switch arm" => Assert.IsType<SwitchExpression>(
+                f.BindStatement<LocalDeclarationStatement>("Fahrenheit f = flag switch { true => celsius, false => celsius };").Initializer).Arms[0].Result,
+            "operator operand" => f.BindExpression<BinaryExpression>("held + celsius").Right,
+            "indexer argument" => f.BindExpression<IndexExpression>("store[celsius]").Index,
+            "foreach variable" => f.BindStatement<ForEachStatement>("foreach(Fahrenheit each in readings) { }").ElementConversion,
+            "deconstruction target" => f.BindStatement<TupleDeconstructionStatement>("(Fahrenheit first, int second) = pair;").ElementConversions[0],
             _ => throw new ArgumentOutOfRangeException(nameof(site)),
         };
+
+        Assert.False(f.Diagnostics.HasErrors, string.Join(Environment.NewLine, f.Diagnostics.ToImmutableArray().Select(d => d.Message)));
+        return direct;
     }
 
-    private Block MethodBody(string typeName, string methodName)
+    private sealed class PlacementFragment
     {
-        var body = Assert.IsType<ClassType>(Model().TypesByFQN[$"Probe.{typeName}"]).MethodsList.Single(m => m.Name == methodName).Body;
+        private readonly ClassType celsius;
+        private readonly ClassType sink;
 
-        Assert.NotNull(body);
-        return body;
-    }
+        public BindingFragments Binding { get; } = new();
 
-    private ClassType Store()
-    {
-        return Assert.IsType<ClassType>(Model().TypesByFQN["Probe.Store"]);
-    }
+        public ClassType Fahrenheit { get; }
 
-    private ProgramModel.Model.ProgramModel Model()
-    {
-        return BuildModel("", extraTypes: "", extraPreamble: "", out _);
+        public PlacementFragment()
+        {
+            var f = Binding;
+            var model = f.Built;
+            var integer = model.Type("Int32");
+            celsius = f.DeclareClass("Celsius");
+            _ = celsius.AddConstructor();
+            Fahrenheit = f.DeclareClass("Fahrenheit");
+            _ = HandBuiltModel.Conversion(celsius, celsius, Fahrenheit);
+            Fahrenheit.OperatorsList.Add(new Operator(OperatorKind.Plus, integer,
+                [new Parameter("left", Fahrenheit), new Parameter("right", Fahrenheit)],
+                DeclarationFragments.Public with { IsStatic = true })
+            { DeclaringType = Fahrenheit });
+
+            sink = f.DeclareClass("Sink");
+            _ = sink.AddConstructor(Fahrenheit);
+            var take = new Method("Take", integer, [new Parameter("value", Fahrenheit)], DeclarationFragments.Public with { IsStatic = true })
+            {
+                DeclaringType = sink,
+                Scope = sink.Scope,
+            };
+            sink.MethodsList.Add(take);
+
+            var store = f.DeclareClass("Store");
+            _ = store.AddConstructor();
+            store.PropertiesList.Add(new Property("Held", Fahrenheit, DeclarationFragments.Public)
+            {
+                DeclaringType = store,
+                Getter = new PropertyAccessor { IsAuto = true },
+                Setter = new PropertyAccessor { IsAuto = true },
+            });
+            store.IndexersList.Add(new Indexer(integer, [new Parameter("value", Fahrenheit)], DeclarationFragments.Public)
+            {
+                DeclaringType = store,
+                Getter = new PropertyAccessor { IsAuto = true },
+            });
+            _ = BindingFragments.Member(store, "Add", model.Type("Void"), Fahrenheit);
+
+            _ = f.Local("celsius", celsius);
+            _ = f.Local("held", Fahrenheit);
+            _ = f.Local("maybe", model.Interner.GetOrCreateUnionType([Fahrenheit, model.Type("Void")]));
+            _ = f.Local("flag", model.Type("Boolean"));
+            _ = f.Local("store", store);
+            _ = f.Local("take", model.Interner.GetOrCreateFunctionType([Fahrenheit], integer));
+            _ = f.Local("pair", model.Interner.GetOrCreateTupleType([celsius, integer]));
+            _ = f.Local("readings", model.Interner.GetOrCreateConstructedType(f.DeclareArray(),
+                [celsius, model.Interner.GetOrCreateUnknownValue(integer)]));
+        }
+
+        public Expression BindChainArgument()
+        {
+            var chained = Binding.DeclareClass("Chained", sink);
+            var constructor = new Constructor("Chained", chained, [new Parameter("c", celsius)], DeclarationFragments.Public)
+            {
+                DeclaringType = chained,
+                Scope = new MethodScope(chained.Scope),
+                ChainKind = ConstructorChainKind.Base,
+                ChainNode = ParsedSyntax.Parse(": base(c)", MistParser.WithPositions.ParseConstructorChain),
+                Body = new Block(ParsedSyntax.Parse("{ }", MistParser.WithPositions.ParseBlock)),
+            };
+            BodyBinder.BindDelegate(constructor, Binding.Builder);
+            Assert.Same(Assert.Single(sink.ConstructorsList), constructor.ChainedConstructor);
+
+            return Assert.Single(constructor.ChainArgumentsList);
+        }
+
+        public Expression? BindStoredInitializer(bool field)
+        {
+            var store = Binding.DeclareClass("Defaults");
+            var initializer = new UnresolvedExpression(ParsedSyntax.Expression("new Celsius()"));
+            if(field)
+            {
+                var kept = new Field("Kept", Fahrenheit, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = true })
+                {
+                    DeclaringType = store,
+                    Initializer = initializer,
+                };
+                store.FieldsList.Add(kept);
+                MemberBinder.BindAll([store], Binding.Builder);
+                return kept.Initializer;
+            }
+
+            var held = new Property("Held", Fahrenheit, DeclarationFragments.Public)
+            {
+                DeclaringType = store,
+                Getter = new PropertyAccessor { IsAuto = true },
+                Setter = new PropertyAccessor { IsAuto = true },
+                Initializer = initializer,
+            };
+            store.PropertiesList.Add(held);
+            MemberBinder.BindAll([store], Binding.Builder);
+            return held.Initializer;
+        }
+
+        public Expression? BindGetter()
+        {
+            var accessor = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(ParsedSyntax.Expression("new Celsius()")) };
+            var store = Binding.DeclareClass("Computed");
+            var property = new Property("Current", Fahrenheit, DeclarationFragments.Public) { DeclaringType = store, Getter = accessor };
+            store.PropertiesList.Add(property);
+            MemberBinder.BindAll([store], Binding.Builder);
+
+            return accessor.ExpressionBody;
+        }
     }
 }

@@ -49,9 +49,9 @@ internal sealed class NewExpression(
 }
 
 /// <summary>
-/// One <c>Name = value</c> of an initializer block. Not an <see cref="AssignmentExpression"/> over a
-/// member reference: the member belongs to the object being constructed, which nothing at this
-/// position denotes, so there is no receiver to hold and nothing for a later pass to mistake for an
+/// One entry of an initializer block. Not an <see cref="AssignmentExpression"/> over a member
+/// reference: the member belongs to the object being constructed, which nothing at this position
+/// denotes, so there is no receiver to hold and nothing for a later pass to mistake for an
 /// assignment to a name in scope.
 /// </summary>
 internal sealed class ObjectInitializerAssignment(
@@ -71,10 +71,6 @@ internal sealed class ObjectInitializerAssignment(
 
     public bool IsTargetFailed { get; init; }
 
-    /// <summary>
-    /// The <c>Add</c> overload a collection element resolved to. Emission writes the element back as C#'s
-    /// own initializer syntax and lets Roslyn resolve Add AGAIN.
-    /// </summary>
     public Method? Add { get; } = add;
 
     public IReadOnlyList<IMistType>? AddParameterTypes { get; init; }

@@ -1,8 +1,6 @@
-// Tier 2 (Functional): two contracts the purity spec states and no single body can be trusted to keep --
-// Requirement 8.4, an abstract member's declared promise binds every implementation in the program, and
-// Requirement 16.5 met at a runtime type test: the promise is erased on emission, so `is`, `as` and a
-// cast against a pure function type cannot tell a pure value from a plain one and are refused unless the
-// static type already answers. Each rule judges a hand-built fragment.
+// Purity Requirement 8.4, and 16.5 at a runtime type test: emission erases the promise, so `is`, `as` and a cast
+// against a pure function type cannot tell a pure value from a plain one and are refused unless the static type
+// already answers.
 
 using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;

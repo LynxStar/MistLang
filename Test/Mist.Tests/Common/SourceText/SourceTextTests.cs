@@ -72,7 +72,7 @@ public class SourceTextTests
     public void ToLinePositionSpan_SpanCrossesLines()
     {
         var source = new Mist.Common.Source.SourceText("test.mist", "ab\ncd\nef");
-        // From 'b' (offset 1), length 3 => "b\nc", end offset = 4 which is 'd' at line 2, col 2
+        // "b\nc"; the end offset falls on 'd'.
         var span = new SourceSpan(1, 3);
 
         var lps = source.ToLinePositionSpan(span);

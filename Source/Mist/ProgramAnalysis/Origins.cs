@@ -36,7 +36,7 @@ internal enum ScopeKind
 /// pure-function conversion treats captures as External inputs. A root lambda is its own
 /// scope, with parameters as inputs.
 /// Struct copies share reference fields, so only construction treats owned fields as its own;
-/// a null holder type in <see cref="Through(Origin, Field, IMistType)"/> denotes an owning
+/// a null holder type in <see cref="Through(FlowGraphs, Origin, Field, IMistType)"/> denotes an owning
 /// reference. Readonly promises no member writes, not that held state is unchangeable
 /// (readonly-contexts base rule 12). Intrinsics lack inspectable fields and are trusted;
 /// abstract types can have arbitrary implementations.

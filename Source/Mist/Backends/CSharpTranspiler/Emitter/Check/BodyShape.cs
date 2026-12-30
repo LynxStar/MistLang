@@ -8,7 +8,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter.Check;
 
 /// <summary>
 /// The rules one walk of the steps decides, with no path followed: which operand may stand where, that every type is
-/// closed, and where a step that leaves may sit. An unknown kind of step stops the walk, so a new kind cannot pass unread.
+/// closed, and where a step that leaves may sit.
 /// </summary>
 internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> report)
 {

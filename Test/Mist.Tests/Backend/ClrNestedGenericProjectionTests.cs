@@ -1,6 +1,5 @@
-// Tier 3 (Component): how a CLR nested generic type projects. The CLR repeats a declaring type's
-// parameters on the nested type, so Bag`1+Enumerator carries a T that is Bag's, exactly as
-// List`1+Enumerator does. Asserted on the projected signature and its substitution, over compiled metadata.
+// The CLR repeats a declaring type's parameters on the nested type, so Bag`1+Enumerator carries a T that is Bag's,
+// exactly as List`1+Enumerator does.
 
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;

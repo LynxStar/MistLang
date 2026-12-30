@@ -32,7 +32,7 @@ internal static class ValueWrites
     }
 
     /// <summary>
-    /// The nodes of <paramref name="root"/>, its nested functions included, that write the storage of a local declared in it.
+    /// Writes made in the nested functions of <paramref name="root"/> count too.
     /// </summary>
     public static IEnumerable<object> To(FlowGraphs flowGraphs, object root, LocalVariable local)
     {

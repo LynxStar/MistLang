@@ -1,6 +1,5 @@
-// A conversion running a Clone body (newtypes spec Requirement 10.1) IS that clone, so cloning its result
-// again runs a second Clone and allocates twice; a newtype's field-by-field copy shares the operand's
-// fields and still needs one.
+// The result of a conversion that runs a Clone body (newtypes spec Requirement 10.1) is already a clone, so
+// cloning it again allocates twice. OwnedProvenance.Yields says why a field-by-field copy still needs one.
 
 using Mist.Generated;
 using Mist.ProgramAnalysis.Ownership;

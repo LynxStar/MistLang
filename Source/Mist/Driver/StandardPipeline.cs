@@ -124,9 +124,6 @@ public sealed class StandardPipeline : ICompilationPipeline
             composed.Select(project => project.Name));
     }
 
-    /// <summary>
-    /// Returns no verdict: the caller gates on Stages 4 and 5 together and reads that off the bag.
-    /// </summary>
     private static AnalysisPass Analyze(IProgramModel programModel, DiagnosticBag diagnostics, AnalysisTimings timings)
     {
         var refinements = new SlotRefinements();

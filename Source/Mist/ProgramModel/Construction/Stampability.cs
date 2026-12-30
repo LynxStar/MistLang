@@ -11,9 +11,10 @@ namespace Mist.ProgramModel.Construction;
 /// stackalloc, so that no slot is ever observed holding null: an intrinsic struct, or a tuple or
 /// struct of stampable fields. Distinct from <see cref="Defaultability"/>, which asks whether an
 /// instance can be BUILT -- a class with no constructor of its own has a default and is still a
-/// reference, and a struct with a string field has one and still stamps a null. An enum is flat, but only one that
-/// marks a <c>default</c> variant has a default, and .NET marks none. A refinement is stampable as the type it narrows is,
-/// provided that type's default is one of its values; one whose predicate is still to be bound is not refused yet. See <see cref="StorageRecursion"/> for the finite recursive storage proof.
+/// reference, and a struct with a string field has one and still stamps a null. An enum is flat, but only a
+/// flags enum or one that marks a <c>default</c> variant has a default, and .NET marks none. A refinement is stampable
+/// as the type it narrows is, provided that type's default is one of its values; one whose predicate is still to be
+/// bound is not refused yet. See <see cref="StorageRecursion"/> for the finite recursive storage proof.
 /// </summary>
 internal static class Stampability
 {

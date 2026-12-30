@@ -25,8 +25,7 @@ internal enum Holding
 
 /// <summary>
 /// A callee owns what it is given from the moment it is entered and releases it itself if it throws,
-/// so the hand-offs of a call are made before its own throw is counted. A task keeps the subtree
-/// approximation its promotion reads.
+/// so the hand-offs of a call are made before its own throw is counted.
 /// </summary>
 internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 {

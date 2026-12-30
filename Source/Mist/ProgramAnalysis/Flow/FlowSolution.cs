@@ -219,9 +219,8 @@ internal sealed class FlowSolution<TState>
     }
 
     /// <summary>
-    /// Each block's place in reverse postorder from the entry, so the worklist takes a block only once every predecessor that is
-    /// not behind a back edge has settled. Successors are explored last first so a block's first successor -- the path a
-    /// condition holds on -- comes ahead of its others.
+    /// The worklist takes a block only once every predecessor that is not behind a back edge has settled. Successors are
+    /// explored last first so a block's first successor -- the path a condition holds on -- comes ahead of its others.
     /// </summary>
     private static int ReversePostorder(FlowBlock root, int[] order, int[] regions, int region, int next)
     {

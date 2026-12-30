@@ -1,7 +1,4 @@
-// Tier 2 (Functional): Requirement 16 -- a lambda converts to a pure function type only when it keeps
-// Requirements 6 and 7 judged where it converts, a captured variable is readable only when nothing can
-// assign it after the capture, a method group only when its method is pure, and a pure function value is
-// callable from a pure scope where a plain one is not. The purity rule judges each hand-built body.
+// Purity Requirements 16.3, 16.4 and 16.8.
 
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;

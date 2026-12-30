@@ -3,85 +3,67 @@
 
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class SwitchExpressionResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class SwitchExpressionResolutionTests
 {
-    private const string FixtureTypes = """
-        public class Animal
-        {
-            public string Tag()
-            {
-                return "animal";
-            }
-        }
-
-        public class Dog : Animal
-        {
-        }
-        """;
+    private readonly BindingFragments f = new();
 
     public SwitchExpressionResolutionTests()
-        : base("MistSwitch_")
     {
+        _ = f.Local("n", f.Built.Type("Int32"));
+        _ = f.Local("u", UnknownType.Instance);
     }
-
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        int n = 7;
-        unknown u = 42;
-        Animal a = new Dog();
-        """;
 
     [Fact]
     public void ASwitchExpression_TakesTheTypeItsArmsAgreeOn()
     {
-        var local = SingleLocal("""var label = n switch { 1 => "one", _ => "many" };""");
+        var expression = f.BindPostfix("""n switch { 1 => "one", _ => "many" }""");
 
-        Assert.Equal("Standard.String", local.Type.FullyQualifiedName);
+        Assert.Equal("Standard.String", expression.Type.FullyQualifiedName);
     }
 
     [Fact]
     public void ArmsThatDisagree_HaveNoCommonType()
     {
-        var diagnostics = BuildRun("""var label = n switch { 1 => "one", _ => 2 };""");
+        _ = f.BindPostfix("""n switch { 1 => "one", _ => 2 }""");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0347"));
+        _ = Assert.Single(f.Errors("MIST0347"));
     }
 
     [Fact]
     public void ATargetType_RelievesTheArmsOfAgreeing()
     {
-        var diagnostics = BuildRun("""string label = n switch { 1 => "one", _ => 2 };""");
+        _ = f.BindStatement("""string label = n switch { 1 => "one", _ => 2 };""");
 
-        Assert.Empty(Errors(diagnostics, "MIST0347"));
+        Assert.Empty(f.Errors("MIST0347"));
     }
 
     [Fact]
     public void ASwitchWithNoArms_IsReported()
     {
-        var diagnostics = BuildRun("var label = n switch { };");
+        _ = f.BindPostfix("n switch { }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0346"));
+        _ = Assert.Single(f.Errors("MIST0346"));
     }
 
     [Fact]
     public void AnArmWhoseResultFailed_DoesNotAlsoReportDisagreement()
     {
-        var diagnostics = BuildRun("var label = n switch { int i => 0, _ => i };");
+        _ = f.BindPostfix("n switch { int i => 0, _ => i }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
-        Assert.Empty(Errors(diagnostics, "MIST0347"));
+        _ = Assert.Single(f.Errors("MIST0296"));
+        Assert.Empty(f.Errors("MIST0347"));
     }
 
     [Fact]
     public void ArmsAreKeptInSourceOrder()
     {
-        var expression = SwitchIn("""var label = n switch { < 0 => "neg", 0 => "zero", _ => "pos" };""");
+        var expression = SwitchIn("""n switch { < 0 => "neg", 0 => "zero", _ => "pos" }""");
 
         Assert.Equal(3, expression.Arms.Count);
         Assert.Equal(ComparisonKind.LessThan, Assert.IsType<ComparisonPattern>(expression.Arms[0].Pattern).Kind);
@@ -92,7 +74,7 @@ public sealed class SwitchExpressionResolutionTests : ProgramModelProbe
     [Fact]
     public void AGuardIsRecordedOnlyWhereOneIsWritten()
     {
-        var expression = SwitchIn("var label = u switch { int i when i > 5 => 1, _ => 0 };");
+        var expression = SwitchIn("u switch { int i when i > 5 => 1, _ => 0 }");
 
         Assert.NotNull(expression.Arms[0].Guard);
         Assert.Null(expression.Arms[1].Guard);
@@ -101,7 +83,7 @@ public sealed class SwitchExpressionResolutionTests : ProgramModelProbe
     [Fact]
     public void CombinatorsWorkInArmPosition()
     {
-        var expression = SwitchIn("""var label = n switch { 1 or 3 or 5 => "odd", > 0 and < 100 => "small", _ => "other" };""");
+        var expression = SwitchIn("""n switch { 1 or 3 or 5 => "odd", > 0 and < 100 => "small", _ => "other" }""");
 
         Assert.Equal(3, Assert.IsType<DisjunctionPattern>(expression.Arms[0].Pattern).Operands.Count);
         Assert.Equal(2, Assert.IsType<ConjunctionPattern>(expression.Arms[1].Pattern).Operands.Count);
@@ -110,69 +92,68 @@ public sealed class SwitchExpressionResolutionTests : ProgramModelProbe
     [Fact]
     public void AnArmWhosePatternCannotBind_ParksTheWholeSwitch()
     {
-        _ = InitializerOf<UnresolvedExpression>("var label = u switch { (0, 0) => 1, _ => 0 };");
+        _ = Assert.IsType<UnresolvedExpression>(f.BindPostfix("u switch { (0, 0) => 1, _ => 0 }"));
     }
 
     [Fact]
     public void AnArmsBinding_IsReadableInItsOwnResult()
     {
-        var diagnostics = BuildRun("var label = u switch { int i => i, _ => 0 };");
+        _ = f.BindPostfix("u switch { int i => i, _ => 0 }");
 
-        Assert.Empty(Errors(diagnostics, "MIST0296"));
+        Assert.Empty(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void AnArmsBinding_IsReadableInItsOwnGuard()
     {
-        var diagnostics = BuildRun("var label = u switch { int i when i > 5 => 1, _ => 0 };");
+        _ = f.BindPostfix("u switch { int i when i > 5 => 1, _ => 0 }");
 
-        Assert.Empty(Errors(diagnostics, "MIST0296"));
+        Assert.Empty(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void AnArmsBinding_IsNotReadableInASiblingArm()
     {
-        var diagnostics = BuildRun("var label = u switch { int i => 0, _ => i };");
+        _ = f.BindPostfix("u switch { int i => 0, _ => i }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void AnArmsBinding_IsNotReadableInASiblingGuard()
     {
-        var diagnostics = BuildRun("var label = u switch { int i => 0, string s when i > 5 => 1, _ => 2 };");
+        _ = f.BindPostfix("u switch { int i => 0, string s when i > 5 => 1, _ => 2 }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void AnArmsBinding_IsNotReadableAfterTheSwitch()
     {
-        var diagnostics = BuildRun(
-            "var probe = i;", extraPreamble: "var label = u switch { int i => 0, _ => 1 };");
+        _ = f.BindStatements("var label = u switch { int i => 0, _ => 1 }; var probe = i;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void SiblingArms_MayReuseABindingName()
     {
-        var diagnostics = BuildRun("var label = u switch { int i => i, string i => 0, _ => 1 };");
+        _ = f.BindPostfix("u switch { int i => i, string i => 0, _ => 1 }");
 
-        Assert.Empty(Errors(diagnostics, "MIST0367"));
-        Assert.Empty(Errors(diagnostics, "MIST0296"));
+        Assert.Empty(f.Errors("MIST0367"));
+        Assert.Empty(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void ABindingUnderAnArmsDisjunction_IsStillRefused()
     {
-        var diagnostics = BuildRun("var label = u switch { int i or string => 0, _ => 1 };");
+        _ = f.BindPostfix("u switch { int i or string => 0, _ => 1 }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0348"));
+        _ = Assert.Single(f.Errors("MIST0348"));
     }
 
     private SwitchExpression SwitchIn(string statement)
     {
-        return InitializerOf<SwitchExpression>(statement);
+        return Assert.IsType<SwitchExpression>(f.BindPostfix(statement));
     }
 }

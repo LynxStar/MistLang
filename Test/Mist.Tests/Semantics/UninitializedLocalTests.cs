@@ -1,4 +1,4 @@
-using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -8,17 +8,10 @@ namespace Mist.Tests.Semantics;
 /// Whether the local holds a value before a read is
 /// <see cref="ProgramAnalysis.Rules.DefiniteAssignmentAnalyzer"/>'s to judge.
 /// </summary>
-[Trait("Tier", "4")]
-public sealed class UninitializedLocalTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class UninitializedLocalTests
 {
-    public UninitializedLocalTests()
-        : base("MistUninitLocal_")
-    {
-    }
-
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
+    private readonly BindingFragments f = new();
 
     private const string DeclaredThenAssignedOnBothBranches =
         "int category; if (1 > 0) { category = 1; } else { category = 0; } var used = category;";
@@ -26,14 +19,18 @@ public sealed class UninitializedLocalTests : ProgramModelProbe
     [Fact]
     public void AnUninitializedDeclarationBindsAndItsUsesResolve()
     {
-        Assert.Empty(BuildRun(DeclaredThenAssignedOnBothBranches)
-            .Where(d => d.Severity == DiagnosticSeverity.Error));
+        var block = f.BindStatements(DeclaredThenAssignedOnBothBranches);
+        var declaration = Assert.IsType<LocalDeclarationStatement>(block.Statements[0]);
+        var used = Assert.IsType<LocalDeclarationStatement>(block.Statements[2]);
+
+        Assert.Same(declaration.Local, Assert.IsType<LocalReferenceExpression>(used.Initializer).Local);
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void TheLocalIsDeclaredWithNoInitializer()
     {
-        var declaration = BodyIn(DeclaredThenAssignedOnBothBranches)
+        var declaration = f.BindStatements(DeclaredThenAssignedOnBothBranches)
             .Statements.OfType<LocalDeclarationStatement>().First();
 
         Assert.Equal("category", declaration.Local.Name);

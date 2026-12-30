@@ -3,34 +3,31 @@
 // distinguish a target typed by the element from one C# inferred for itself -- and the difference is
 // what makes a target over an unknown element narrowable.
 
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class TupleDeconstructionResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class TupleDeconstructionResolutionTests
 {
+    private readonly BindingFragments f = new();
+
     public TupleDeconstructionResolutionTests()
-        : base("MistTupleDeconstruct_")
     {
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        _ = f.Local("pair", f.Built.Interner.GetOrCreateTupleType([integer, text]));
+        _ = f.Local("opaque", f.Built.Interner.GetOrCreateTupleType([integer, UnknownType.Instance]));
+        var greeter = HandBuiltModel.Class("Greeter");
+        greeter.ConstructorsList.Add(new Constructor("Greeter", greeter, [], DeclarationFragments.Public) { DeclaringType = greeter });
+        f.Register(greeter);
+        _ = f.Local("g", greeter);
     }
-
-    protected override string Fixtures { get; } = """
-        public class Greeter
-        {
-            public string Name { get; set; }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        (int, string) pair = (1, "a");
-        (int, unknown) opaque = (1, "a");
-        Greeter g = new Greeter();
-        """;
 
     [Fact]
     public void TheVarFormTypesEachTargetByTheElementItReads()
@@ -77,9 +74,9 @@ public sealed class TupleDeconstructionResolutionTests : ProgramModelProbe
     [Fact]
     public void ATargetCountOtherThanTheSourcesArityIsRefused()
     {
-        var diagnostics = BuildRun("var (n, s, extra) = pair;");
+        _ = f.BindStatement("var (n, s, extra) = pair;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0365"));
+        _ = Assert.Single(f.Errors("MIST0365"));
     }
 
     /// <summary>
@@ -90,17 +87,17 @@ public sealed class TupleDeconstructionResolutionTests : ProgramModelProbe
     [Fact]
     public void ASingleTargetVarFormParsesAndIsRefusedOnArity()
     {
-        var diagnostics = BuildRun("var (only) = pair;");
+        _ = f.BindStatement("var (only) = pair;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0365"));
+        _ = Assert.Single(f.Errors("MIST0365"));
     }
 
     [Fact]
     public void ASourceThatIsNotATupleIsRefused()
     {
-        var diagnostics = BuildRun("var (n, s) = g;");
+        _ = f.BindStatement("var (n, s) = g;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0366"));
+        _ = Assert.Single(f.Errors("MIST0366"));
     }
 
     [Fact]
@@ -111,7 +108,7 @@ public sealed class TupleDeconstructionResolutionTests : ProgramModelProbe
 
     private TupleDeconstructionStatement DeconstructionOf(string statement)
     {
-        return BodyIn(statement).Statements.OfType<TupleDeconstructionStatement>().Last();
+        return Assert.IsType<TupleDeconstructionStatement>(f.BindStatement(statement));
     }
 
     private IReadOnlyList<LocalVariable> TargetsOf(string statement)
@@ -121,6 +118,7 @@ public sealed class TupleDeconstructionResolutionTests : ProgramModelProbe
 
     private void BindsCleanly(string statement)
     {
-        Assert.Empty(BuildRun(statement).Where(d => d.Severity == DiagnosticSeverity.Error));
+        _ = f.BindStatements(statement);
+        Assert.Empty(f.Errors());
     }
 }

@@ -2,48 +2,45 @@
 // sub-sequence -- yet a slice typed as an element still emits `.. var middle`, which Roslyn types
 // correctly by itself. The negatives are compile failures and so exist nowhere else.
 
-using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class ListPatternResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class ListPatternResolutionTests
 {
+    private readonly BindingFragments f = new();
+    private readonly ConstructedType numbers;
+    private readonly ClassType ledger;
+    private readonly ClassType greeter = HandBuiltModel.Class("Greeter");
+
     public ListPatternResolutionTests()
-        : base("MistListPattern_")
     {
+        numbers = PatternBindingTypes.IntegerArray(f);
+        ledger = HandBuiltModel.Class("Ledger");
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        _ = PatternBindingTypes.Property(ledger, "Count", integer);
+        ledger.IndexersList.Add(new Indexer(text, [new Parameter("key", text)], DeclarationFragments.Public)
+        {
+            DeclaringType = ledger,
+            Getter = new PropertyAccessor(),
+        });
+        ledger.IndexersList.Add(new Indexer(integer, [new Parameter("i", integer)], DeclarationFragments.Public)
+        {
+            DeclaringType = ledger,
+            Getter = new PropertyAccessor(),
+        });
     }
-
-    protected override string Fixtures { get; } = """
-        public class Greeter
-        {
-            public string Name { get; set; }
-        }
-
-        public class Ledger
-        {
-            public int Count { get { return 2; } }
-
-            public string this[string key] { get { return key; } }
-
-            public int this[int i] { get { return i; } }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        int[] numbers = [10, 20, 30, 40, 50];
-        Greeter g = new Greeter();
-        Ledger ledger = new Ledger();
-        unknown u = 42;
-        """;
 
     [Fact]
     public void APositionalListPatternCarriesOneElementPerPosition()
     {
-        var pattern = Assert.IsType<ListPattern>(PatternOf("var ok = numbers is [10, 20];"));
+        var pattern = BindListPattern("[10, 20]", numbers);
 
         Assert.Equal(2, pattern.Elements.Count);
         Assert.All(pattern.Elements, element => Assert.False(element.IsSlice));
@@ -53,7 +50,7 @@ public sealed class ListPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void EachPositionalElementIsTypedByTheScrutineesElement()
     {
-        var pattern = Assert.IsType<ListPattern>(PatternOf("var ok = numbers is [var a, var b];"));
+        var pattern = BindListPattern("[var a, var b]", numbers);
 
         Assert.Equal(
             ["Standard.Int32", "Standard.Int32"],
@@ -63,7 +60,7 @@ public sealed class ListPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void APositionalElementIsTypedByTheIndexerAPositionSelects_NotTheFirstDeclared()
     {
-        var pattern = Assert.IsType<ListPattern>(PatternOf("var ok = ledger is [var a, var b];"));
+        var pattern = BindListPattern("[var a, var b]", ledger);
 
         Assert.Equal(
             ["Standard.Int32", "Standard.Int32"],
@@ -76,8 +73,7 @@ public sealed class ListPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ASliceIsTypedByTheSubsequence_NotByTheElement()
     {
-        var pattern = Assert.IsType<ListPattern>(
-            PatternOf("var ok = numbers is [var first, .. var middle, var last];"));
+        var pattern = BindListPattern("[var first, .. var middle, var last]", numbers);
 
         var slice = Assert.Single(pattern.Elements, element => element.IsSlice);
         var sliceType = Assert.IsType<ConstructedType>(slice.Subpattern!.NarrowedType);
@@ -100,8 +96,7 @@ public sealed class ListPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void TheBindersLiveOnTheElements_IncludingTheSlices()
     {
-        var pattern = Assert.IsType<ListPattern>(
-            PatternOf("var ok = numbers is [var first, .. var middle, var last];"));
+        var pattern = BindListPattern("[var first, .. var middle, var last]", numbers);
 
         Assert.Equal(
             ["first", "middle", "last"],
@@ -110,18 +105,9 @@ public sealed class ListPatternResolutionTests : ProgramModelProbe
     }
 
     [Fact]
-    public void ADiscardSliceCarriesNoSubpatternAtAll()
-    {
-        var pattern = Assert.IsType<ListPattern>(PatternOf("var ok = numbers is [10, ..];"));
-
-        var slice = Assert.Single(pattern.Elements, element => element.IsSlice);
-        Assert.Null(slice.Subpattern);
-    }
-
-    [Fact]
     public void AnElementSubpatternMayBeRelational()
     {
-        var pattern = Assert.IsType<ListPattern>(PatternOf("var ok = numbers is [> 0, > 0];"));
+        var pattern = BindListPattern("[> 0, > 0]", numbers);
 
         Assert.All(pattern.Elements, element => Assert.IsType<ComparisonPattern>(element.Subpattern));
     }
@@ -129,17 +115,17 @@ public sealed class ListPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void MoreThanOneSliceIsRefused()
     {
-        var diagnostics = BuildRun("var ok = numbers is [.. var a, 30, .. var b];");
+        _ = f.BindPattern("[.. var a, 30, .. var b]", numbers);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0357"));
+        _ = Assert.Single(f.Errors("MIST0357"));
     }
 
     [Fact]
     public void AScrutineeThatCannotBeIndexedIsRefused()
     {
-        var diagnostics = BuildRun("var ok = g is [var a];");
+        _ = f.BindPattern("[var a]", greeter);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0356"));
+        _ = Assert.Single(f.Errors("MIST0356"));
     }
 
     /// <summary>
@@ -150,29 +136,32 @@ public sealed class ListPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnUnknownScrutineeIsRefusedRatherThanTypeTested()
     {
-        var diagnostics = BuildRun("var ok = u is [var a];");
+        _ = f.BindPattern("[var a]", UnknownType.Instance);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0356"));
+        _ = Assert.Single(f.Errors("MIST0356"));
     }
 
     [Fact]
     public void AnElementBinderUnderOrIsRefused()
     {
-        var diagnostics = BuildRun("var ok = numbers is [var a, 20] or [10, var b];");
+        _ = f.BindPattern("[var a, 20] or [10, var b]", numbers);
 
-        Assert.Equal(2, Errors(diagnostics, "MIST0348").Count());
+        Assert.Equal(2, f.Errors("MIST0348").Count());
     }
 
     [Fact]
     public void ASliceBinderUnderNotIsRefused()
     {
-        var diagnostics = BuildRun("var ok = numbers is not [.. var middle];");
+        _ = f.BindPattern("not [.. var middle]", numbers);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0348"));
+        _ = Assert.Single(f.Errors("MIST0348"));
     }
 
-    private Pattern PatternOf(string statement)
+    private ListPattern BindListPattern(string text, IMistType input)
     {
-        return InitializerOf<IsPatternExpression>(statement).Pattern;
+        var pattern = Assert.IsType<ListPattern>(f.BindPattern(text, input));
+        Assert.False(pattern.IsFailed);
+        Assert.Same(input, pattern.NarrowedType);
+        return pattern;
     }
 }

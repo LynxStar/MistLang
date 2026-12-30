@@ -1,37 +1,31 @@
 // Asserted on the model because output cannot tell an element from a sub-sequence: a slice mistyped as
 // its element type still emits `numbers[1..3]`, which Roslyn resolves to the right thing on its own.
 
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class RangeAndIndexResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class RangeAndIndexResolutionTests
 {
+    private readonly BindingFragments f = new();
+
     public RangeAndIndexResolutionTests()
-        : base("MistRangeIndex_")
     {
+        f.Register(f.Built.Type("Range"));
+        var array = PatternBindingTypes.IntegerArray(f);
+        _ = f.Local("numbers", array);
+        _ = f.Local("word", f.Built.Type("String"));
+        _ = f.Local("g", HandBuiltModel.Class("Greeter"));
     }
-
-    protected override string Fixtures { get; } = """
-        public class Greeter
-        {
-            public string Name { get; set; }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        int[] numbers = [10, 20, 30, 40, 50];
-        string word = "hello";
-        Greeter g = new Greeter();
-        """;
 
     [Fact]
     public void AFromEndIndexIsAnIndex_NotTheIntegerItWraps()
     {
-        var fromEnd = InitializerOf<UnaryExpression>("var i = ^1;");
+        var fromEnd = BindExpression<UnaryExpression>("^1");
 
         Assert.Equal(UnaryOperatorKind.FromEnd, fromEnd.OperatorKind);
         Assert.Equal("Standard.Index", fromEnd.Type.FullyQualifiedName);
@@ -41,7 +35,7 @@ public sealed class RangeAndIndexResolutionTests : ProgramModelProbe
     [Fact]
     public void ARangeIsARange()
     {
-        var range = InitializerOf<RangeExpression>("var r = 1..3;");
+        var range = BindExpression<RangeExpression>("1..3");
 
         Assert.Equal("Standard.Range", range.Type.FullyQualifiedName);
         Assert.NotNull(range.Start);
@@ -56,16 +50,16 @@ public sealed class RangeAndIndexResolutionTests : ProgramModelProbe
     [Fact]
     public void EachBoundIsIndependentlyOmittable()
     {
-        Assert.Equal((true, true), Bounds("var r = 1..3;"));
-        Assert.Equal((false, true), Bounds("var r = ..3;"));
-        Assert.Equal((true, false), Bounds("var r = 1..;"));
-        Assert.Equal((false, false), Bounds("var r = ..;"));
+        Assert.Equal((true, true), Bounds("1..3"));
+        Assert.Equal((false, true), Bounds("..3"));
+        Assert.Equal((true, false), Bounds("1.."));
+        Assert.Equal((false, false), Bounds(".."));
     }
 
     [Fact]
     public void AFromEndBoundNestsInsideARange()
     {
-        var range = InitializerOf<RangeExpression>("var r = 1..^1;");
+        var range = BindExpression<RangeExpression>("1..^1");
 
         var end = Assert.IsType<UnaryExpression>(range.End);
         Assert.Equal(UnaryOperatorKind.FromEnd, end.OperatorKind);
@@ -75,14 +69,14 @@ public sealed class RangeAndIndexResolutionTests : ProgramModelProbe
     [Fact]
     public void IndexingAnArrayYieldsItsElement()
     {
-        Assert.Equal("Standard.Int32", ElementAccess("var x = numbers[0];").Type.FullyQualifiedName);
-        Assert.Equal("Standard.Int32", ElementAccess("var x = numbers[^1];").Type.FullyQualifiedName);
+        Assert.Equal("Standard.Int32", ElementAccess("numbers[0]").Type.FullyQualifiedName);
+        Assert.Equal("Standard.Int32", ElementAccess("numbers[^1]").Type.FullyQualifiedName);
     }
 
     [Fact]
     public void SlicingAnArrayYieldsAnArray_NotItsElement()
     {
-        var sliced = ElementAccess("var x = numbers[1..3];");
+        var sliced = ElementAccess("numbers[1..3]");
         var constructed = Assert.IsType<ConstructedType>(sliced.Type);
 
         Assert.Equal("Standard.Array<,>", constructed.Definition.FullyQualifiedName);
@@ -92,7 +86,7 @@ public sealed class RangeAndIndexResolutionTests : ProgramModelProbe
     [Fact]
     public void SlicingASlicedArrayStillYieldsAnIndexableArray()
     {
-        var sliced = ElementAccess("var x = numbers[1..3][^1];");
+        var sliced = ElementAccess("numbers[1..3][^1]");
 
         Assert.Equal("Standard.Int32", sliced.Type.FullyQualifiedName);
     }
@@ -100,7 +94,7 @@ public sealed class RangeAndIndexResolutionTests : ProgramModelProbe
     [Fact]
     public void SlicingAStringYieldsAString()
     {
-        var sliced = ElementAccess("var x = word[1..3];");
+        var sliced = ElementAccess("word[1..3]");
 
         Assert.Equal("Standard.String", sliced.Type.FullyQualifiedName);
     }
@@ -108,19 +102,24 @@ public sealed class RangeAndIndexResolutionTests : ProgramModelProbe
     [Fact]
     public void SlicingAReceiverThatYieldsNoSubsequenceIsRefused()
     {
-        var diagnostics = BuildRun("var bad = g[1..2];");
+        _ = f.BindPostfix("g[1..2]");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0353"));
+        _ = Assert.Single(f.Errors("MIST0353"));
     }
 
     private (bool HasStart, bool HasEnd) Bounds(string statement)
     {
-        var range = InitializerOf<RangeExpression>(statement);
+        var range = BindExpression<RangeExpression>(statement);
         return (range.Start is not null, range.End is not null);
     }
 
-    private IndexExpression ElementAccess(string statement)
+    private IndexExpression ElementAccess(string text)
     {
-        return InitializerOf<IndexExpression>(statement);
+        return Assert.IsType<IndexExpression>(f.BindPostfix(text));
+    }
+
+    private T BindExpression<T>(string text) where T : Expression
+    {
+        return Assert.IsType<T>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(text), f.Binding, f.Builder));
     }
 }

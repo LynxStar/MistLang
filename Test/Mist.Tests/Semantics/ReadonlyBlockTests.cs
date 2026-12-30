@@ -1,25 +1,16 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class ReadonlyBlockTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class ReadonlyBlockTests
 {
-    public ReadonlyBlockTests()
-        : base("MistReadonlyBlock_")
-    {
-    }
-
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
+    private readonly BindingFragments f = new();
 
     private Block NestedBlockIn(string statement)
     {
-        var body = BodyIn(statement);
-        return Assert.Single(body.Statements.OfType<Block>());
+        return Assert.IsType<Block>(f.BindStatement(statement));
     }
 
     [Fact]
@@ -43,7 +34,6 @@ public sealed class ReadonlyBlockTests : ProgramModelProbe
         var block = NestedBlockIn("readonly { readonly var inner = 55; var used = inner; }");
 
         Assert.Equal(2, block.Statements.OfType<LocalDeclarationStatement>().Count());
-        Assert.Empty(BuildRun("readonly { readonly var inner = 55; var used = inner; }")
-            .Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(f.Errors());
     }
 }

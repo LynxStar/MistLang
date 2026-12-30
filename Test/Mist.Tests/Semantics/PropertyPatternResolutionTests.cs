@@ -4,7 +4,7 @@
 // -- which is what makes the nested pattern's own narrowing correct -- is visible only here. The
 // negatives are compile failures and so exist nowhere else.
 
-using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -14,59 +14,45 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class PropertyPatternResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class PropertyPatternResolutionTests
 {
-    private const string FixtureTypes = """
-        public class Animal
-        {
-            public string Name { get; set; }
-
-            public int Age { get; set; }
-
-            public string Tag()
-            {
-                return "animal";
-            }
-        }
-
-        public class Dog : Animal
-        {
-            public string Breed { get; set; }
-        }
-
-        public class Box<T>
-        {
-            public T item;
-        }
-
-        public type Hound = Dog;
-
-        public type MaybeDog = Dog?;
-
-        public type IntBox = Box<int>;
-        """;
+    private readonly BindingFragments f = new();
+    private readonly ClassType animal;
+    private readonly ClassType dog;
+    private readonly ClassType text;
+    private readonly IMistType maybe;
+    private readonly ConstructedType box;
+    private readonly IMistType mixed;
 
     public PropertyPatternResolutionTests()
-        : base("MistPropertyPattern_")
     {
+        (animal, dog) = PatternBindingTypes.AnimalAndDog(f);
+        var integer = f.Built.Type("Int32");
+        text = f.Built.Type("String");
+        var nothing = f.Built.Type("Void");
+        var interner = f.Built.Interner;
+        maybe = interner.GetOrCreateUnionType([text, nothing]);
+        mixed = interner.GetOrCreateUnionType([animal, integer]);
+        box = interner.GetOrCreateConstructedType(PatternBindingTypes.Box(f), [integer]);
+        _ = PatternBindingTypes.Property(animal, "Name", text);
+        _ = PatternBindingTypes.Property(animal, "Age", integer);
+        _ = PatternBindingTypes.Property(dog, "Breed", text);
+        _ = PatternBindingTypes.Property(text, "Length", integer);
+        _ = BindingFragments.Member(animal, "Tag", text);
+        PatternBindingTypes.Alias(f, "Hound", "Dog", dog);
+        PatternBindingTypes.Alias(f, "MaybeDog", "Dog?", interner.GetOrCreateUnionType([dog, nothing]));
+        PatternBindingTypes.Alias(f, "IntBox", "Box<int>", box);
+        _ = f.Local("u", UnknownType.Instance);
+        _ = f.Local("a", animal);
+        _ = f.Local("dog", dog);
+        _ = f.Local("maybe", maybe);
     }
-
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        unknown u = 42;
-        Animal a = new Dog();
-        Dog dog = new Dog();
-        string s = "mist";
-        string? maybe = "mist";
-        Box<int> bx = new Box<int>();
-        """;
 
     [Fact]
     public void ASubpatternName_ResolvesAsAMemberOfTheScrutineesType()
     {
-        var subpattern = OnlySubpatternOf("var ok = a is { Name: var who };");
+        var subpattern = OnlySubpatternOf("{ Name: var who }", animal);
 
         Assert.Equal("Name", subpattern.MemberName);
         Assert.Equal("Standard.String", subpattern.Pattern.NarrowedType.FullyQualifiedName);
@@ -75,16 +61,16 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ASubpatternOnAPrimitiveScrutinee_ResolvesAgainstItsDeclaredMembers()
     {
-        var subpattern = OnlySubpatternOf("var ok = s is { Length: > 3 };");
+        var subpattern = OnlySubpatternOf("{ Length: > 3 }", text);
 
         Assert.Equal("Standard.Int32", subpattern.Pattern.NarrowedType.FullyQualifiedName);
-        BindsCleanly("var ok = s is { Length: > 3 };");
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void ASubpatternOnAConstructedGeneric_SubstitutesTheTypeArgument()
     {
-        var subpattern = OnlySubpatternOf("var ok = bx is { item: > 3 };");
+        var subpattern = OnlySubpatternOf("{ item: > 3 }", box);
 
         Assert.Equal("Standard.Int32", subpattern.Pattern.NarrowedType.FullyQualifiedName);
     }
@@ -92,26 +78,26 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ASubpatternMayNameAnInheritedMember()
     {
-        var subpattern = OnlySubpatternOf("var ok = dog is { Name: var who };");
+        var subpattern = OnlySubpatternOf("{ Name: var who }", dog);
 
         Assert.Equal("Standard.String", subpattern.Pattern.NarrowedType.FullyQualifiedName);
-        BindsCleanly("var ok = dog is { Name: var who };");
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void ASubpatternOnAnOptionalScrutinee_ResolvesAgainstWhatItHolds()
     {
-        var pattern = PatternOf("var ok = maybe is { Length: > 3 };");
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("{ Length: > 3 }", maybe));
 
         Assert.Equal("Standard.String", pattern.NarrowedType.FullyQualifiedName);
-        BindsCleanly("var ok = maybe is { Length: > 3 };");
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void ANestedPropertyPattern_ScrutineesTheMemberTheOuterOneNamed()
     {
         var inner = Assert.IsType<PropertyPattern>(
-            OnlySubpatternOf("var ok = a is { Name: { Length: > 2 } };").Pattern);
+            OnlySubpatternOf("{ Name: { Length: > 2 } }", animal).Pattern);
 
         Assert.Equal("Standard.String", inner.NarrowedType.FullyQualifiedName);
         Assert.Equal("Standard.Int32", Assert.Single(inner.Subpatterns).Pattern.NarrowedType.FullyQualifiedName);
@@ -120,7 +106,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void APropertyPattern_NarrowsToTheScrutineesOwnTypeAndKeepsNothing()
     {
-        var pattern = PatternOf("var ok = a is { Age: > 3 };");
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("{ Age: > 3 }", animal));
 
         Assert.Equal("Probe.Animal", pattern.NarrowedType.FullyQualifiedName);
         Assert.Null(pattern.Binding);
@@ -129,10 +115,10 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnEmptyPropertyPattern_BindsAndSubpatternsNothing()
     {
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf("var ok = a is { };"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("{ }", animal));
 
         Assert.Empty(pattern.Subpatterns);
-        BindsCleanly("var ok = a is { };");
+        Assert.Empty(f.Errors());
     }
 
     [Theory]
@@ -142,7 +128,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [InlineData("Probe.Hound")]
     public void ATypedPropertyPattern_ResolvesItsPrefixAndMembersAgainstTheTestedType(string prefix)
     {
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf($"var ok = a is {prefix} {{ Breed: var breed }};"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern($"{prefix} {{ Breed: var breed }}", animal));
 
         Assert.NotNull(pattern.TypeTest);
         Assert.Equal("Probe.Dog", pattern.TypeTest.NarrowedType.FullyQualifiedName);
@@ -155,13 +141,13 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
         Assert.Same(pattern.NarrowedType, member.DeclaringType);
         Assert.Equal("Breed", member.Property.Name);
         Assert.Equal("Standard.String", subpattern.Pattern.NarrowedType.FullyQualifiedName);
-        BindsCleanly($"var ok = a is {prefix} {{ Breed: var breed }};");
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void ATypedPropertyPatternOnUnknown_UsesTheTestedMembersInsteadOfUnknown()
     {
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf("var ok = u is Dog { Breed: var breed, Name: var name } whole;"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("Dog { Breed: var breed, Name: var name } whole", UnknownType.Instance));
 
         Assert.Equal("Probe.Dog", pattern.NarrowedType.FullyQualifiedName);
         Assert.NotNull(pattern.Binding);
@@ -177,7 +163,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     public void AnOptionalAliasPrefix_NarrowsBeforeResolvingMembersAndBindingTheWholeValue(bool withMember)
     {
         var clause = withMember ? "{ Breed: var breed }" : "{ }";
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf($"var ok = u is MaybeDog {clause} whole;"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern($"MaybeDog {clause} whole", UnknownType.Instance));
 
         Assert.NotNull(pattern.TypeTest);
         Assert.Equal("Probe.Dog", pattern.TypeTest.NarrowedType.FullyQualifiedName);
@@ -203,7 +189,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AClosedGenericAliasPrefix_SubstitutesTheTypeOfItsMember()
     {
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf("var ok = u is IntBox { item: var number } whole;"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("IntBox { item: var number } whole", UnknownType.Instance));
 
         Assert.NotNull(pattern.TypeTest);
         var constructed = Assert.IsType<ConstructedType>(pattern.TypeTest.NarrowedType);
@@ -216,9 +202,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ATypedPropertyPatternOnAUnion_KeepsTheTypeTestAndItsConstituent()
     {
-        var pattern = Assert.IsType<PropertyPattern>(InitializerOf<IsPatternExpression>(
-            "var ok = mixed is Dog { Breed: var breed } whole;",
-            extraPreamble: "Animal | int mixed = new Dog();").Pattern);
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("Dog { Breed: var breed } whole", mixed));
 
         Assert.NotNull(pattern.TypeTest);
         Assert.NotNull(pattern.TypeTest.Constituent);
@@ -232,7 +216,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnUntypedWholeValueBinding_KeepsTheNonVoidScrutineeType()
     {
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf("var ok = maybe is { Length: var length } whole;"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("{ Length: var length } whole", maybe));
 
         Assert.Null(pattern.TypeTest);
         Assert.Equal("Standard.String", pattern.NarrowedType.FullyQualifiedName);
@@ -246,7 +230,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnUntypedWholeValueBindingOnUnknown_StillKeepsUnknown()
     {
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf("var ok = u is { } whole;"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("{ } whole", UnknownType.Instance));
 
         Assert.Null(pattern.TypeTest);
         Assert.NotNull(pattern.Binding);
@@ -256,7 +240,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnEmptyTypedPropertyPattern_KeepsItsTypeTestAndWholeValueBinding()
     {
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf("var ok = a is Dog { } whole;"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("Dog { } whole", animal));
 
         Assert.Empty(pattern.Subpatterns);
         Assert.NotNull(pattern.TypeTest);
@@ -269,8 +253,8 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [InlineData("a is { Name: var part } whole", "Name", "Probe.Animal")]
     public void WholeAndSubpatternBindings_KeepTheirIdentityInTheConjunctAndBranch(string test, string memberName, string expectedWholeType)
     {
-        var branch = Assert.Single(BodyIn($"if ({test} && whole.{memberName} == part) {{ var kept = whole; var piece = part; }}")
-            .Statements.OfType<IfStatement>());
+        var branch = Assert.IsType<IfStatement>(
+            f.BindStatement($"if ({test} && whole.{memberName} == part) {{ var kept = whole; var piece = part; }}"));
         var condition = Assert.IsType<BinaryExpression>(branch.Condition);
         var pattern = Assert.IsType<PropertyPattern>(Assert.IsType<IsPatternExpression>(condition.Left).Pattern);
         var conjunct = Assert.IsType<BinaryExpression>(condition.Right);
@@ -290,7 +274,7 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
         Assert.Equal("Standard.String", part.Type.FullyQualifiedName);
         Assert.Same(part, partInCondition.Local);
         Assert.Same(part, Assert.IsType<LocalReferenceExpression>(declarations[1].Initializer).Local);
-        BindsCleanly($"if ({test} && whole.{memberName} == part) {{ var kept = whole; var piece = part; }}");
+        Assert.Empty(f.Errors());
     }
 
     [Theory]
@@ -300,13 +284,15 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [InlineData("if (a is { Name: var part } whole) { } var kept = whole; var piece = part;")]
     public void WholeAndSubpatternBindings_DoNotEscapeTheGuardedBranch(string statement)
     {
-        Assert.Equal(2, Errors(BuildRun(statement), "MIST0296").Count());
+        _ = f.BindStatements(statement);
+        Assert.Equal(2, f.Errors("MIST0296").Count());
     }
 
     [Fact]
     public void SiblingConditions_CanReuseWholeAndSubpatternBindingNames()
     {
-        BindsCleanly("if (a is Dog { Breed: var part } whole) { } if (a is { Name: var part } whole) { }");
+        _ = f.BindStatements("if (a is Dog { Breed: var part } whole) { } if (a is { Name: var part } whole) { }");
+        Assert.Empty(f.Errors());
     }
 
     [Theory]
@@ -314,8 +300,8 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [InlineData("{ Name: var part } whole", "Name", "Probe.Animal", "a")]
     public void WholeAndSubpatternBindings_ReachTheirSwitchGuardAndResult(string test, string memberName, string expectedWholeType, string fallbackName)
     {
-        var selection = InitializerOf<SwitchExpression>(
-            $"var ok = a switch {{ {test} when whole.{memberName} == part => whole, _ => {fallbackName} }};");
+        var selection = Assert.IsType<SwitchExpression>(
+            f.BindPostfix($"a switch {{ {test} when whole.{memberName} == part => whole, _ => {fallbackName} }}"));
         var arm = selection.Arms[0];
         var pattern = Assert.IsType<PropertyPattern>(arm.Pattern);
         var guard = Assert.IsType<BinaryExpression>(arm.Guard);
@@ -326,16 +312,16 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
         Assert.Same(pattern.Binding, Assert.IsType<LocalReferenceExpression>(memberAccess.Receiver).Local);
         Assert.Same(pattern.Binding, Assert.IsType<LocalReferenceExpression>(arm.Result).Local);
         Assert.Same(Assert.Single(pattern.Subpatterns).Pattern.Binding, Assert.IsType<LocalReferenceExpression>(guard.Right).Local);
-        BindsCleanly($"var ok = a switch {{ {test} when whole.{memberName} == part => whole, _ => {fallbackName} }};");
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void AWholeValueSwitchBinding_DoesNotReachTheNextArmOrFollowingStatements()
     {
-        var diagnostics = BuildRun(
+        _ = f.BindStatements(
             "var ok = a switch { Dog { Breed: var part } whole => whole, _ => whole }; var kept = whole; var piece = part;");
 
-        Assert.Equal(3, Errors(diagnostics, "MIST0296").Count());
+        Assert.Equal(3, f.Errors("MIST0296").Count());
     }
 
     [Theory]
@@ -345,41 +331,42 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [InlineData("a is not { Name: var part } whole")]
     public void WholeAndSubpatternBindingsUnderOrOrNot_AreBothRefused(string test)
     {
-        var diagnostics = BuildRun($"if ({test}) {{ var kept = whole; var piece = part; }}");
+        _ = f.BindStatement($"if ({test}) {{ var kept = whole; var piece = part; }}");
 
-        Assert.Equal(2, Errors(diagnostics, "MIST0348").Count());
-        Assert.Equal(2, Errors(diagnostics, "MIST0296").Count());
+        Assert.Equal(2, f.Errors("MIST0348").Count());
+        Assert.Equal(2, f.Errors("MIST0296").Count());
     }
 
     [Theory]
-    [InlineData("a is Dog { Breed: var _ } _")]
-    [InlineData("a is { Name: var _ } _")]
+    [InlineData("Dog { Breed: var _ } _")]
+    [InlineData("{ Name: var _ } _")]
     public void ADiscardTrailingName_KeepsNeitherWholeNorSubpatternBinding(string test)
     {
-        var pattern = Assert.IsType<PropertyPattern>(PatternOf($"var ok = {test};"));
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern(test, animal));
 
         Assert.Null(pattern.Binding);
         Assert.Null(Assert.Single(pattern.Subpatterns).Pattern.Binding);
-        BindsCleanly($"var ok = {test};");
-        BindsCleanly($"var ok = {test.Replace("a is ", "a is not ", StringComparison.Ordinal)};");
-        BindsCleanly($"var ok = {test} or {{ }};");
+        Assert.Empty(f.Errors());
+        _ = f.BindPattern($"not {test}", animal);
+        Assert.Empty(f.Errors());
+        _ = f.BindPattern($"{test} or {{ }}", animal);
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void AnUnresolvablePropertyPatternPrefix_ReportsTheTypeInsteadOfLookingUpMembers()
     {
-        var diagnostics = BuildRun("var ok = a is Nonexistent { Breed: var breed } whole;");
+        _ = Assert.IsType<ErrorExpression>(f.BindRelational("a is Nonexistent { Breed: var breed } whole"));
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0298"));
-        Assert.Empty(Errors(diagnostics, "MIST0301"));
-        _ = InitializerOf<ErrorExpression>("var ok = a is Nonexistent { Breed: var breed } whole;");
+        _ = Assert.Single(f.Errors("MIST0298"));
+        Assert.Empty(f.Errors("MIST0301"));
     }
 
     [Fact]
     public void SeveralSubpatterns_EachKeepTheirOwnBinder()
     {
         var pattern = Assert.IsType<PropertyPattern>(
-            PatternOf("var ok = a is { Age: int years, Name: var who };"));
+            f.BindPattern("{ Age: int years, Name: var who }", animal));
 
         Assert.Equal(["years", "who"], pattern.Subpatterns.Select(s => s.Pattern.Binding?.Name));
         Assert.Null(pattern.Binding);
@@ -400,72 +387,72 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ASubpatternBinder_IsNotReadableInTheElseBranch()
     {
-        var diagnostics = BuildRun("if (a is { Name: var who }) { } else { var probe = who; }");
+        _ = f.BindStatement("if (a is { Name: var who }) { } else { var probe = who; }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void ASubpatternBinder_IsNotReadableAfterTheIf()
     {
-        var diagnostics = BuildRun("var probe = who;", extraPreamble: "if (a is { Name: var who }) { }");
+        _ = f.BindStatements("if (a is { Name: var who }) { } var probe = who;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void ASwitchArmsSubpatternBinder_ReachesItsGuardAndItsResult()
     {
-        BindsCleanly("var ok = a switch { { Name: var who } when who.Length > 2 => who, _ => \"none\" };");
+        _ = f.BindPostfix("""a switch { { Name: var who } when who.Length > 2 => who, _ => "none" }""");
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void ASwitchArmsSubpatternBinder_DoesNotReachASiblingArm()
     {
-        var diagnostics = BuildRun(
-            "var ok = a switch { { Name: var who } => who, _ => who };");
+        _ = f.BindPostfix("a switch { { Name: var who } => who, _ => who }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void ASubpatternBinderUnderOr_IsRefused()
     {
-        var diagnostics = BuildRun("var ok = a is { Name: var who } or { Age: > 3 };");
+        _ = f.BindPattern("{ Name: var who } or { Age: > 3 }", animal);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0348"));
+        _ = Assert.Single(f.Errors("MIST0348"));
     }
 
     [Fact]
     public void ASubpatternBinderUnderNot_IsRefused()
     {
-        var diagnostics = BuildRun("var ok = a is not { Name: var who };");
+        _ = f.BindPattern("not { Name: var who }", animal);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0348"));
+        _ = Assert.Single(f.Errors("MIST0348"));
     }
 
     [Fact]
     public void ASubpatternBinderInAConjunction_IsPermitted()
     {
-        BindsCleanly("var ok = a is { Age: > 3 } and { Name: var who };");
+        _ = f.BindPattern("{ Age: > 3 } and { Name: var who }", animal);
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void ASubpatternNamingNoMember_ErrorsOnceAndDoesNotPark()
     {
-        var diagnostics = BuildRun("var ok = a is { Nope: > 3 };");
+        _ = Assert.IsType<ErrorExpression>(f.BindRelational("a is { Nope: > 3 }"));
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0301"));
-        _ = InitializerOf<ErrorExpression>("var ok = a is { Nope: > 3 };");
+        _ = Assert.Single(f.Errors("MIST0301"));
     }
 
     [Fact]
     public void ASubpatternNamingAMethod_IsRefusedAsNotStorage()
     {
-        var diagnostics = BuildRun("var ok = a is { Tag: > 3 };");
+        _ = f.BindPattern("{ Tag: > 3 }", animal);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0349"));
-        Assert.Empty(Errors(diagnostics, "MIST0301"));
+        _ = Assert.Single(f.Errors("MIST0349"));
+        Assert.Empty(f.Errors("MIST0301"));
     }
 
     /// <summary>
@@ -477,31 +464,27 @@ public sealed class PropertyPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AScrutineeWithNoMembersToSpeakOf_AnswersWithUnknown()
     {
-        _ = InitializerOf<IsPatternExpression>("var ok = u is { Length: > 3 };");
-        BindsCleanly("var ok = u is { Length: > 3 };");
+        _ = Assert.IsType<IsPatternExpression>(f.BindRelational("u is { Length: > 3 }"));
+        Assert.Empty(f.Errors());
 
-        _ = Assert.IsType<UnknownType>(OnlySubpatternOf("var ok = u is { Length: var n };").Pattern.NarrowedType);
-        _ = Assert.IsType<PropertyPattern>(PatternOf("var ok = u is { };"));
+        _ = Assert.IsType<UnknownType>(OnlySubpatternOf("{ Length: var n }", UnknownType.Instance).Pattern.NarrowedType);
+        _ = Assert.IsType<PropertyPattern>(f.BindPattern("{ }", UnknownType.Instance));
     }
 
     [Fact]
     public void AnEmptyPropertyPatternOnAnUnknownScrutinee_NarrowsNothing()
     {
-        _ = Assert.IsType<UnknownType>(PatternOf("var ok = u is { };").NarrowedType);
+        _ = Assert.IsType<UnknownType>(Assert.IsType<PropertyPattern>(f.BindPattern("{ }", UnknownType.Instance)).NarrowedType);
     }
 
-    private Pattern PatternOf(string statement)
+    private PropertySubpattern OnlySubpatternOf(string pattern, IMistType type)
     {
-        return InitializerOf<IsPatternExpression>(statement).Pattern;
-    }
-
-    private PropertySubpattern OnlySubpatternOf(string statement)
-    {
-        return Assert.Single(Assert.IsType<PropertyPattern>(PatternOf(statement)).Subpatterns);
+        return Assert.Single(Assert.IsType<PropertyPattern>(f.BindPattern(pattern, type)).Subpatterns);
     }
 
     private void BindsCleanly(string statement)
     {
-        Assert.Empty(BuildRun(statement).Where(d => d.Severity == DiagnosticSeverity.Error));
+        _ = f.BindStatement(statement);
+        Assert.Empty(f.Errors());
     }
 }

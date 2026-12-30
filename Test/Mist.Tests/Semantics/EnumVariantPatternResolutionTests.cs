@@ -4,59 +4,43 @@
 // all. The negatives -- a dotted name that is NOT a variant, which must keep reporting an unresolved
 // type -- are compile failures and exist nowhere else.
 
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class EnumVariantPatternResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class EnumVariantPatternResolutionTests
 {
-    private const string FixtureTypes = """
-        public enum Direction
-        {
-            North,
-            South
-        }
-
-        public enum Level : string
-        {
-            Info = "info",
-            Warning = "warning"
-        }
-
-        public class Animal
-        {
-        }
-
-        public class Outer
-        {
-            public class Inner
-            {
-            }
-        }
-        """;
+    private readonly BindingFragments f = new();
+    private readonly EnumType direction;
+    private readonly EnumType level;
+    private readonly ClassType animal = HandBuiltModel.Class("Animal");
 
     public EnumVariantPatternResolutionTests()
-        : base("MistEnumPattern_")
     {
+        direction = HandBuiltModel.Enum("Direction", f.Built.Type("Int32"));
+        direction.MembersList.AddRange([new("North", false, null), new("South", false, null)]);
+        level = HandBuiltModel.Enum("Level", f.Built.Type("String"));
+        level.MembersList.AddRange([new("Info", false, null), new("Warning", false, null)]);
+        var outer = HandBuiltModel.Class("Outer");
+        outer.NestedTypes.Add(new ClassType("Inner", "Probe", outer.Scope, outer, null)
+        {
+            Modifiers = DeclarationFragments.Public,
+        });
+        f.Register(outer);
+        f.Register(direction);
+        f.Register(level);
+        f.Register(animal);
+        _ = f.Local("d", direction);
     }
-
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        unknown u = 42;
-        Direction d = Direction.North;
-        Level lv = Level.Info;
-        Animal a = new Animal();
-        """;
 
     [Fact]
     public void AnEnumVariantPattern_IsAnEqualityComparison()
     {
-        var comparison = Assert.IsType<ComparisonPattern>(PatternOf("var ok = d is Direction.North;"));
+        var comparison = Assert.IsType<ComparisonPattern>(f.BindPattern("Direction.North", direction));
 
         Assert.Equal(ComparisonKind.Equal, comparison.Kind);
         var bound = Assert.IsType<MemberAccessExpression>(comparison.Bound);
@@ -73,16 +57,16 @@ public sealed class EnumVariantPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnEnumVariantPattern_ResolvesAsAValueWithoutReportingAnUnresolvedType()
     {
-        var diagnostics = BuildRun("var ok = d is Direction.North;");
+        _ = f.BindPattern("Direction.North", direction);
 
-        Assert.Empty(Errors(diagnostics, "MIST0298"));
-        BindsCleanly("var ok = d is Direction.North;");
+        Assert.Empty(f.Errors("MIST0298"));
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void AVariantPattern_NarrowsNothingAndKeepsNothing()
     {
-        var pattern = PatternOf("var ok = d is Direction.South;");
+        var pattern = Assert.IsAssignableFrom<Pattern>(f.BindPattern("Direction.South", direction));
 
         Assert.Equal("Probe.Direction", pattern.NarrowedType.FullyQualifiedName);
         Assert.Null(pattern.Binding);
@@ -91,77 +75,70 @@ public sealed class EnumVariantPatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnIsExpressionOverAVariant_StillTypesAsBoolean()
     {
-        Assert.Equal("Standard.Boolean", SingleLocal("var ok = d is Direction.North;").Type.FullyQualifiedName);
+        Assert.Equal("Standard.Boolean", f.BindRelational("d is Direction.North").Type.FullyQualifiedName);
     }
 
     [Fact]
     public void AVariantOverAnyUnderlyingType_Binds()
     {
-        _ = Assert.IsType<ComparisonPattern>(PatternOf("var ok = lv is Level.Warning;"));
-        BindsCleanly("var ok = lv is Level.Warning;");
+        _ = Assert.IsType<ComparisonPattern>(f.BindPattern("Level.Warning", level));
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void AVariantPattern_IsReadFromTheNameRatherThanTheScrutinee()
     {
-        _ = Assert.IsType<ComparisonPattern>(PatternOf("var ok = u is Direction.North;"));
-        BindsCleanly("var ok = u is Direction.North;");
+        _ = Assert.IsType<ComparisonPattern>(f.BindPattern("Direction.North", UnknownType.Instance));
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void AnUndottedTypeName_StaysATypeTest()
     {
-        _ = Assert.IsType<TypeTestPattern>(PatternOf("var ok = a is Animal;"));
+        _ = Assert.IsType<TypeTestPattern>(f.BindPattern("Animal", animal));
     }
 
     [Fact]
     public void ADottedTypeName_StaysATypeTest()
     {
-        var pattern = Assert.IsType<TypeTestPattern>(PatternOf("var ok = u is Outer.Inner;"));
+        var pattern = Assert.IsType<TypeTestPattern>(f.BindPattern("Outer.Inner", UnknownType.Instance));
 
         Assert.Equal("Probe.Outer.Inner", pattern.NarrowedType.FullyQualifiedName);
-        BindsCleanly("var ok = u is Outer.Inner;");
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void ADottedNameQualifiedByANonEnum_FallsBackToReportingAnUnresolvedType()
     {
-        _ = Assert.Single(Errors(BuildRun("var ok = u is Animal.Nope;"), "MIST0298"));
+        _ = f.BindPattern("Animal.Nope", UnknownType.Instance);
+        _ = Assert.Single(f.Errors("MIST0298"));
     }
 
     [Fact]
     public void AVariantNameTheEnumDoesNotDeclare_FallsBackToReportingAnUnresolvedType()
     {
-        _ = Assert.Single(Errors(BuildRun("var ok = d is Direction.Up;"), "MIST0298"));
+        _ = f.BindPattern("Direction.Up", direction);
+        _ = Assert.Single(f.Errors("MIST0298"));
     }
 
     [Fact]
     public void AVariantPattern_BindsInASwitchArm()
     {
         var switchExpression = Assert.IsType<SwitchExpression>(
-            InitializerOf<SwitchExpression>("""var label = d switch { Direction.North => "up", _ => "other" };"""));
+            f.BindPostfix("""d switch { Direction.North => "up", _ => "other" }"""));
 
         _ = Assert.IsType<ComparisonPattern>(switchExpression.Arms[0].Pattern);
-        BindsCleanly("""var label = d switch { Direction.North => "up", _ => "other" };""");
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void AVariantUnderACombinator_BindsAndIsLeftForEmissionToRefuse()
     {
         var disjunction = Assert.IsType<DisjunctionPattern>(
-            PatternOf("var ok = d is Direction.North or Direction.South;"));
+            f.BindPattern("Direction.North or Direction.South", direction));
 
         Assert.Equal(2, disjunction.Operands.Count);
-        BindsCleanly("var ok = d is Direction.North or Direction.South;");
+        Assert.Empty(f.Errors());
     }
 
-    private Pattern PatternOf(string statement)
-    {
-        return InitializerOf<IsPatternExpression>(statement).Pattern;
-    }
-
-    private void BindsCleanly(string statement)
-    {
-        Assert.Empty(BuildRun(statement).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-    }
 }

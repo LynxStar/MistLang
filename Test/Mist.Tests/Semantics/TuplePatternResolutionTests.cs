@@ -5,7 +5,6 @@
 // runtime, which is a different construct and not a different spelling. The negatives are compile
 // failures and so exist nowhere else.
 
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -13,29 +12,28 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class TuplePatternResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class TuplePatternResolutionTests
 {
+    private readonly BindingFragments f = new();
+    private readonly TupleType coords;
+    private readonly TupleType pair;
+    private readonly TupleType mystery;
+    private readonly TupleType nested;
+
     public TuplePatternResolutionTests()
-        : base("MistTuplePattern_")
     {
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var unknown = UnknownType.Instance;
+        var interner = f.Built.Interner;
+        coords = interner.GetOrCreateTupleType([integer, integer]);
+        pair = interner.GetOrCreateTupleType([integer, text]);
+        mystery = interner.GetOrCreateTupleType([unknown, unknown]);
+        nested = interner.GetOrCreateTupleType([coords, text]);
+        _ = f.Local("u", unknown);
+        _ = f.Local("pair", pair);
     }
-
-    protected override string Fixtures { get; } = """
-        public class Greeter
-        {
-            public string Name { get; set; }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        unknown u = 42;
-        (int, int) coords = (1, 2);
-        (int, string) pair = (1, "a");
-        (unknown, unknown) mystery = (1, "a");
-        ((int, int), string) nested = ((1, 2), "label");
-        Greeter g = new Greeter();
-        """;
 
     /// <summary>
     /// The four spellings below take THREE different grammar alternatives, and nothing but the trailing
@@ -47,7 +45,7 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ATupleWithNoTrailingName_ReadsAsATuplePattern()
     {
-        var pattern = Assert.IsType<TuplePattern>(PatternOf("var ok = mystery is (int, string);"));
+        var pattern = Assert.IsType<TuplePattern>(f.BindPattern("(int, string)", mystery));
 
         Assert.Equal(2, pattern.Elements.Count);
         Assert.All(pattern.Elements, element => Assert.IsType<TypeTestPattern>(element));
@@ -57,7 +55,7 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ATupleWithNamedElementsAndNoTrailingName_ReadsAsATuplePattern()
     {
-        var pattern = Assert.IsType<TuplePattern>(PatternOf("var ok = mystery is (int i, string s);"));
+        var pattern = Assert.IsType<TuplePattern>(f.BindPattern("(int i, string s)", mystery));
 
         Assert.Equal(["i", "s"], pattern.Elements.Select(element => element.Binding?.Name));
         Assert.Null(pattern.Binding);
@@ -66,7 +64,7 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnUnnamedTupleWithATrailingName_ReadsAsAPlainTypeTest()
     {
-        var pattern = Assert.IsType<TypeTestPattern>(PatternOf("var ok = u is (int, string) whole;"));
+        var pattern = Assert.IsType<TypeTestPattern>(f.BindPattern("(int, string) whole", UnknownType.Instance));
 
         Assert.Equal("whole", pattern.Binding?.Name);
         _ = Assert.IsType<TupleType>(pattern.NarrowedType);
@@ -75,7 +73,7 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ANamedTupleWithATrailingName_LiftsItsElementNamesIntoLocals()
     {
-        var pattern = Assert.IsType<TuplePattern>(PatternOf("var ok = u is (int x, int y) whole;"));
+        var pattern = Assert.IsType<TuplePattern>(f.BindPattern("(int x, int y) whole", UnknownType.Instance));
 
         Assert.Equal(["x", "y"], pattern.Elements.Select(element => element.Binding?.Name));
         Assert.Equal("whole", pattern.Binding?.Name);
@@ -84,19 +82,19 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void TheWholeValueBindingIsTypedByTheUNNAMEDTuple_SoElementNamesAreNotAlsoMembers()
     {
-        var pattern = Assert.IsType<TuplePattern>(PatternOf("var ok = u is (int x, int y) whole;"));
+        var pattern = Assert.IsType<TuplePattern>(f.BindPattern("(int x, int y) whole", UnknownType.Instance));
 
         _ = Assert.IsType<TupleType>(pattern.Binding?.Type);
         BindsCleanly("if (u is (int x, int y) whole) { var probe = $\"{x}{y}{whole.Item1}\"; }");
 
-        var diagnostics = BuildRun("if (u is (int x, int y) whole) { var probe = whole.x; }");
-        _ = Assert.Single(Errors(diagnostics, "MIST0301"));
+        _ = f.BindStatement("if (u is (int x, int y) whole) { var probe = whole.x; }");
+        _ = Assert.Single(f.Errors("MIST0301"));
     }
 
     [Fact]
     public void EachElementIsTypedByTheScrutineesElementAtThatPosition()
     {
-        var pattern = Assert.IsType<TuplePattern>(PatternOf("var ok = pair is (var n, var s);"));
+        var pattern = Assert.IsType<TuplePattern>(f.BindPattern("(var n, var s)", pair));
 
         Assert.Equal(
             ["Standard.Int32", "Standard.String"],
@@ -106,7 +104,7 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ANestedTuplePatternScrutineesTheElementTheOuterOneHeld()
     {
-        var outer = Assert.IsType<TuplePattern>(PatternOf("var ok = nested is ((var a, var b), \"label\");"));
+        var outer = Assert.IsType<TuplePattern>(f.BindPattern("((var a, var b), \"label\")", nested));
         var inner = Assert.IsType<TuplePattern>(outer.Elements[0]);
 
         Assert.Equal(
@@ -117,7 +115,7 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ATupleScrutineeIsOnlyDECONSTRUCTED_WithNoRuntimeTypeTest()
     {
-        var pattern = Assert.IsType<TuplePattern>(PatternOf("var ok = coords is (var a, var b);"));
+        var pattern = Assert.IsType<TuplePattern>(f.BindPattern("(var a, var b)", coords));
 
         Assert.Null(pattern.TestedType);
     }
@@ -125,7 +123,7 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnUnknownScrutineeIsTYPETESTED_AgainstTheTupleItsElementsName()
     {
-        var pattern = Assert.IsType<TuplePattern>(PatternOf("var ok = u is (int, string);"));
+        var pattern = Assert.IsType<TuplePattern>(f.BindPattern("(int, string)", UnknownType.Instance));
 
         Assert.Equal("(Int32, String)", pattern.TestedType?.Name);
     }
@@ -133,56 +131,57 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnUnknownScrutineeWhoseElementsTestVALUES_ParksWithoutADiagnostic()
     {
-        _ = InitializerOf<UnresolvedExpression>("var ok = u is (0, 0);");
-        BindsCleanly("var ok = u is (0, 0);");
+        _ = Assert.IsType<UnresolvedExpression>(f.BindRelational("u is (0, 0)"));
+        Assert.Empty(f.Errors());
 
-        _ = Assert.IsType<TuplePattern>(PatternOf("var ok = u is (int, string);"));
+        _ = Assert.IsType<TuplePattern>(f.BindPattern("(int, string)", UnknownType.Instance));
     }
 
     [Fact]
     public void AnArityOtherThanTheScrutineesIsRefused()
     {
-        var diagnostics = BuildRun("var ok = coords is (var a, var b, var c);");
+        _ = f.BindPattern("(var a, var b, var c)", coords);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0351"));
+        _ = Assert.Single(f.Errors("MIST0351"));
     }
 
     [Fact]
     public void AScrutineeThatIsNeitherATupleNorUnknownIsRefused()
     {
-        var diagnostics = BuildRun("var ok = g is (var a, var b);");
+        _ = f.BindPattern("(var a, var b)", HandBuiltModel.Class("Greeter"));
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0352"));
+        _ = Assert.Single(f.Errors("MIST0352"));
     }
 
     [Fact]
     public void AnElementBinderUnderOr_IsRefused()
     {
-        var diagnostics = BuildRun("var ok = coords is (var a, 2) or (1, var b);");
+        _ = f.BindPattern("(var a, 2) or (1, var b)", coords);
 
-        Assert.Equal(2, Errors(diagnostics, "MIST0348").Count());
+        Assert.Equal(2, f.Errors("MIST0348").Count());
     }
 
     [Fact]
     public void AnElementBinderUnderNot_IsRefused()
     {
-        var diagnostics = BuildRun("var ok = coords is not (var a, var b);");
+        _ = f.BindPattern("not (var a, var b)", coords);
 
-        Assert.Equal(2, Errors(diagnostics, "MIST0348").Count());
+        Assert.Equal(2, f.Errors("MIST0348").Count());
     }
 
     [Fact]
     public void ALiftedElementNameUnderNot_IsRefused()
     {
-        var diagnostics = BuildRun("var ok = u is not (int x, int y) whole;");
+        _ = f.BindPattern("not (int x, int y) whole", UnknownType.Instance);
 
-        Assert.Equal(3, Errors(diagnostics, "MIST0348").Count());
+        Assert.Equal(3, f.Errors("MIST0348").Count());
     }
 
     [Fact]
     public void AnElementBinderInAConjunction_IsPermitted()
     {
-        BindsCleanly("var ok = coords is (1, 2) and (var a, var b);");
+        _ = f.BindPattern("(1, 2) and (var a, var b)", coords);
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
@@ -194,18 +193,14 @@ public sealed class TuplePatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnElementBinder_IsNotReadableAfterTheIf()
     {
-        var diagnostics = BuildRun("var probe = n;", extraPreamble: "if (pair is (var n, var s)) { }");
+        _ = f.BindStatements("if (pair is (var n, var s)) { } var probe = n;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
-    }
-
-    private Pattern PatternOf(string statement)
-    {
-        return InitializerOf<IsPatternExpression>(statement).Pattern;
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     private void BindsCleanly(string statement)
     {
-        Assert.Empty(BuildRun(statement).Where(d => d.Severity == DiagnosticSeverity.Error));
+        _ = f.BindStatement(statement);
+        Assert.Empty(f.Errors());
     }
 }

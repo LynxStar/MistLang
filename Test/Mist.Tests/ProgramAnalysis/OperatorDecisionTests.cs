@@ -1,6 +1,4 @@
-// Tier 3 (Component): admitted operators, legal expression positions and captures a static lambda
-// may make of its own bindings, plus model reach facts. OperatorAnalyzer and PositionAnalyzer state
-// these rules.
+// OperatorAnalyzer and PositionAnalyzer own these rules.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

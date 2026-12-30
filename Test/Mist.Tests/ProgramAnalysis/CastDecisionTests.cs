@@ -1,8 +1,6 @@
-// Tier 3 (Component): the casts CastAnalyzer deliberately does NOT refuse. A cast is sugar for a conversion
-// function, so a cast admits exactly what could be passed to the function it calls -- an enum's lookup
-// (enums spec, Requirement 15.3) or a declared cast operator (cast-operators spec, Requirement 8) -- or,
-// for a value already of the target type, calls nothing (Requirement 8.8); each row is one kind of argument
-// conversion.
+// A cast is sugar for a conversion function, so it admits exactly what could be passed to the function it
+// calls: an enum's lookup (enums spec, Requirement 15.3) or a declared cast operator (cast-operators spec,
+// Requirement 8). For a value already assignable to the target type it calls nothing (Requirement 8.8).
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

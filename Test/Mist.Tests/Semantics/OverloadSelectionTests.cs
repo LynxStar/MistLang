@@ -1,6 +1,4 @@
-// Tier 3 (Component): which overload a call selects, asserted against a real ProgramModelBuilder run
-// over minimal source. See ProgramModelProbe for the harness and for why these assert on the model
-// rather than on output.
+// See ProgramModelProbe for why these assert on the model rather than on output.
 //
 // Several fixtures below declare the wanted overload SECOND on purpose: one that wants the first
 // passes even when selection simply takes the first candidate.

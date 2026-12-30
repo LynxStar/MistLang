@@ -1,8 +1,6 @@
-// Tier 3 (Component): what type-argument inference learns from an argument whose OWN type is not a
-// construction of the parameter's definition but whose base chain reaches one. `First<T>(Holder<T>)`
-// called with an IntHolder answers int only because IntHolder conforms to Holder<int>, and a generic
-// conformer answers through its receiver's arguments. Asserted on the model, since emission lets
-// Roslyn infer again.
+// An argument whose OWN type is not a construction of the parameter's definition still teaches inference
+// when its base chain reaches one, and a generic conformer answers through its own type arguments. See
+// ProgramModelProbe for why these assert on the model.
 
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;

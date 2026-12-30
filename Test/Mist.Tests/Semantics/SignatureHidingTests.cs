@@ -1,8 +1,6 @@
-// Tier 3 (Component): which declaration a call reaches when two share a closed signature. See
-// ProgramModelProbe for why these assert on the model.
-// DeclarationShapeAnalyzer admits these inheritance fixtures except the row that pins a refused
-// hide: inherited declarations answer, while a conformer answering an abstract slot supplies the
-// implementation.
+// When a derived type repeats an inherited signature, the hide is refused and the inherited declaration
+// answers; a conformer answering an abstract slot supplies the implementation. See ProgramModelProbe for
+// why these assert on the model.
 
 using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;

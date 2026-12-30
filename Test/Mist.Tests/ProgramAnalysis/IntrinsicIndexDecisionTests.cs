@@ -1,7 +1,5 @@
-// Tier 3 (Component): an intrinsic array, span or string index is bound against Standard's declared
-// parameter and judged like a user indexer's. Bounds remain the refinement prover's question. These
-// fixtures use real Standard sources because a shell declares no indexer; Assignability states the
-// admitted integral conversions.
+// Built over the real Standard sources because a shell declares no indexer. Bounds are the refinement
+// prover's question, so only bounds findings are allowed here.
 
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;

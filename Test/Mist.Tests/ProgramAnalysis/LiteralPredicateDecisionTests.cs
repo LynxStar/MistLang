@@ -1,4 +1,4 @@
-// Tier 3: literal proofs follow runtime precision and decoded values; unknown predicates remain refused.
+// Literal proofs follow runtime precision and decoded values.
 
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;

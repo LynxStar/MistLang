@@ -1,5 +1,5 @@
-// Tier 3 (Component): a conversion chain through Standard's intrinsic Regex to String, which is lossless by
-// the cast-operators glossary and so never the one user-declared conversion a value may pass through. Built
+// A conversion chain through Standard's intrinsic Regex to String, which is lossless by the
+// cast-operators glossary and so never the one user-declared conversion a value may pass through. Built
 // over the real Standard sources, since the operator is Standard's own declaration.
 
 using Mist.Common.Diagnostics;

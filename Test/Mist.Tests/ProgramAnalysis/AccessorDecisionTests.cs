@@ -1,5 +1,5 @@
-// Tier 3 (Component): the writes AccessorAnalyzer deliberately admits; AccessorAnalyzer states the
-// access and initialization privileges. Every fixture is analyzed in every row.
+// AccessorAnalyzer states the access and initialization privileges. Every fixture is analyzed in every
+// row.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

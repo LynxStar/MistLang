@@ -1,8 +1,6 @@
-// Tier 3 (Component): what type-argument inference learns from an argument standing in an OPTIONAL
-// slot. `Take<T>(T? value)` given a 3 answers int, because `T?` is `T | void` and only the present
-// constituent says anything about T. The two refusals matter as much as the answer: a general union
-// is not read constituent by constituent, and a `void` argument teaches nothing at all, having taken
-// its own type from the slot it fills. Asserted on the model, since emission lets Roslyn infer again.
+// `T?` is `T | void`, so an argument in an optional slot infers from the present constituent only. A
+// general union is not read constituent by constituent, and a `void` argument teaches nothing, having
+// taken its own type from the slot it fills. See ProgramModelProbe for why these assert on the model.
 // The `Optional<T>` spelling of the same slot is banked in samples/OptionalTypeParameters instead:
 // the harness registers Standard's type shells without its aliases, so that one cannot resolve here.
 

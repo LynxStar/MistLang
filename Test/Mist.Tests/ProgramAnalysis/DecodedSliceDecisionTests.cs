@@ -1,5 +1,3 @@
-// Tier 3 (Component).
-
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

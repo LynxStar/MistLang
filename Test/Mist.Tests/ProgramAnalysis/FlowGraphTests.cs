@@ -1,6 +1,4 @@
-// Tier 3 (Component): the graph FlowGraphBuilder builds over a real body and the facts its forward
-// solver computes. These assertions pin the common flow framework independently of each customer's
-// findings; FlowGraphBuilder and FlowSolution state the graph and solver contracts.
+// Pins the common flow framework independently of the findings of each rule built on it.
 
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;

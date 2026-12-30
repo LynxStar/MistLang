@@ -1,5 +1,4 @@
-// Tier 2 (Functional): purity Requirement 12.2, judged by the declaration-shape rule on a hand-built alias
-// whose predicate reads the getter, since a predicate is judged where it is declared.
+// Purity Requirement 12.2, on an alias whose predicate reads the getter: a predicate is judged where it is declared.
 
 using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;

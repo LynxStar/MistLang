@@ -1,5 +1,5 @@
-// Tier 2 (Functional): Requirement 8's inference (specs/purity/design.md), observed through a DECLARED
-// pure caller because an inferred promise is never reported on the member that keeps it (Requirement 3).
+// Requirement 8's inference (specs/purity/design.md), observed through a DECLARED pure caller because an inferred
+// promise is never reported on the member that keeps it (Requirement 3).
 
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;

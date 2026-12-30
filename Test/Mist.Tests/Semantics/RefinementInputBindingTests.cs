@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -119,6 +120,71 @@ public sealed class RefinementInputBindingTests
     }
 
     [Theory]
+    [InlineData("type Positive = double > 0.0;", "Double", nameof(ComparisonKind.GreaterThan), "Double", 0.0)]
+    [InlineData("type Tenth = double <= 0.1;", "Double", nameof(ComparisonKind.LessThanOrEqual), "Double", 0.1)]
+    [InlineData("type FloatTenth = float <= 0.1;", "Single", nameof(ComparisonKind.LessThanOrEqual), "Double", 0.1)]
+    [InlineData("""type Named = string "x";""", "String", nameof(ComparisonKind.Equal), "String", "x")]
+    [InlineData("""type Escaped = string "a\n\"b\\c";""", "String", nameof(ComparisonKind.Equal), "String", """a\n\"b\\c""")]
+    [InlineData("""type Apostrophe = string "a'";""", "String", nameof(ComparisonKind.Equal), "String", "a'")]
+    public void ARefinedAliasRetainsItsComparison(string declaration, string baseType, string kind, string boundType, object value)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        var predicate = BindAlias(f, declaration, f.Built.Type(baseType));
+
+        AssertComparison(predicate, Enum.Parse<ComparisonKind>(kind), f.Built.Type(boundType), value);
+    }
+
+    public static TheoryData<string, string, object, object> InclusiveAliasBounds()
+    {
+        return new()
+        {
+            { "type Unit = double >= 0.0 and <= 1.0;", "Double", 0.0, 1.0 },
+            { "type FloatUnit = float >= 0.0f and <= 1.0f;", "Single", 0.0f, 1.0f },
+            { "type DecimalUnit = decimal >= 0.0m and <= 1.0m;", "Decimal", 0.0m, 1.0m },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(InclusiveAliasBounds))]
+    public void ARefinedAliasRetainsItsOrderedInclusiveBounds(string declaration, string type, object lower, object upper)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        f.Register(f.Built.Type("Decimal"));
+        var boundType = f.Built.Type(type);
+        var predicate = Assert.IsType<ConjunctionPattern>(BindAlias(f, declaration, boundType));
+
+        Assert.Collection(predicate.Operands,
+            operand => AssertComparison(operand, ComparisonKind.GreaterThanOrEqual, boundType, lower),
+            operand => AssertComparison(operand, ComparisonKind.LessThanOrEqual, boundType, upper));
+    }
+
+    [Fact]
+    public void ARefinedAliasRetainsItsOrderedExclusiveAlternatives()
+    {
+        var f = new BindingFragments();
+        var type = f.Built.Type("Double");
+        var predicate = Assert.IsType<DisjunctionPattern>(BindAlias(f, "type Outside = double (< 0.0 or > 1.0);", type));
+
+        Assert.Collection(predicate.Operands,
+            operand => AssertComparison(operand, ComparisonKind.LessThan, type, 0.0),
+            operand => AssertComparison(operand, ComparisonKind.GreaterThan, type, 1.0));
+    }
+
+    [Theory]
+    [InlineData("type NotZero = double not 0.0;", "Double", 0.0)]
+    [InlineData("""type Other = string not "x";""", "String", "x")]
+    public void ARefinedAliasRetainsItsNegatedEquality(string declaration, string type, object value)
+    {
+        var f = new BindingFragments();
+        var boundType = f.Built.Type(type);
+        var predicate = Assert.IsType<NegatedPattern>(BindAlias(f, declaration, boundType));
+
+        AssertComparison(predicate.Operand, ComparisonKind.Equal, boundType, value);
+    }
+
+    [Theory]
     [InlineData("Letters", "`[a-z]+`", "regex", "[a-z]+")]
     [InlineData("Either", "`a|b`", "regex", "a|b")]
     [InlineData("Digits", @"`\d+`", "regex", @"\\d+")]
@@ -131,14 +197,31 @@ public sealed class RefinementInputBindingTests
     public void ARefinedAliasRetainsItsRegexPayloads(string name, string predicate, string shape, string regex, string? alternative = null)
     {
         var f = new BindingFragments();
-        var syntax = ParsedSyntax.Parse($"type {name} = string {predicate};", MistParser.WithPositions.ParseTypeAliasDeclaration);
-        var refined = new RefinedType(f.Built.Type("String"), Assert.IsAssignableFrom<RefinementPredicateNode>(syntax.Type.First.Refinement), name);
+        var bound = BindAlias(f, $"type {name} = string {predicate};", f.Built.Type("String"));
+
+        AssertRegexPredicate(bound, shape, regex, alternative);
+    }
+
+    private static Pattern? BindAlias(BindingFragments f, string declaration, IMistType baseType)
+    {
+        var syntax = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var name = syntax.Name.Lexeme;
+        var refined = new RefinedType(baseType, Assert.IsAssignableFrom<RefinementPredicateNode>(syntax.Type.First.Refinement), name);
         f.Register(new TypeAlias(name, "Probe", f.Types, null, syntax) { AliasedType = refined });
 
         PredicateBinder.BindAll(f.Built.Model, f.Builder);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-        AssertRegexPredicate(refined.Predicate, shape, regex, alternative);
+        return refined.Predicate;
+    }
+
+    private static void AssertComparison(Pattern? pattern, ComparisonKind kind, IMistType type, object value)
+    {
+        var comparison = Assert.IsType<ComparisonPattern>(pattern);
+        Assert.Equal(kind, comparison.Kind);
+        var bound = Assert.IsType<LiteralExpression>(comparison.Bound);
+        Assert.Same(type, bound.Type);
+        Assert.Equal(value, bound.Value);
     }
 
     private static void AssertRegexPredicate(Pattern? predicate, string shape, string expected, string? alternative)

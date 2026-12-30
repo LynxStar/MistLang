@@ -263,7 +263,7 @@ public sealed class RefinementInputBindingTests
         AssertLiteral(comparison.Bound, type, value);
     }
 
-    private static void AssertLiteral(Expression expression, IMistType type, object value)
+    private static void AssertLiteral(Expression? expression, IMistType type, object value)
     {
         var literal = Assert.IsType<LiteralExpression>(expression);
         Assert.Same(type, literal.Type);
@@ -416,7 +416,6 @@ public sealed class RefinementInputBindingTests
     [Theory]
     [InlineData("float input = 0.1f; double copy = input;", "copy")]
     [InlineData("double input = 0.5; if(flag) { input = -0.75; } var copy = input;", "join")]
-    [InlineData("""string input = "a\'"; if(flag) { input = "a'"; } var copy = input;""", "join")]
     [InlineData("double input = 2.5; input = -1.0; var copy = input;", "write")]
     [InlineData("double input = 2.5; var write = () => { input = -1.0; }; write(); var copy = input;", "captured write")]
     [InlineData("double Read() { return input; }", "return")]
@@ -461,6 +460,65 @@ public sealed class RefinementInputBindingTests
 
                 break;
         }
+    }
+
+    [Fact]
+    public void AStringJoinRetainsBothWrittenApostropheBodies()
+    {
+        var f = new BindingFragments();
+        var text = f.Built.Type("String");
+        var refined = RegisterRefinement(f, "Apostrophe", "String");
+        var flag = Assert.IsType<LocalReferenceExpression>(f.Local("flag", f.Built.Type("Boolean")));
+        var body = Bind(f, """string stored = "a\'"; if(flag) { stored = "a'"; } Apostrophe value = stored;""");
+        var stored = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
+        var branch = Assert.IsType<IfStatement>(body.Statements[1]);
+        var write = Assert.IsType<ExpressionStatement>(Assert.Single(branch.ThenBranch.Statements));
+        var assignment = Assert.IsType<AssignmentExpression>(write.Expression);
+        var value = Assert.IsType<LocalDeclarationStatement>(body.Statements[2]);
+
+        AssertLiteral(stored.Initializer, text, @"a\'");
+        AssertLiteral(assignment.Value, text, "a'");
+        Assert.Same(flag.Local, Assert.IsType<LocalReferenceExpression>(branch.Condition).Local);
+        Assert.Same(stored.Local, Assert.IsType<LocalReferenceExpression>(assignment.Target).Local);
+        Assert.Same(stored.Local, Assert.IsType<LocalReferenceExpression>(value.Initializer).Local);
+        Assert.Same(refined, value.Local.Type);
+    }
+
+    [Fact]
+    public void NegationOfARefinedDoubleLocalBindsItsReferenceAndReturnsDouble()
+    {
+        var f = new BindingFragments();
+        var refined = RegisterRefinement(f, "Positive", "Double");
+        var body = Bind(f, "Positive first = 2.5; Positive value = -first;");
+        var first = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
+        var value = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]);
+        var negated = Assert.IsType<UnaryExpression>(value.Initializer);
+        var operand = Assert.IsType<LocalReferenceExpression>(negated.Operand);
+
+        AssertLiteral(first.Initializer, f.Built.Type("Double"), 2.5);
+        Assert.Same(refined, value.Local.Type);
+        Assert.Same(first.Local, operand.Local);
+        Assert.Same(refined, operand.Type);
+        Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
+        Assert.Same(f.Built.Type("Double"), negated.Type);
+    }
+
+    [Fact]
+    public void NegationOfARefinedDoubleParameterBindsItsReferenceAndReturnsDouble()
+    {
+        var f = new BindingFragments();
+        var refined = RegisterRefinement(f, "Positive", "Double");
+        var body = Bind(f, "void Forward(Positive first) { Positive value = -first; }");
+        var function = Assert.IsType<LocalFunctionStatement>(Assert.Single(body.Statements));
+        var value = Assert.IsType<LocalDeclarationStatement>(Assert.Single(function.Body.Statements));
+        var negated = Assert.IsType<UnaryExpression>(value.Initializer);
+        var operand = Assert.IsType<LocalReferenceExpression>(negated.Operand);
+
+        Assert.Same(refined, value.Local.Type);
+        Assert.Same(Assert.Single(function.Parameters), operand.Local);
+        Assert.Same(refined, operand.Type);
+        Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
+        Assert.Same(f.Built.Type("Double"), negated.Type);
     }
 
     [Theory]

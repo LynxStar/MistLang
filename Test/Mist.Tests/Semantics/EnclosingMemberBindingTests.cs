@@ -27,7 +27,7 @@ public sealed class EnclosingMemberBindingTests
     private readonly ClassType box;
     private readonly EnumType level;
 
-    // class Outer<T> { static T seed; static T Size; static T Next(); static T Echo<U>(); class Own { } class Box { static T held; } enum Level { Low } }   type Mine = new Outer<int>.Own;
+    // class Outer<T> { static T seed; static T Size { get; } static T Next(); static T Echo<U>(); class Own { } class Box { static T held; } enum Level { Low } }   type Mine = new Outer<int>.Own;
     public EnclosingMemberBindingTests()
     {
         context = new BuilderContext(built.Model, diagnostics, NullAmbientTypeProvider.Instance);

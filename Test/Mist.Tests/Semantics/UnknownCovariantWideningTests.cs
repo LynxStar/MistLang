@@ -77,9 +77,8 @@ public sealed class UnknownCovariantWideningTests : ProgramModelProbe
     }
 
     /// <summary>
-    /// What makes a widened receiver useful: the type parameter is bound to <c>unknown</c> at the call
-    /// site, so a read-only member's result comes back as the top type rather than as the erased
-    /// original.
+    /// The widened receiver binds <c>T</c> to <c>unknown</c>, so the read yields the top type and not the
+    /// erased original.
     /// </summary>
     [Fact]
     public void AMemberReadThroughAWidenedReceiverYieldsUnknown()

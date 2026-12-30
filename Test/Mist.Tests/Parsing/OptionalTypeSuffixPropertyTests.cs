@@ -253,7 +253,7 @@ public sealed class OptionalTypeSuffixPropertyTests
     //
     // The lexer tokenizes `??` as one QUESTION_QUESTION token, which the grammar's
     // `optional:QUESTION?` field cannot match, so `T??` never sets the optional field. A
-    // double optional such as `(T?)?` is diagnosed by the semantic model builder instead.
+    // double optional such as `(T?)?` parses, and program analysis refuses it (MIST0213).
     // ═══════════════════════════════════════════════════════════════════════
 
     [Trait("Tier", "4")]

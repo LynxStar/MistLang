@@ -88,8 +88,7 @@ class Foo {
         var stream = Lexer.Lex(sourceText, bag);
         var result = Parser.Parse(stream, bag);
 
-        // A PEG statement failure cascades up, so the rejection can surface as a null root or
-        // an empty compilation unit rather than a diagnostic.
+        // A PEG statement failure cascades up, so the rejection can also leave a null root or an empty unit.
         var hasErrors = bag.HasErrors;
         var rootIsNull = result.Root == null;
         var rootHasNoItems = result.Root is CompilationUnitNode cu

@@ -7,10 +7,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 /// <summary>
-/// Tier 3: a pack spread into a type-argument list expands in place. Fixture A spreads into F the way
-/// Standard's Action spreads into Func. Unexpanded, the spread resolves to the pack ITSELF, so F gets a
-/// slot holding a list holding a type parameter rather than the use site's arguments; that resolves and
-/// emits and is wrong, which is why it is asserted against the direct spelling rather than a shape.
+/// Fixture A spreads into F the way Standard's Action spreads into Func. An unexpanded spread resolves to
+/// the pack ITSELF, which still resolves and emits, so expansion is asserted against the direct spelling
+/// rather than a shape.
 /// </summary>
 [Trait("Tier", "4")]
 public sealed class PackSpreadTests : ProgramModelProbe

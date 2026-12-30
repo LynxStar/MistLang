@@ -22,13 +22,14 @@ public sealed class CompilerDriverExternalAssemblyTests : IDisposable
     }
 
     [Fact]
-    public void AnAssemblyHandedToTheDriver_RegistersItsType()
+    public void TheDriverRegistersAnOptionAssemblyButTakesImportsFromTheManifest()
     {
         var fixture = SyntheticAssembly.Write(Path.Combine(scratchDir, "fixture"), "Widgets", "Widgets", "Widget");
         var app = CreateProject("""name = "App" """);
 
-        var observed = Register(app, assemblyPaths: [fixture]);
+        var observed = Register(app, assemblyPaths: [fixture], globalUsings: ["Standard"]);
 
+        Assert.Empty(observed.Compilation.GlobalUsings);
         Assert.Contains(fixture, observed.ResolvedAssemblyPaths);
         Assert.Empty(observed.ExternalAssemblies);
         Assert.Equal<ComposedProject>([new ComposedProject("App", Path.Combine(app, ProjectFileParser.FileName))], observed.ComposedProjects);
@@ -61,7 +62,7 @@ public sealed class CompilerDriverExternalAssemblyTests : IDisposable
         return projectDir;
     }
 
-    private static PipelineInput Register(string projectDir, ImmutableArray<string> assemblyPaths)
+    private static PipelineInput Register(string projectDir, ImmutableArray<string> assemblyPaths, ImmutableArray<string> globalUsings = default)
     {
         var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser());
         var options = new CompilerOptions(
@@ -71,7 +72,8 @@ public sealed class CompilerDriverExternalAssemblyTests : IDisposable
             OutputDirectory: Path.Combine(projectDir, "out"),
             BinDirectory: Path.Combine(projectDir, "bin"),
             ProjectName: "App",
-            NamespaceRoot: "App")
+            NamespaceRoot: "App",
+            GlobalUsings: globalUsings)
         {
             AssemblyPaths = assemblyPaths,
         };

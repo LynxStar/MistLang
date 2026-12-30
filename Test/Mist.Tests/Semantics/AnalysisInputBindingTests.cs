@@ -3,7 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -62,28 +62,53 @@ public sealed class AnalysisInputBindingTests
         });
     }
 
-    [Fact]
-    public void AnIndexReadRetainsTheIndexersRefinedParameter()
+    [Theory]
+    [InlineData("new List<int>()", "xs.Add(1);", 1)]
+    [InlineData("new List<int> { 1 }", "xs.Clear();", 0)]
+    public void AnIndexReadRetainsTheIndexersRefinedParameter(string initializer, string operation, int at)
     {
         var f = new BindingFragments();
-        var list = HandBuiltModel.Class("List");
-        var integer = f.Built.Type("Int32");
-        var slot = HandBuiltModel.Refined(integer);
-        var indexer = new Indexer(integer, [new Parameter("index", slot)], DeclarationFragments.Public)
-        {
-            DeclaringType = list,
-            Getter = new PropertyAccessor { IsAuto = true },
-        };
-        list.IndexersList.Add(indexer);
-        _ = f.Local("xs", list);
-        var syntax = ParsedSyntax.Statement("var n = xs[1];");
+        var types = new ListIndexFragments(f.Built);
+        f.Register(types.List);
+        var creation = ParsedSyntax.Statement($"var xs = {initializer};");
+        var xs = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(creation, f.Binding, f.Builder));
+        var count = ParsedSyntax.Statement("var length = xs.Count;");
+        var length = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(count, f.Binding, f.Builder));
+        var write = Assert.IsType<ExpressionStatement>(StatementBinder.BindStatement(ParsedSyntax.Statement(operation), f.Binding, f.Builder));
+        var syntax = ParsedSyntax.Statement($"var n = xs[{at}];");
 
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.Admitted);
+        var created = Assert.IsType<NewExpression>(xs.Initializer);
+        Assert.Same(types.Constructor, created.Constructor);
+        var call = Assert.IsType<InvocationExpression>(write.Expression);
+        if(operation == "xs.Clear();")
+        {
+            var item = Assert.Single(created.Initializer);
+            Assert.Same(types.Add, item.Add);
+            Assert.Same(f.Built.Type("Int32"), Assert.Single(item.AddParameterTypes!));
+            Assert.Same(types.Clear, call.Method);
+        }
+        else
+        {
+            Assert.Same(types.Add, call.Method);
+            Assert.Same(f.Built.Type("Int32"), Assert.Single(call.ParameterTypes!));
+        }
+
+        var callee = Assert.IsType<MemberAccessExpression>(call.Receiver);
+        Assert.Same(xs.Local, Assert.IsType<LocalReferenceExpression>(callee.Receiver).Local);
+        var access = Assert.IsType<MemberAccessExpression>(length.Initializer);
+        Assert.Same(xs.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+        Assert.Same(types.Count, Assert.IsType<PropertyResult>(access.Member).Property);
         var read = Assert.IsType<IndexExpression>(declaration.Initializer);
-        Assert.Same(indexer, read.Indexer);
-        Assert.Same(slot, read.ParameterType);
+        Assert.Same(xs.Local, Assert.IsType<LocalReferenceExpression>(read.Receiver).Local);
+        Assert.Same(types.Integers, read.Receiver.Type);
+        Assert.Equal(at, Assert.IsType<int>(Assert.IsType<LiteralExpression>(read.Index).Value));
+        Assert.Same(types.Indexer, read.Indexer);
+        Assert.Same(types.IndexType, read.ParameterType);
+        Assert.Null(read.ParameterTypes);
+        Assert.Same(f.Built.Type("Int32"), read.Type);
     }
 
     [Fact]

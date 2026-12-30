@@ -5,7 +5,6 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
@@ -16,69 +15,68 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ListRuleTests
 {
     [Theory]
-    [InlineData("Add", 1L, "MIST0277")]
-    [InlineData("Clear", 0L, "MIST0277")]
-    [InlineData("guard", 0L, null)]
-    public void CountMustStillProveTheIndexAtTheRead(string operation, long at, string? expected)
+    [InlineData("Add", 1, "MIST0277")]
+    [InlineData("Clear", 0, "MIST0277")]
+    [InlineData("guard", 0, null)]
+    public void CountMustStillProveTheIndexAtTheRead(string operation, int at, string? expected)
     {
-        var f = new FieldEffectFragments();
-        var h = f.H;
-        var count = new Property("Count", h.Int, new MemberModifiers { IsLocal = true, IsReadonly = true })
+        var h = new HandBuiltRefinements();
+        var f = new ListIndexFragments(h.Built);
+        var creation = operation == "Add"
+            ? new NewExpression(ParsedSyntax.Expression("new List<int>()"), f.Integers, [], f.Constructor, [], [])
+            : SingletonList(f, h);
+        var xs = new LocalVariable("xs", f.Integers) { InfersOwnership = true, FailureSource = creation };
+        var fresh = new LocalDeclarationStatement(xs, creation);
+        var syntax = ParsedSyntax.Postfix($"xs[{at}]");
+        var suffix = Assert.IsType<IndexSuffixPostfixSuffixNode>(Assert.Single(syntax.Suffix));
+        var index = new LiteralExpression(suffix.Index, at, h.Int);
+        var read = new IndexExpression(suffix, new LocalReferenceExpression(syntax.Target, xs), index, h.Int)
         {
-            DeclaringType = f.Owner,
-            Getter = FieldEffectFragments.Accessor(HandBuiltModel.Block(new ReturnStatement(new FieldReferenceExpression(HandBuiltModel.Node(), f.Count), h.Int))),
+            Indexer = f.Indexer,
+            ParameterType = f.IndexType,
         };
-        var bounds = new ConjunctionPattern(HandBuiltModel.Node(), h.Int, [
-            h.Compare(h.Int, ComparisonKind.GreaterThanOrEqual, 0L),
-            h.Compare(h.Int, ComparisonKind.LessThan, new PropertyReferenceExpression(HandBuiltModel.Node(), count)),
-        ]);
-        var slot = HandBuiltRefinements.RefinePattern(h.Int, bounds, null);
-        var indexer = new Indexer(h.Int, [new Parameter("index", slot)], new MemberModifiers { IsLocal = true })
-        {
-            DeclaringType = f.Owner,
-            Getter = new PropertyAccessor
-            {
-                OwnModifiers = new MemberModifiers { IsReadonly = true, IsLocal = true },
-                Body = f.Reads(),
-            },
-        };
-        var xs = HandBuiltRefinements.Local(f.Owner, "xs");
-        var creation = new NewExpression(HandBuiltModel.Node(), f.Owner, [], null, [], null);
-        var read = new IndexExpression(ParsedSyntax.Expression($"xs[{at}]"), HandBuiltRefinements.Read(xs.Local), h.Literal(at), h.Int)
-        {
-            Indexer = indexer,
-            ParameterType = slot,
-        };
-        var observed = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(xs.Local), "Count", h.Int,
-            member: new PropertyResult(count, f.Owner, []));
-        var guard = h.Binary(observed, BinaryOperatorKind.GreaterThan, h.Literal(0L));
-        var access = HandBuiltRefinements.Evaluate(read);
-        var fresh = HandBuiltRefinements.Give(xs, creation);
-
+        var observed = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(xs), "Count", h.Int,
+            member: new PropertyResult(f.Count, f.List, []));
+        var guard = h.Binary(observed, BinaryOperatorKind.GreaterThan, h.Literal(0));
+        var target = new LocalVariable("a", h.Int) { InfersOwnership = true, FailureSource = read };
+        var access = new LocalDeclarationStatement(target, read);
         var body = operation switch
         {
-            "Add" => HandBuiltModel.Block(fresh, WriteCount(f, xs, "Add"), access),
-            "Clear" => HandBuiltModel.Block(fresh, HandBuiltRefinements.If(guard, WriteCount(f, xs, "Clear"), access)),
-            _ => HandBuiltModel.Block(fresh, HandBuiltRefinements.If(guard, access)),
+            "Add" => HandBuiltModel.Block(fresh, Call(f.Add, xs, h.Literal(1)), access),
+            "Clear" => HandBuiltModel.Block(fresh, HandBuiltRefinements.If(guard, Call(f.Clear, xs), access)),
+            "guard" => HandBuiltModel.Block(fresh, HandBuiltRefinements.If(guard, access)),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 
         var findings = h.Built.Analyze(new RefinementAnalyzer(), body);
-        Assert.Equal(expected, findings.SingleOrDefault()?.Number.Value);
+        if(expected is null)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var error = Assert.Single(findings);
+        Assert.Equal(expected, error.Number.Value);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(index.Node).Location, error.Location);
     }
 
-    private static ExpressionStatement WriteCount(FieldEffectFragments f, LocalReferenceExpression xs, string name)
+    private static NewExpression SingletonList(ListIndexFragments f, HandBuiltRefinements h)
     {
-        var add = name == "Add";
-        var change = HandBuiltRefinements.Assign(new FieldReferenceExpression(HandBuiltModel.Node(), f.Count), f.H.Literal(add ? 1L : 0L));
-        var method = new Method(name, f.H.Built.Type("Void"), add ? [new Parameter("item", f.H.Int)] : [], new MemberModifiers { IsLocal = true })
+        var syntax = ParsedSyntax.Postfix("new List<int> { 1 }");
+        var creation = Assert.IsType<ObjectCreationExpressionNoArgsPrimaryNode>(syntax.Target);
+        var element = new ObjectInitializerAssignment(creation.Initializer.Assignments!.PropertyAssignment, null, h.Literal(1), null, f.Add)
         {
-            DeclaringType = f.Owner,
-            Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(change)),
+            AddParameterTypes = [h.Int],
         };
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(xs.Local), name, method.ReturnType,
+        return new NewExpression(creation, f.Integers, [], f.Constructor, [element], []);
+    }
+
+    private static ExpressionStatement Call(Method method, LocalVariable xs, params Expression[] arguments)
+    {
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(xs), method.Name, method.ReturnType,
             member: new MethodGroupResult([method]));
-        return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, add ? [f.H.Literal(1L)] : [],
-            method.ReturnType, method, add ? [f.H.Int] : []));
+        return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, arguments,
+            method.ReturnType, method, [.. arguments.Select(argument => argument.Type)]));
     }
 
     [Fact]

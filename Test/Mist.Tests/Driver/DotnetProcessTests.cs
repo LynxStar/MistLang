@@ -9,6 +9,17 @@ public sealed class DotnetProcessTests
     private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
 
     [Fact]
+    public void ACompletedRun_ReportsExitCodeZero_AndTheVersionAsOneStdoutLine()
+    {
+        var outcome = DotnetProcess.Run(Invocation("--version", AppContext.BaseDirectory));
+
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.False(outcome.TimedOut);
+        AssertSingleVersionLine(outcome.Stdout);
+        Assert.Equal("", outcome.Stderr);
+    }
+
+    [Fact]
     public void AnEnvironmentEntryReachesTheChild_AndItsStderrStaysApartFromStdout()
     {
         var environment = ImmutableDictionary<string, string>.Empty.Add("COREHOST_TRACE", "1");

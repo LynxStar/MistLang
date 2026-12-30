@@ -1,17 +1,12 @@
-// See ProgramModelProbe for why these assert on the model rather than on output.
-//
-// Several fixtures below declare the wanted overload SECOND on purpose: one that wants the first
-// passes even when selection simply takes the first candidate.
-
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CallFragments;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class OverloadSelectionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed partial class OverloadSelectionTests
 {
     private const string NoOverloadId = "MIST0385";
     private const string AmbiguousId = "MIST0386";
@@ -21,65 +16,6 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     private const string UnresolvedMemberId = "MIST0301";
     private const string ForEachElementId = "MIST0373";
 
-    private const string Mixer = """
-        public class Mixer
-        {
-            public static int Take(int a, int b) { return 1; }
-
-            public static int Take(double a, double b) { return 2; }
-        }
-        """;
-
-    private const string FixtureTypes = """
-        public class Printer
-        {
-            public Printer() { }
-
-            public Printer(int width) { }
-
-            public string Format(int value) { return "int"; }
-
-            public string Format(bool value) { return "bool"; }
-
-            public string Format(double value) { return "double"; }
-
-            public string Format(string value) { return "string"; }
-        }
-
-        public class Sizer
-        {
-            public static int Of(int a) { return 1; }
-
-            public static int Of(int a, int b) { return 2; }
-
-            public static int Of(int a, int b, int c) { return 3; }
-        }
-
-        public class Plain
-        {
-            public static int Once(int a) { return a; }
-        }
-        """;
-
-    public OverloadSelectionTests()
-        : base("MistOverload_")
-    {
-    }
-
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        int i = 1;
-        bool b = true;
-        double d = 1.5;
-        string s = "text";
-        var p = new Printer();
-        """;
-
-    /// <summary>
-    /// Arguments are explicitly typed locals rather than literals, so a wrong answer here cannot be
-    /// blamed on how <c>1.5</c> types.
-    /// </summary>
     [Theory]
     [InlineData("i", "Standard.Int32")]
     [InlineData("b", "Standard.Boolean")]
@@ -87,8 +23,10 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("s", "Standard.String")]
     public void SameArityOverloads_SelectByArgumentType(string argument, string expectedParameterType)
     {
-        var invocation = SingleInvocation($"var chosen = p.Format({argument});");
+        var f = StandardOverloads();
+        var invocation = f.Initializer<InvocationExpression>($"var chosen = p.Format({argument});");
 
+        AssertCallNotRefused(f);
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
         Assert.Equal(expectedParameterType, parameter.Type.FullyQualifiedName);
@@ -97,7 +35,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void ALiteralArgument_SelectsTheMatchingOverload()
     {
-        var invocation = SingleInvocation("var chosen = p.Format(\"text\");");
+        var invocation = StandardOverloads().Initializer<InvocationExpression>("var chosen = p.Format(\"text\");");
 
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
@@ -107,16 +45,12 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void TheSelectedOverloadsReturnType_FlowsIntoAnInferredLocal()
     {
-        var local = SingleLocal(
-            "var picked = Widen.Pick(i);",
-            extraTypes: """
-                public class Widen
-                {
-                    public static string Pick(string value) { return value; }
+        var f = StandardOverloads();
+        var widen = f.Class("Widen");
+        _ = Method(widen, "Pick", f.String, true, f.String);
+        _ = Method(widen, "Pick", f.Int, true, f.Int);
 
-                    public static int Pick(int value) { return value; }
-                }
-                """);
+        var local = f.Declare("var picked = Widen.Pick(i);").Local;
 
         Assert.Equal("Standard.Int32", local.Type.FullyQualifiedName);
     }
@@ -127,8 +61,10 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("i, i, i", 3)]
     public void OverloadsDifferingInArity_SelectByArgumentCount(string arguments, int expectedArity)
     {
-        var invocation = SingleInvocation($"var chosen = Sizer.Of({arguments});");
+        var f = StandardOverloads();
+        var invocation = f.Initializer<InvocationExpression>($"var chosen = Sizer.Of({arguments});");
 
+        AssertCallNotRefused(f);
         Assert.NotNull(invocation.Method);
         Assert.Equal(expectedArity, invocation.Method.ParametersList.Count);
     }
@@ -138,8 +74,10 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("i", 1)]
     public void ConstructorOverloads_SelectByArgumentCount(string arguments, int expectedArity)
     {
-        var creation = SingleNew($"var made = new Printer({arguments});");
+        var f = StandardOverloads();
+        var creation = f.Initializer<NewExpression>($"var made = new Printer({arguments});");
 
+        AssertCallNotRefused(f);
         Assert.NotNull(creation.Constructor);
         Assert.Equal(expectedArity, creation.Constructor.ParametersList.Count);
     }
@@ -147,51 +85,31 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void ACallMatchingNoArity_IsRefusedAtTheMistSource()
     {
-        var diagnostics = BuildRun("var chosen = Sizer.Of(i, i, i, i);");
+        var f = StandardOverloads();
+        _ = f.BindPostfix("Sizer.Of(i, i, i, i)");
 
-        var reported = Assert.Single(Errors(diagnostics, NoOverloadId));
+        var reported = Assert.Single(f.Errors(NoOverloadId));
         Assert.Contains("Of", reported.Message, StringComparison.Ordinal);
         Assert.Contains("1, 2, 3", reported.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Named as a constructor, so the reader is not sent looking for a method.
-    /// </summary>
     [Fact]
     public void AConstructionMatchingNoArity_IsRefused()
     {
-        var diagnostics = BuildRun("var made = new Printer(i, i, i);");
+        var f = StandardOverloads();
+        _ = f.BindPostfix("new Printer(i, i, i)");
 
-        var reported = Assert.Single(Errors(diagnostics, NoOverloadId));
+        var reported = Assert.Single(f.Errors(NoOverloadId));
         Assert.Contains("constructor 'Printer'", reported.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// A resolver that simply rejects more is not a resolver that chooses better, so every rule above
-    /// needs a case it must leave alone.
-    /// </summary>
-    [Theory]
-    [InlineData("var chosen = Sizer.Of(i);")]
-    [InlineData("var chosen = Sizer.Of(i, i);")]
-    [InlineData("var chosen = Sizer.Of(i, i, i);")]
-    [InlineData("var chosen = p.Format(i);")]
-    [InlineData("var chosen = Plain.Once(i);")]
-    [InlineData("var made = new Printer();")]
-    [InlineData("var made = new Printer(i);")]
-    public void AWellFormedCall_IsNotRefused(string statement)
-    {
-        var diagnostics = BuildRun(statement);
-
-        Assert.Empty(Errors(diagnostics, NoOverloadId));
-        Assert.Empty(Errors(diagnostics, AmbiguousId));
-        Assert.Empty(Errors(diagnostics, UnresolvableId));
     }
 
     [Fact]
     public void ANonOverloadedCall_StillRecordsItsMethod()
     {
-        var invocation = SingleInvocation("var chosen = Plain.Once(i);");
+        var f = StandardOverloads();
+        var invocation = f.Initializer<InvocationExpression>("var chosen = Plain.Once(i);");
 
+        AssertCallNotRefused(f);
         Assert.NotNull(invocation.Method);
         Assert.Equal("Once", invocation.Method.Name);
     }
@@ -199,17 +117,19 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void ATypeWithNoDeclaredConstructor_RecordsNoneAndIsNotRefused()
     {
-        var diagnostics = BuildRun("var made = new Bare();", extraTypes: "public class Bare { }");
-        Assert.Empty(Errors(diagnostics, NoOverloadId));
+        var f = new CallFragments();
+        _ = f.Class("Bare");
 
-        var creation = SingleNew("var made = new Bare();", extraTypes: "public class Bare { }");
+        var creation = Assert.IsType<NewExpression>(f.BindPostfix("new Bare()"));
+
+        Assert.Empty(f.Errors(NoOverloadId));
         Assert.Null(creation.Constructor);
     }
 
     [Fact]
     public void MixedNumericArguments_SelectTheOnlyApplicableOverload()
     {
-        var invocation = SingleInvocation("var chosen = Mixer.Take(i, d);", extraTypes: Mixer);
+        var invocation = Mixer().Initializer<InvocationExpression>("var chosen = Mixer.Take(i, d);");
 
         Assert.NotNull(invocation.Method);
         Assert.All(invocation.Method.ParametersList, p => Assert.Equal("Standard.Double", p.Type.FullyQualifiedName));
@@ -218,7 +138,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void AnExactMatch_BeatsAWidening()
     {
-        var invocation = SingleInvocation("var chosen = Mixer.Take(i, i);", extraTypes: Mixer);
+        var invocation = Mixer().Initializer<InvocationExpression>("var chosen = Mixer.Take(i, i);");
 
         Assert.NotNull(invocation.Method);
         Assert.All(invocation.Method.ParametersList, p => Assert.Equal("Standard.Int32", p.Type.FullyQualifiedName));
@@ -227,16 +147,12 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void WithNoExactMatch_TheNarrowerTargetWins()
     {
-        var invocation = SingleInvocation(
-            "var chosen = Widths.Hold(i);",
-            extraTypes: """
-                public class Widths
-                {
-                    public static int Hold(double value) { return 1; }
+        var f = StandardOverloads();
+        var widths = f.Class("Widths");
+        _ = Method(widths, "Hold", f.Int, true, f.Type("Double"));
+        _ = Method(widths, "Hold", f.Int, true, f.Type("Int64"));
 
-                    public static int Hold(long value) { return 2; }
-                }
-                """);
+        var invocation = Assert.IsType<InvocationExpression>(f.BindPostfix("Widths.Hold(i)"));
 
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
@@ -246,20 +162,14 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void ADerivedArgument_ReachesABaseTypedParameter()
     {
-        var invocation = SingleInvocation(
-            "var chosen = Sink.Accept(new Cub());",
-            extraTypes: """
-                public class Animal { }
+        var f = new CallFragments();
+        var animal = f.Class("Animal");
+        _ = f.Class("Cub", animal);
+        var sink = f.Class("Sink");
+        _ = Method(sink, "Accept", f.Int, true, animal);
+        _ = Method(sink, "Accept", f.Int, true, f.String);
 
-                public class Cub : Animal { }
-
-                public class Sink
-                {
-                    public static int Accept(Animal a) { return 1; }
-
-                    public static int Accept(string s) { return 2; }
-                }
-                """);
+        var invocation = Assert.IsType<InvocationExpression>(f.BindPostfix("Sink.Accept(new Cub())"));
 
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
@@ -272,7 +182,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var chosen = HeldOrAnything.Take(box);")]
     public void AConstructedArgument_ReachesTheBaseItsDefinitionDeclaresOverItsOwnArguments(string statement)
     {
-        var invocation = SingleInvocation(statement, ConstructedTypes, ConstructedPreamble);
+        var invocation = ConstructedOverloads().Initializer<InvocationExpression>(statement);
 
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
@@ -282,9 +192,10 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void AConstructedArgument_DoesNotReachABaseConstructedOverAnotherArgument()
     {
-        var diagnostics = BuildRun("var chosen = HeldText.Take(box);", ConstructedTypes, ConstructedPreamble);
+        var f = ConstructedOverloads();
+        _ = f.BindPostfix("HeldText.Take(box)");
 
-        _ = Assert.Single(Errors(diagnostics, UnresolvableId));
+        _ = Assert.Single(f.Errors(UnresolvableId));
     }
 
     [Theory]
@@ -293,7 +204,10 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var chosen = ConstantSigns.Take(2);")]
     public void BetweenIntegralParametersNeitherContaining_NeitherIsPreferred(string statement)
     {
-        _ = Assert.Single(Errors(BuildRun(statement, SignTypes, "byte small = 2; ushort mid = 3;"), AmbiguousId));
+        var f = NumericOverloads();
+        _ = f.Declare(statement);
+
+        _ = Assert.Single(f.Errors(AmbiguousId));
     }
 
     [Theory]
@@ -303,10 +217,10 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var chosen = Signs.Take((uint)small);", "Standard.UInt32")]
     [InlineData("var chosen = ConstantSigns.Take((sbyte)2);", "Standard.SByte")]
     [InlineData("var chosen = ConstantSigns.Take((byte)2);", "Standard.Byte")]
-    [InlineData("sbyte signedTwo = 2; var chosen = ConstantSigns.Take(signedTwo);", "Standard.SByte")]
+    [InlineData("var chosen = ConstantSigns.Take(signedTwo);", "Standard.SByte")]
     public void BetweenIntegralParametersNeitherContaining_OneTheArgumentAloneReachesIsChosen(string statement, string expectedParameterType)
     {
-        var invocation = SingleInvocation(statement, SignTypes, "byte small = 2; ushort mid = 3;");
+        var invocation = NumericOverloads().Initializer<InvocationExpression>(statement);
 
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
@@ -322,7 +236,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var chosen = WideOptionalFit.Take(2);", "Standard.Byte | Standard.Void")]
     public void AnIntegerConstant_ReachesTheNarrowestIntegralParameterItFits(string statement, string expectedParameterType)
     {
-        var invocation = SingleInvocation(statement, ConstantTypes);
+        var invocation = NumericOverloads().Initializer<InvocationExpression>(statement);
 
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
@@ -334,26 +248,23 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var chosen = Unfit.Take(i);")]
     public void AnIntegralValueThatIsNotAFittingConstant_ReachesNoNarrowerParameter(string statement)
     {
-        var diagnostics = BuildRun(statement, ConstantTypes);
+        var f = NumericOverloads();
+        _ = f.Declare(statement);
 
-        _ = Assert.Single(Errors(diagnostics, UnresolvableId));
+        _ = Assert.Single(f.Errors(UnresolvableId));
     }
 
     [Fact]
     public void AGenuineTie_IsReportedAsAmbiguous()
     {
-        var diagnostics = BuildRun(
-            "var chosen = Cross.Pair(i, i);",
-            extraTypes: """
-                public class Cross
-                {
-                    public static int Pair(int a, double b) { return 1; }
+        var f = StandardOverloads();
+        var owner = f.Class("Cross");
+        _ = Method(owner, "Pair", f.Int, true, f.Int, f.Type("Double"));
+        _ = Method(owner, "Pair", f.Int, true, f.Type("Double"), f.Int);
 
-                    public static int Pair(double a, int b) { return 2; }
-                }
-                """);
+        _ = f.BindPostfix("Cross.Pair(i, i)");
 
-        var reported = Assert.Single(Errors(diagnostics, AmbiguousId));
+        var reported = Assert.Single(f.Errors(AmbiguousId));
         Assert.Contains("Pair", reported.Message, StringComparison.Ordinal);
         Assert.Contains("(int, double)", reported.Message, StringComparison.Ordinal);
         Assert.Contains("(double, int)", reported.Message, StringComparison.Ordinal);
@@ -362,20 +273,16 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void AReportedTie_ExcludesCandidatesAnotherBeats()
     {
-        var diagnostics = BuildRun(
-            "var chosen = Spread.Hold(i);",
-            extraTypes: """
-                public class Spread
-                {
-                    public static int Hold(decimal value) { return 1; }
+        var f = StandardOverloads();
+        var owner = f.Class("Spread");
+        foreach(var name in new[] { "Decimal", "Double", "Single" })
+        {
+            _ = Method(owner, "Hold", f.Int, true, f.Type(name));
+        }
 
-                    public static int Hold(double value) { return 2; }
+        _ = f.BindPostfix("Spread.Hold(i)");
 
-                    public static int Hold(float value) { return 3; }
-                }
-                """);
-
-        var reported = Assert.Single(Errors(diagnostics, AmbiguousId));
+        var reported = Assert.Single(f.Errors(AmbiguousId));
         Assert.Contains("decimal", reported.Message, StringComparison.Ordinal);
         Assert.Contains("float", reported.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("double", reported.Message, StringComparison.Ordinal);
@@ -384,24 +291,18 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void WhenNoCandidateIsKnownApplicable_TheCallIsRefused()
     {
-        const string unreachable = """
-            public class Unreachable
-            {
-                public static int Take(string a) { return 1; }
+        var f = StandardOverloads();
+        AddUnreachable(f);
 
-                public static int Take(bool a) { return 2; }
-            }
-            """;
+        _ = f.BindPostfix("Unreachable.Take(i)");
 
-        var diagnostics = BuildRun("var chosen = Unreachable.Take(i);", extraTypes: unreachable);
-
-        var reported = Assert.Single(Errors(diagnostics, UnresolvableId));
+        var reported = Assert.Single(f.Errors(UnresolvableId));
         Assert.Contains("Take", reported.Message, StringComparison.Ordinal);
         Assert.Contains("(string)", reported.Message, StringComparison.Ordinal);
         Assert.Contains("(bool)", reported.Message, StringComparison.Ordinal);
 
-        Assert.Empty(Errors(diagnostics, NoOverloadId));
-        Assert.Empty(Errors(diagnostics, AmbiguousId));
+        Assert.Empty(f.Errors(NoOverloadId));
+        Assert.Empty(f.Errors(AmbiguousId));
     }
 
     [Theory]
@@ -427,9 +328,16 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var chosen = p.Format(Plain.Nope);", UnresolvedMemberId)]
     public void AnArgumentBoundFromAValueThatAlreadyFailed_IsNotReportedAgain(string statement, string reportedId)
     {
-        var diagnostics = BuildRun(statement, SignTypes + FailingTypes, "byte small = 2; var table = new Table();");
+        var f = NumericOverloads();
+        AddUnreachable(f);
+        var table = f.Class("Table");
+        _ = Indexer(table, f.Type("UInt32"), f.String);
+        _ = Indexer(table, f.Type("Int16"), f.String);
+        f.Local("table", table);
 
-        Assert.Equal(reportedId, Assert.Single(diagnostics, d => d.Severity == DiagnosticSeverity.Error).Number.Value);
+        f.BindStatements(statement);
+
+        Assert.Equal(reportedId, Assert.Single(f.Errors()).Number.Value);
     }
 
     [Theory]
@@ -439,9 +347,12 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("foreach(var e in u is (0, 0)) { var chosen = p.Format(e); }")]
     public void AnArgumentTheCompilerCouldNotFinish_IsStillReported(string statement)
     {
-        var diagnostics = BuildRun(statement, extraPreamble: "unknown u = 1;");
+        var f = StandardOverloads();
+        f.Local("u", UnknownType.Instance);
 
-        Assert.Equal(UnresolvableId, Assert.Single(diagnostics, d => d.Severity == DiagnosticSeverity.Error).Number.Value);
+        f.BindStatements(statement);
+
+        Assert.Equal(UnresolvableId, Assert.Single(f.Errors()).Number.Value);
     }
 
     [Theory]
@@ -449,16 +360,17 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var c = Plain.Once(Plain.Once);")]
     public void AMethodGroupNothingConsumes_IsReportedAtBinding(string statement)
     {
-        var diagnostics = BuildRun(statement);
+        var f = StandardOverloads();
+        _ = f.Declare(statement);
 
-        var reported = Assert.Single(Errors(diagnostics, MethodGroupId));
+        var reported = Assert.Single(f.Errors(MethodGroupId));
         Assert.Contains("Once", reported.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void AMethodGroupAmongSeveralSameArityOverloads_PicksTheFunctionTypedOne()
     {
-        var invocation = SingleInvocation("var chosen = Combiner.Apply(Combiner.Add);", GroupTypes);
+        var invocation = GroupOverloads().Initializer<InvocationExpression>("var chosen = Combiner.Apply(Combiner.Add);");
 
         Assert.NotNull(invocation.Method);
         _ = Assert.IsType<FunctionType>(Assert.Single(invocation.Method.ParametersList).Type);
@@ -470,21 +382,17 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupNoSameArityOverloadAccepts_IsReportedOnceAsTheCall()
     {
-        var diagnostics = BuildRun("var chosen = Combiner.Apply(Combiner.Join);", GroupTypes);
+        var f = GroupOverloads();
+        _ = f.BindPostfix("Combiner.Apply(Combiner.Join)");
 
-        _ = Assert.Single(Errors(diagnostics, UnresolvableId));
-        Assert.Empty(Errors(diagnostics, MethodGroupId));
+        _ = Assert.Single(f.Errors(UnresolvableId));
+        Assert.Empty(f.Errors(MethodGroupId));
     }
 
-    /// <summary>
-    /// TWO overloads on purpose. A lone candidate is returned without applicability being consulted at
-    /// all, so a single-overload fixture passes whether or not the conversion is seen -- which is why
-    /// the CastOperators sample cannot cover this and this fixture can.
-    /// </summary>
     [Fact]
     public void AUserDefinedImplicitConversion_MakesAnOverloadApplicable()
     {
-        var invocation = SingleInvocation("var chosen = Sink.Take(src);", ConversionTypes, "var src = new Source();");
+        var invocation = ConversionOverloads(isImplicit: true).Initializer<InvocationExpression>("var chosen = Sink.Take(src);");
 
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
@@ -494,30 +402,35 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void AUserDefinedExplicitConversion_DoesNotMakeAnOverloadApplicable()
     {
-        var diagnostics = BuildRun(
-            "var chosen = Sink.Take(src);",
-            ConversionTypes.Replace("implicit operator", "explicit operator", StringComparison.Ordinal),
-            "var src = new Source();");
+        var f = ConversionOverloads(isImplicit: false);
+        _ = f.BindPostfix("Sink.Take(src)");
 
-        var reported = Assert.Single(Errors(diagnostics, UnresolvableId));
+        var reported = Assert.Single(f.Errors(UnresolvableId));
         Assert.Contains("Take", reported.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TwoCandidatesSeparatedOnlyByAUserDefinedConversion_AreAmbiguous()
     {
-        var diagnostics = BuildRun("var chosen = Pick.Take(s2);", RankingTypes, "var s2 = new S2();");
+        var f = new CallFragments();
+        var a = f.Class("A");
+        var b = f.Class("B");
+        var source = f.Class("S2");
+        _ = HandBuiltModel.Conversion(a, a, b);
+        _ = HandBuiltModel.Conversion(source, source, a);
+        _ = HandBuiltModel.Conversion(source, source, b);
+        var pick = f.Class("Pick");
+        _ = Method(pick, "Take", f.Int, true, a);
+        _ = Method(pick, "Take", f.Int, true, b);
+        f.Local("s2", source);
 
-        var reported = Assert.Single(Errors(diagnostics, AmbiguousId));
+        _ = f.BindPostfix("Pick.Take(s2)");
+
+        var reported = Assert.Single(f.Errors(AmbiguousId));
         Assert.Contains("(A)", reported.Message, StringComparison.Ordinal);
         Assert.Contains("(B)", reported.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A receiver's type argument can close a parameter written as a type parameter onto a sibling's
-    /// written type, leaving two candidates no argument separates. The written one wins -- see
-    /// <c>OverloadResolution.BeatsOnSignature</c> for why refusing them left neither callable.
-    /// </summary>
     [Theory]
     [InlineData("var chosen = keyed.Get(3);", "int")]
     [InlineData("var chosen = inherited.Get(3);", "int")]
@@ -531,7 +444,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     public void AWrittenParameter_BeatsOneAReceiversTypeArgumentMadeIdentical(
         string statement, string expectedParameterType)
     {
-        var invocation = SingleInvocation(statement, ClosedTypes, ClosedPreamble);
+        var invocation = ClosedOverloads().Initializer<InvocationExpression>(statement);
 
         Assert.NotNull(invocation.Method);
         var parameter = Assert.Single(invocation.Method.ParametersList);
@@ -541,7 +454,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void ASignatureWrittenInOnePosition_BeatsOneGenericInBoth()
     {
-        var invocation = SingleInvocation("var chosen = partly.Take(1, 2);", ClosedTypes, ClosedPreamble);
+        var invocation = ClosedOverloads().Initializer<InvocationExpression>("var chosen = partly.Take(1, 2);");
 
         Assert.NotNull(invocation.Method);
         Assert.Equal("K", TypeDisplay.Mist(invocation.Method.ParametersList[0].Type));
@@ -551,7 +464,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void AConstructorsWrittenParameter_BeatsTheOneItsTypeArgumentMadeIdentical()
     {
-        var creation = SingleNew("var made = new Box<int>(3);", ClosedTypes);
+        var creation = ClosedOverloads().Initializer<NewExpression>("var made = new Box<int>(3);");
 
         Assert.NotNull(creation.Constructor);
         var parameter = Assert.Single(creation.Constructor.ParametersList);
@@ -561,7 +474,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void AnIndexersWrittenParameter_BeatsTheOneItsTypeArgumentMadeIdentical()
     {
-        var read = InitializerOf<IndexExpression>("var read = keyed[3];", ClosedTypes, ClosedPreamble);
+        var read = ClosedOverloads().Bind<IndexExpression>("keyed[3]");
         var definition = (ClassType)((ConstructedType)read.Receiver.Type).Definition;
 
         Assert.Same(definition.IndexersList[1], read.Indexer);
@@ -573,7 +486,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var chosen = both.Get(1, 2);", "int")]
     public void AMethodsOwnTypeParameter_LosesToAWrittenType(string statement, string expectedLastParameter)
     {
-        var invocation = SingleInvocation(statement, ClosedTypes, ClosedPreamble);
+        var invocation = ClosedOverloads().Initializer<InvocationExpression>(statement);
 
         Assert.NotNull(invocation.Method);
         Assert.Equal(expectedLastParameter, TypeDisplay.Mist(invocation.Method.ParametersList[^1].Type));
@@ -582,7 +495,7 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [Fact]
     public void ACandidateWithNoTypeParametersOfItsOwn_WinsBeforeParametersAreCompared()
     {
-        var invocation = SingleInvocation("var chosen = ordered.Get(1, 2);", ClosedTypes, ClosedPreamble);
+        var invocation = ClosedOverloads().Initializer<InvocationExpression>("var chosen = ordered.Get(1, 2);");
 
         Assert.NotNull(invocation.Method);
         Assert.Empty(invocation.Method.TypeParametersList);
@@ -594,345 +507,27 @@ public sealed class OverloadSelectionTests : ProgramModelProbe
     [InlineData("var chosen = crossed.Take(1, 2);")]
     public void CandidatesNoWrittenPositionSeparates_StayAmbiguous(string statement)
     {
-        _ = Assert.Single(Errors(BuildRun(statement, ClosedTypes, ClosedPreamble), AmbiguousId));
+        var f = ClosedOverloads();
+        _ = f.Declare(statement);
+
+        _ = Assert.Single(f.Errors(AmbiguousId));
     }
 
     [Fact]
     public void ATieInOnePosition_IsNotSettledByGenericityInAnother()
     {
-        var diagnostics = BuildRun("var chosen = signed.Take(small, 1);", ClosedTypes, ClosedPreamble);
+        var f = ClosedOverloads();
+        _ = f.BindPostfix("signed.Take(small, 1)");
 
-        var reported = Assert.Single(Errors(diagnostics, AmbiguousId));
+        var reported = Assert.Single(f.Errors(AmbiguousId));
         Assert.Contains("(uint, T)", reported.Message, StringComparison.Ordinal);
         Assert.Contains("(short, int)", reported.Message, StringComparison.Ordinal);
     }
 
-    private const string ClosedPreamble = """
-        var keyed = new Keyed<int>();
-        var inherited = new IntKeyed();
-        var nested = new Nested<int>();
-        var partly = new Partly<int>();
-        var pairs = new Pair<int, int>();
-        var crossed = new Crossed<int>();
-        var lifted = new Lifted<int>();
-        var own = new OwnAndWritten();
-        var both = new BothGeneric();
-        var signed = new Signed();
-        var ordered = new Ordered<int>();
-        var wrapped = new Wrap<int>();
-        int[] items = [1, 2];
-        (int, int) pair = (1, 2);
-        func<int, int> fn = Plain.Once;
-        byte small = 2;
-        int? maybe = void;
-        """;
-
-    private const string ClosedTypes = """
-        public class Wrap<T>
-        {
-            public Wrap() { }
-        }
-
-        public class Keyed<K>
-        {
-            public string Get(K key) { return "K"; }
-
-            public string Get(int i) { return "int"; }
-
-            public string this[K key] { get { return "K"; } }
-
-            public string this[int i] { get { return "int"; } }
-        }
-
-        public class IntKeyed : Keyed<int>
-        {
-            public IntKeyed() { }
-        }
-
-        public class Util<K>
-        {
-            public static string Get(K key) { return "K"; }
-
-            public static string Get(int i) { return "int"; }
-        }
-
-        public class Box<T>
-        {
-            public Box(T item) { }
-
-            public Box(int item) { }
-        }
-
-        public class Nested<K>
-        {
-            public string Take(Wrap<K> wrapped) { return "Wrap<K>"; }
-
-            public string Take(Wrap<int> wrapped) { return "Wrap<int>"; }
-
-            public string Take(K[] items) { return "K[]"; }
-
-            public string Take(int[] items) { return "int[]"; }
-
-            public string Take((K, int) pair) { return "(K, int)"; }
-
-            public string Take((int, int) pair) { return "(int, int)"; }
-
-            public string Take(func<K, int> f) { return "func<K, int>"; }
-
-            public string Take(func<int, int> f) { return "func<int, int>"; }
-        }
-
-        public class Partly<K>
-        {
-            public string Take(K first, K second) { return "K,K"; }
-
-            public string Take(K first, int second) { return "K,int"; }
-        }
-
-        public class Pair<A, B>
-        {
-            public string Take(A a) { return "A"; }
-
-            public string Take(B b) { return "B"; }
-        }
-
-        public class Crossed<K>
-        {
-            public string Take(K first, int second) { return "K,int"; }
-
-            public string Take(int first, K second) { return "int,K"; }
-        }
-
-        public class Lifted<K>
-        {
-            public string Take(K? key) { return "K?"; }
-
-            public string Take(int? i) { return "int?"; }
-        }
-
-        public class OwnAndWritten
-        {
-            public string Get<T>(T value) { return "T"; }
-
-            public string Get(int i) { return "int"; }
-        }
-
-        public class BothGeneric
-        {
-            public string Get<U>(U first, U second) { return "U,U"; }
-
-            public string Get<T>(T first, int second) { return "T,int"; }
-        }
-
-        public class Ordered<K>
-        {
-            public string Get<T>(int first, T second) { return "int,T"; }
-
-            public string Get(K first, int second) { return "K,int"; }
-        }
-
-        public class Signed
-        {
-            public string Take<T>(uint first, T second) { return "uint,T"; }
-
-            public string Take(short first, int second) { return "short,int"; }
-        }
-        """;
-
-    /// <summary>
-    /// S2 reaches both A and B, and is neither. A reaches B, so a relation that ranked on user-defined
-    /// conversions would make A the narrower home and pick it.
-    /// </summary>
-    private const string RankingTypes = """
-        public class B
-        {
-            public B() { }
-        }
-
-        public class A
-        {
-            public A() { }
-
-            public static implicit operator B(A a) { return new B(); }
-        }
-
-        public class S2
-        {
-            public S2() { }
-
-            public static implicit operator A(S2 s) { return new A(); }
-
-            public static implicit operator B(S2 s) { return new B(); }
-        }
-
-        public class Pick
-        {
-            public static int Take(A a) { return 1; }
-
-            public static int Take(B b) { return 2; }
-        }
-        """;
-
-    private const string ConstructedPreamble = """
-        var box = new Box<int>(4);
-        var intBox = new IntBox();
-        """;
-
-    private const string ConstructedTypes = """
-        public abstract IHold<T>
-        {
-            T Get();
-        }
-
-        public class Box<T> : IHold<T>
-        {
-            private T item;
-
-            public Box(T item) { this.item = item; }
-
-            public T Get() { return item; }
-        }
-
-        public class IntBox : Box<int>
-        {
-            public IntBox() : base(4) { }
-        }
-
-        public class Held
-        {
-            public static int Take(string s) { return 1; }
-
-            public static int Take(IHold<int> held) { return 2; }
-        }
-
-        public class HeldOrAnything
-        {
-            public static int Take(unknown value) { return 1; }
-
-            public static int Take(IHold<int> held) { return 2; }
-        }
-
-        public class HeldText
-        {
-            public static int Take(bool b) { return 1; }
-
-            public static int Take(IHold<string> held) { return 2; }
-        }
-        """;
-
-    private const string SignTypes = """
-        public class Signs
-        {
-            public static int Take(uint u) { return 1; }
-
-            public static int Take(short s) { return 2; }
-        }
-
-        public class WideSigns
-        {
-            public static int Take(ulong u) { return 1; }
-
-            public static int Take(long l) { return 2; }
-        }
-
-        public class ConstantSigns
-        {
-            public static int Take(byte b) { return 1; }
-
-            public static int Take(sbyte s) { return 2; }
-        }
-        """;
-
-    private const string FailingTypes = """
-        public class Table
-        {
-            public string this[uint u] { get { return "uint"; } }
-
-            public string this[short s] { get { return "short"; } }
-        }
-
-        public class Unreachable
-        {
-            public static int Take(string a) { return 1; }
-
-            public static int Take(bool a) { return 2; }
-        }
-        """;
-
-    private const string ConstantTypes = """
-        public class Fit
-        {
-            public static int Take(string s) { return 1; }
-
-            public static int Take(long l) { return 2; }
-
-            public static int Take(byte b) { return 3; }
-        }
-
-        public class Unfit
-        {
-            public static int Take(string s) { return 1; }
-
-            public static int Take(byte b) { return 2; }
-        }
-
-        public class OptionalFit
-        {
-            public static int Take(string s) { return 1; }
-
-            public static int Take(byte? b) { return 2; }
-        }
-
-        public class WideOptionalFit
-        {
-            public static int Take(long? l) { return 1; }
-
-            public static int Take(byte? b) { return 2; }
-        }
-        """;
-
-    private const string GroupTypes = """
-        public class Combiner
-        {
-            public static int Add(int a, int b) { return a + b; }
-
-            public static int Join(int a, string b) { return a; }
-
-            public static int Apply(bool flag) { return 1; }
-
-            public static int Apply(func<int, int, int> combine) { return combine(2, 3); }
-        }
-        """;
-
-    private const string ConversionTypes = """
-        public class Wanted
-        {
-            public Wanted() { }
-        }
-
-        public class Source
-        {
-            public Source() { }
-
-            public static implicit operator Wanted(Source s) { return new Wanted(); }
-        }
-
-        public class Sink
-        {
-            public static int Take(Wanted w) { return 1; }
-
-            public static int Take(bool b) { return 2; }
-        }
-        """;
-
-    private InvocationExpression SingleInvocation(
-        string statement, string extraTypes = "", string extraPreamble = "")
+    private static void AssertCallNotRefused(CallFragments f)
     {
-        return InitializerOf<InvocationExpression>(statement, extraTypes, extraPreamble);
-    }
-
-    private NewExpression SingleNew(string statement, string extraTypes = "")
-    {
-        return InitializerOf<NewExpression>(statement, extraTypes);
+        Assert.Empty(f.Errors(NoOverloadId));
+        Assert.Empty(f.Errors(AmbiguousId));
+        Assert.Empty(f.Errors(UnresolvableId));
     }
 }

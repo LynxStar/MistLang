@@ -1,114 +1,14 @@
-// When a derived type repeats an inherited signature, the hide is refused and the inherited declaration
-// answers; a conformer answering an abstract slot supplies the implementation. See ProgramModelProbe for
-// why these assert on the model.
-
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CallFragments;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class SignatureHidingTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class SignatureHidingTests
 {
     private const string AmbiguousId = "MIST0386";
-
-    public SignatureHidingTests()
-        : base("MistSignatureHiding_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Left
-        {
-            public class Widget { }
-        }
-
-        public class Right
-        {
-            public class Widget { }
-        }
-
-        public class Base
-        {
-            public string ByRef(int a) { return "base"; }
-
-            public string Nested(Left.Widget w) { return "base"; }
-
-            public string this[int i] { get { return "base"; } }
-        }
-
-        public class Derived : Base
-        {
-            public string ByRef(ref int a) { return "derived"; }
-
-            public string Nested(Right.Widget w) { return "derived"; }
-
-            public string this[string s] { get { return "derived"; } }
-        }
-
-        public class Slots<T>
-        {
-            public string this[T key] { get { return "base"; } }
-        }
-
-        public class IntSlots : Slots<int>
-        {
-        }
-
-        abstract IIndexed
-        {
-            string this[int i] { get; }
-        }
-
-        abstract IReadable : IIndexed
-        {
-        }
-
-        public class Row : IReadable
-        {
-            public string this[int i] { get { return "row"; } }
-        }
-
-        abstract IShape
-        {
-            string Sides(int a);
-        }
-
-        public class Square : IShape
-        {
-            public string Sides(int a) { return "square"; }
-        }
-
-        abstract IBox<T>
-        {
-            string Closed(T a);
-        }
-
-        public class IntBox : IBox<int>
-        {
-            public string Closed(int a) { return "conformer"; }
-        }
-
-        public class Repeated
-        {
-            public static string Take<T>(T first) { return "first"; }
-
-            public static string Take<U>(U second) { return "second"; }
-        }
-
-        public class Keyed<K>
-        {
-            public string Take(K key) { return "key"; }
-
-            public string Take(int i) { return "int"; }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        int x = 1;
-        var derived = new Derived();
-        var holder = new IntBox();
-        """;
 
     [Theory]
     [InlineData("var chosen = holder.Closed(x);", "IntBox")]
@@ -119,7 +19,8 @@ public sealed class SignatureHidingTests : ProgramModelProbe
     [InlineData("var chosen = derived.Nested(new Right.Widget());", "Derived")]
     public void ADerivedDeclaration_HidesOnlyAnInheritedOneOfTheSameSignature(string statement, string expectedOwner)
     {
-        var invocation = InitializerOf<InvocationExpression>(statement);
+        var f = InheritedMembers();
+        var invocation = f.Initializer<InvocationExpression>(statement);
 
         Assert.Equal(expectedOwner, invocation.Method?.DeclaringType?.Name);
     }
@@ -129,7 +30,7 @@ public sealed class SignatureHidingTests : ProgramModelProbe
     [InlineData("var chosen = derived[\"x\"];", "Derived")]
     public void AnInheritedIndexer_IsACandidateBesideTheDerivedOne(string statement, string expectedOwner)
     {
-        var index = InitializerOf<IndexExpression>(statement);
+        var index = InheritedMembers().Initializer<IndexExpression>(statement);
 
         Assert.Equal(expectedOwner, index.Indexer?.DeclaringType?.Name);
     }
@@ -137,7 +38,12 @@ public sealed class SignatureHidingTests : ProgramModelProbe
     [Fact]
     public void AnIndexerInheritedFromAGenericBase_TakesTheSlotItsClosingProduces()
     {
-        var index = InitializerOf<IndexExpression>("var chosen = new IntSlots()[1];");
+        var f = new CallFragments();
+        var slots = f.Class("Slots<>");
+        _ = Indexer(slots, Parameter(slots, "T"), f.String);
+        _ = f.Class("IntSlots", new ConstructedType(slots, [f.Int]));
+
+        var index = f.Bind<IndexExpression>("new IntSlots()[1]");
 
         Assert.Equal("Standard.Int32", index.ParameterType?.FullyQualifiedName);
     }
@@ -145,7 +51,14 @@ public sealed class SignatureHidingTests : ProgramModelProbe
     [Fact]
     public void AnIndexerReachedThroughAnAbstract_IsACandidate()
     {
-        var index = InitializerOf<IndexExpression>("IReadable readable = new Row(); var chosen = readable[1];");
+        var f = new CallFragments();
+        var indexed = Abstract(f, "IIndexed");
+        _ = Indexer(indexed, f.Int, f.String);
+        var readable = Abstract(f, "IReadable");
+        readable.BaseAbstractTypes.Add(indexed);
+        f.Local("readable", readable);
+
+        var index = f.Bind<IndexExpression>("readable[1]");
 
         Assert.Equal("IIndexed", index.Indexer?.DeclaringType?.Name);
     }
@@ -153,9 +66,13 @@ public sealed class SignatureHidingTests : ProgramModelProbe
     [Fact]
     public void AMemberThatWouldHideAnInheritedOne_LeavesTheUseBoundToTheInherited()
     {
-        var invocation = InitializerOf<InvocationExpression>(
-            "var chosen = new Leaf().Take(1);",
-            "public class Root { public int Take(int a) { return 1; } } public class Leaf : Root { public int Take(int b) { return 2; } }");
+        var f = new CallFragments();
+        var root = f.Class("Root");
+        var leaf = f.Class("Leaf", root);
+        _ = Method(root, "Take", f.Int, false, f.Int);
+        _ = Method(leaf, "Take", f.Int, false, f.Int);
+
+        var invocation = Assert.IsType<InvocationExpression>(f.BindPostfix("new Leaf().Take(1)"));
 
         Assert.Equal("Root", invocation.Method?.DeclaringType?.Name);
     }
@@ -163,17 +80,75 @@ public sealed class SignatureHidingTests : ProgramModelProbe
     [Fact]
     public void ALaterDeclarationRepeatingASignature_LeavesTheUseBoundToTheFirst()
     {
-        Assert.Empty(Errors(BuildRun("var chosen = Repeated.Take(1);"), AmbiguousId));
+        var f = new CallFragments();
+        var repeated = f.Class("Repeated");
+        var first = Generic(repeated, "Take", true, ["T"], _ => f.String, p => [p[0]]);
+        _ = Generic(repeated, "Take", true, ["U"], _ => f.String, p => [p[0]]);
 
-        var invocation = InitializerOf<InvocationExpression>("var chosen = Repeated.Take(1);");
-        Assert.Equal("first", invocation.Method?.ParametersList[0].Name);
+        var invocation = Assert.IsType<InvocationExpression>(f.BindPostfix("Repeated.Take(1)"));
+
+        Assert.Empty(f.Errors(AmbiguousId));
+        Assert.Same(first, invocation.Method);
     }
 
     [Fact]
     public void OverloadsAReceiversArgumentMakesIdentical_AreNotRepeats()
     {
-        var invocation = InitializerOf<InvocationExpression>("var chosen = new Keyed<int>().Take(3);");
+        var f = new CallFragments();
+        var keyed = f.Class("Keyed<>");
+        _ = Method(keyed, "Take", f.String, false, Parameter(keyed, "K"));
+        var written = Method(keyed, "Take", f.String, false, f.Int);
 
-        Assert.Equal("i", invocation.Method?.ParametersList[0].Name);
+        var invocation = Assert.IsType<InvocationExpression>(f.BindPostfix("new Keyed<int>().Take(3)"));
+
+        Assert.Same(written, invocation.Method);
+    }
+
+    private static CallFragments InheritedMembers()
+    {
+        var f = new CallFragments();
+        var left = f.Class("Left");
+        var right = f.Class("Right");
+        var leftWidget = NestedWidget(left);
+        var rightWidget = NestedWidget(right);
+        var root = f.Class("Base");
+        var derived = f.Class("Derived", root);
+        _ = Method(root, "ByRef", f.String, false, f.Int);
+        var byRef = Method(derived, "ByRef", f.String, false, f.Int);
+        byRef.ParametersList[0] = Ref("a", f.Int);
+        _ = Method(root, "Nested", f.String, false, leftWidget);
+        _ = Method(derived, "Nested", f.String, false, rightWidget);
+        _ = Indexer(root, f.Int, f.String);
+        _ = Indexer(derived, f.String, f.String);
+        f.Local("derived", derived);
+        f.Local("x", f.Int);
+
+        var shape = Abstract(f, "IShape");
+        _ = Method(shape, "Sides", f.String, false, f.Int);
+        var square = f.Class("Square");
+        square.BaseAbstractTypes.Add(shape);
+        _ = Method(square, "Sides", f.String, false, f.Int);
+
+        var box = Abstract(f, "IBox<>");
+        _ = Method(box, "Closed", f.String, false, Parameter(box, "T"));
+        var intBox = f.Class("IntBox");
+        intBox.BaseAbstractTypes.Add(new ConstructedType(box, [f.Int]));
+        _ = Method(intBox, "Closed", f.String, false, f.Int);
+        f.Local("holder", intBox);
+        return f;
+    }
+
+    private static ClassType NestedWidget(ClassType owner)
+    {
+        var widget = new ClassType("Widget", "Probe", owner.Scope, owner, null) { Modifiers = DeclarationFragments.Public };
+        owner.NestedTypes.Add(widget);
+        return widget;
+    }
+
+    private static AbstractType Abstract(CallFragments f, string name)
+    {
+        var type = new AbstractType(name, "Probe", f.Fragment.Types, null, null);
+        f.Fragment.Register(type);
+        return type;
     }
 }

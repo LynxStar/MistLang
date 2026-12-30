@@ -1,91 +1,21 @@
-// A lambda or a method group passed to a call that has not yet fixed its type arguments or chosen its
-// overload. The ordinary arguments fix what they can, the callable is typed by that, and its result
-// teaches the rest; under several candidates each types the lambda its own way and the lambda can decide
-// between them. See ProgramModelProbe for why these assert on the model.
-
-using System.Collections.Immutable;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
+using static Mist.Tests.Helpers.CallFragments;
+
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class CallableArgumentInferenceTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class CallableArgumentInferenceTests
 {
-    public CallableArgumentInferenceTests()
-        : base("MistCallableInference_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Api
-        {
-            public static R Apply<T, R>(T value, func<T, R> callback) { return callback(value); }
-
-            public static R Apply2<T, R>(T a, T b, func<T, R> callback) { return callback(a); }
-
-            public static R Run<T, R>(func<T, R> callback, T value) { return callback(value); }
-
-            public static int Call<T, R>(func<T, R> callback) { return 0; }
-
-            public static int Fixed<T>(func<T, T> step) { return 0; }
-
-            public static C Pipe<A, B, C>(A start, func<A, B> first, func<B, C> second) { return second(first(start)); }
-
-            public static T Grow<T>(T seed, func<T, T> step) { return step(seed); }
-
-            public static Pair<T, R> Both<T, R>(T seed, func<T, Pair<T, R>> step) { return step(seed); }
-
-            public static T Twice<T>(T value, func<T, T> step) { return step(step(value)); }
-
-            public static T Same<T>(T value) { return value; }
-
-            public static int Next(int x) { return x + 1; }
-
-            public static string Show(int x) { return "int"; }
-
-            public static string Show(string x) { return "string"; }
-
-            public static string Transform(int value, func<int, int> f) { return "int"; }
-
-            public static string Transform(string value, func<string, string> f) { return "string"; }
-
-            public static string Measure(func<int, int> f) { return "int"; }
-
-            public static string Measure(func<string, int> f) { return "string"; }
-
-            public static string Widen(func<int, int> f) { return "int"; }
-
-            public static string Widen(func<int, long> f) { return "long"; }
-
-            public static string Tie(func<int, int> f) { return "int"; }
-
-            public static string Tie(func<long, int> f) { return "long"; }
-        }
-
-        public class Pair<A, B>
-        {
-            public Pair(A first, B second) { }
-        }
-
-        public class Labeled
-        {
-            public Labeled(func<int, int> f) { }
-
-            public Labeled(func<string, int> f) { }
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
     [Theory]
     [InlineData("var r = Api.Apply(1, x => x + 1);", "int, int")]
     [InlineData("var r = Api.Apply(\"mist\", s => s.Length);", "string, int")]
@@ -100,9 +30,10 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [InlineData("var r = Api.Apply(4, (Api.Next));", "int, int")]
     public void ACallLearnsItsTypeArgumentsFromTheCallablesItIsPassed(string statement, string expected)
     {
-        var call = InitializerOf<InvocationExpression>(statement);
+        var f = CallableFixture();
+        var call = f.Initializer<InvocationExpression>(statement);
 
-        Assert.Empty(AllErrors(BuildRun(statement)));
+        Assert.Empty(f.Errors());
         Assert.Equal(expected, string.Join(", ", Assert.IsType<MemberAccessExpression>(call.Receiver).TypeArguments.Select(TypeDisplay.Mist)));
     }
 
@@ -113,13 +44,16 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [InlineData("var r = Api.Twice(3, Api.Same);", "var r = Api.Twice<int>(3, Api.Same);")]
     public void AnInferredCallBindsWhatTheCallStatingItsTypeArgumentsBinds(string inferred, string stated)
     {
-        Assert.Equal(Described(InitializerOf<InvocationExpression>(stated)), Described(InitializerOf<InvocationExpression>(inferred)));
+        var f = CallableFixture();
+        var g = CallableFixture();
+
+        Assert.Equal(Described(f.Initializer<InvocationExpression>(stated)), Described(g.Initializer<InvocationExpression>(inferred)));
     }
 
     [Fact]
     public void ATypeParameterALambdaWasTypedByTakesNoLaterBoundFromItsResult()
     {
-        var call = InitializerOf<InvocationExpression>("var r = Api.Grow(1, x => x * 2L);");
+        var call = CallableFixture().Initializer<InvocationExpression>("var r = Api.Grow(1, x => x * 2L);");
 
         Assert.Equal("int", TypeDisplay.Mist(call.Type));
         Assert.Equal("func<int, int>", TypeDisplay.Mist(Assert.IsType<LambdaExpression>(call.Arguments[1]).Type));
@@ -128,7 +62,10 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [Fact]
     public void AResultNamingAFixedAndAnOpenParameterTeachesOnlyTheOpenOne()
     {
-        var call = InitializerOf<InvocationExpression>("var r = Api.Both(1, x => new Pair<long, string>(2L, \"s\"));");
+        var local = CallableFixture().Declare("var r = Api.Both(1, x => new Pair<long, string>(2L, \"s\"));");
+        var call = Assert.IsType<InvocationExpression>(local.Initializer);
+
+        Assert.Equal(OwnershipKind.Unrestricted, local.Local.Ownership);
 
         Assert.Equal("int, string", string.Join(", ", Assert.IsType<MemberAccessExpression>(call.Receiver).TypeArguments.Select(TypeDisplay.Mist)));
     }
@@ -145,9 +82,10 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [InlineData("var r = Api.Tie((long x) => 4);", "func<long, int>")]
     public void AnOverloadedCallTypesTheLambdaUnderEachCandidateAndTakesTheOneItFits(string statement, string expected)
     {
-        var call = InitializerOf<InvocationExpression>(statement);
+        var f = CallableFixture();
+        var call = f.Initializer<InvocationExpression>(statement);
 
-        Assert.Empty(AllErrors(BuildRun(statement)));
+        Assert.Empty(f.Errors());
         Assert.Equal(expected, string.Join(", ", call.Method!.ParametersList.Select(parameter => TypeDisplay.Mist(parameter.Type))));
         Assert.Equal(TypeDisplay.Mist(call.ParameterTypes![^1]), TypeDisplay.Mist(Assert.IsType<LambdaExpression>(call.Arguments[^1]).Type));
     }
@@ -157,7 +95,8 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [InlineData("var r = Api.Apply(\"w\", Api.Show);", "string")]
     public void AGroupArgumentConvertsToTheOverloadTheInferredParametersName(string statement, string expected)
     {
-        var call = InitializerOf<InvocationExpression>(statement);
+        var f = CallableFixture();
+        var call = f.Initializer<InvocationExpression>(statement);
         var reference = Assert.IsType<FunctionReferenceExpression>(call.Arguments[1]);
 
         Assert.Equal(expected, TypeDisplay.Mist(Assert.Single(reference.Method.ParametersList).Type));
@@ -168,17 +107,18 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [InlineData("var r = Api.Twice(4, maybe ?? Api.Next);", "int")]
     public void AGroupNestedInAnArgumentIsConvertedWhereItStands(string statement, string expected)
     {
-        const string preamble = "func<int, int>? maybe = void;";
-        var call = InitializerOf<InvocationExpression>(statement, extraPreamble: preamble);
+        var f = CallableFixture();
+        f.Local("maybe", f.Optional(new FunctionType([f.Int], f.Int)));
+        var call = f.Initializer<InvocationExpression>(statement);
 
-        Assert.Empty(AllErrors(BuildRun(statement, extraPreamble: preamble)));
+        Assert.Empty(f.Errors());
         Assert.Equal(expected, string.Join(", ", Assert.IsType<MemberAccessExpression>(call.Receiver).TypeArguments.Select(TypeDisplay.Mist)));
     }
 
     [Fact]
     public void AnOverloadedConstructorTypesTheLambdaUnderEachCandidate()
     {
-        var created = InitializerOf<NewExpression>("var r = new Labeled(s => s.Length);");
+        var created = CallableFixture().Initializer<NewExpression>("var r = new Labeled(s => s.Length);");
 
         Assert.Equal("func<string, int>", TypeDisplay.Mist(Assert.Single(created.Constructor!.ParametersList).Type));
     }
@@ -186,11 +126,12 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [Fact]
     public void BindingALambdaUnderACandidateThatLosesRecordsNothing()
     {
-        var model = BuildModel("var r = Api.Measure(s => Api.Same(s).Length);", "", "", out var diagnostics);
+        var f = CallableFixture();
+        _ = Assert.IsType<InvocationExpression>(f.BindPostfix("Api.Measure(s => Api.Same(s).Length)"));
 
-        Assert.Empty(AllErrors(diagnostics));
+        Assert.Empty(f.Errors());
 
-        var same = model.GenericCalls.All().Where(call => call.Method.Name == "Same").ToList();
+        var same = f.Built.Model.GenericCalls.All().Where(call => call.Method.Name == "Same").ToList();
         Assert.Equal("string", TypeDisplay.Mist(Assert.Single(Assert.Single(same).TypeArguments)));
     }
 
@@ -205,7 +146,10 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [InlineData("var r = Api.Measure(true switch { _ => Api.Next });", "MIST0387")]
     public void ACallItsCallablesCannotCompleteIsOneDiagnostic(string statement, string id)
     {
-        var error = Assert.Single(AllErrors(BuildRun(statement)));
+        var f = CallableFixture();
+        _ = f.Declare(statement);
+
+        var error = Assert.Single(f.Errors());
 
         Assert.Equal(id, error.Number.Value);
     }
@@ -213,14 +157,59 @@ public sealed class CallableArgumentInferenceTests : ProgramModelProbe
     [Fact]
     public void AConflictBetweenAnArgumentAndALambdasStatedParameterNamesBoth()
     {
-        var conflict = Assert.Single(AllErrors(BuildRun("var r = Api.Apply(1, (string s) => s);")));
+        var f = CallableFixture();
+        _ = f.Declare("var r = Api.Apply(1, (string s) => s);");
+
+        var conflict = Assert.Single(f.Errors());
 
         Assert.Contains("'int', 'string'", conflict.Message);
     }
 
-    private static IEnumerable<Diagnostic> AllErrors(ImmutableArray<Diagnostic> diagnostics)
+    private static CallFragments CallableFixture()
     {
-        return diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        var f = new CallFragments();
+        var api = f.Class("Api");
+        var pair = f.Class("Pair<,>");
+        var first = Parameter(pair, "A");
+        var second = Parameter(pair, "B");
+        _ = Constructor(pair, first, second);
+        _ = Property((ClassType)f.String, "Length", f.Int);
+
+        var apply = new[] { "T", "R" };
+        _ = Generic(api, "Apply", true, apply, p => p[1], p => [p[0], new FunctionType([p[0]], p[1])]);
+        _ = Generic(api, "Apply2", true, apply, p => p[1], p => [p[0], p[0], new FunctionType([p[0]], p[1])]);
+        _ = Generic(api, "Run", true, apply, p => p[1], p => [new FunctionType([p[0]], p[1]), p[0]]);
+        _ = Generic(api, "Call", true, apply, _ => f.Int, p => [new FunctionType([p[0]], p[1])]);
+        _ = Generic(api, "Fixed", true, ["T"], _ => f.Int, p => [new FunctionType([p[0]], p[0])]);
+        _ = Generic(api, "Pipe", true, ["A", "B", "C"], p => p[2],
+            p => [p[0], new FunctionType([p[0]], p[1]), new FunctionType([p[1]], p[2])]);
+        foreach(var name in new[] { "Grow", "Twice" })
+        {
+            _ = Generic(api, name, true, ["T"], p => p[0], p => [p[0], new FunctionType([p[0]], p[0])]);
+        }
+
+        _ = Generic(api, "Both", true, apply, p => new ConstructedType(pair, p),
+            p => [p[0], new FunctionType([p[0]], new ConstructedType(pair, p))]);
+        _ = Generic(api, "Same", true, ["T"], p => p[0], p => [p[0]]);
+        _ = Method(api, "Next", f.Int, true, f.Int);
+
+        var intCallback = new FunctionType([f.Int], f.Int);
+        var stringCallback = new FunctionType([f.String], f.Int);
+        var longType = f.Type("Int64");
+        _ = Method(api, "Show", f.String, true, f.Int);
+        _ = Method(api, "Show", f.String, true, f.String);
+        _ = Method(api, "Transform", f.String, true, f.Int, intCallback);
+        _ = Method(api, "Transform", f.String, true, f.String, new FunctionType([f.String], f.String));
+        _ = Method(api, "Measure", f.String, true, intCallback);
+        _ = Method(api, "Measure", f.String, true, stringCallback);
+        _ = Method(api, "Widen", f.String, true, intCallback);
+        _ = Method(api, "Widen", f.String, true, new FunctionType([f.Int], longType));
+        _ = Method(api, "Tie", f.String, true, intCallback);
+        _ = Method(api, "Tie", f.String, true, new FunctionType([longType], f.Int));
+        var labeled = f.Class("Labeled");
+        _ = Constructor(labeled, intCallback);
+        _ = Constructor(labeled, stringCallback);
+        return f;
     }
 
     private static string Described(InvocationExpression call)

@@ -1,79 +1,56 @@
-// An argument whose OWN type is not a construction of the parameter's definition still teaches inference
-// when its base chain reaches one, and a generic conformer answers through its own type arguments. See
-// ProgramModelProbe for why these assert on the model.
-
-using Mist.ProgramModel.Model.Expressions;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CallFragments;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class InferenceThroughBasesTests : ProgramModelProbe
+public sealed class InferenceThroughBasesTests
 {
-    private const string NotInferredId = "MIST0391";
-
-    public InferenceThroughBasesTests()
-        : base("MistInferenceThroughBases_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public abstract Holder<T>
-        {
-            T Item();
-        }
-
-        public class IntHolder : Holder<int>
-        {
-            public int Item()
-            {
-                return 5;
-            }
-        }
-
-        public class Wrapper<T> : Holder<T>
-        {
-            private T held;
-
-            public Wrapper(T held)
-            {
-                this.held = held;
-            }
-
-            public T Item()
-            {
-                return held;
-            }
-        }
-
-        public class Api
-        {
-            public static T First<T>(Holder<T> holder)
-            {
-                return holder.Item();
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
     [Theory]
-    [InlineData("var first = Api.First(new IntHolder());", "int")]
-    [InlineData("var word = Api.First(new Wrapper<string>(\"w\"));", "string")]
-    public void AnArgumentConformingToAConstructionOfTheParameterInfersThroughIt(string statement, string expected)
+    [Trait("Tier", "1")]
+    [InlineData(false, "Int32")]
+    [InlineData(true, "String")]
+    public void AnArgumentConformingToAConstructionOfTheParameterInfersThroughIt(bool generic, string expected)
     {
-        var call = InitializerOf<InvocationExpression>(statement);
+        var h = new HandBuiltModel();
+        var (holder, method) = Setup();
+        var fixedType = h.Type(expected);
+        var conformer = HandBuiltModel.Class(generic ? "Wrapper<>" : "IntHolder");
+        var element = generic ? Parameter(conformer, "T") : (MistType)fixedType;
+        conformer.BaseAbstractTypes.Add(new ConstructedType(holder, [element]));
+        var argumentType = generic ? new ConstructedType(conformer, [fixedType]) : (MistType)conformer;
 
-        Assert.Equal("First", call.Method?.Name);
-        Assert.Equal(expected, TypeDisplay.Mist(call.Type));
+        var choice = OverloadResolution.Select([method], [HandBuiltModel.Literal(argumentType)], null, null, h.Interner);
+
+        Assert.Same(method, choice.Selected);
+        Assert.Same(fixedType, choice.Substitution.Apply(method.ReturnType, h.Interner));
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AnArgumentReachingNoConstructionStillReportsTheInferenceFailure()
     {
-        var diagnostics = BuildRun("var none = Api.First(3);");
+        var h = new HandBuiltModel();
+        var (_, method) = Setup();
+        var arguments = new[] { HandBuiltModel.Literal(h.Type("Int32"), 3) };
+        var choice = OverloadResolution.Select([method], arguments, null, null, h.Interner);
+        var diagnostics = new DiagnosticBag();
 
-        _ = Assert.Single(Errors(diagnostics, NotInferredId));
+        OverloadFailure.Report(choice, new[] { method }, arguments, "method 'First'", ParsedSyntax.Postfix("Api.First(3)"), diagnostics);
+
+        Assert.Equal("MIST0391", Assert.Single(diagnostics.Admitted).Number.Value);
+    }
+
+    private static (AbstractType Holder, Method Method) Setup()
+    {
+        var holder = new AbstractType("Holder<>", "Probe", new Scope(null), null, null);
+        _ = Parameter(holder, "T");
+        var api = HandBuiltModel.Class("Api");
+        var first = Generic(api, "First", true, ["T"], p => p[0], p => [new ConstructedType(holder, [p[0]])]);
+        return (holder, first);
     }
 }

@@ -1,123 +1,65 @@
-// See ProgramModelProbe for why these assert on the model.
-
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CallFragments;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class SelectionRecordingTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class SelectionRecordingTests
 {
-    public SelectionRecordingTests()
-        : base("MistSelectionRecording_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public struct Vec
-        {
-            public int x;
-
-            public Vec(int x)
-            {
-                this.x = x;
-            }
-
-            public static Vec operator +(Vec a, Vec b)
-            {
-                return new Vec(a.x + b.x);
-            }
-
-            public static Vec operator -(Vec a)
-            {
-                return new Vec(-a.x);
-            }
-        }
-
-        public class Grid
-        {
-            public int cell;
-
-            public int this[int i]
-            {
-                get
-                {
-                    return cell;
-                }
-                set
-                {
-                    cell = value;
-                }
-            }
-        }
-
-        public class Table
-        {
-            public int this[int i] { get { return i; } }
-
-            public string this[string key] { get { return key; } }
-        }
-
-        public class Ledger
-        {
-            public int Count { get { return 2; } }
-
-            public string this[string key] { get { return key; } }
-
-            public int this[int i] { get { return i; } }
-        }
-
-        public class Keyed<K>
-        {
-            public int this[int i] { get { return i; } }
-
-            public K this[K key] { get { return key; } }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var a = new Vec(1);
-        var b = new Vec(2);
-        var grid = new Grid();
-        var table = new Table();
-        var ledger = new Ledger();
-        var keyed = new Keyed<string>();
-        int[] cells = [1, 2, 3];
-        """;
-
     [Fact]
     public void ABinaryExpressionRecordsTheOperatorItSelected()
     {
-        var sum = InitializerOf<BinaryExpression>("var sum = a + b;");
+        var f = new CallFragments();
+        var vec = HandBuiltModel.Struct("Vec");
+        var op = new Operator(OperatorKind.Plus, vec, [new Parameter("a", vec), new Parameter("b", vec)],
+            DeclarationFragments.Public with { IsStatic = true })
+        { DeclaringType = vec };
+        vec.OperatorsList.Add(op);
+        f.Local("a", vec);
+        f.Local("b", vec);
 
-        Assert.NotNull(sum.Operator);
-        Assert.Equal(OperatorKind.Plus, sum.Operator.Kind);
+        Assert.Same(op, f.Bind<BinaryExpression>("a + b").Operator);
     }
 
     [Fact]
     public void AUnaryExpressionRecordsTheOperatorItSelected()
     {
-        var negated = InitializerOf<UnaryExpression>("var negated = -a;");
+        var f = new CallFragments();
+        var vec = HandBuiltModel.Struct("Vec");
+        var op = new Operator(OperatorKind.Minus, vec, [new Parameter("a", vec)],
+            DeclarationFragments.Public with { IsStatic = true })
+        { DeclaringType = vec };
+        vec.OperatorsList.Add(op);
+        f.Local("a", vec);
 
-        Assert.NotNull(negated.Operator);
-        Assert.Equal(OperatorKind.Minus, negated.Operator.Kind);
+        Assert.Same(op, f.Bind<UnaryExpression>("-a").Operator);
     }
 
     [Fact]
     public void AnIndexAccessRecordsTheUserIndexer()
     {
-        var read = InitializerOf<IndexExpression>("var read = grid[0];");
+        var f = new CallFragments();
+        var grid = f.Class("Grid");
+        var indexer = Indexer(grid, f.Int, f.Int, writable: true);
+        f.Local("grid", grid);
 
-        Assert.NotNull(read.Indexer);
-        Assert.Same(read.Indexer, ((ClassType)read.Receiver.Type).IndexersList[0]);
+        Assert.Same(indexer, f.Bind<IndexExpression>("grid[0]").Indexer);
     }
 
     [Fact]
     public void AnIndexAccessRecordsTheIndexerItsArgumentSelects_NotTheFirstDeclared()
     {
-        var read = InitializerOf<IndexExpression>("var read = table[\"a\"];");
+        var f = new CallFragments();
+        var table = f.Class("Table");
+        _ = Indexer(table, f.Int, f.Int);
+        _ = Indexer(table, f.String, f.String);
+        f.Local("table", table);
+
+        var read = f.Bind<IndexExpression>("table[\"a\"]");
 
         Assert.Same(((ClassType)read.Receiver.Type).IndexersList[1], read.Indexer);
         Assert.Equal("Standard.String", read.ParameterType?.FullyQualifiedName);
@@ -127,7 +69,14 @@ public sealed class SelectionRecordingTests : ProgramModelProbe
     [Fact]
     public void AnIndexIntoAConstructedReceiverRecordsTheSelectedSlotSubstituted()
     {
-        var read = InitializerOf<IndexExpression>("var read = keyed[\"a\"];");
+        var f = new CallFragments();
+        var keyed = f.Class("Keyed<>");
+        var key = Parameter(keyed, "K");
+        _ = Indexer(keyed, f.Int, f.Int);
+        _ = Indexer(keyed, key, key);
+        f.Local("keyed", new ConstructedType(keyed, [f.String]));
+
+        var read = f.Bind<IndexExpression>("keyed[\"a\"]");
         var definition = (ClassType)((ConstructedType)read.Receiver.Type).Definition;
 
         Assert.Same(definition.IndexersList[1], read.Indexer);
@@ -138,7 +87,14 @@ public sealed class SelectionRecordingTests : ProgramModelProbe
     [Fact]
     public void AFromEndIndexRecordsThePositionalIndexerAndNoSlot()
     {
-        var read = InitializerOf<IndexExpression>("var read = ledger[^1];");
+        var f = new CallFragments();
+        var ledger = f.Class("Ledger");
+        _ = Property(ledger, "Count", f.Int);
+        _ = Indexer(ledger, f.String, f.String);
+        _ = Indexer(ledger, f.Int, f.Int);
+        f.Local("ledger", ledger);
+
+        var read = f.Bind<IndexExpression>("ledger[^1]");
 
         Assert.Same(((ClassType)read.Receiver.Type).IndexersList[1], read.Indexer);
         Assert.Null(read.ParameterType);
@@ -147,6 +103,10 @@ public sealed class SelectionRecordingTests : ProgramModelProbe
     [Fact]
     public void AnArrayElementAccessRecordsNoIndexer()
     {
-        Assert.Null(InitializerOf<IndexExpression>("var first = cells[0];").Indexer);
+        var f = new CallFragments();
+        _ = f.Array(f.Int);
+        _ = f.Declare("int[] cells = [1, 2, 3];");
+
+        Assert.Null(f.Bind<IndexExpression>("cells[0]").Indexer);
     }
 }

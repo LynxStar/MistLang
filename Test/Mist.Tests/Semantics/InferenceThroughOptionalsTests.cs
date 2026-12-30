@@ -1,115 +1,94 @@
-// `T?` is `T | void`, so an argument in an optional slot infers from the present constituent only. A
-// general union is not read constituent by constituent, and a `void` argument teaches nothing, having
-// taken its own type from the slot it fills. See ProgramModelProbe for why these assert on the model.
-// The `Optional<T>` spelling of the same slot is banked in samples/OptionalTypeParameters instead:
-// the harness registers Standard's type shells without its aliases, so that one cannot resolve here.
-
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CallFragments;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class InferenceThroughOptionalsTests : ProgramModelProbe
+public sealed class InferenceThroughOptionalsTests
 {
-    private const string NotInferredId = "MIST0391";
-
-    public InferenceThroughOptionalsTests()
-        : base("MistInferenceThroughOptionals_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Box<T>
-        {
-            public T Value;
-
-            public Box(T value)
-            {
-                this.Value = value;
-            }
-        }
-
-        public class Api
-        {
-            public static T Bare<T>(T? value)
-            {
-                if (value is T present)
-                {
-                    return present;
-                }
-
-                return default(T);
-            }
-
-            public static T Nested<T>(Box<T>? value)
-            {
-                if (value is Box<T> present)
-                {
-                    return present.Value;
-                }
-
-                return default(T);
-            }
-
-            public static int Mixed<T>(T | int value)
-            {
-                return 1;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
     [Theory]
-    [InlineData("var bare = Api.Bare(3);", "int")]
-    [InlineData("var word = Api.Bare(\"w\");", "string")]
-    [InlineData("var nested = Api.Nested(new Box<string>(\"w\"));", "string")]
-    public void AnArgumentInAnOptionalSlotInfersFromThePresentConstituent(string statement, string expected)
+    [Trait("Tier", "1")]
+    [InlineData("Int32", false)]
+    [InlineData("String", false)]
+    [InlineData("String", true)]
+    public void AnArgumentInAnOptionalSlotInfersFromThePresentConstituent(string name, bool nested)
     {
-        var call = InitializerOf<InvocationExpression>(statement);
+        var h = new HandBuiltModel();
+        var (method, box) = OptionalMethod(h, nested);
+        var present = h.Type(name);
+        IMistType actual = nested ? new ConstructedType(box, [present]) : present;
 
-        Assert.Equal(expected, TypeDisplay.Mist(call.Type));
+        Assert.Same(present, Infer(h, method, actual));
     }
 
     [Theory]
-    [InlineData("var bare = Api.Bare(3);", "int | void")]
-    [InlineData("var nested = Api.Nested(new Box<string>(\"w\"));", "Box<string> | void")]
-    public void TheArgumentStillBindsAgainstTheWholeOptional(string statement, string expected)
+    [Trait("Tier", "2")]
+    [InlineData("Api.Bare(3)", "int | void", false)]
+    [InlineData("Api.Nested(new Box<string>(\"w\"))", "Box<string> | void", true)]
+    public void TheArgumentStillBindsAgainstTheWholeOptional(string text, string expected, bool nested)
     {
-        var call = InitializerOf<InvocationExpression>(statement);
+        var f = new CallFragments();
+        var (method, box) = OptionalMethod(f.Built, nested);
+        f.Fragment.Register(method.DeclaringType!);
+        f.Fragment.Register(box);
+
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix(text));
 
         Assert.Equal(expected, TypeDisplay.Mist(Assert.Single(call.ParameterTypes!)));
     }
 
-    /// <summary>
-    /// An already-absent argument gives up its own present constituent, so the slot's optionality is
-    /// not inferred a second time: T is int, where taking the argument whole would make it
-    /// <c>int | void</c> and the return type with it.
-    /// </summary>
     [Fact]
+    [Trait("Tier", "1")]
     public void AnOptionalArgumentInfersItsOwnPresentConstituent()
     {
-        var call = InitializerOf<InvocationExpression>(
-            "var absent = Api.Bare(maybe);", extraPreamble: "int? maybe = void;");
+        var h = new HandBuiltModel();
+        var (method, _) = OptionalMethod(h, nested: false);
+        var present = h.Type("Int32");
 
-        Assert.Equal("int", TypeDisplay.Mist(call.Type));
+        Assert.Same(present, Infer(h, method, new UnionType([present, h.Type("Void")])));
     }
 
-    [Fact]
-    public void AVoidArgumentInfersNothing()
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Api.Bare(void)", false)]
+    [InlineData("Api.Mixed(3)", true)]
+    public void VoidAndGeneralUnionsLeaveTheSlotUninferred(string text, bool mixed)
     {
-        var diagnostics = BuildRun("var none = Api.Bare(void);");
+        var f = new CallFragments();
+        if(mixed)
+        {
+            var api = f.Class("Api");
+            _ = Generic(api, "Mixed", true, ["T"], _ => f.Int, p => [new UnionType([p[0], f.Int])]);
+        }
+        else
+        {
+            var (method, _) = OptionalMethod(f.Built, nested: false);
+            f.Fragment.Register(method.DeclaringType!);
+        }
 
-        _ = Assert.Single(Errors(diagnostics, NotInferredId));
+        _ = f.BindPostfix(text);
+
+        _ = Assert.Single(f.Errors("MIST0391"));
     }
 
-    [Fact]
-    public void AGeneralUnionIsNotReadConstituentByConstituent()
+    private static IMistType? Infer(HandBuiltModel h, Method method, IMistType actual)
     {
-        var diagnostics = BuildRun("var none = Api.Mixed(3);");
+        var inferred = TypeArgumentInference.Infer(method, [HandBuiltModel.Literal(actual)], TypeSubstitution.Empty, h.Interner, null, out var conflict);
+        Assert.Null(conflict);
+        return Assert.Single(inferred);
+    }
 
-        _ = Assert.Single(Errors(diagnostics, NotInferredId));
+    private static (Method Method, ClassType Box) OptionalMethod(HandBuiltModel h, bool nested)
+    {
+        var api = HandBuiltModel.Class("Api");
+        var box = HandBuiltModel.Class("Box<>");
+        _ = Constructor(box, Parameter(box, "T"));
+        var method = Generic(api, nested ? "Nested" : "Bare", true, ["T"], p => p[0],
+            p => [new UnionType([nested ? new ConstructedType(box, p) : p[0], h.Type("Void")])]);
+        return (method, box);
     }
 }

@@ -1,60 +1,45 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CallFragments;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class RefOverloadSelectionTests : ProgramModelProbe
+public sealed class RefOverloadSelectionTests
 {
-    public RefOverloadSelectionTests()
-        : base("MistRefOverload_")
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Ov.Pick(arg)", false)]
+    [InlineData("Ov.Pick(ref arg)", true)]
+    public void ArgumentSpellingSelectsTheMatchingOverload(string text, bool isRef)
     {
-    }
+        var f = new CallFragments();
+        var owner = f.Class("Ov");
+        var byValue = Method(owner, "Pick", f.Int, true, f.Int);
+        var byRef = Method(owner, "Pick", f.Int, true, f.Int);
+        byRef.ParametersList[0] = Ref("v", f.Int);
+        f.Local("arg", f.Int);
 
-    protected override string Fixtures { get; } = """
-        public class Ov
-        {
-            public static int Pick(int v)
-            {
-                return 1;
-            }
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix(text));
 
-            public static int Pick(ref int v)
-            {
-                return 2;
-            }
-
-            public static int Only(ref int v)
-            {
-                return 3;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = "int arg = 1;";
-
-    private bool SelectedIsByRef(string call)
-    {
-        var invocation = InitializerOf<InvocationExpression>($"var chosen = {call};");
-        Assert.NotNull(invocation.Method);
-        return invocation.Method!.ParametersList[0].Modifier.IsRef;
+        Assert.Same(isRef ? byRef : byValue, call.Method);
     }
 
     [Fact]
-    public void ValueArgument_SelectsTheByValueOverload()
-    {
-        Assert.False(SelectedIsByRef("Ov.Pick(arg)"));
-    }
-
-    [Fact]
-    public void RefArgument_SelectsTheByRefOverload()
-    {
-        Assert.True(SelectedIsByRef("Ov.Pick(ref arg)"));
-    }
-
-    [Fact]
+    [Trait("Tier", "1")]
     public void SoleByRefCandidate_IsStillSelected()
     {
-        Assert.True(SelectedIsByRef("Ov.Only(ref arg)"));
+        var f = new HandBuiltModel();
+        var owner = HandBuiltModel.Class("Ov");
+        var integer = f.Type("Int32");
+        var method = Method(owner, "Only", integer, true, integer);
+        method.ParametersList[0] = Ref("v", integer);
+
+        var arg = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("arg", integer));
+        var choice = OverloadResolution.Select([method], [arg], null, null, f.Interner,
+            argumentIsRef: [true]);
+
+        Assert.Same(method, choice.Selected);
     }
 }

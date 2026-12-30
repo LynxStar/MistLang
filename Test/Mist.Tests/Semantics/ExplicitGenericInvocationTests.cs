@@ -1,93 +1,78 @@
-using System.Collections.Immutable;
-using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CallFragments;
 
 namespace Mist.Tests.Semantics;
 
-/// <summary>
-/// An unqualified name with its type arguments stated is one primary node, not the qualified form's
-/// receiver plus suffix, and a primary the binder does not handle resolves to nothing at all, so the
-/// qualified form's tests cannot cover it.
-/// </summary>
-[Trait("Tier", "4")]
-public sealed class ExplicitGenericInvocationTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class ExplicitGenericInvocationTests
 {
-    public ExplicitGenericInvocationTests()
-        : base("MistExplicitGeneric_")
-    {
-    }
-
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
-
-    private const string Source = """
-        namespace Probe;
-
-        public class Probe
-        {
-            public static T Identity<T>(T value) { return value; }
-
-            public static int Describe<params TArgs>(params TArgs args) { return TArgs.Length; }
-
-            public static TOut Apply<TIn, TOut>(TIn value, func<TIn, TOut> f) { return f(value); }
-
-            public static void Run()
-            {
-                var plain = Identity<int>(5);
-                var packed = Describe<[int, string, bool]>(1, "x", true);
-                var applied = Apply<int, string>(1, v => "x");
-            }
-        }
-        """;
-
-    private ImmutableArray<InvocationExpression> Calls(out ImmutableArray<Diagnostic> diagnostics)
-    {
-        var model = Build(Source, out diagnostics);
-        var run = ((ClassType)model.TypesByFQN["Probe.Probe"]).MethodsList.Single(m => m.Name == "Run");
-
-        Assert.NotNull(run.Body);
-
-        return [.. run.Body.Statements
-            .OfType<LocalDeclarationStatement>()
-            .Select(declaration => declaration.Initializer)
-            .OfType<InvocationExpression>()];
-    }
-
     [Fact]
     public void StatedTypeArgumentsOnABareNameSelectTheMethod()
     {
-        var calls = Calls(out var diagnostics);
+        var f = new CallFragments();
+        var owner = f.Class("Probe");
+        var identity = Generic(owner, "Identity", true, ["T"], p => p[0], p => [p[0]]);
+        var describe = Describe(f, owner);
+        var apply = Apply(owner);
 
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.Equal(3, calls.Length);
-        Assert.Equal(["Identity", "Describe", "Apply"], calls.Select(call => call.Method?.Name));
+        Assert.Same(identity, Bind(f, owner, "Identity<int>(5)").Method);
+        Assert.Same(describe, Bind(f, owner, "Describe<[int, string, bool]>(1, \"x\", true)").Method);
+        Assert.Same(apply, Bind(f, owner, "Apply<int, string>(1, v => \"x\")").Method);
+        Assert.Empty(f.Errors());
     }
 
     [Fact]
     public void StatedTypeArgumentsCloseTheTargetALambdaArgumentBindsAgainst()
     {
-        var applied = Calls(out _)[2];
+        var f = new CallFragments();
+        var owner = f.Class("Probe");
+        _ = Apply(owner);
+        var applied = Bind(f, owner, "Apply<int, string>(1, v => \"x\")");
         var lambda = Assert.IsType<LambdaExpression>(applied.Arguments[1]);
 
         Assert.Equal("int", TypeDisplay.Mist(Assert.Single(lambda.Parameters).Type));
         Assert.Equal("func<int, string>", TypeDisplay.Mist(lambda.Type));
     }
 
-    /// <summary>
-    /// The pack is the argument, not three arguments: a bracketed list supplies the whole
-    /// <c>Type[]</c> at once, which is how two packs on one declaration stay told apart.
-    /// </summary>
     [Fact]
     public void ABracketedPackFillsTheOnePackSlot()
     {
-        var packed = Calls(out _)[1];
+        var f = new CallFragments();
+        var owner = f.Class("Probe");
+        _ = Describe(f, owner);
+        var packed = Bind(f, owner, "Describe<[int, string, bool]>(1, \"x\", true)");
         var stated = Assert.IsType<MethodReferenceExpression>(packed.Receiver).TypeArguments;
 
         var pack = Assert.IsType<TypePackValue>(Assert.IsType<LiftedType>(Assert.Single(stated)).Value);
-        Assert.Equal(3, pack.Elements.Length);
+        Assert.Equal(new[] { f.Int, f.String, f.Type("Boolean") }, pack.Elements);
+    }
+
+    private static InvocationExpression Bind(CallFragments f, ClassType owner, string text)
+    {
+        var binding = new BindingContext(new BodyScope(new TypeScope(f.Fragment.Types, owner)), null);
+        return Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), binding, f.Fragment.Builder));
+    }
+
+    private static Method Apply(ClassType owner)
+    {
+        return Generic(owner, "Apply", true, ["TIn", "TOut"], p => p[1], p => [p[0], new FunctionType([p[0]], p[1])]);
+    }
+
+    private static Method Describe(CallFragments f, ClassType owner)
+    {
+        var method = Generic(owner, "Describe", true, ["TArgs"], _ => f.Int, p => [p[0]]);
+        var pack = Assert.Single(method.TypeParametersList);
+        pack.IsDependent = true;
+        pack.PackKind = TypePackKind.Unbracketed;
+        pack.Domain = (MistType)f.Array(f.Type("Type"));
+        Assert.Single(method.ParametersList).IsFlattened = true;
+        return method;
     }
 }

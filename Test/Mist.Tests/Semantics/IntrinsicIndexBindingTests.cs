@@ -1,8 +1,11 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -12,86 +15,167 @@ namespace Mist.Tests.Semantics;
 public sealed class IntrinsicIndexBindingTests
 {
     [Theory]
-    [InlineData("Int32", "i")]
-    [InlineData("SByte", "i")]
-    [InlineData("Byte", "i")]
-    [InlineData("Int16", "i")]
-    [InlineData("UInt16", "i")]
-    [InlineData("Char", "i")]
-    [InlineData("Color", "i")]
-    [InlineData("Counter", "i")]
-    [InlineData("Int32", "1")]
-    [InlineData("Char", "'a'")]
-    public void IntrinsicReadsAndWritesRecordTheParameterForTheWrittenIndex(string source, string index)
+    [InlineData("Int32", "int i = 1;")]
+    [InlineData("SByte", "sbyte i = 1;")]
+    [InlineData("Byte", "byte i = 1;")]
+    [InlineData("Int16", "short i = 1;")]
+    [InlineData("UInt16", "ushort i = 1;")]
+    [InlineData("Char", "char i = 'a';")]
+    [InlineData("Color", "Color i = Color.Green;")]
+    [InlineData("Counter", "var i = new Counter();")]
+    [InlineData("Int32", null, "1")]
+    [InlineData("Char", null, "'a'")]
+    public void IntrinsicReadsAndWritesRecordTheParameterForTheWrittenIndex(string source, string? declaration, string index = "i")
     {
         var f = new Fixture();
-        var counter = HandBuiltModel.Class("Counter");
-        var conversion = HandBuiltModel.Conversion(counter, counter, f.Integer);
+        var enumType = HandBuiltModel.Enum("Color", f.Fragments.Built.Type("Byte"));
+        var green = new EnumMember("Green", false, HandBuiltModel.Literal(f.Fragments.Built.Type("Byte"), (byte)1));
+        enumType.MembersList.Add(green);
+        f.Fragments.Register(enumType);
+        var (counter, conversion) = Counter(f);
         var input = source switch
         {
-            "Color" => (IMistType)HandBuiltModel.Enum("Color", f.Fragments.Built.Type("Byte")),
+            "Color" => (IMistType)enumType,
             "Counter" => counter,
             _ => f.Fragments.Built.Type(source),
         };
-        _ = f.Fragments.Local("i", input);
-        foreach(var (receiver, expected) in f.Receivers)
+        f.Fragments.Register(input);
+        var local = declaration is null ? null : Assert.IsType<LocalDeclarationStatement>(Assert.Single(f.BindBody(declaration).Statements));
+        if(local is not null)
         {
-            var bound = Assert.IsType<IndexExpression>(f.Bind($"{receiver}[{index}]"));
+            Assert.Same(input, local.Local.Type);
+            switch(source)
+            {
+                case "Color":
+                    var member = Assert.IsType<MemberAccessExpression>(local.Initializer);
+                    Assert.Same(green, Assert.IsType<EnumMemberResult>(member.Member).Member);
+                    break;
+                case "Counter":
+                    Assert.Same(counter, Assert.IsType<NewExpression>(local.Initializer).Type);
+                    break;
+                case "Char":
+                    AssertLiteral(local.Initializer, f.Character, 'a');
+                    break;
+                default:
+                    AssertLiteral(local.Initializer, f.Integer, 1);
+                    break;
+            }
+        }
 
-            Assert.Null(bound.Indexer);
-            Assert.Equal(expected, bound.ParameterType?.FullyQualifiedName);
-            if(source == "Counter" && receiver == "word")
-            {
-                var converted = Assert.IsType<ImplicitConversionExpression>(bound.Index);
-                Assert.Same(conversion, converted.Operator);
-                Assert.Same(f.Integer, converted.Type);
-            }
-            else
-            {
-                Assert.Same(input, bound.Index.Type);
-            }
+        foreach(var (receiver, name, expected) in f.Receivers)
+        {
+            var read = Assert.IsType<LocalDeclarationStatement>(Assert.Single(f.BindBody($"var {name} = {receiver}[{index}];").Statements));
+            var access = Assert.IsType<IndexExpression>(read.Initializer);
+            assertAccess(access, receiver, expected);
 
             if(index == "i" && receiver is "array" or "span")
             {
-                var write = Assert.IsType<AssignmentExpression>(f.Bind($"{receiver}[{index}] = 1"));
-                var target = Assert.IsType<IndexExpression>(write.Target);
-                Assert.Equal(expected, target.ParameterType?.FullyQualifiedName);
-                Assert.Null(target.Indexer);
+                var write = Assert.IsType<AssignmentExpression>(f.Bind($"{receiver}[{index}] = {name}"));
+                assertAccess(Assert.IsType<IndexExpression>(write.Target), receiver, expected);
+                Assert.Same(read.Local, Assert.IsType<LocalReferenceExpression>(write.Value).Local);
+            }
+        }
+
+        void assertAccess(IndexExpression access, string receiver, string parameter)
+        {
+            Assert.Null(access.Indexer);
+            Assert.Equal(parameter, access.ParameterType?.FullyQualifiedName);
+            Assert.Same(receiver == "word" ? f.Character : f.Integer, access.Type);
+            Assert.Equal(receiver, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local.Name);
+            var written = access.Index;
+            if(source == "Counter" && receiver == "word")
+            {
+                var converted = Assert.IsType<ImplicitConversionExpression>(written);
+                Assert.Same(conversion, converted.Operator);
+                Assert.Same(f.Integer, converted.Type);
+                written = converted.Operand;
+            }
+
+            Assert.Same(input, written.Type);
+            if(local is not null)
+            {
+                Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(written).Local);
+            }
+            else
+            {
+                AssertLiteral(written, input, index == "1" ? (object)1 : 'a');
             }
         }
     }
 
-    [Theory]
-    [InlineData("unsized", "ArrayBounds")]
-    [InlineData("readOnly", "SpanBounds")]
-    public void IntrinsicReceiversWithoutAWritableLengthStillCarryTheirParameter(string receiver, string expected)
+    [Fact]
+    public void AConstructedIndexUsesTheDeclaredCounterConversion()
     {
         var f = new Fixture();
-        var bound = Assert.IsType<IndexExpression>(f.Bind($"{receiver}[1]"));
+        var (counter, conversion) = Counter(f);
+        var bound = Assert.IsType<LocalDeclarationStatement>(
+            Assert.Single(f.BindBody("var e = word[new Counter()];").Statements));
+        var index = Assert.IsType<IndexExpression>(bound.Initializer);
+        var converted = Assert.IsType<ImplicitConversionExpression>(index.Index);
 
-        Assert.Equal(expected, bound.ParameterType?.FullyQualifiedName);
-        Assert.Null(bound.Indexer);
+        Assert.Same(conversion, converted.Operator);
+        Assert.Same(f.Integer, converted.Type);
+        Assert.Same(f.Integer, index.ParameterType);
+        Assert.Same(counter, Assert.IsType<NewExpression>(converted.Operand).Type);
+        Assert.Null(index.Indexer);
+    }
+
+    [Fact]
+    public void AnErasedArrayLengthStillCarriesTheArrayParameter()
+    {
+        var f = new Fixture();
+        var bound = Assert.IsType<LocalDeclarationStatement>(Assert.Single(f.BindBody("var e = unsized[1];").Statements));
+        var access = Assert.IsType<IndexExpression>(bound.Initializer);
+
+        Assert.Equal("ArrayBounds", access.ParameterType?.FullyQualifiedName);
+        AssertLiteral(access.Index, f.Integer, 1);
+        Assert.Null(access.Indexer);
     }
 
     [Theory]
-    [InlineData("array[0..2]")]
-    [InlineData("word[0..2]")]
-    [InlineData("word[^1]")]
-    public void ComputedPositionsUseNoAssignmentParameter(string syntax)
+    [InlineData("var e = array[0..2];", true, false)]
+    [InlineData("var e = word[0..2];", true, true)]
+    [InlineData("var e = word[^1];", false, true)]
+    public void ComputedPositionsUseNoAssignmentParameter(string statement, bool range, bool text)
     {
         var f = new Fixture();
-        var bound = Assert.IsType<IndexExpression>(f.Bind(syntax));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(Assert.Single(f.BindBody(statement).Statements));
+        var bound = Assert.IsType<IndexExpression>(declaration.Initializer);
 
         Assert.Null(bound.ParameterType);
         Assert.Null(bound.Indexer);
-        if(syntax.Contains("..", StringComparison.Ordinal))
+        Assert.Equal(text ? "word" : "array", Assert.IsType<LocalReferenceExpression>(bound.Receiver).Local.Name);
+        if(range)
         {
-            _ = Assert.IsType<RangeExpression>(bound.Index);
+            var slice = Assert.IsType<RangeExpression>(bound.Index);
+            Assert.Same(f.Fragments.Built.Type("Range"), slice.Type);
+            AssertLiteral(slice.Start, f.Integer, 0);
+            AssertLiteral(slice.End, f.Integer, 2);
+            var result = text ? f.String : f.Fragments.Built.Type("Array<,>");
+            Assert.Same(result, bound.Type is ConstructedType constructed ? constructed.Definition : bound.Type);
         }
         else
         {
-            Assert.Equal(UnaryOperatorKind.FromEnd, Assert.IsType<UnaryExpression>(bound.Index).OperatorKind);
+            var offset = Assert.IsType<UnaryExpression>(bound.Index);
+            Assert.Equal(UnaryOperatorKind.FromEnd, offset.OperatorKind);
+            AssertLiteral(offset.Operand, f.Integer, 1);
+            Assert.Same(f.Character, bound.Type);
         }
+    }
+
+    private static (ClassType Counter, CastOperator Conversion) Counter(Fixture fixture)
+    {
+        var counter = HandBuiltModel.Class("Counter");
+        counter.ConstructorsList.Add(new Constructor("Counter", counter, [], DeclarationFragments.Public) { DeclaringType = counter });
+        fixture.Fragments.Register(counter);
+        return (counter, HandBuiltModel.Conversion(counter, counter, fixture.Integer));
+    }
+
+    private static void AssertLiteral(Expression? expression, IMistType type, object value)
+    {
+        var literal = Assert.IsType<LiteralExpression>(expression);
+        Assert.Same(type, literal.Type);
+        Assert.Equal(value, literal.Value);
     }
 
     [Theory]
@@ -146,13 +230,13 @@ public sealed class IntrinsicIndexBindingTests
 
         public Method ToCharArray { get; }
 
-        public (string Name, string Parameter)[] Receivers { get; } =
+        public (string Receiver, string Destination, string Parameter)[] Receivers { get; } =
         [
-            ("array", "ArrayBounds"),
-            ("unsized", "ArrayBounds"),
-            ("span", "SpanBounds"),
-            ("readOnly", "SpanBounds"),
-            ("word", "Standard.Int32"),
+            ("array", "a", "ArrayBounds"),
+            ("unsized", "u", "ArrayBounds"),
+            ("span", "s", "SpanBounds"),
+            ("readOnlySpan", "r", "SpanBounds"),
+            ("word", "w", "Standard.Int32"),
         ];
 
         public Fixture()
@@ -176,12 +260,20 @@ public sealed class IntrinsicIndexBindingTests
             _ = Fragments.Local("array", Construct(array));
             _ = Fragments.Local("unsized", Fragments.Built.Interner.GetOrCreateConstructedType(array, [Integer, unknown]));
             _ = Fragments.Local("span", Construct(span));
-            _ = Fragments.Local("readOnly", Construct(readOnly));
+            _ = Fragments.Local("readOnlySpan", Construct(readOnly));
         }
 
         public Expression Bind(string source)
         {
             var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression(source), Fragments.Binding, Fragments.Builder);
+            Assert.Empty(Fragments.Diagnostics.ToImmutableArray());
+            return bound;
+        }
+
+        public Block BindBody(string statements)
+        {
+            var syntax = ParsedSyntax.Block("{ " + statements + " }");
+            var bound = BodyBinder.BindStatementList(syntax, syntax.Statements, Fragments.Scope, Fragments.Binding, Fragments.Builder);
             Assert.Empty(Fragments.Diagnostics.ToImmutableArray());
             return bound;
         }

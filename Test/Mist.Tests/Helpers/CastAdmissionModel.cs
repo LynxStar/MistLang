@@ -28,7 +28,7 @@ internal sealed class CastAdmissionModel
         types.Add("Byte?", Built.Interner.GetOrCreateUnionType([small, Built.Type("Void")]));
         types.Add("SmallAdult", new RefinedType(small, HandBuiltModel.Node(), "SmallAdult")
         {
-            Predicate = new ComparisonPattern(HandBuiltModel.Node(), small, ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(integer, 18L)),
+            Predicate = new ComparisonPattern(HandBuiltModel.Node(), small, ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(integer, 18)),
         });
 
         var counter = AddClass("Counter");

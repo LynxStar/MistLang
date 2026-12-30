@@ -13,16 +13,18 @@ public sealed class IntrinsicIndexDecisionTests
 {
     [Theory]
     [Trait("Tier", "4")]
-    [InlineData("int[3] value = [10, 20, 30]; var e = value[1];", "ArrayBounds")]
-    [InlineData("Span<int> value = stackalloc int[3]; var e = value[1];", "SpanBounds")]
-    [InlineData("string value = \"abc\"; var e = value[1];", "Standard.Int32")]
-    public void StandardDeclarationsSupplyTheBoundParameterAndNoIndexer(string statement, string parameter)
+    [InlineData("int[3] value = [10, 20, 30]; var e = value[1];", "ArrayBounds", "Standard.Int32")]
+    [InlineData("Span<int> value = stackalloc int[3]; var e = value[1];", "SpanBounds", "Standard.Int32")]
+    [InlineData("ReadOnlySpan<int> readOnlySpan = stackalloc int[3]; var e = readOnlySpan[1];", "SpanBounds", "Standard.Int32")]
+    [InlineData("string value = \"abc\"; var e = value[1];", "Standard.Int32", "Standard.Char")]
+    public void StandardDeclarationsSupplyTheBoundParameterAndNoIndexer(string statement, string parameter, string element)
     {
-        var (_, body) = BindStandard(statement);
+        var (model, body) = BindStandard(statement);
         var access = LastAccess(body);
 
         Assert.Null(access.Indexer);
         Assert.Equal(parameter, access.ParameterType?.FullyQualifiedName);
+        Assert.Same(model.TypesByFQN[element], access.Type);
     }
 
     [Fact]
@@ -35,8 +37,13 @@ public sealed class IntrinsicIndexDecisionTests
 
         Assert.Null(access.ParameterType);
         Assert.Null(access.Indexer);
-        _ = Assert.IsType<UnaryExpression>(access.Index);
-        Assert.Same(model.TypesByFQN["Standard.Int32"], access.Type);
+        var offset = Assert.IsType<UnaryExpression>(access.Index);
+        var operand = Assert.IsType<LiteralExpression>(offset.Operand);
+        var integer = model.TypesByFQN["Standard.Int32"];
+        Assert.Equal(UnaryOperatorKind.FromEnd, offset.OperatorKind);
+        Assert.Equal(1, operand.Value);
+        Assert.Same(integer, operand.Type);
+        Assert.Same(integer, access.Type);
         Assert.Empty(h.Analyze(new AssignabilityAnalyzer(), body));
         Assert.Empty(h.Analyze(new RefinementAnalyzer(), body));
     }

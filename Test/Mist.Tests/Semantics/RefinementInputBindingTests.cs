@@ -1,7 +1,5 @@
 using Mist.Generated;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -13,62 +11,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
-public sealed class RefinementInputBindingTests
+public sealed partial class RefinementInputBindingTests
 {
-    [Theory]
-    [InlineData("3", "Int32", 3)]
-    [InlineData("3u", "UInt32", 3u)]
-    [InlineData("3ul", "UInt64", 3ul)]
-    [InlineData("4294967296u", "UInt64", 4294967296ul)]
-    [InlineData("0u", "UInt32", 0u)]
-    [InlineData("0.1", "Double", 0.1)]
-    [InlineData("0.1f", "Single", 0.1f)]
-    [InlineData("0.05f", "Single", 0.05f)]
-    [InlineData("0.5m", "Decimal", 0.5)]
-    [InlineData("1.5m", "Decimal", 1.5)]
-    [InlineData(""" "a\n\"b\\c" """, "String", """a\n\"b\\c""")]
-    [InlineData(""" "a\\n\"b\\c" """, "String", """a\\n\"b\\c""")]
-    [InlineData(""" "abc\n" """, "String", @"abc\n")]
-    [InlineData(""" "a\"b" """, "String", """a\"b""")]
-    public void WrittenLiteralsCarryTheirRuntimeTypesAndUninterpretedStringBodies(string spelling, string type, object value)
-    {
-        var f = new BindingFragments();
-        f.Register(f.Built.Type("UInt64"));
-        f.Register(f.Built.Type("Single"));
-        f.Register(f.Built.Type("Decimal"));
-        var bound = Assert.IsType<LiteralExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(spelling), f.Binding, f.Builder));
-
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
-        Assert.Same(f.Built.Type(type), bound.Type);
-        Assert.Equal(type == "Decimal" ? Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture) : value, bound.Value);
-    }
-
-    [Theory]
-    [InlineData("-2.5", "Double", 2.5)]
-    [InlineData("-0.0", "Double", 0.0)]
-    [InlineData("-0.5f", "Single", 0.5f)]
-    [InlineData("-value", "Double", null)]
-    public void ARealNegationRetainsItsOperandAndOperator(string spelling, string type, object? literalValue)
-    {
-        var f = new BindingFragments();
-        f.Register(f.Built.Type("Single"));
-        var operandType = f.Built.Type(type);
-        var local = Assert.IsType<LocalReferenceExpression>(f.Local("value", operandType));
-        var negated = Assert.IsType<UnaryExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(spelling), f.Binding, f.Builder));
-
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
-        Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
-        Assert.Same(operandType, negated.Type);
-        if(literalValue is null)
-        {
-            Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(negated.Operand).Local);
-        }
-        else
-        {
-            AssertLiteral(negated.Operand, operandType, literalValue);
-        }
-    }
-
     [Theory]
     [InlineData("double", ">= 0.0 and <= 1.0", "and")]
     [InlineData("double", "(< 0.0 or > 1.0)", "or")]
@@ -156,6 +100,7 @@ public sealed class RefinementInputBindingTests
     [InlineData("""type Escaped = string "a\n\"b\\c";""", "String", nameof(ComparisonKind.Equal), "String", """a\n\"b\\c""")]
     [InlineData("""type Apostrophe = string "a'";""", "String", nameof(ComparisonKind.Equal), "String", "a'")]
     [InlineData("type Zero = int 0;", "Int32", nameof(ComparisonKind.Equal), "Int32", 0)]
+    [InlineData("type SmallAdult = byte >= 18;", "Byte", nameof(ComparisonKind.GreaterThanOrEqual), "Int32", 18)]
     public void ARefinedAliasRetainsItsComparison(string declaration, string baseType, string kind, string boundType, object value)
     {
         var f = new BindingFragments();
@@ -291,43 +236,100 @@ public sealed class RefinementInputBindingTests
     }
 
     [Theory]
-    [InlineData("xs.Length != 0", false, false, false)]
-    [InlineData("0 != xs.Length", true, false, false)]
-    [InlineData("!(xs.Length == 0)", false, true, true)]
-    [InlineData("!(0 == xs.Length)", true, true, true)]
-    [InlineData("!(xs.Length != 0)", false, false, true)]
-    [InlineData("!(0 != xs.Length)", true, false, true)]
-    [InlineData("xs.Length == 0", false, true, false)]
-    public void SequenceLengthComparisonsRetainTheirOperandOrderAndNegation(string guard, bool reverse, bool equal, bool negated)
+    [InlineData("if(xs.Length != 0) { return xs[0]; } return 0;", false, false, false)]
+    [InlineData("if(0 != xs.Length) { return xs[0]; } return 0;", true, false, false)]
+    [InlineData("if(!(xs.Length == 0)) { return xs[0]; } return 0;", false, true, true)]
+    [InlineData("if(!(0 == xs.Length)) { return xs[0]; } return 0;", true, true, true)]
+    [InlineData("if(!(xs.Length != 0)) { return 0; } return xs[0];", false, false, true, true)]
+    [InlineData("if(!(0 != xs.Length)) { return 0; } return xs[0];", true, false, true, true)]
+    [InlineData("if(xs.Length != 0) { return xs[0]; } else { return 0; }", false, false, false, false, true)]
+    [InlineData("if(xs.Length != 0) { return xs[^1]; } return 0;", false, false, false, false, false, true)]
+    [InlineData("if(0 != xs.Length) { xs[0] = 1; return xs[0]; } return 0;", true, false, false, false, false, false, true)]
+    [InlineData("if(xs.Length == 0) { return 0; } return xs[0];", false, true, false, true)]
+    public void SequenceLengthComparisonsGuardTheWrittenAccess(
+        string statements, bool reversed, bool equal, bool negated, bool earlyReturn = false, bool hasElse = false,
+        bool fromEnd = false, bool writes = false)
     {
         var fixture = new IntrinsicIndexBindingTests.Fixture();
         var f = fixture.Fragments;
         var array = f.Built.Type("Array<,>");
-        var arrayType = f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]);
-        var local = Assert.IsType<LocalReferenceExpression>(f.Local("xs", arrayType));
-        var comparison = BindEqualityGuard(f, guard, equal, negated);
-
-        var length = Assert.IsType<MemberAccessExpression>(reverse ? comparison.Right : comparison.Left);
+        var sequence = f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]);
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("xs", sequence));
+        var body = Bind(f, statements);
+        var branch = Assert.IsType<IfStatement>(body.Statements[0]);
+        var comparison = EqualityGuard(branch.Condition, equal, negated);
+        var length = Assert.IsType<MemberAccessExpression>(reversed ? comparison.Right : comparison.Left);
         Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(length.Receiver).Local);
         Assert.Same(array.TypeParametersList[1], Assert.IsType<TypeResult>(length.Member).Type);
-        AssertLiteral(reverse ? comparison.Left : comparison.Right, fixture.Integer, 0);
+        AssertLiteral(reversed ? comparison.Left : comparison.Right, fixture.Integer, 0);
+
+        var access = earlyReturn ? body.Statements[^1] : branch.ThenBranch.Statements[^1];
+        var fallback = (earlyReturn, hasElse) switch
+        {
+            (true, _) => Assert.Single(branch.ThenBranch.Statements),
+            (_, true) => Assert.Single(Assert.IsType<Block>(branch.ElseBranch).Statements),
+            _ => body.Statements[^1],
+        };
+        AssertLiteral(Assert.IsType<ReturnStatement>(fallback).Value, fixture.Integer, 0);
+        assertAccess(Assert.IsType<ReturnStatement>(access).Value);
+        if(writes)
+        {
+            var write = Assert.IsType<ExpressionStatement>(branch.ThenBranch.Statements[0]);
+            var assignment = Assert.IsType<AssignmentExpression>(write.Expression);
+            assertAccess(assignment.Target);
+            AssertLiteral(assignment.Value, fixture.Integer, 1);
+        }
+
+        void assertAccess(Expression? value)
+        {
+            var index = Assert.IsType<IndexExpression>(value);
+            Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(index.Receiver).Local);
+            Assert.Same(fixture.Integer, index.Type);
+            Assert.Null(index.Indexer);
+            if(fromEnd)
+            {
+                var unary = Assert.IsType<UnaryExpression>(index.Index);
+                Assert.Equal(UnaryOperatorKind.FromEnd, unary.OperatorKind);
+                AssertLiteral(unary.Operand, fixture.Integer, 1);
+                Assert.Null(index.ParameterType);
+            }
+            else
+            {
+                AssertLiteral(index.Index, fixture.Integer, 0);
+                Assert.Equal("ArrayBounds", index.ParameterType?.FullyQualifiedName);
+            }
+        }
     }
 
     [Theory]
-    [InlineData("x != 0", false, false, false)]
-    [InlineData("0 != x", true, false, false)]
-    [InlineData("!(x == 0)", false, true, true)]
-    [InlineData("!(0 == x)", true, true, true)]
-    [InlineData("!(x != 0)", false, false, true)]
-    public void IntegralLocalComparisonsRetainTheirOperandOrderAndNegation(string guard, bool reverse, bool equal, bool negated)
+    [InlineData("if(x != 0) { NonZero copy = x; return copy; } return 1;", false, false, false)]
+    [InlineData("if(0 != x) { NonZero copy = x; return copy; } return 1;", true, false, false)]
+    [InlineData("if(!(x == 0)) { NonZero copy = x; return copy; } return 1;", false, true, true)]
+    [InlineData("if(!(0 == x)) { NonZero copy = x; return copy; } return 1;", true, true, true)]
+    [InlineData("if(!(x != 0)) { return 1; } NonZero copy = x; return copy;", false, false, true, true)]
+    [InlineData("if(x != 0) { return 1; } Zero copy = x; return copy;", false, false, false, true, true)]
+    [InlineData("if(0 != x) { return 1; } Zero copy = x; return copy;", true, false, false, true, true)]
+    public void IntegralLocalComparisonsGuardTheWrittenRefinement(
+        string statements, bool reversed, bool equal, bool negated, bool earlyReturn = false, bool requiresZero = false)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var local = Assert.IsType<LocalReferenceExpression>(f.Local("x", integer));
-        var comparison = BindEqualityGuard(f, guard, equal, negated);
+        var x = Assert.IsType<LocalReferenceExpression>(f.Local("x", integer));
+        var target = RegisterRefinement(f, requiresZero ? "Zero" : "NonZero", "Int32");
+        var body = Bind(f, statements);
+        var branch = Assert.IsType<IfStatement>(body.Statements[0]);
+        var comparison = EqualityGuard(branch.Condition, equal, negated);
+        var use = earlyReturn ? body.Statements : branch.ThenBranch.Statements;
+        var copy = Assert.Single(use.OfType<LocalDeclarationStatement>());
+        var returned = Assert.IsType<ReturnStatement>(use[^1]);
+        var fallback = earlyReturn ? Assert.Single(branch.ThenBranch.Statements) : body.Statements[^1];
 
-        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(reverse ? comparison.Right : comparison.Left).Local);
-        AssertLiteral(reverse ? comparison.Left : comparison.Right, integer, 0);
+        Assert.Same(x.Local, Assert.IsType<LocalReferenceExpression>(reversed ? comparison.Right : comparison.Left).Local);
+        AssertLiteral(reversed ? comparison.Left : comparison.Right, integer, 0);
+        Assert.Same(target, copy.Local.Type);
+        Assert.Same(x.Local, Assert.IsType<LocalReferenceExpression>(copy.Initializer).Local);
+        Assert.Same(copy.Local, Assert.IsType<LocalReferenceExpression>(returned.Value).Local);
+        AssertLiteral(Assert.IsType<ReturnStatement>(fallback).Value, integer, 1);
     }
 
     [Fact]
@@ -336,19 +338,21 @@ public sealed class RefinementInputBindingTests
         var f = new BindingFragments();
         var type = f.Built.Type("Double");
         var input = Assert.IsType<LocalReferenceExpression>(f.Local("input", type));
-        var body = Bind(f, "if(input >= 0.0) { return; }");
+        var refined = RegisterRefinement(f, "Positive", "Double");
+        var body = Bind(f, "if(input >= 0.0) { Positive value = input; }");
         var branch = Assert.IsType<IfStatement>(Assert.Single(body.Statements));
         var comparison = Assert.IsType<BinaryExpression>(branch.Condition);
 
         Assert.Equal(BinaryOperatorKind.GreaterThanOrEqual, comparison.OperatorKind);
         Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(comparison.Left).Local);
         AssertLiteral(comparison.Right, type, 0.0);
+        var destination = Assert.IsType<LocalDeclarationStatement>(Assert.Single(branch.ThenBranch.Statements));
+        Assert.Same(refined, destination.Local.Type);
+        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(destination.Initializer).Local);
     }
 
-    private static BinaryExpression BindEqualityGuard(BindingFragments f, string guard, bool equal, bool negated)
+    private static BinaryExpression EqualityGuard(Expression condition, bool equal, bool negated)
     {
-        var branch = Assert.Single(Bind(f, $"if({guard}) {{ return; }}").Statements.OfType<IfStatement>());
-        var condition = branch.Condition;
         if(negated)
         {
             var not = Assert.IsType<UnaryExpression>(condition);
@@ -362,20 +366,24 @@ public sealed class RefinementInputBindingTests
     }
 
     [Theory]
-    [InlineData("i != -1 && xs.Length >= 2", false, false, false)]
-    [InlineData("-1 != i && xs.Length >= 2", true, false, false)]
-    [InlineData("!(i == -1) && xs.Length >= 2", false, true, false)]
-    [InlineData("!(i != -1)", false, true, true)]
-    public void BoundedIndexGuardsRetainTheNegativeConstantAndLengthComparison(string guard, bool reversed, bool negated, bool separate)
+    [InlineData("if(i != -1 && xs.Length >= 2) { return xs[i]; } return 0;", false, false, false)]
+    [InlineData("if(-1 != i && xs.Length >= 2) { return xs[i]; } return 0;", true, false, false)]
+    [InlineData("if(!(i == -1) && xs.Length >= 2) { return xs[i]; } return 0;", false, true, false)]
+    [InlineData("if(!(i != -1)) { return 0; } if(xs.Length >= 2) { return xs[i]; } return 0;", false, true, true)]
+    public void BoundedIndexGuardsRetainTheNegativeConstantAndLengthComparison(string statements, bool reversed, bool negated, bool separate)
     {
         var fixture = new IntrinsicIndexBindingTests.Fixture();
         var f = fixture.Fragments;
         var array = f.Built.Type("Array<,>");
         var arrayType = f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]);
         var local = Assert.IsType<LocalReferenceExpression>(f.Local("xs", arrayType));
-        var index = Assert.IsType<LocalReferenceExpression>(f.Local("i", fixture.Integer));
-        var text = separate ? $"if({guard}) {{ return; }} if(xs.Length >= 2) {{ return; }}" : $"if({guard}) {{ return; }}";
-        var branches = Bind(f, text).Statements.OfType<IfStatement>().ToList();
+        var function = Assert.IsType<LocalFunctionStatement>(Assert.Single(Bind(f,
+            $"int At(int i) where i >= -1 and <= 1 {{ {statements} }}").Statements));
+        var index = Assert.Single(function.Parameters);
+        var type = Assert.IsType<RefinedType>(index.Type);
+        var branches = function.Body.Statements.OfType<IfStatement>().ToList();
+        Assert.Same(type, Assert.Single(function.Function.ParametersList).Type);
+        Assert.Same(fixture.Integer, type.BaseType);
         Expression compared;
         BinaryExpression length;
         if(separate)
@@ -401,7 +409,7 @@ public sealed class RefinementInputBindingTests
 
         var comparison = Assert.IsType<BinaryExpression>(compared);
         Assert.Equal(negated && !separate ? BinaryOperatorKind.Equal : BinaryOperatorKind.NotEqual, comparison.OperatorKind);
-        Assert.Same(index.Local, Assert.IsType<LocalReferenceExpression>(reversed ? comparison.Right : comparison.Left).Local);
+        Assert.Same(index, Assert.IsType<LocalReferenceExpression>(reversed ? comparison.Right : comparison.Left).Local);
         var negative = Assert.IsType<UnaryExpression>(reversed ? comparison.Left : comparison.Right);
         Assert.Equal(UnaryOperatorKind.Negate, negative.OperatorKind);
         Assert.Same(fixture.Integer, negative.Type);
@@ -411,55 +419,12 @@ public sealed class RefinementInputBindingTests
         Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(lengthAccess.Receiver).Local);
         Assert.Same(array.TypeParametersList[1], Assert.IsType<TypeResult>(lengthAccess.Member).Type);
         AssertLiteral(length.Right, fixture.Integer, 2);
-    }
-
-    [Theory]
-    [InlineData("float input = 0.1f; double copy = input;", "copy")]
-    [InlineData("double input = 0.5; if(flag) { input = -0.75; } var copy = input;", "join")]
-    [InlineData("double input = 2.5; input = -1.0; var copy = input;", "write")]
-    [InlineData("double input = 2.5; var write = () => { input = -1.0; }; write(); var copy = input;", "captured write")]
-    [InlineData("double Read() { return input; }", "return")]
-    [InlineData("double Take(double p) where p > 0.0 { return p; } var copy = Take(-2.5);", "argument")]
-    [InlineData("""string Take(string p) where p `[a-z]+` { return p; } var copy = Take("abc");""", "argument")]
-    public void TheBinderRecordsTheStorageAndDestinationUsedForProof(string spelling, string form)
-    {
-        var f = new BindingFragments();
-        f.Register(f.Built.Type("Single"));
-        _ = f.Local("flag", f.Built.Type("Boolean"));
-        if(form == "return")
-        {
-            _ = f.Local("input", f.Built.Type("Double"));
-        }
-
-        var body = Bind(f, spelling);
-        var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
-        switch(form)
-        {
-            case "return":
-                Assert.Same(f.Built.Type("Double"), Assert.Single(nodes.OfType<ReturnStatement>()).TargetType);
-                break;
-            case "argument":
-                var function = Assert.Single(nodes.OfType<LocalFunctionStatement>());
-                var call = Assert.Single(nodes.OfType<InvocationExpression>());
-                Assert.Same(Assert.Single(function.Function.ParametersList).Type, Assert.Single(call.ParameterTypes!));
-                break;
-            default:
-                var local = body.Statements.OfType<LocalDeclarationStatement>().Single(statement => statement.Local.Name == "input");
-                var copy = body.Statements.OfType<LocalDeclarationStatement>().Single(statement => statement.Local.Name == "copy");
-                Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(copy.Initializer).Local);
-                if(form == "copy")
-                {
-                    Assert.Same(f.Built.Type("Single"), local.Local.Type);
-                    Assert.Same(f.Built.Type("Double"), copy.Local.Type);
-                }
-                else
-                {
-                    var target = Assert.IsType<LocalReferenceExpression>(Assert.Single(nodes.OfType<AssignmentExpression>()).Target);
-                    Assert.Same(local.Local, target.Local);
-                }
-
-                break;
-        }
+        var access = Assert.IsType<IndexExpression>(Assert.IsType<ReturnStatement>(Assert.Single(branches[^1].ThenBranch.Statements)).Value);
+        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+        Assert.Same(index, Assert.IsType<LocalReferenceExpression>(access.Index).Local);
+        Assert.Same(type, access.Index.Type);
+        Assert.Equal("ArrayBounds", access.ParameterType?.FullyQualifiedName);
+        Assert.Same(fixture.Integer, access.Type);
     }
 
     [Fact]
@@ -522,70 +487,53 @@ public sealed class RefinementInputBindingTests
     }
 
     [Theory]
-    [InlineData("Positive", "Double", "-2.5")]
-    [InlineData("Unit", "Double", "0.5")]
-    [InlineData("Outside", "Double", "-2.5")]
-    [InlineData("NotZero", "Double", "-0.0")]
-    [InlineData("FloatUnit", "Single", "0.5f")]
-    [InlineData("Tenth", "Double", "0.1f")]
-    [InlineData("FloatTenth", "Single", "0.05f")]
-    [InlineData("DecimalUnit", "Decimal", "0.5m")]
-    [InlineData("Named", "String", """ "x" """)]
-    [InlineData("Other", "String", """ "y" """)]
-    [InlineData("Escaped", "String", """ "a\n\"b\\c" """)]
-    [InlineData("Letters", "String", """ "abc" """)]
-    [InlineData("Either", "String", """ "a" """)]
-    [InlineData("Digits", "String", """ "12" """)]
-    [InlineData("Quoted", "String", """ "a\"b" """)]
-    [InlineData("Apostrophe", "String", """ "a'" """)]
-    [InlineData("NotLetters", "String", """ "123" """)]
-    [InlineData("LetterOrDigit", "String", """ "abc" """)]
-    [InlineData("IgnoreCase", "String", """ "I" """)]
-    [InlineData("GlobalIgnoreCase", "String", """ "I" """)]
-    [InlineData("Slow", "String", """ "aaa" """)]
-    public void ExplicitlyTypedLocalsRetainTheirRegisteredRefinement(string name, string baseType, string initializer)
+    [InlineData("Positive", "Double", "double Take(Positive p) { return p; } var value = Take(2.5);", 2.5)]
+    [InlineData("Positive", "Double", "double Take(Positive p) { return p; } var value = Take(-2.5);", 2.5, true)]
+    [InlineData("Letters", "String", """string Take(Letters p) { return p; } var value = Take("abc");""", "abc")]
+    [InlineData("LetterOrDigit", "String", """string Take(LetterOrDigit p) { return p; } var value = Take("abc");""", "abc")]
+    [InlineData("LetterOrDigit", "String", """string Take(LetterOrDigit p) { return p; } var value = Take("abc1");""", "abc1")]
+    [InlineData("FloatTenth", "Single", "float Take(FloatTenth p) { return p; } var value = Take(0.05f);", 0.05f)]
+    [InlineData("FloatTenth", "Single", "float Take(FloatTenth p) { return p; } var value = Take(0.1f);", 0.1f)]
+    [InlineData(null, "Double", "double Take(double p) where p > 0.0 { return p; } var value = Take(2.5);", 2.5)]
+    [InlineData(null, "Double", "double Take(double p) where p > 0.0 { return p; } var value = Take(-2.5);", 2.5, true)]
+    [InlineData(null, "String", """string Take(string p) where p `[a-z]+` { return p; } var value = Take("abc");""", "abc")]
+    [InlineData(null, "String", """string Take(string p) where p `[a-z]+` { return p; } var value = Take("123");""", "123")]
+    public void ACallRetainsItsRefinedParameterSlotAndWrittenArgument(
+        string? name, string baseType, string statements, object argument, bool negated = false)
     {
-        var f = new BindingFragments();
-        f.Register(f.Built.Type("Single"));
-        f.Register(f.Built.Type("Decimal"));
-        var refined = RegisterRefinement(f, name, baseType);
-        var body = Bind(f, $"{name} first = {initializer}; {name} value = first;");
-        var first = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
-        var copy = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]);
-
-        Assert.Same(refined, first.Local.Type);
-        Assert.Same(refined, copy.Local.Type);
-        Assert.Same(first.Local, Assert.IsType<LocalReferenceExpression>(copy.Initializer).Local);
-    }
-
-    [Theory]
-    [InlineData("Positive", "Double", "double Take(Positive p) { return p; } var value = Take(2.5);")]
-    [InlineData("Positive", "Double", "double Take(Positive p) { return p; } var value = Take(-2.5);")]
-    [InlineData("Letters", "String", """string Take(Letters p) { return p; } var value = Take("abc");""")]
-    [InlineData("LetterOrDigit", "String", """string Take(LetterOrDigit p) { return p; } var value = Take("abc");""")]
-    [InlineData("LetterOrDigit", "String", """string Take(LetterOrDigit p) { return p; } var value = Take("abc1");""")]
-    [InlineData("FloatTenth", "Single", "float Take(FloatTenth p) { return p; } var value = Take(0.05f);")]
-    [InlineData("FloatTenth", "Single", "float Take(FloatTenth p) { return p; } var value = Take(0.1f);")]
-    public void ACallRetainsItsNamedRefinementInTheParameterSlot(string name, string baseType, string statements)
-    {
-        var f = new BindingFragments();
-        f.Register(f.Built.Type("Single"));
-        var refined = RegisterRefinement(f, name, baseType);
+        var f = ValueFixture();
+        var type = f.Built.Type(baseType);
+        var named = name is null ? null : RegisterRefinement(f, name, baseType);
         var body = Bind(f, statements);
         var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
         var value = Assert.Single(body.Statements.OfType<LocalDeclarationStatement>());
         var call = Assert.IsType<InvocationExpression>(value.Initializer);
+        var refined = Assert.IsType<RefinedType>(Assert.Single(function.Function.ParametersList).Type);
 
+        if(named is not null)
+        {
+            Assert.Same(named, refined);
+        }
+        else if(baseType == "Double")
+        {
+            AssertComparison(refined.Predicate, ComparisonKind.GreaterThan, type, 0.0);
+        }
+        else
+        {
+            Assert.Equal("[a-z]+", Assert.IsType<RegexPattern>(refined.Predicate).Pattern);
+        }
+
+        Assert.Same(type, refined.BaseType);
+        Assert.Same(type, value.Local.Type);
         Assert.Same(function.Function, call.Method);
-        Assert.Same(refined, Assert.Single(function.Function.ParametersList).Type);
-        Assert.NotNull(call.ParameterTypes);
-        Assert.Same(refined, Assert.Single(call.ParameterTypes));
+        Assert.Same(refined, Assert.Single(call.ParameterTypes!));
+        AssertValue(Assert.Single(call.Arguments), type, argument, negated);
     }
 
     [Theory]
-    [InlineData("Positive", "Double", "Positive Make() { return 2.5; } Positive value = Make();")]
-    [InlineData("NotLetters", "String", """NotLetters Make() { return "123"; } NotLetters value = Make();""")]
-    public void ACallRetainsItsNamedRefinementInTheResult(string name, string baseType, string statements)
+    [InlineData("Positive", "Double", "Positive Make() { return 2.5; } Positive value = Make();", 2.5)]
+    [InlineData("NotLetters", "String", """NotLetters Make() { return "123"; } NotLetters value = Make();""", "123")]
+    public void ACallRetainsItsNamedRefinementInTheResult(string name, string baseType, string statements, object literal)
     {
         var f = new BindingFragments();
         var refined = RegisterRefinement(f, name, baseType);
@@ -593,17 +541,21 @@ public sealed class RefinementInputBindingTests
         var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
         var value = Assert.Single(body.Statements.OfType<LocalDeclarationStatement>());
         var call = Assert.IsType<InvocationExpression>(value.Initializer);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements));
 
         Assert.Same(function.Function, call.Method);
         Assert.Same(refined, function.Function.ReturnType);
         Assert.Same(refined, call.Type);
         Assert.Same(refined, value.Local.Type);
+        Assert.Same(refined, returned.TargetType);
+        AssertValue(returned.Value, refined.BaseType, literal);
     }
 
     [Theory]
-    [InlineData("Positive", "Double", "Positive Make() { return -2.5; }")]
-    [InlineData("NotLetters", "String", """NotLetters Make() { return "abc"; }""")]
-    public void ALocalFunctionReturnRetainsItsDeclaredRefinedTarget(string name, string baseType, string declaration)
+    [InlineData("Positive", "Double", "Positive Make() { return -2.5; }", 2.5, true)]
+    [InlineData("NotLetters", "String", """NotLetters Make() { return "abc"; }""", "abc", false)]
+    public void ALocalFunctionReturnRetainsItsDeclaredRefinedTarget(
+        string name, string baseType, string declaration, object literal, bool negated)
     {
         var f = new BindingFragments();
         var refined = RegisterRefinement(f, name, baseType);
@@ -613,6 +565,7 @@ public sealed class RefinementInputBindingTests
 
         Assert.Same(refined, function.Function.ReturnType);
         Assert.Same(refined, returned.TargetType);
+        AssertValue(returned.Value, refined.BaseType, literal, negated);
     }
 
     private static RefinedType RegisterRefinement(BindingFragments f, string name, string baseType)

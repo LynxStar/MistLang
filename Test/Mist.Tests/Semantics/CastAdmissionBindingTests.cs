@@ -1,6 +1,11 @@
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -10,24 +15,47 @@ namespace Mist.Tests.Semantics;
 public sealed class CastAdmissionBindingTests
 {
     [Theory]
-    [InlineData("(Priority)value", "Int32", "Priority", "Int32")]
-    [InlineData("(Priority)7", "Int32", "Priority", "Int32")]
-    [InlineData("(Priority)value", "Byte", "Priority", "Int32")]
-    [InlineData("(Color)1", "Int32", "Color", "Byte")]
-    [InlineData("(Priority)value", "Rival", "Priority", "Int32")]
-    [InlineData("(Wide)value", "Priority", "Wide", "Int64")]
-    [InlineData("(Priority)value", "Counter", "Priority", "Int32")]
-    [InlineData("(Mixed)\"x\"", "String", "Mixed", "mixed backing")]
-    [InlineData("(Priority)value", "Priority", "Priority", null)]
-    public void EnumCastsRecordTheirLookupParameterAndOptionalResult(string source, string operand, string target, string? parameter)
+    [InlineData("Priority? fromUnderlying = (Priority)x;", "Int32", "Priority", "Int32", "x")]
+    [InlineData("Priority? fromConstant = (Priority)7;", "Int32", "Priority", "Int32", 7)]
+    [InlineData("Priority? fromWidening = (Priority)b;", "Byte", "Priority", "Int32", "b")]
+    [InlineData("Color? fromFittingConstant = (Color)1;", "Int32", "Color", "Byte", 1)]
+    [InlineData("Priority? fromAnotherEnum = (Priority)Rival.One;", "Rival", "Priority", "Int32", "One")]
+    [InlineData("Wide? fromAnEnumOverANarrowerBase = (Wide)priority;", "Priority", "Wide", "Int64", "priority")]
+    [InlineData("Priority? fromDeclaredImplicit = (Priority)counter;", "Counter", "Priority", "Int32", "counter")]
+    [InlineData("""Mixed? fromUnionConstituent = (Mixed)"x";""", "String", "Mixed", "mixed backing", "x")]
+    [InlineData("Priority fromItself = (Priority)priority;", "Priority", "Priority", null, "priority")]
+    public void EnumCastsRecordTheirLookupParameterAndOptionalResult(
+        string statement, string operand, string target, string? parameter, object written)
     {
         var f = new BindingFragments();
         var fixture = new CastAdmissionModel(f.Built);
         f.Register(fixture.Type(target));
-        _ = f.Local("value", fixture.Type(operand));
-        var cast = Assert.IsType<CastExpression>(Bind(f, source));
+        var operandType = fixture.Type(operand);
+        var rival = (EnumType)fixture.Type("Rival");
+        var variant = new EnumMember("One", false, HandBuiltModel.Literal(f.Built.Type("Int32"), 1));
+        rival.MembersList.Add(variant);
+        f.Register(rival);
+        var local = written is string name && operand is not ("Rival" or "String") ? Declare(f, name, operandType) : null;
+        var declaration = Bind(f, statement);
+        var cast = Assert.IsType<CastExpression>(declaration.Initializer);
 
         Assert.Same(fixture.Type(target), cast.TargetType);
+        Assert.Same(cast.Type, declaration.Local.Type);
+        Assert.Same(operandType, cast.Operand.Type);
+        if(local is not null)
+        {
+            Assert.Same(local, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
+        }
+        else if(operand == "Rival")
+        {
+            var member = Assert.IsType<MemberAccessExpression>(cast.Operand);
+            Assert.Same(variant, Assert.IsType<EnumMemberResult>(member.Member).Member);
+        }
+        else
+        {
+            Assert.Equal(written, Assert.IsType<LiteralExpression>(cast.Operand).Value);
+        }
+
         Assert.Null(cast.Operator);
         if(parameter is null)
         {
@@ -46,26 +74,34 @@ public sealed class CastAdmissionBindingTests
     {
         var f = new BindingFragments();
         var fixture = new CastAdmissionModel(f.Built);
-        var priority = fixture.Type("Priority");
+        var priority = (EnumType)fixture.Type("Priority");
+        var integer = fixture.Type("Int32");
+        var variant = new EnumMember("Low", false, HandBuiltModel.Literal(integer, 1));
+        priority.MembersList.Add(variant);
         f.Register(priority);
-        _ = f.Local("value", fixture.Type("Int32"));
-        _ = f.Local("fallback", priority);
+        var source = Declare(f, "x", integer);
+        var declaration = Bind(f, "Priority narrowedByCoalescing = (Priority)x ?? Priority.Low;");
+        var coalescing = Assert.IsType<CoalesceExpression>(declaration.Initializer);
+        var cast = Assert.IsType<CastExpression>(coalescing.Left);
+        var fallback = Assert.IsType<MemberAccessExpression>(coalescing.Right);
 
-        var coalescing = Assert.IsType<CoalesceExpression>(Bind(f, "(Priority)value ?? fallback"));
         Assert.Same(priority, coalescing.Type);
-        Assert.Same(priority, OptionalUnion.InnerType(coalescing.Left.Type));
+        Assert.Same(priority, declaration.Local.Type);
+        Assert.Same(priority, OptionalUnion.InnerType(cast.Type));
+        Assert.Same(source, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
+        Assert.Same(variant, Assert.IsType<EnumMemberResult>(fallback.Member).Member);
     }
 
     [Theory]
-    [InlineData("(Feet)value", "Reading", "Feet", "Meters", "Meters")]
-    [InlineData("(Yards)value", "Reading", "Yards", "Meters", "Meters")]
-    [InlineData("(Fathoms)value", "Counter", "Fathoms", "Double", "Int32")]
-    [InlineData("(Fathoms)value", "Priority", "Fathoms", "Double", null)]
-    [InlineData("(Crate)2", "Int32", "Crate", "Byte", null)]
-    [InlineData("(Bin)2", "Int32", "Bin", "Byte", null)]
-    [InlineData("(long)value", "Tally", "Int64", "Tally", null)]
+    [InlineData("Feet throughADeclaredImplicit = (Feet)reading;", "Reading", "Feet", "Meters", "Meters", "reading")]
+    [InlineData("Yards anImplicitOperatorCalledExplicitly = (Yards)reading;", "Reading", "Yards", "Meters", "Meters", "reading")]
+    [InlineData("Fathoms throughADeclaredImplicitThenAWidening = (Fathoms)counter;", "Counter", "Fathoms", "Double", "Int32", "counter")]
+    [InlineData("Fathoms throughAnEnumsBackingValue = (Fathoms)priority;", "Priority", "Fathoms", "Double", null, "priority")]
+    [InlineData("Crate aFittingConstant = (Crate)2;", "Int32", "Crate", "Byte", null, 2)]
+    [InlineData("Bin aFittingConstantAmongOperators = (Bin)2;", "Int32", "Bin", "Byte", null, 2)]
+    [InlineData("long theOperatorAnsweringTheWrittenType = (long)tally;", "Tally", "Int64", "Tally", null, "tally")]
     public void ADeclaredCastRecordsTheSelectedClosedParameterAndOperandConversion(
-        string source, string operand, string target, string parameter, string? implicitResult)
+        string statement, string operand, string target, string parameter, string? implicitResult, object written)
     {
         var f = new BindingFragments();
         var fixture = new CastAdmissionModel(f.Built);
@@ -74,41 +110,54 @@ public sealed class CastAdmissionBindingTests
             f.Register(fixture.Type(target));
         }
 
-        _ = f.Local("value", fixture.Type(operand));
-        var cast = Assert.IsType<CastExpression>(Bind(f, source));
+        var operandType = fixture.Type(operand);
+        var local = written is string name ? Declare(f, name, operandType) : null;
+        var declaration = Bind(f, statement);
+        var cast = Assert.IsType<CastExpression>(declaration.Initializer);
+        var source = cast.Operand;
 
+        Assert.Same(fixture.Type(target), cast.TargetType);
+        Assert.Same(cast.Type, declaration.Local.Type);
         Assert.Same(fixture.Operator(operand, target, parameter), cast.Operator);
         Assert.Same(fixture.Type(parameter), cast.ParameterType);
         if(implicitResult is not null)
         {
-            var converted = Assert.IsType<ImplicitConversionExpression>(cast.Operand);
-            Assert.Same(fixture.Type(operand), converted.Operand.Type);
+            var converted = Assert.IsType<ImplicitConversionExpression>(source);
+            Assert.Same(Assert.Single(((MemberType)operandType).CastOperatorsList), converted.Operator);
             Assert.Same(fixture.Type(implicitResult), converted.Type);
+            source = converted.Operand;
+        }
+
+        Assert.Same(operandType, source.Type);
+        if(local is not null)
+        {
+            Assert.Same(local, Assert.IsType<LocalReferenceExpression>(source).Local);
         }
         else
         {
-            Assert.Same(fixture.Type(operand), cast.Operand.Type);
+            Assert.Equal(written, Assert.IsType<LiteralExpression>(source).Value);
         }
     }
 
     [Theory]
-    [InlineData("(ulong)2", "Int32", "UInt64", 2)]
-    [InlineData("(ulong)2L", "Int64", "UInt64", 2L)]
-    [InlineData("(SmallAdult)20", "Int32", "SmallAdult", 20)]
-    [InlineData("(byte?)2", "Int32", "Byte?", 2)]
-    public void AConstantCastKeepsTheWrittenLiteralAndDestination(string source, string operand, string target, object value)
+    [InlineData("ulong anIntConstantAnUnsignedLongHolds = (ulong)2;", "Int32", "UInt64", 2)]
+    [InlineData("ulong aNonNegativeLongConstant = (ulong)2L;", "Int64", "UInt64", 2L)]
+    [InlineData("SmallAdult aConstantTheRefinedBaseHolds = (SmallAdult)20;", "Int32", "SmallAdult", 20)]
+    [InlineData("byte? aConstantAnOptionalsInnerTypeHolds = (byte?)2;", "Int32", "Byte?", 2)]
+    public void AConstantCastKeepsTheWrittenLiteralAndDestination(string statement, string operand, string target, object value)
     {
         var f = new BindingFragments();
         var fixture = new CastAdmissionModel(f.Built);
-        f.Register(fixture.Type("SByte"));
         f.Register(fixture.Type("UInt64"));
         f.Register(fixture.Type("SmallAdult"));
-        var cast = Assert.IsType<CastExpression>(Bind(f, source));
-
+        var declaration = Bind(f, statement);
+        var cast = Assert.IsType<CastExpression>(declaration.Initializer);
         var literal = Assert.IsType<LiteralExpression>(cast.Operand);
+
         Assert.Same(fixture.Type(operand), literal.Type);
         Assert.Equal(value, literal.Value);
         Assert.Equal(fixture.Type(target).FullyQualifiedName, cast.TargetType.FullyQualifiedName);
+        Assert.Same(cast.Type, declaration.Local.Type);
         Assert.Null(cast.Operator);
     }
 
@@ -119,9 +168,11 @@ public sealed class CastAdmissionBindingTests
         var target = f.Built.Type("SByte");
         var integer = f.Built.Type("Int32");
         f.Register(target);
-        var cast = Assert.IsType<CastExpression>(Bind(f, "(sbyte)-1"));
+        var declaration = Bind(f, "sbyte aNegativeConstantASignedTypeHolds = (sbyte)-1;");
+        var cast = Assert.IsType<CastExpression>(declaration.Initializer);
 
         Assert.Same(target, cast.TargetType);
+        Assert.Same(target, declaration.Local.Type);
         Assert.Null(cast.Operator);
         var negated = Assert.IsType<UnaryExpression>(cast.Operand);
         Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
@@ -131,10 +182,15 @@ public sealed class CastAdmissionBindingTests
         Assert.Equal(1, literal.Value);
     }
 
-    private static Expression Bind(BindingFragments f, string syntax)
+    private static LocalVariable Declare(BindingFragments f, string name, IMistType type)
     {
-        var expression = ExpressionBinder.BindExpression(ParsedSyntax.Expression(syntax), f.Binding, f.Builder);
+        return Assert.IsType<LocalReferenceExpression>(f.Local(name, type)).Local;
+    }
+
+    private static LocalDeclarationStatement Bind(BindingFragments f, string statement)
+    {
+        var bound = StatementBinder.BindStatement(ParsedSyntax.Statement(statement), f.Binding, f.Builder);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-        return expression;
+        return Assert.IsType<LocalDeclarationStatement>(bound);
     }
 }

@@ -10,9 +10,9 @@ public sealed class CastDecisionTests
 {
     [Theory]
     [InlineData("Int32", "Priority", null)]
-    [InlineData("Int32", "Priority", 7L)]
+    [InlineData("Int32", "Priority", 7)]
     [InlineData("Byte", "Priority", null)]
-    [InlineData("Int32", "Color", 1L)]
+    [InlineData("Int32", "Color", 1)]
     [InlineData("Rival", "Priority", null)]
     [InlineData("Priority", "Wide", null)]
     [InlineData("Counter", "Priority", null)]
@@ -41,8 +41,8 @@ public sealed class CastDecisionTests
     [InlineData("Reading", "Yards", null, "Meters")]
     [InlineData("Counter", "Fathoms", null, "Double")]
     [InlineData("Priority", "Fathoms", null, "Double")]
-    [InlineData("Int32", "Crate", 2L, "Byte")]
-    [InlineData("Int32", "Bin", 2L, "Byte")]
+    [InlineData("Int32", "Crate", 2, "Byte")]
+    [InlineData("Int32", "Bin", 2, "Byte")]
     [InlineData("Tally", "Int64", null, "Tally")]
     public void ACastWhoseOperandCouldBePassedToTheOperatorItCalls_IsAdmitted(
         string source, string target, object? constant, string parameter)
@@ -54,11 +54,11 @@ public sealed class CastDecisionTests
     }
 
     [Theory]
-    [InlineData("Int32", "UInt64", 2L)]
+    [InlineData("Int32", "UInt64", 2)]
     [InlineData("Int64", "UInt64", 2L)]
-    [InlineData("Int32", "SmallAdult", 20L)]
-    [InlineData("Int32", "Byte?", 2L)]
-    public void ACastOfAnIntegerConstantTheTargetTypeHolds_IsAdmitted(string source, string target, long constant)
+    [InlineData("Int32", "SmallAdult", 20)]
+    [InlineData("Int32", "Byte?", 2)]
+    public void ACastOfAnIntegerConstantTheTargetTypeHolds_IsAdmitted(string source, string target, object constant)
     {
         var fixture = new CastAdmissionModel();
 

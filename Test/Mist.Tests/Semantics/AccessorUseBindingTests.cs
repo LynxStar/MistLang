@@ -13,97 +13,176 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
-public sealed class AccessorUseBindingTests
+public sealed partial class AccessorUseBindingTests
 {
     [Theory]
-    [InlineData("shelf[1]", false, false)]
-    [InlineData("shelf[1] = 4", false, true)]
-    [InlineData("shelf[1] = shelf[1] + 10", false, true)]
-    [InlineData("shelf.Slot", true, false)]
-    [InlineData("shelf.Slot = 4", true, true)]
-    [InlineData("shelf.Slot = shelf.Slot + 10", true, true)]
-    [InlineData("shelf[\"key\"] ??= 5", false, true)]
-    [InlineData("shelf.Spare ??= 5", true, true)]
-    public void AReadOrWriteRetainsItsSelectedPropertyOrIndexer(string syntax, bool property, bool assignment)
+    [InlineData("rw[1] = 4; int read = rw[1];", "index", 1, 4, true)]
+    [InlineData("rw.Level = 4; int level = rw.Level;", "Level", 0, 4, true)]
+    [InlineData("rw[2] = rw[2] + 10;", "index", 2, 10, false)]
+    [InlineData("rw.Level = rw.Level + 10;", "Level", 0, 10, false)]
+    [InlineData("""rw["k"] ??= 5;""", "key", 0, 5, false)]
+    [InlineData("rw.Spare ??= 5;", "Spare", 0, 5, false)]
+    public void AReadOrWriteRetainsItsSelectedPropertyOrIndexer(
+        string statements, string member, int index, int written, bool separate)
     {
-        var fixture = new Fixture();
-        var bound = fixture.Bind(syntax);
-        var target = assignment ? Assert.IsType<AssignmentExpression>(bound).Target : bound;
+        var fixture = new Fixture("ReadWrite");
+        var f = fixture.Fragments;
+        var rw = Assert.IsType<LocalReferenceExpression>(f.Local("rw", fixture.Shelf));
+        var body = fixture.BindBody(statements);
+        var assignment = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(body.Statements[0]).Expression);
 
-        if(property)
+        checkAccess(assignment.Target);
+        Assert.Equal(member is "key" or "Spare", assignment.IsCoalescing);
+        if(separate)
         {
-            var read = Assert.IsType<MemberAccessExpression>(target);
-            Assert.Same(syntax.Contains("Spare", StringComparison.Ordinal) ? fixture.Spare : fixture.Slot,
-                Assert.IsType<PropertyResult>(read.Member).Property);
+            var local = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]);
+            checkAccess(local.Initializer);
+            Assert.Same(f.Built.Type("Int32"), local.Local.Type);
+        }
+        else if(!assignment.IsCoalescing)
+        {
+            var sum = Assert.IsType<BinaryExpression>(assignment.Value);
+            Assert.Equal(BinaryOperatorKind.Add, sum.OperatorKind);
+            checkAccess(sum.Left);
+            AssertLiteral(sum.Right, f.Built.Type("Int32"), written);
+            return;
+        }
+
+        AssertLiteral(assignment.Value, f.Built.Type("Int32"), written);
+
+        void checkAccess(Expression? expression)
+        {
+            if(member is "index" or "key")
+            {
+                var access = Assert.IsType<IndexExpression>(expression);
+                Assert.Same(member == "index" ? fixture.ByIndex : fixture.ByName, access.Indexer);
+                Assert.Same(rw.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+                AssertLiteral(access.Index, member == "index" ? f.Built.Type("Int32") : f.Built.Type("String"),
+                    member == "index" ? index : "k");
+            }
+            else
+            {
+                var access = Assert.IsType<MemberAccessExpression>(expression);
+                Assert.Same(member == "Level" ? fixture.Level : fixture.Spare, Assert.IsType<PropertyResult>(access.Member).Property);
+                Assert.Same(rw.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("""var catalog = new Catalog(); catalog["a"] = "b";""", "Catalog", false)]
+    [InlineData("""var counter = new Counter(); counter["a"] = "b";""", "Counter", true)]
+    public void TheWriteSelectsTheSiblingWithTheWrittenParameter(string statements, string owner, bool privateSetter)
+    {
+        var fixture = new Fixture(owner, defaultSetter: false, writeIndex: privateSetter ? new PropertyAccessor { Accessibility = Accessibility.Private } : null);
+        var body = fixture.BindBody(statements);
+        var instance = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
+        var bound = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(body.Statements[1]).Expression);
+        var access = Assert.IsType<IndexExpression>(bound.Target);
+
+        Assert.Same(instance.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+        Assert.Same(fixture.ByName, access.Indexer);
+        Assert.Equal(privateSetter ? Accessibility.Private : null, fixture.ByIndex.Setter?.Accessibility);
+        AssertLiteral(access.Index, fixture.Fragments.Built.Type("String"), "a");
+        AssertLiteral(bound.Value, fixture.Fragments.Built.Type("String"), "b");
+    }
+
+    [Theory]
+    [InlineData("var getOnly = new GetOnly(); int read = getOnly[0];", "GetOnly", true)]
+    [InlineData("var setOnly = new SetOnly(); setOnly[0] = 1;", "SetOnly", false)]
+    public void AnIndexCanBeSelectedForItsOnlyAccessor(string statements, string owner, bool read)
+    {
+        var fixture = new Fixture(owner, readIndex: read, defaultSetter: !read);
+        var body = fixture.BindBody(statements);
+        var storage = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]).Local;
+        var value = read ? Assert.IsType<LocalDeclarationStatement>(body.Statements[1]).Initializer
+            : Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(body.Statements[1]).Expression).Target;
+        var access = Assert.IsType<IndexExpression>(value);
+
+        Assert.Same(fixture.ByIndex, access.Indexer);
+        Assert.Same(storage, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+        Assert.Equal(read, fixture.ByIndex.Getter is not null);
+        Assert.Equal(!read, fixture.ByIndex.Setter is not null);
+        AssertLiteral(access.Index, fixture.Fragments.Built.Type("Int32"), 0);
+    }
+
+    [Theory]
+    [InlineData("var counter = new Counter(); int count = counter.Count;", "Count")]
+    [InlineData("var counter = new Counter(); int slot = counter[2];", "index")]
+    [InlineData("var counter = new Counter(); bool fresh = counter is { Count: 0 };", "pattern")]
+    [InlineData("var jar = new Jar(); bool three = jar is { Size: 3 };", "init pattern")]
+    public void APropertyReadOrPatternRetainsItsSelectedAccessor(string statements, string form)
+    {
+        var fixture = new Fixture(form == "init pattern" ? "Jar" : "Counter", writeIndex: new PropertyAccessor { Accessibility = Accessibility.Private });
+        var body = fixture.BindBody(statements);
+        var value = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]).Initializer;
+        if(form == "index")
+        {
+            var access = Assert.IsType<IndexExpression>(value);
+            Assert.Same(fixture.ByIndex, access.Indexer);
+            Assert.Equal(Accessibility.Private, fixture.ByIndex.Setter!.Accessibility);
+            AssertLiteral(access.Index, fixture.Fragments.Built.Type("Int32"), 2);
+        }
+        else if(form is "pattern" or "init pattern")
+        {
+            var subpattern = Assert.Single(Assert.IsType<PropertyPattern>(Assert.IsType<IsPatternExpression>(value).Pattern).Subpatterns);
+            var property = Assert.IsType<PropertyResult>(subpattern.Member).Property;
+            Assert.Same(form == "pattern" ? fixture.Count : fixture.Size, property);
+            var comparison = Assert.IsType<ComparisonPattern>(subpattern.Pattern);
+            AssertLiteral(comparison.Bound, fixture.Fragments.Built.Type("Int32"), form == "pattern" ? 0 : 3);
         }
         else
         {
-            var read = Assert.IsType<IndexExpression>(target);
-            Assert.Same(syntax.Contains("key", StringComparison.Ordinal) ? fixture.ByName : fixture.ByIndex, read.Indexer);
-        }
-
-        if(bound is AssignmentExpression assigned)
-        {
-            Assert.Equal(syntax.Contains("??=", StringComparison.Ordinal), assigned.IsCoalescing);
+            var property = Assert.IsType<PropertyResult>(Assert.IsType<MemberAccessExpression>(value).Member).Property;
+            Assert.Same(fixture.Count, property);
+            Assert.Equal(Accessibility.Private, property.Setter!.Accessibility);
         }
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TheIndexerWithoutAnAccessibleSetterDoesNotRescueOrBlockItsSibling(bool privateSetter)
+    [InlineData("var stamped = new Stamped { Serial = 2 };", "Stamped", "Serial", 2)]
+    [InlineData("var jar = new Jar { Size = 1, Spare = 2 };", "Jar", "Size", 1, "Spare", 2)]
+    [InlineData("var twice = new Jar { Twice = 8 };", "Jar", "Twice", 8)]
+    [InlineData("var crate = new Crate { Depth = 2, Size = 3 };", "Jar", "Depth", 2, "Size", 3)]
+    [InlineData("func<Jar> make = () => new Jar { Size = 5 };", "Jar", "Size", 5)]
+    [InlineData("var stamped = new Stamped { Serial = 2 }; int serial = stamped.Serial;", "Stamped", "Serial", 2)]
+    public void AConstructionAssignmentRetainsTheSelectedInitProperty(
+        string statements, string owner, string first, int firstValue, string? second = null, int secondValue = 0)
     {
-        var fixture = new Fixture(defaultSetter: false, writeIndex: privateSetter ? new PropertyAccessor { Accessibility = Accessibility.Private } : null);
-        var bound = Assert.IsType<AssignmentExpression>(fixture.Bind("""shelf["key"] = 4"""));
-        var access = Assert.IsType<IndexExpression>(bound.Target);
+        var fixture = new Fixture(owner);
+        var body = fixture.BindBody(statements);
+        var initializer = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]).Initializer;
+        var creation = Assert.IsType<NewExpression>(initializer is LambdaExpression lambda ? lambda.Result : initializer);
+        var expectedOwner = first == "Depth" ? fixture.Derived : fixture.Shelf;
 
-        Assert.Same(fixture.ByName, access.Indexer);
-        Assert.Equal(privateSetter ? Accessibility.Private : null, fixture.ByIndex.Setter?.Accessibility);
-    }
-
-    [Fact]
-    public void ASetOnlyIndexCanStillBeSelectedAtAWrite()
-    {
-        var fixture = new Fixture(readIndex: false, writeIndex: new PropertyAccessor());
-        var write = Assert.IsType<AssignmentExpression>(fixture.Bind("shelf[0] = 1"));
-
-        Assert.Same(fixture.ByIndex, Assert.IsType<IndexExpression>(write.Target).Indexer);
-        Assert.Null(fixture.ByIndex.Getter);
-    }
-
-    [Theory]
-    [InlineData("shelf.Slot", false)]
-    [InlineData("shelf is { Slot: 0 }", true)]
-    public void APropertyReadOrPatternRetainsThePropertyWithAPrivateSetter(string syntax, bool pattern)
-    {
-        var fixture = new Fixture();
-        var bound = fixture.Bind(syntax);
-        var lookup = pattern
-            ? Assert.Single(Assert.IsType<PropertyPattern>(Assert.IsType<IsPatternExpression>(bound).Pattern).Subpatterns).Member
-            : Assert.IsType<MemberAccessExpression>(bound).Member;
-
-        Assert.Same(fixture.Slot, Assert.IsType<PropertyResult>(lookup).Property);
-        Assert.Equal(Accessibility.Private, fixture.Slot.Setter!.Accessibility);
-    }
-
-    [Theory]
-    [InlineData("new Shelf { Size = 2 }", false, false)]
-    [InlineData("new Shelf { Size = 1, Spare = 2 }", false, false)]
-    [InlineData("new Derived { Size = 2 }", true, false)]
-    [InlineData("() => new Shelf { Size = 5 }", false, true)]
-    public void AConstructionAssignmentRetainsTheSelectedInitProperty(string syntax, bool derived, bool lambda)
-    {
-        var fixture = new Fixture();
-        var value = fixture.Bind(syntax);
-        var creation = Assert.IsType<NewExpression>(lambda ? Assert.IsType<LambdaExpression>(value).Result : value);
-        Assert.Same(derived ? fixture.Derived : fixture.Shelf, creation.Type);
-        Assert.All(creation.Initializer, entry =>
+        Assert.Same(expectedOwner, creation.Type);
+        Assert.Equal(second is null ? 1 : 2, creation.Initializer.Count);
+        var property = checkEntry(creation.Initializer[0], first, firstValue);
+        if(second is not null)
         {
-            var property = Assert.IsType<PropertyResult>(entry.Member).Property;
-            Assert.Same(entry.MemberName == "Size" ? fixture.Size : fixture.Spare, property);
-            Assert.True(property.Setter!.IsInit);
-        });
-        Assert.Equal(syntax.Contains("Spare", StringComparison.Ordinal) ? 2 : 1, creation.Initializer.Count);
+            _ = checkEntry(creation.Initializer[1], second, secondValue);
+        }
+
+        if(body.Statements.Count == 2)
+        {
+            var read = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]);
+            var access = Assert.IsType<MemberAccessExpression>(read.Initializer);
+            Assert.Same(property, Assert.IsType<PropertyResult>(access.Member).Property);
+            Assert.Same(Assert.IsType<LocalDeclarationStatement>(body.Statements[0]).Local,
+                Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+        }
+
+        Property checkEntry(ObjectInitializerAssignment entry, string name, int literal)
+        {
+            var type = name == "Depth" ? fixture.Derived : fixture.Shelf;
+            var expected = type.PropertiesList.Single(property => property.Name == name);
+            var selected = Assert.IsType<PropertyResult>(entry.Member).Property;
+            Assert.Same(expected, selected);
+            Assert.True(selected.Setter!.IsInit);
+            Assert.Same(selected.Type, entry.TargetType);
+            AssertLiteral(entry.Value, fixture.Fragments.Built.Type("Int32"), literal);
+            return selected;
+        }
     }
 
     [Theory]
@@ -175,15 +254,24 @@ public sealed class AccessorUseBindingTests
         Assert.Same(field, Assert.IsType<FieldReferenceExpression>(read.Left).Field);
     }
 
+    private static void AssertLiteral(Expression? expression, IMistType type, object value)
+    {
+        var literal = Assert.IsType<LiteralExpression>(expression);
+        Assert.Same(type, literal.Type);
+        Assert.Equal(value, literal.Value);
+    }
+
     private sealed class Fixture
     {
         public BindingFragments Fragments { get; } = new();
 
-        public ClassType Shelf { get; } = HandBuiltModel.Class("Shelf");
+        public ClassType Shelf { get; }
 
         public ClassType Derived { get; }
 
-        public Property Slot { get; }
+        public Property Count { get; }
+
+        public Property Level { get; }
 
         public Property Size { get; }
 
@@ -193,21 +281,34 @@ public sealed class AccessorUseBindingTests
 
         public Indexer ByName { get; }
 
-        public Fixture(bool readIndex = true, bool defaultSetter = true, PropertyAccessor? writeIndex = null)
+        public Fixture(string name = "Jar", bool readIndex = true, bool defaultSetter = true, PropertyAccessor? writeIndex = null)
         {
+            Shelf = new ClassType(name, "Probe", Fragments.Types, null, null) { Modifiers = DeclarationFragments.Public };
             var number = Fragments.Built.Type("Int32");
             var word = Fragments.Built.Type("String");
             var optional = Fragments.Built.Interner.GetOrCreateUnionType([number, Fragments.Built.Type("Void")]);
             var writable = new PropertyAccessor { Accessibility = Accessibility.Private };
             var initialize = new PropertyAccessor { IsInit = true };
-            Derived = HandBuiltModel.Class("Derived", Shelf);
-            Slot = Add("Slot", number, writable);
+            Derived = HandBuiltModel.Class("Crate", Shelf);
+            Level = Add("Level", number, new PropertyAccessor());
             Size = Add("Size", number, initialize);
-            Spare = Add("Spare", optional, initialize);
-            _ = Add("Count", number, null);
-            _ = Add("Made", number, null, statics: true);
+            Spare = Add("Spare", optional, name == "ReadWrite" ? new PropertyAccessor() : initialize);
+            Count = Add("Count", number, name == "Counter" ? writable : null);
+            _ = Add("Serial", number, initialize);
+            _ = Add("Twice", number, initialize);
+            Derived.PropertiesList.Add(new Property("Depth", number, DeclarationFragments.Public)
+            {
+                DeclaringType = Derived,
+                Getter = new PropertyAccessor(),
+                Setter = initialize,
+            });
+            if(name != "Counter")
+            {
+                _ = Add("Made", number, null, statics: true);
+            }
+
             ByIndex = Indexer(number, number, readIndex, writeIndex ?? (defaultSetter ? new PropertyAccessor() : null));
-            ByName = Indexer(word, optional, true, new PropertyAccessor());
+            ByName = Indexer(word, name is "Counter" or "Catalog" ? word : optional, true, new PropertyAccessor());
             foreach(var type in new[] { Shelf, Derived })
             {
                 type.ConstructorsList.Add(new Constructor(type.Name, type, [], DeclarationFragments.Public) { DeclaringType = type });
@@ -222,6 +323,15 @@ public sealed class AccessorUseBindingTests
             var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression(syntax), binding ?? Fragments.Binding, Fragments.Builder);
             Assert.Empty(Fragments.Diagnostics.ToImmutableArray());
             return bound;
+        }
+
+        public Block BindBody(string statements, BindingContext? binding = null)
+        {
+            var syntax = ParsedSyntax.Block("{ " + statements + " }");
+            var context = binding ?? Fragments.Binding;
+            var body = BodyBinder.BindStatementList(syntax, syntax.Statements, context.Scope, context, Fragments.Builder);
+            Assert.Empty(Fragments.Diagnostics.ToImmutableArray());
+            return body;
         }
 
         private Property Add(string name, IMistType type, PropertyAccessor? setter, bool statics = false)

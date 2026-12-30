@@ -111,7 +111,7 @@ public sealed class AccessorDecisionTests
         var target = new SpreadExpression(HandBuiltModel.Node(), new PropertyReferenceExpression(HandBuiltModel.Node(), aggregate), tuple);
         var body = HandBuiltModel.Block(Evaluate(Assign(target, Local(tuple, "values"))));
         Check(body, owner, new Constructor(owner.Name, owner, [], default) { DeclaringType = owner, Body = body });
-        var receiver = fixedArity ? (Expression)new ThisExpression(HandBuiltModel.Node(), owner) : Local(owner);
+        var receiver = Local(owner);
         var reads = new List<Statement>();
         for(var index = 0; index < (fixedArity ? 2 : 1); index++)
         {
@@ -123,7 +123,8 @@ public sealed class AccessorDecisionTests
                 StorageSource = aggregate,
                 StorageElementIndex = index,
             };
-            reads.Add(Need(Access(receiver, projection), type));
+            var value = fixedArity ? (Expression)new PropertyReferenceExpression(HandBuiltModel.Node(), projection) : Access(receiver, projection);
+            reads.Add(Need(value, type));
         }
 
         Check(HandBuiltModel.Block([.. reads]), fixedArity ? owner : null);

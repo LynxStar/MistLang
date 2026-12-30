@@ -92,7 +92,6 @@ public sealed class CastAdmissionBindingTests
     }
 
     [Theory]
-    [InlineData("(sbyte)-1", "Int32", "SByte")]
     [InlineData("(ulong)2", "Int32", "UInt64")]
     [InlineData("(ulong)2L", "Int64", "UInt64")]
     [InlineData("(SmallAdult)20", "Int32", "SmallAdult")]
@@ -109,6 +108,25 @@ public sealed class CastAdmissionBindingTests
         Assert.Same(fixture.Type(operand), cast.Operand.Type);
         Assert.Equal(fixture.Type(target).FullyQualifiedName, cast.TargetType.FullyQualifiedName);
         Assert.Null(cast.Operator);
+    }
+
+    [Fact]
+    public void AConstantCastRetainsUnaryNegationOverItsPositiveLiteral()
+    {
+        var f = new BindingFragments();
+        var target = f.Built.Type("SByte");
+        var integer = f.Built.Type("Int32");
+        f.Register(target);
+        var cast = Assert.IsType<CastExpression>(Bind(f, "(sbyte)-1"));
+
+        Assert.Same(target, cast.TargetType);
+        Assert.Null(cast.Operator);
+        var negated = Assert.IsType<UnaryExpression>(cast.Operand);
+        Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
+        Assert.Same(integer, negated.Type);
+        var literal = Assert.IsType<LiteralExpression>(negated.Operand);
+        Assert.Same(integer, literal.Type);
+        Assert.Equal(1, literal.Value);
     }
 
     private static Expression Bind(BindingFragments f, string syntax)

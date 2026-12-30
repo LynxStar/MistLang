@@ -166,11 +166,12 @@ public sealed class AccessorDecisionTests
 
         if(form == "jar with computed init")
         {
-            CheckInitBody(owner, twice, size, spare);
+            CheckInitBody(owner, twice, new PropertyReferenceExpression(HandBuiltModel.Node(), size),
+                Access(new ThisExpression(HandBuiltModel.Node(), owner), spare));
         }
         else if(form == "derived crate")
         {
-            CheckInitBody(derived, depth, size);
+            CheckInitBody(derived, depth, new PropertyReferenceExpression(HandBuiltModel.Node(), size));
             var writes = HandBuiltModel.Block(
                 Evaluate(Assign(Access(new ThisExpression(HandBuiltModel.Node(), derived), size), h.Literal(20L))),
                 Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), size), h.Literal(21L))));
@@ -263,10 +264,9 @@ public sealed class AccessorDecisionTests
         Assert.Empty(h.Built.Analyze(new AccessorAnalyzer(), body, owner: owner, member: member));
     }
 
-    private void CheckInitBody(ClassType owner, Property accessor, params Property[] written)
+    private void CheckInitBody(ClassType owner, Property accessor, params Expression[] targets)
     {
-        var writes = HandBuiltModel.Block([.. written.Select(property =>
-            Evaluate(Assign(Access(new ThisExpression(HandBuiltModel.Node(), owner), property), h.Literal(1L))))]);
+        var writes = HandBuiltModel.Block([.. targets.Select(target => Evaluate(Assign(target, h.Literal(1L))))]);
         var member = new Property(accessor.Name, accessor.Type, accessor.Modifiers)
         {
             DeclaringType = owner,

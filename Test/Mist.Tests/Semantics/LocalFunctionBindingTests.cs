@@ -50,6 +50,23 @@ public sealed class LocalFunctionBindingTests
     }
 
     [Fact]
+    public void ACallInsideASynchronousLocalFunctionAwaitsImplicitlyAndYieldsTheResultType()
+    {
+        var f = new BindingFragments();
+        var body = Bind("async int Fetch() { return 1; } int Doubled() { var v = Fetch(); return v * 2; } var r = Doubled();", f);
+        var functions = body.Statements.OfType<LocalFunctionStatement>().ToList();
+        var fetch = functions.Single(function => function.Function.Name == "Fetch");
+        var doubled = functions.Single(function => function.Function.Name == "Doubled");
+        var call = Initializer<InvocationExpression>(doubled.Body, "v");
+
+        Assert.True(call.IsImplicit);
+        Assert.Same(f.Built.Type("Int32"), call.Type);
+        var dropped = Assert.IsType<InvocationExpression>(TaskResult.Dropped(call));
+        Assert.Same(fetch.Function, dropped.Method);
+        Assert.Same(doubled.Function, Initializer<InvocationExpression>(body, "r").Method);
+    }
+
+    [Fact]
     public void TheNameConvertsToAFunctionValue()
     {
         var body = Bind("int Twice(int x) { return x * 2; } func<int, int> f = Twice;");
@@ -88,7 +105,6 @@ public sealed class LocalFunctionBindingTests
     [InlineData("func<int, int> g = v => { int L(int w) { return w * 3; } return L(v); }; var r = g(1);")]
     [InlineData("int Twice(int x) { func<int, int> d = y => y * x; return d(2); } var r = Twice(3);")]
     [InlineData("var n = 1; { int n(int q) { return q; } var r = n(2); } var s = n;")]
-    [InlineData("async int Fetch() { return 1; } int Doubled() { var v = Fetch(); return v * 2; } var r = Doubled();")]
     [InlineData("with var w = 1; int Twice(int x) { return x * w; } var r = Twice(2);")]
     public void AShapeTheSpecAdmits_BindsItsLocalFunctions(string statements)
     {

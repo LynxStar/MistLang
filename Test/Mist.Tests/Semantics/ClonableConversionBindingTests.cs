@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
@@ -117,28 +118,38 @@ public sealed class ClonableConversionBindingTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void ACloneOfTheOperandWithinAConversionUsesThatConversion(bool pattern, bool toSource)
+    [InlineData("Chain", false)]
+    [InlineData("Chain", true)]
+    [InlineData("Twig", false)]
+    [InlineData("Twig", true)]
+    [InlineData("Step", false)]
+    [InlineData("Step", true)]
+    public void ACloneOfTheOperandWithinAConversionUsesThatConversion(string family, bool toSource)
     {
         var f = new BindingFragments();
-        var fixture = new ClonableCastModel(pattern ? "Twig" : "Chain", pattern ? "Int32" : null, f);
+        var pattern = family == "Twig";
+        var fixture = new ClonableCastModel(family, pattern ? "Int32" : null, f);
         var source = fixture.Source;
         var clone = fixture.Clone;
         var targetName = toSource ? source.Name : clone.Name;
         var targetSpelling = pattern ? targetName[..^2] + "<T>" : targetName;
-        var body = pattern
-            ? $$"""{ if(this.Next is {{targetSpelling}} next) { return new {{targetSpelling}}(1, next.Clone()); } return new {{targetSpelling}}(1, void); }"""
-            : $$"""{ return new {{targetSpelling}}(1, this.Next?.Clone()); }""";
+        var body = family switch
+        {
+            "Twig" => $$"""{ if(this.Next is {{targetSpelling}} next) { return new {{targetSpelling}}(1, next.Clone()); } return new {{targetSpelling}}(1, void); }""",
+            "Step" => $$"""{ return new {{targetSpelling}}(this.Item, this.Next?.Clone()); }""",
+            _ => $$"""{ return new {{targetSpelling}}(1, this.Next?.Clone()); }""",
+        };
         var (sourceMethod, cloneMethod) = DeclareCopies(fixture, body);
         var sourceType = OwnType(source, f.Built);
         var cloneType = OwnType(clone, f.Built);
         var sourceNext = optional(sourceType);
         var cloneNext = optional(cloneType);
-        source.FieldsList.Add(new Field("Next", sourceNext, default, DeclarationFragments.Public) { DeclaringType = source });
-        clone.FieldsList.Add(new Field("Next", cloneNext, default, DeclarationFragments.Public) { DeclaringType = clone });
+        if(family != "Step")
+        {
+            source.FieldsList.Add(new Field("Next", sourceNext, default, DeclarationFragments.Public) { DeclaringType = source });
+            clone.FieldsList.Add(new Field("Next", cloneNext, default, DeclarationFragments.Public) { DeclaringType = clone });
+        }
+
         var element = f.Built.Type("Int32");
         Constructor(source, sourceType, element, sourceNext);
         Constructor(clone, cloneType, element, cloneNext);
@@ -155,6 +166,17 @@ public sealed class ClonableConversionBindingTests
         Assert.Same(into, cast.Operator);
         Assert.Equal(!pattern, cast.IsConditional);
         Assert.Same(into.TargetType, cast.TargetType);
+
+        if(family == "Step")
+        {
+            var next = Assert.IsType<MemberAccessExpression>(cast.Operand);
+            var property = Assert.IsType<PropertyResult>(next.Member).Property;
+            var operandType = toSource ? clone : source;
+            Assert.Same(operandType.PropertiesList.Single(slot => slot.Name == "Next"), property);
+            Assert.Same(operandType, Assert.IsType<ThisExpression>(next.Receiver).Type);
+            Assert.Same(operandType, OptionalUnion.InnerType(next.Type));
+            Assert.Same(into.TargetType, OptionalUnion.InnerType(cast.Type));
+        }
 
         IMistType optional(IMistType type)
         {
@@ -212,11 +234,24 @@ public sealed class ClonableConversionBindingTests
 
         if(fixture.Clone.Name == "Step")
         {
-            fixture.Source.FieldsList.Add(new Field("Next", fixture.Source, default, DeclarationFragments.Public) { DeclaringType = fixture.Source });
-            fixture.Clone.FieldsList.Add(new Field("Next", fixture.Clone, default, DeclarationFragments.Public) { DeclaringType = fixture.Clone });
+            foreach(var owner in new[] { fixture.Source, fixture.Clone })
+            {
+                var next = fixture.Built.Interner.GetOrCreateUnionType([owner, fixture.Built.Type("Void")]);
+                AddGetOnlyProperty(owner, "Item", fixture.Built.Type("Int32"));
+                AddGetOnlyProperty(owner, "Next", next);
+            }
         }
 
         return (source, clone);
+    }
+
+    private static void AddGetOnlyProperty(ClassType owner, string name, IMistType type)
+    {
+        owner.PropertiesList.Add(new Property(name, type, DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+        });
     }
 
     private static Method DeclareCopy(ClassType owner, HandBuiltModel model, string body)

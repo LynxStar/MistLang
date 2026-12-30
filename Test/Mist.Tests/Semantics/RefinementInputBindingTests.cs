@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -78,18 +79,19 @@ public sealed class RefinementInputBindingTests
     [InlineData("string", """ not "x" """, "not value")]
     [InlineData("string", """ "a\n\"b\\c" """, "comparison")]
     [InlineData("string", """ "a'" """, "comparison")]
-    [InlineData("string", "`[a-z]+`", "regex")]
-    [InlineData("string", "`a|b`", "regex")]
-    [InlineData("string", @"`\d+`", "regex")]
-    [InlineData("string", """ `a"b` """, "regex")]
-    [InlineData("string", "not `[a-z]+`", "not regex")]
-    [InlineData("string", @"(`[a-z]+` or `\d+`)", "or")]
-    [InlineData("string", "`(?i:i)`", "regex")]
-    [InlineData("string", "`(?i)i`", "regex")]
+    [InlineData("string", "`[a-z]+`", "regex", "[a-z]+")]
+    [InlineData("string", "`a|b`", "regex", "a|b")]
+    [InlineData("string", @"`\d+`", "regex", @"\\d+")]
+    [InlineData("string", """ `a"b` """, "regex", """a\"b""")]
+    [InlineData("string", "not `[a-z]+`", "not regex", "[a-z]+")]
+    [InlineData("string", @"(`[a-z]+` or `\d+`)", "or", "[a-z]+", @"\\d+")]
+    [InlineData("string", "`(?i:i)`", "regex", "(?i:i)")]
+    [InlineData("string", "`(?i)i`", "regex", "(?i)i")]
     [InlineData("int", "not 0", "not value")]
     [InlineData("int", "0", "comparison")]
     [InlineData("int", ">= -1 and <= 1", "and")]
-    public void AWherePredicateRetainsItsOperatorsAndBounds(string type, string predicate, string shape)
+    public void AWherePredicateRetainsItsOperatorsAndBounds(
+        string type, string predicate, string shape, string? regex = null, string? alternative = null)
     {
         var f = new BindingFragments();
         f.Register(f.Built.Type("Single"));
@@ -103,15 +105,59 @@ public sealed class RefinementInputBindingTests
         {
             case "comparison": _ = Assert.IsType<ComparisonPattern>(parameter.Predicate); break;
             case "and": Assert.All(Assert.IsType<ConjunctionPattern>(parameter.Predicate).Operands, bound => Assert.IsType<ComparisonPattern>(bound)); break;
-            case "or": Assert.Equal(2, Assert.IsType<DisjunctionPattern>(parameter.Predicate).Operands.Count); break;
+            case "or" when regex is null: Assert.Equal(2, Assert.IsType<DisjunctionPattern>(parameter.Predicate).Operands.Count); break;
             case "not value": _ = Assert.IsType<ComparisonPattern>(Assert.IsType<NegatedPattern>(parameter.Predicate).Operand); break;
-            case "not regex": _ = Assert.IsType<RegexPattern>(Assert.IsType<NegatedPattern>(parameter.Predicate).Operand); break;
             case "mixed precision":
                 var bound = Assert.IsType<ComparisonPattern>(parameter.Predicate);
                 Assert.Same(f.Built.Type("Single"), parameter.BaseType);
                 Assert.Same(f.Built.Type("Double"), bound.Bound.Type);
                 break;
-            default: _ = Assert.IsType<RegexPattern>(parameter.Predicate); break;
+            default:
+                AssertRegexPredicate(parameter.Predicate, shape, Assert.IsType<string>(regex), alternative);
+                break;
+        }
+    }
+
+    [Theory]
+    [InlineData("Letters", "`[a-z]+`", "regex", "[a-z]+")]
+    [InlineData("Either", "`a|b`", "regex", "a|b")]
+    [InlineData("Digits", @"`\d+`", "regex", @"\\d+")]
+    [InlineData("Quoted", """ `a"b` """, "regex", """a\"b""")]
+    [InlineData("NotLetters", "not `[a-z]+`", "not regex", "[a-z]+")]
+    [InlineData("LetterOrDigit", @"(`[a-z]+` or `\d+`)", "or", "[a-z]+", @"\\d+")]
+    [InlineData("IgnoreCase", "`(?i:i)`", "regex", "(?i:i)")]
+    [InlineData("GlobalIgnoreCase", "`(?i)i`", "regex", "(?i)i")]
+    [InlineData("Slow", "`(a+)+b`", "regex", "(a+)+b")]
+    public void ARefinedAliasRetainsItsRegexPayloads(string name, string predicate, string shape, string regex, string? alternative = null)
+    {
+        var f = new BindingFragments();
+        var syntax = ParsedSyntax.Parse($"type {name} = string {predicate};", MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var refined = new RefinedType(f.Built.Type("String"), Assert.IsAssignableFrom<RefinementPredicateNode>(syntax.Type.First.Refinement), name);
+        f.Register(new TypeAlias(name, "Probe", f.Types, null, syntax) { AliasedType = refined });
+
+        PredicateBinder.BindAll(f.Built.Model, f.Builder);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        AssertRegexPredicate(refined.Predicate, shape, regex, alternative);
+    }
+
+    private static void AssertRegexPredicate(Pattern? predicate, string shape, string expected, string? alternative)
+    {
+        switch(shape)
+        {
+            case "or":
+                var disjunction = Assert.IsType<DisjunctionPattern>(predicate);
+                Assert.Collection(disjunction.Operands,
+                    left => Assert.Equal(expected, Assert.IsType<RegexPattern>(left).Pattern),
+                    right => Assert.Equal(alternative, Assert.IsType<RegexPattern>(right).Pattern));
+                break;
+            case "not regex":
+                var negated = Assert.IsType<NegatedPattern>(predicate);
+                Assert.Equal(expected, Assert.IsType<RegexPattern>(negated.Operand).Pattern);
+                break;
+            default:
+                Assert.Equal(expected, Assert.IsType<RegexPattern>(predicate).Pattern);
+                break;
         }
     }
 

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -133,6 +134,26 @@ public sealed class AccessorUseBindingTests
         }
 
         Assert.Equal(syntax.Contains("Count", StringComparison.Ordinal) || statics, property.Setter is null);
+    }
+
+    [Theory]
+    [InlineData("Twice", "{ Size = value / 2; this.Spare = value; }", false)]
+    [InlineData("Depth", "{ Size = value; }", true)]
+    public void AnInitAccessorBindsABareWriteToItsOwnOrInheritedInitProperty(string name, string body, bool derived)
+    {
+        var f = new Fixture();
+        var owner = derived ? f.Derived : f.Shelf;
+        var type = f.Fragments.Built.Type("Int32");
+        var initBody = new Block(ParsedSyntax.Block(body));
+        var setter = new PropertyAccessor { IsInit = true, Body = initBody };
+        var property = new Property(name, type, DeclarationFragments.Public) { DeclaringType = owner, Setter = setter };
+
+        BodyBinder.BindAccessors(null, setter, new(type), [], isStatic: false, property, owner.Scope, f.Fragments.Builder);
+
+        Assert.Empty(f.Fragments.Diagnostics.ToImmutableArray());
+        var write = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(initBody.Statements[0]).Expression);
+        Assert.Same(f.Size, Assert.IsType<PropertyReferenceExpression>(write.Target).Property);
+        Assert.True(f.Size.Setter!.IsInit);
     }
 
     [Fact]

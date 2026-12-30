@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -53,7 +54,6 @@ public sealed class CastDecisionTests
     }
 
     [Theory]
-    [InlineData("Int32", "SByte", -1L)]
     [InlineData("Int32", "UInt64", 2L)]
     [InlineData("Int64", "UInt64", 2L)]
     [InlineData("Int32", "SmallAdult", 20L)]
@@ -63,5 +63,18 @@ public sealed class CastDecisionTests
         var fixture = new CastAdmissionModel();
 
         Assert.Null(CastAnalyzer.Judge(fixture.Cast(source, target, constant), fixture.Built.Interner, CloneConversionRefusals.None));
+    }
+
+    [Fact]
+    public void ACastOfANegatedIntegerConstantTheTargetTypeHolds_IsAdmitted()
+    {
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var target = model.Type("SByte");
+        var literal = HandBuiltModel.Literal(integer, 1);
+        var negated = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, literal, integer);
+        var cast = new CastExpression(HandBuiltModel.Node(), negated, target, [], target);
+
+        Assert.Null(CastAnalyzer.Judge(cast, model.Interner, CloneConversionRefusals.None));
     }
 }

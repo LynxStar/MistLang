@@ -1,6 +1,5 @@
-// Tier 3 (Component): the binder types a lambda argument to a params parameter against the element type, which
-// is the half of the params rows that no hand-built fragment can carry; the judging of a lambda so typed is
-// in PureCallableConversionTests' Tier 2 rows.
+// Only the binder types a lambda argument of a params parameter against the element type, so no hand-built fragment
+// can carry these rows; PureCallableConversionTests judges a lambda so typed.
 
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;

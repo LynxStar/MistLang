@@ -10,7 +10,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 1: decide the source and clone argument conversions directly on hand-built types.
 [Trait("Tier", "1")]
 public sealed class NewtypeCloneAssignabilityTests
 {
@@ -83,8 +82,7 @@ public sealed class NewtypeCloneAssignabilityTests
         Assert.Equal(expected, ConversionClassifier.Classify(chain[from], chain[to], chain.Built.Interner).ToString());
     }
 
-    // `type Age = new int; type Years = new Age;` -- `Years y = 30;` holds because `Age a = 30;` does
-    // (newtypes spec 9.1), and enters through each newtype's own conversion in turn.
+    // `type Age = new int; type Years = new Age;` -- `Years y = 30;` holds as `Age a = 30;` does (newtypes spec 9.1).
     [Fact]
     public void ALiteralEntersACloneOfACloneThroughTheCastIntoEachSource()
     {

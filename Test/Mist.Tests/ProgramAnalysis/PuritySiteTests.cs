@@ -1,4 +1,4 @@
-// Tier 2 (Functional): each purity reporting site keeps its node.
+// Each purity reporting site keeps its node.
 
 using Mist.Common.Diagnostics;
 using Mist.Tests.Helpers;

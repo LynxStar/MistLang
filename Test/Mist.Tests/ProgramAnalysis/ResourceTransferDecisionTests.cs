@@ -1,5 +1,3 @@
-// The single decisions a lifetime plan stands on, each called with inputs built directly.
-
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
@@ -213,9 +211,6 @@ public sealed class ResourceTransferDecisionTests
         Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), f.Lease));
     }
 
-    /// <summary>
-    /// A linear type with no Drop and no droppable field has nothing a release could call.
-    /// </summary>
     [Fact]
     public void ALinearTypeWithNothingToReleaseIsNotTracked()
     {

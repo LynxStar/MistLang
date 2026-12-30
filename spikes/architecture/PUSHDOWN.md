@@ -169,9 +169,13 @@ the loop; it is one build and two short test runs per condition.
 - Every handoff to review carries the complete report, after rework too: the whole
   replacement table and the whole sweep table, not only what the last round changed. A
   reviewer sees only your latest report. Use only the handoff keys the workflow defines
-  for your step; it rejects a report with invented keys. Put the tables inline under the
-  step's own key, or write them to files under `TestResults/` in your worktree, list
-  those files as artifacts, and give the totals inline.
+  for your step; it rejects a report with invented keys, and the one key has a size
+  limit. Carry the tables there in compact form, under about 24,000 characters in all:
+  one short line per old case (old test and row, then what now proves it), and the sweep
+  grouped by file and function with three counts (failed on both sides, failed only on
+  the new tests, passed on both sides), listing one by one only what the old tests caught
+  and the new ones did not, which must be nothing. That compact form is the complete
+  report. Keep the full tables as files under `TestResults/` and list them as artifacts.
 
 ## For the reviewer
 
@@ -191,7 +195,8 @@ Try to show that something was lost, and pass the change only if you cannot.
   far"), alongside any lost decision you found. Naming gaps a few at a time did not
   converge on these tasks.
 - A handoff that lacks the complete replacement table or sweep is a finding: return
-  ChangesRequested asking for the complete report. Do not stop the run for it.
+  ChangesRequested asking for the complete report. Do not stop the run for it. The
+  compact form "Done means" describes is complete; do not ask for more than that.
 - Run the full test suite, the build and the format check on the checkpoint yourself.
 - The workflow's handoff shows you the implementer's report first. That cannot be helped;
   say so, and do your own tracing from the old test files at the parent commit.

@@ -45,9 +45,6 @@ internal static class ExchangeDecision
         return StorageLocations.NotAssignable(slot) ?? (SourcePlace.Normalized(slot).Receiver is { } receiver ? Unnamed(receiver) : null);
     }
 
-    /// <summary>
-    /// The auto-property whose backing slot <paramref name="slot"/> names.
-    /// </summary>
     public static Property? ReplacedProperty(Expression slot)
     {
         var property = SourcePlace.Normalized(slot).Property;

@@ -5,8 +5,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 /// <summary>
-/// Tier 3: <c>T x;</c> declares the local, so later assignments and reads resolve. Whether it holds a
-/// value before a read is left to Roslyn, since the C# it becomes carries the same declaration.
+/// Whether the local holds a value before a read is
+/// <see cref="ProgramAnalysis.Rules.DefiniteAssignmentAnalyzer"/>'s to judge.
 /// </summary>
 [Trait("Tier", "4")]
 public sealed class UninitializedLocalTests : ProgramModelProbe

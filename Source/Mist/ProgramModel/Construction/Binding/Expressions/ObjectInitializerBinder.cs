@@ -71,9 +71,7 @@ internal static class ObjectInitializerBinder
     }
 
     /// <summary>
-    /// A COLLECTION element names no member and stands for a call to <c>Add</c>. The overload is resolved
-    /// HERE even though emission writes the element back as C# initializer syntax for Roslyn to resolve
-    /// again, so an element matching no Add is refused by the model rather than in the generated file.
+    /// A COLLECTION element names no member and stands for a call to <c>Add</c>.
     /// </summary>
     private static void AddElement(
         PropertyAssignmentNode assignment,

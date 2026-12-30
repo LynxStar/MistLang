@@ -1,5 +1,3 @@
-// Tier 1 (Unit): the one containment an indeterminate type has.
-
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;

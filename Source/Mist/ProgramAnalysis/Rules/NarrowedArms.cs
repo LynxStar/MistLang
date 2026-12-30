@@ -12,7 +12,6 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Judges an arm against the values of the type its own head tests, where the switch input is wider than that type
 /// (a base class, <c>unknown</c>, a union constituent) and <see cref="MatchedSpaces"/> cannot state the arm over it.
-/// A tuple or list arm is judged with each of its positions narrowed so, and a property arm with each member it tests.
 /// An earlier arm counts only where it tests the same constituent, and only for the part that can be read exactly.
 /// Over a type parameter, a constant is judged within its own type and a test within the type it names, which holds
 /// whatever the parameter is closed with. A test for void is not judged there, since a test of the parameter itself

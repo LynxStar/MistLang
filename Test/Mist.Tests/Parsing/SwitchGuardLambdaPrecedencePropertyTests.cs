@@ -13,9 +13,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.Tests.Parsing;
 
 /// <summary>
-/// Lambda sits at the lowest precedence, a peer of assignment at the <c>Expression</c> level, and a
-/// <c>when</c> guard is bounded to <c>VoidCoalescing</c>, so the guard never reaches the lambda
-/// alternative and the arm's arrow (<c>SUCH_THAT</c>) is always left for <c>SwitchArm</c>.
+/// The <c>WhenGuard</c> rule in <c>Mist.storm</c> says why a guard is bounded to <c>VoidCoalescing</c>.
 /// </summary>
 [Trait("Tier", "4")]
 public class SwitchGuardLambdaPrecedencePropertyTests

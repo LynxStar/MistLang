@@ -11,7 +11,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Content;
 
-// The open end of a path. Follow Receiver for the preceding hop. A bare name stays bare even when lowering needs Through.
+// The open end of a path. Receiver is the preceding hop, which a bare name lacks even when its node carries a Through.
 internal readonly record struct SourcePlace(Expression? Site, object? Declaration, Expression? Receiver = null)
 {
     public static SourcePlace Of(object? site)

@@ -224,8 +224,7 @@ public class AbstractDefaultMethodParsingTests
     [Fact]
     public void NestedClassPropertyWithBody_InsideAbstract_IsNotFlagged()
     {
-        // A property with a body is legitimate on a nested class — only DIRECT
-        // members of the abstract body are subject to the no-default rule.
+        // Only direct members of an abstract body are subject to the no-default rule.
         var source = """
             abstract IFoo
             {

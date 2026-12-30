@@ -9,7 +9,7 @@ namespace Mist.Tests.Driver;
 [Trait("Tier", "1")]
 public sealed class PackageNameValidationPropertyTests
 {
-    // The canonical regex from the spec and implementation
+    // The canonical regex from the spec
     private static readonly Regex ValidPackageNameRegex = new(@"^[a-zA-Z0-9\-_\.]+$");
 
     private static Gen<string> GenValidPackageName()

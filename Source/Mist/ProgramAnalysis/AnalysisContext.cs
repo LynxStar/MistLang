@@ -50,9 +50,8 @@ internal sealed class AnalysisContext(
     public SlotRefinements Refinements { get; } = refinements ?? new();
 
     /// <summary>
-    /// Every type and body with Mist source, whatever this scope judges. A rule that follows calls reads
-    /// it, because the callers of a body in scope sit wherever they sit: a clone's body is called from the
-    /// program, and the program's from a clone.
+    /// Every type and body with Mist source, whatever this scope judges. A rule that follows calls needs the
+    /// callers outside its scope too: the program calls a clone's body, and a clone calls the program's.
     /// </summary>
     public AnalysisScope Program { get; } = program ?? scope;
 

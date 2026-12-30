@@ -54,6 +54,25 @@ public sealed class FlowGraphTests
     }
 
     [Fact]
+    public void AFieldInitializerIsEvaluatedAsAnExpressionRoot()
+    {
+        var initializer = h.Literal(1);
+        var graph = FlowGraphBuilder.Build(initializer);
+        Assert.Collection(graph.Entry.Steps,
+            step =>
+            {
+                Assert.Equal(FlowStepKind.Evaluate, step.Kind);
+                Assert.Same(initializer, step.Node);
+            },
+            step =>
+            {
+                Assert.Equal(FlowStepKind.End, step.Kind);
+                Assert.Same(initializer, step.Node);
+            });
+        Assert.Same(graph.Exit, Assert.Single(graph.Entry.Successors));
+    }
+
+    [Fact]
     public void ALiteralTrueConditionHasNoFalseExit()
     {
         var x = Local(h.Int, "x");

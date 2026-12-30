@@ -9,7 +9,7 @@ namespace Mist.ProgramAnalysis.Flow;
 /// <summary>
 /// A member whose receiver is <c>owned</c> takes it as an <c>owned</c> parameter (owned-fields Requirement 17.13):
 /// the member releases a linear receiver on every way out that still holds it, and the caller gives it up where
-/// the call can no longer fail to begin. A <c>Drop</c> is the release itself and takes nothing here.
+/// the call can no longer fail to begin. A <c>Drop</c> is the release itself, so it has no owner here.
 /// </summary>
 internal static class OwnedReceivers
 {

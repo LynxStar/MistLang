@@ -179,16 +179,32 @@ public sealed class SpanLengthDecisionTests
     [InlineData("Span")]
     [InlineData("ReadOnlySpan")]
     [InlineData("Array")]
-    public void AnErasedSequenceLengthExposesTheDomainButNoValue(string type)
+    public void AnErasedSequenceLengthReadHasNoConstant(string type)
     {
         var span = new SpanAccess(type);
-        var length = span.Length;
-        var slot = Assert.IsType<TypeParameter>(Assert.IsType<TypeResult>(length.Member).Type);
-        var closing = Assert.IsType<ConstructedType>(length.Receiver.Type);
 
-        Assert.Same(slot.Domain, length.Type);
-        Assert.Null(Requirement.Constant(length));
-        Assert.Null(Lengths.Typed(closing));
+        Assert.Null(Requirement.Constant(span.Length));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Span")]
+    [InlineData("ReadOnlySpan")]
+    [InlineData("Array")]
+    public void AnErasedSequenceTypeHasNoKnownLength(string type)
+    {
+        var span = new SpanAccess(type);
+
+        Assert.Null(Lengths.Typed(span.Receiver.Type));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void TheSequenceLengthDomainAdmitsNonnegativeValues()
+    {
+        var span = new SpanAccess("Span");
+
+        Assert.Equal(Admitted.AtLeast(0), Assert.IsType<Requirement>(Requirement.OfType(span.Length.Type)).Values);
     }
 
     [Theory]

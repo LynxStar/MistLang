@@ -1,9 +1,9 @@
 using Mist.Generated;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -48,7 +48,6 @@ public sealed class ErasedSlotBindingTests
 
         Assert.Same(slot, Assert.IsType<TypeResult>(value.Member).Type);
         Assert.Same(domain, value.Type);
-        Assert.Null(Requirement.Constant(value));
     }
 
     [Fact]
@@ -84,20 +83,25 @@ public sealed class ErasedSlotBindingTests
     [InlineData("Span<int, 3>", "Span", true)]
     [InlineData("ReadOnlySpan<int, 3>", "ReadOnlySpan", true)]
     [InlineData("Array<int, 3>", "Array", true)]
-    public void AWrittenSequenceTypeRecordsItsErasedOrLiftedLength(string text, string type, bool sized)
+    public void AWrittenSequenceTypeSuppliesItsDeclaredLengthSlotToAMemberRead(string text, string type, bool sized)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var definition = f.Built.Type(type + "<,>");
-        definition.Modifiers = new MemberModifiers { IsIntrinsic = true };
+        var domain = HandBuiltRefinements.RefinePattern(integer, new ComparisonPattern(HandBuiltModel.Node(), integer,
+            ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(integer, 0L)), "ZeroOrPositiveInt");
+        var definition = type == "Array"
+            ? (ConcreteType)f.Built.Type("Array<,>")
+            : new StructType(type + "<,>", "Standard", f.Types, null, null);
+        definition.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsRef = type != "Array" };
+        var lengthSlot = new TypeParameter("Length", 1, definition.Scope, definition) { IsDependent = true, Domain = domain };
         definition.TypeParametersList.Add(new TypeParameter("T", 0, definition.Scope, definition));
-        definition.TypeParametersList.Add(new TypeParameter("Length", 1, definition.Scope, definition) { IsDependent = true, Domain = integer });
+        definition.TypeParametersList.Add(lengthSlot);
         f.Register(definition);
         if(type != "Array")
         {
             var alias = new TypeAlias(type + "<>", "Standard", f.Types, null, new TypeAliasDeclarationNode());
             var element = DeclarationFragments.Parameter(alias, alias.Scope, "T");
-            alias.AliasedType = f.Built.Interner.GetOrCreateConstructedType(definition, [element, new UnknownValueType(integer)]);
+            alias.AliasedType = f.Built.Interner.GetOrCreateConstructedType(definition, [element, new UnknownValueType(domain)]);
             f.Register(alias);
         }
 
@@ -116,6 +120,12 @@ public sealed class ErasedSlotBindingTests
         {
             Assert.True(length is UnknownValueType or UnknownType);
         }
+
+        _ = f.Local("span", closing);
+        var read = Read(f, "span.Length");
+
+        Assert.Same(lengthSlot, Assert.IsType<TypeResult>(read.Member).Type);
+        Assert.Same(domain, read.Type);
     }
 
     private static MemberAccessExpression Read(BindingFragments f, string text)

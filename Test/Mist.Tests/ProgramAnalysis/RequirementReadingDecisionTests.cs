@@ -67,6 +67,23 @@ public sealed class RequirementReadingDecisionTests
     }
 
     [Theory]
+    [InlineData("Int32")]
+    [InlineData("Boolean")]
+    [InlineData("Char")]
+    public void AnErasedUserDependentMemberReadHasNoConstant(string type)
+    {
+        var domain = h.Built.Type(type);
+        var meter = HandBuiltModel.Class("Meter<>");
+        var slot = new TypeParameter("Value", 0, meter.Scope, meter) { IsDependent = true, Domain = domain };
+        meter.TypeParametersList.Add(slot);
+        var closing = new ConstructedType(meter, [new UnknownValueType(domain)]);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(closing, "meter"),
+            "Value", domain, member: new TypeResult(slot));
+
+        Assert.Null(Requirement.Constant(read));
+    }
+
+    [Theory]
     [InlineData("2*n", false, true)]
     [InlineData("n*2", false, true)]
     [InlineData("-n", false, true)]

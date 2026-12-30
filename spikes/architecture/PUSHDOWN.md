@@ -166,6 +166,9 @@ the loop; it is one build and two short test runs per condition.
 - `dotnet format Mist.slnx --verify-no-changes` passes.
 - The report gives, for your classes: Tier 4 cases before and after against the audit's
   keep count, cases by tier after, and the replacement table.
+- Every handoff to review carries the complete report, after rework too: the whole
+  replacement table and the whole sweep table, not only what the last round changed. A
+  reviewer sees only your latest report.
 
 ## For the reviewer
 
@@ -184,6 +187,8 @@ Try to show that something was lost, and pass the change only if you cannot.
   with that as one finding ("pair every old case's text, not only the ones named so
   far"), alongside any lost decision you found. Naming gaps a few at a time did not
   converge on these tasks.
+- A handoff that lacks the complete replacement table or sweep is a finding: return
+  ChangesRequested asking for the complete report. Do not stop the run for it.
 - Run the full test suite, the build and the format check on the checkpoint yourself.
 - The workflow's handoff shows you the implementer's report first. That cannot be helped;
   say so, and do your own tracing from the old test files at the parent commit.

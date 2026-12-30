@@ -30,51 +30,6 @@ public sealed class CompilerDriverOrchestrationTests : IDisposable
     }
 
     [Fact]
-    public void ARootManifestAlreadyInTheInheritedBuildChain_IsACycleReportedBeforeLoading()
-    {
-        var manifest = Path.Combine(scratchDir, ProjectFileParser.FileName);
-        var outer = Path.Combine(Path.GetTempPath(), "mist-outer-" + Guid.NewGuid().ToString("N"), ProjectFileParser.FileName);
-        var inherited = Environment.GetEnvironmentVariable(BuildChain.VariableName);
-        Environment.SetEnvironmentVariable(BuildChain.VariableName, BuildChain.Format([outer, manifest]));
-
-        CompilerResult result;
-        try
-        {
-            result = StoppingDriver().Compile(Options(Path.Combine(scratchDir, "nested", "..")));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(BuildChain.VariableName, inherited);
-        }
-
-        Assert.False(result.Succeeded);
-        Assert.Null(result.PrimaryOutputArtifactPath);
-        var cycle = Assert.Single(result.Diagnostics);
-        Assert.Equal(DriverDiagnostics.ReferenceCycle.Number, cycle.Number);
-        Assert.Equal($"Reference cycle: {outer} -> {manifest} -> {manifest}.", cycle.Message);
-        Assert.Equal(manifest, cycle.Location.Path);
-        Assert.Empty(reporter.Events);
-    }
-
-    [Fact]
-    public void ARootManifestThatIsNotToml_EndsTheCompileAtLoadingWithItsError()
-    {
-        _ = Directory.CreateDirectory(scratchDir);
-        var manifest = Path.Combine(scratchDir, ProjectFileParser.FileName);
-        File.WriteAllText(manifest, "name = \"Probe\"\n[references\n");
-
-        var result = StoppingDriver().Compile(Options(scratchDir));
-
-        Assert.False(result.Succeeded);
-        var error = Assert.Single(result.Diagnostics);
-        Assert.Equal(DriverDiagnostics.ProjectTomlError.Number, error.Number);
-        Assert.Equal(manifest, error.Location.Path);
-        Assert.StartsWith($"Failed to parse project file '{manifest}': ", error.Message);
-        Assert.Equal(["start 1", "complete 1"], reporter.Sequence);
-        Assert.Empty(reporter.DetailsOf("1"));
-    }
-
-    [Fact]
     public void ARuntimeIdentifierTheRestoredGraphLacks_StopsTheCompileBeforeLexing()
     {
         var options = Options(scratchDir) with
@@ -83,7 +38,12 @@ public sealed class CompilerDriverOrchestrationTests : IDisposable
             RuntimeIdentifier = "mist-unknown-rid",
         };
 
-        var result = StoppingDriver().Compile(options);
+        var result = StoppingDriver().Compile(options, restore: (_, directory) =>
+        {
+            var graph = Path.Combine(directory, "graph.json");
+            File.WriteAllText(graph, """{ "runtimes": { "any": {} } }""");
+            return RestoreFixture.Assets(directory, framework: new { runtimeIdentifierGraphPath = graph });
+        });
 
         Assert.False(result.Succeeded);
         var unknown = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);

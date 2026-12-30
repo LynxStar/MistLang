@@ -5,11 +5,6 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Driver;
 
-/// <summary>
-/// The restore command's report. The Newtonsoft.Json tests run a real <c>dotnet restore</c> and need
-/// network access or a pre-cached copy in ~/.nuget/packages; the rest are refused before any process
-/// starts, an invalid version by its syntax and an unknown framework by its name.
-/// </summary>
 public sealed class RestoreCommandInProcessTests
 {
     private const string TargetFramework = "net10.0";
@@ -32,18 +27,23 @@ public sealed class RestoreCommandInProcessTests
         return text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
     }
 
-    [Fact]
-    [Trait("Tier", "4")]
-    public void RestoreSuccess_RealPackage_ExitZero_OutputContainsRestoredLine()
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void ReportIncludesRestoredSiblingAndAnyFailure(int failures)
     {
-        var (exitCode, output, errorOutput) = Restore(
-            [new NuGetPackageReference("Newtonsoft.Json", "13.0.3")],
-            ImmutableArray<FrameworkReference>.Empty);
+        var packages = new PackageResolutionResult(["Json.dll"], [new ResolvedPackageInfo("Newtonsoft.Json", "13.0.3", "net6.0", 1)], failures);
+        var error = DiagnosticFixtures.Occurrence("MIST0036", DiagnosticSeverity.Error, PipelineStage.Driver, "Missing", default, "", null);
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
 
-        Assert.Equal(0, exitCode);
-        Assert.Contains("Restored Newtonsoft.Json", output);
-        Assert.Contains("1 succeeded, 0 failed", output);
-        Assert.Empty(errorOutput);
+        var exit = DependencyRestore.Report(packages, new FrameworkResolutionResult([], [], 0),
+            failures == 0 ? [] : [error], TargetFramework, output, errors);
+
+        Assert.Equal(failures, exit);
+        Assert.Equal(["Restored Newtonsoft.Json 13.0.3 (net6.0)", $"1 succeeded, {failures} failed"], Lines(output.ToString()));
+        Assert.Equal(failures == 0 ? "" : $"error MIST0036: Missing{Environment.NewLine}", errors.ToString());
     }
 
     [Fact]
@@ -57,23 +57,6 @@ public sealed class RestoreCommandInProcessTests
         Assert.Equal(1, exitCode);
         Assert.Contains("0 succeeded, 1 failed", output);
         Assert.StartsWith("error MIST0036: Package 'BadPkg'", errorOutput);
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void RestoreMixed_OneGoodOneBad_ShowsMixedSummary()
-    {
-        var (exitCode, output, errorOutput) = Restore(
-            [
-                new NuGetPackageReference("Newtonsoft.Json", "13.0.3"),
-                new NuGetPackageReference("NonExistentPkg", "bad-version"),
-            ],
-            ImmutableArray<FrameworkReference>.Empty);
-
-        Assert.Equal(1, exitCode);
-        Assert.Contains("Restored Newtonsoft.Json", output);
-        Assert.Contains("1 succeeded, 1 failed", output);
-        Assert.Contains("MIST0036", errorOutput);
     }
 
     [Fact]

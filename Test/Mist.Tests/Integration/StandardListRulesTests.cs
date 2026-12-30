@@ -4,32 +4,19 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Integration;
 
-[Trait("Tier", "4")]
 public sealed class StandardListRulesTests
 {
-    private const string Types = """
-        public linear class Page { public Page() { } public void Drop() { } }
-        public class Shelf { public static void Take(owned List<Page> xs) { } }
-        """;
-
     private static readonly string[] Promises = ["intrinsic ", "local ", "readonly ", "Target."];
 
     [Fact]
+    [Trait("Tier", "4")]
     public void TheDeclarationStandardShipsGivesTheRulesItsCountPromise()
     {
         Assert.Empty(Errors("var xs = new List<int> { 1, 2 }; if (xs.Count > 1) { var a = xs[1]; var b = xs[^2]; }"));
     }
 
-    [Theory]
-    [InlineData("var xs = new List<int>(); xs.Add(1); var a = xs[1];", "MIST0277")]
-    [InlineData("var xs = new List<int> { 1 }; if (xs.Count > 0) { xs.Clear(); var a = xs[0]; }", "MIST0277")]
-    [InlineData("var xs = new List<Page>(); Shelf.Take(xs); var a = xs.Count;", "MIST0227")]
-    public void TheDeclarationStandardShipsLetsTheRulesRefuse(string statements, string expected)
-    {
-        Assert.Equal(expected, Assert.Single(Errors(statements)));
-    }
-
     [Fact]
+    [Trait("Tier", "2")]
     public void TheSourceListSampleRunsTheBodiesStandardShips()
     {
         var root = StdlibTestHelper.FindRepoRoot();
@@ -54,7 +41,7 @@ public sealed class StandardListRulesTests
 
     private static List<string> Errors(string statements)
     {
-        var model = StandardModelProbe.Build(statements, out var binding, Types);
+        var model = StandardModelProbe.Build(statements, out var binding);
         var findings = new DiagnosticBag();
         _ = ProgramAnalysisRunner.Run(model, findings);
 

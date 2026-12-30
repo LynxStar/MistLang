@@ -158,12 +158,11 @@ public sealed class CSharpCompilationDriver
 
         var referencePaths = plan.Paths;
 
-        var empty = outputType == ProjectOutputType.Library && declarationOrigins is { Count: 0 };
+        var empty = CSharpSources.IsEmptyLibrary(outputType, declarationOrigins?.Count);
         var csFiles = empty ? [] : Directory.GetFiles(projectDirectory, "*.cs", SearchOption.AllDirectories);
-        if(!empty && csFiles.Length == 0)
+        if(CSharpSources.Check(empty, csFiles.Length, emittedFileCount, diagnostics) is { } failure)
         {
-            diagnostics.ReportTyped(BackendDiagnostics.BuildError, new Absent(AbsenceReason.Unavailable));
-            return new BackendResult(false, null, diagnostics.ToImmutableArray(), EmittedFileCount: emittedFileCount);
+            return failure;
         }
 
         var syntaxTrees = csFiles

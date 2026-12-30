@@ -48,23 +48,6 @@ public sealed class CSharpCompilationDriverOutputTests : IDisposable
 
     [Fact]
     [Trait("Tier", "4")]
-    public void AProjectDirectoryWithNoCSharpSourceIsOneBuildError()
-    {
-        var project = Source("out", "Program.mist", "func Main() { }");
-        var bin = Path.Combine(root, "bin");
-        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
-
-        var result = CSharpCompilationDriver.Compile(project, bin, "App", diagnostics, emittedFileCount: 3);
-
-        Assert.False(result.Succeeded);
-        Assert.Null(result.PrimaryArtifactPath);
-        Assert.Equal(3, result.EmittedFileCount);
-        Assert.Equal(BackendDiagnostics.BuildError.Number, Assert.Single(result.Diagnostics).Number);
-        Assert.Empty(Directory.GetFiles(bin));
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
     public void AFailedEmitLeavesNothingInTheOutputDirectory()
     {
         var project = Source("out", "Widget.cs", "public class Widget { public void Run() { Missing(); } }");

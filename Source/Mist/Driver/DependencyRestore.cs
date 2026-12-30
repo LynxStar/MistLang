@@ -118,24 +118,12 @@ public static class DependencyRestore
         TextWriter error,
         Action<Diagnostic>? report = null)
     {
-        foreach(var package in packages.Resolved)
+        foreach(var line in ResolutionProgress.Details(packages, frameworks, targetFramework, elapsed: null))
         {
-            output.WriteLine($"Restored {package.Name} {package.Version} ({package.SelectedTfm})");
-        }
-
-        foreach(var framework in frameworks.Resolved)
-        {
-            output.WriteLine($"Resolved {framework.Name} {framework.Version}");
-        }
-
-        foreach(var package in packages.Resolved.Where(package => package.AssemblyCount == 0))
-        {
-            output.WriteLine($"{package.Name} contributed no assemblies for {targetFramework}");
+            output.WriteLine(line);
         }
 
         var failures = packages.FailureCount + frameworks.FailureCount;
-        output.WriteLine($"{packages.Resolved.Length + frameworks.Resolved.Length} succeeded, {failures} failed");
-
         foreach(var diagnostic in diagnostics)
         {
             Write(diagnostic, error, report);

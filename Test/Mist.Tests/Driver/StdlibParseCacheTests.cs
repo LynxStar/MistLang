@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Mist.Backends.Contracts;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Driver;
@@ -11,40 +10,27 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Driver;
 
-public sealed class StdlibParseCacheTests : IDisposable
+public sealed class StdlibParseCacheTests
 {
-    private readonly string scratchDir = Path.Combine(Path.GetTempPath(), $"mist-stdlib-parse-cache-{Guid.NewGuid():N}");
-
-    public void Dispose()
-    {
-        if(!Directory.Exists(scratchDir))
-        {
-            return;
-        }
-
-        try
-        {
-            Directory.Delete(scratchDir, recursive: true);
-        }
-        catch(IOException)
-        {
-        }
-    }
-
     [Fact]
     [Trait("Tier", "4")]
-    public void Compile_AfterACompileWhoseLexerRejectedTheStdlib_ParsesAndRecordsTheWholeStdlib()
+    public void ARejectedStandardLibraryDoesNotPoisonTheNextParse()
     {
         var cache = new StdlibParseCache();
-        var options = WriteProgram();
-        _ = CreateDriver(new RejectingLexer(), cache).Compile(options);
-
-        var result = CreateDriver(new MistLexer(), cache).Compile(options);
-
-        var whole = StdlibLoader.LoadFor(new DiagnosticBag());
+        var diagnostics = new DiagnosticBag();
+        var whole = StdlibLoader.LoadFor(diagnostics);
         Assert.NotEmpty(whole);
+        var compilation = new MistCompilation(whole);
+        var rejected = new DiagnosticBag();
+        _ = CreateDriver(new RejectingLexer(), cache).LexAndParse(compilation, rejected);
+        Assert.True(rejected.HasErrors);
+        Assert.Null(cache.TryGet(whole.Length));
+
+        var parsed = CreateDriver(new MistLexer(), cache).LexAndParse(compilation, diagnostics);
+
         Assert.Equal(whole.Length, cache.TryGet(whole.Length)?.Asts.Length);
-        Assert.DoesNotContain(result.Diagnostics, d => d.Stage == PipelineStage.Parsing);
+        Assert.All(parsed.Units, unit => Assert.NotNull(unit.Ast));
+        Assert.DoesNotContain(diagnostics.Admitted, d => d.Stage == PipelineStage.Parsing);
     }
 
     [Fact]
@@ -55,21 +41,6 @@ public sealed class StdlibParseCacheTests : IDisposable
         cache.Offer(0, ImmutableArray<TokenStream>.Empty, ImmutableArray<Storm.Runtime.SyntaxNode>.Empty);
 
         Assert.Null(cache.TryGet(1));
-    }
-
-    private CompilerOptions WriteProgram()
-    {
-        _ = Directory.CreateDirectory(scratchDir);
-        var sourcePath = Path.Combine(scratchDir, "Program.mist");
-        File.WriteAllText(sourcePath, "namespace X;\npublic class Y { }\n");
-        return new CompilerOptions(
-            ProjectFolder: scratchDir,
-            SourcePaths: ImmutableArray.Create(sourcePath),
-            Backend: new BackendId("csharp"),
-            OutputDirectory: Path.Combine(scratchDir, "out"),
-            BinDirectory: Path.Combine(scratchDir, "bin"),
-            ProjectName: "X",
-            NamespaceRoot: "X");
     }
 
     private static CompilerDriver CreateDriver(ILexer lexer, StdlibParseCache cache)

@@ -7,12 +7,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Driver;
 
-/// <summary>
-/// The seam the entry-point decision crosses twice: a manifest's <c>entry_point</c> travelling from the
-/// driver into the model that is judged, for the compiled project and for a referenced one, and the
-/// selection travelling on to Roslyn, which must be left nothing to choose. Each program here is refused
-/// or miscompiled if either half is dropped; the decision's own rows are Tier 1.
-/// </summary>
 [Trait("Tier", "4")]
 public sealed class EntryPointManifestSeamTests : IDisposable
 {
@@ -31,7 +25,6 @@ public sealed class EntryPointManifestSeamTests : IDisposable
         """;
 
     private readonly string scratchDir = Path.Combine(Path.GetTempPath(), "mist-entry-seam-" + Guid.NewGuid().ToString("N"));
-    private PipelineInput? observedInput;
 
     public void Dispose()
     {
@@ -67,10 +60,21 @@ public sealed class EntryPointManifestSeamTests : IDisposable
             """,
             "namespace App; public class Program { public static void Main() { } }");
 
-        var result = Compile(app, entryPoint: null);
+        PipelineInput? observedInput = null;
+        var result = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser()).Compile(Options(app, null), input =>
+        {
+            observedInput = input;
+            return new CompilerResult(!input.Diagnostics.HasErrors, null, input.Diagnostics.ToImmutableArray());
+        });
 
         Assert.True(result.Succeeded, Errors(result));
         Assert.NotNull(observedInput);
+        var lib = Assert.Single(observedInput.Compilation.Projects, p => p.Name == "Lib");
+        Assert.Equal("Lib.B", lib.EntryPoint);
+        Assert.Equal(ProjectOutputType.Executable, lib.OutputType);
+        var kit = Assert.Single(observedInput.Compilation.Projects, p => p.Name == "Kit");
+        Assert.Null(kit.EntryPoint);
+        Assert.Equal(ProjectOutputType.Library, kit.OutputType);
         Assert.All(observedInput.Compilation.Projects, project =>
         {
             var unit = Assert.Single(observedInput.Compilation.Units, unit => unit.OriginProjectPath == project.CanonicalTomlPath);
@@ -100,16 +104,17 @@ public sealed class EntryPointManifestSeamTests : IDisposable
         return projectDir;
     }
 
-    private CompilerResult Compile(string projectDir, string? entryPoint)
+    private static CompilerResult Compile(string projectDir, string? entryPoint)
     {
-        var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser(), ambientTypes: input =>
-        {
-            observedInput = input;
-            return StubAmbientTypeSource.Instance;
-        });
+        var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser(), ambientTypes: _ => StubAmbientTypeSource.Instance);
+        return driver.Compile(Options(projectDir, entryPoint));
+    }
+
+    private static CompilerOptions Options(string projectDir, string? entryPoint)
+    {
         var name = Path.GetFileName(projectDir);
 
-        return driver.Compile(new CompilerOptions(
+        return new CompilerOptions(
             ProjectFolder: projectDir,
             SourcePaths: ImmutableArray.Create(Path.Combine(projectDir, "Program.mist")),
             Backend: new BackendId("csharp"),
@@ -117,7 +122,7 @@ public sealed class EntryPointManifestSeamTests : IDisposable
             BinDirectory: Path.Combine(projectDir, "bin"),
             ProjectName: name,
             NamespaceRoot: name,
-            EntryPoint: entryPoint));
+            EntryPoint: entryPoint);
     }
 
     private static string Errors(CompilerResult result)

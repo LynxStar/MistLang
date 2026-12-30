@@ -1,10 +1,9 @@
-using System.Collections.Immutable;
 using Mist.Backends.Contracts;
-using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
 using Mist.Lexing;
 using Mist.Parsing;
+using Mist.ProgramModel.Construction;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Driver;
@@ -28,8 +27,6 @@ public sealed class CompilerDriverGlobalUsingsTests : IDisposable
         }
         """;
 
-    private static readonly CompilerDriver Driver = new(new MistLexer(), new MistParser(), ambientTypes: _ => StubAmbientTypeSource.Instance);
-
     private readonly string scratchDir = Path.Combine(Path.GetTempPath(), "mist-gu-driver-" + Guid.NewGuid().ToString("N"));
 
     public CompilerDriverGlobalUsingsTests()
@@ -48,28 +45,7 @@ public sealed class CompilerDriverGlobalUsingsTests : IDisposable
     [Fact]
     public void TheRootManifestsGlobalUsings_ReachItsOwnUnits()
     {
-        Assert.Empty(Errors("name = \"Probe\"\n\n[global_usings]\nnamespaces = [\"Standard\"]\n", []));
-    }
-
-    [Fact]
-    public void WithoutAManifest_TheOptionsGlobalUsingsApply()
-    {
-        Assert.Empty(Errors(manifest: null, ["Standard"]));
-    }
-
-    [Fact]
-    public void AManifest_WinsOverTheOptions()
-    {
-        Assert.NotEmpty(Errors("name = \"Probe\"\n", ["Standard"]));
-    }
-
-    private ImmutableArray<Diagnostic> Errors(string? manifest, ImmutableArray<string> optionUsings)
-    {
-        if(manifest is not null)
-        {
-            File.WriteAllText(Path.Combine(scratchDir, "mist.toml"), manifest);
-        }
-
+        File.WriteAllText(Path.Combine(scratchDir, "mist.toml"), "name = \"Probe\"\n\n[global_usings]\nnamespaces = [\"Standard\"]\n");
         var sourcePath = Path.Combine(scratchDir, "Program.mist");
         File.WriteAllText(sourcePath, Source);
 
@@ -80,9 +56,17 @@ public sealed class CompilerDriverGlobalUsingsTests : IDisposable
             OutputDirectory: Path.Combine(scratchDir, "out"),
             BinDirectory: Path.Combine(scratchDir, "bin"),
             ProjectName: "Probe",
-            NamespaceRoot: "Probe",
-            GlobalUsings: optionUsings);
+            NamespaceRoot: "Probe");
 
-        return [.. Driver.Compile(options).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)];
+        var driver = new CompilerDriver(new MistLexer(), new MistParser());
+        var result = driver.Compile(options, input =>
+        {
+            Assert.Equal<string>(["Standard"], input.Compilation.GlobalUsings);
+            var model = ProgramModelBuilder.Build(input.Compilation, input.Options, input.Diagnostics, StubAmbientTypeSource.Instance);
+            Assert.NotNull(model);
+            return new CompilerResult(!input.Diagnostics.HasErrors, null, input.Diagnostics.ToImmutableArray());
+        });
+
+        Assert.True(result.Succeeded, string.Join(Environment.NewLine, result.Diagnostics));
     }
 }

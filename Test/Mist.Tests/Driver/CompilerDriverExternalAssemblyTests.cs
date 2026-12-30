@@ -1,39 +1,17 @@
 using System.Collections.Immutable;
 using Mist.Backends.Contracts;
-using Mist.Backends.CSharpTranspiler.AmbientProvider;
-using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Backend;
 using Mist.Tests.Helpers;
-using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Driver;
 
-/// <summary>
-/// The seam an external assembly crosses: from the driver's options or a manifest's <c>[references]</c>
-/// into the resolved paths the ambient provider and Roslyn read, and into the pipeline's record of
-/// external assemblies and composed projects. The fixture assembly is written with
-/// <see cref="SyntheticAssembly"/>, so no MSBuild runs; the provider projects that one assembly alone.
-/// </summary>
 [Trait("Tier", "4")]
 public sealed class CompilerDriverExternalAssemblyTests : IDisposable
 {
-    private const string Program = """
-        namespace App;
-
-        public class Program
-        {
-            public static void Main()
-            {
-                var widget = new Widgets.Widget();
-                var answer = Widgets.Widget.Answer;
-            }
-        }
-        """;
-
     private readonly string scratchDir = Path.Combine(Path.GetTempPath(), "mist-external-assembly-" + Guid.NewGuid().ToString("N"));
-    private PipelineInput? observed;
 
     public void Dispose()
     {
@@ -44,15 +22,13 @@ public sealed class CompilerDriverExternalAssemblyTests : IDisposable
     }
 
     [Fact]
-    public void AnAssemblyHandedToTheDriver_IsBoundAndCompiledAgainst()
+    public void AnAssemblyHandedToTheDriver_RegistersItsType()
     {
         var fixture = SyntheticAssembly.Write(Path.Combine(scratchDir, "fixture"), "Widgets", "Widgets", "Widget");
         var app = CreateProject("""name = "App" """);
 
-        var result = Compile(app, assemblyPaths: [fixture]);
+        var observed = Register(app, assemblyPaths: [fixture]);
 
-        Assert.True(result.Succeeded, Errors(result));
-        Assert.NotNull(observed);
         Assert.Contains(fixture, observed.ResolvedAssemblyPaths);
         Assert.Empty(observed.ExternalAssemblies);
         Assert.Equal<ComposedProject>([new ComposedProject("App", Path.Combine(app, ProjectFileParser.FileName))], observed.ComposedProjects);
@@ -69,10 +45,8 @@ public sealed class CompilerDriverExternalAssemblyTests : IDisposable
             Widgets = { path = "../libs/Widgets.dll" }
             """);
 
-        var result = Compile(app, assemblyPaths: []);
+        var observed = Register(app, assemblyPaths: []);
 
-        Assert.True(result.Succeeded, Errors(result));
-        Assert.NotNull(observed);
         var external = Assert.Single(observed.ExternalAssemblies);
         Assert.Equal(("Widgets", fixture, ReferenceKind.Assembly), (external.Name, external.Path, external.Kind));
         Assert.Empty(external.Closure);
@@ -84,54 +58,40 @@ public sealed class CompilerDriverExternalAssemblyTests : IDisposable
         var projectDir = Path.Combine(scratchDir, "App");
         _ = Directory.CreateDirectory(projectDir);
         File.WriteAllText(Path.Combine(projectDir, ProjectFileParser.FileName), manifest);
-        File.WriteAllText(Path.Combine(projectDir, "Program.mist"), Program);
         return projectDir;
     }
 
-    private CompilerResult Compile(string projectDir, ImmutableArray<string> assemblyPaths)
+    private static PipelineInput Register(string projectDir, ImmutableArray<string> assemblyPaths)
     {
-        var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser(), ambientTypes: input =>
-        {
-            observed = input;
-            return new FixtureTypes(AmbientProviderTestHelper.ProviderOver(input.Diagnostics, [.. input.ResolvedAssemblyPaths]));
-        });
-
-        return driver.Compile(new CompilerOptions(
+        var driver = new CompilerDriver(new Mist.Lexing.MistLexer(), new Mist.Parsing.MistParser());
+        var options = new CompilerOptions(
             ProjectFolder: projectDir,
-            SourcePaths: ImmutableArray.Create(Path.Combine(projectDir, "Program.mist")),
-            Backend: new BackendId("csharp"),
+            SourcePaths: [],
+            Backend: BackendId.CSharp,
             OutputDirectory: Path.Combine(projectDir, "out"),
             BinDirectory: Path.Combine(projectDir, "bin"),
             ProjectName: "App",
             NamespaceRoot: "App")
         {
             AssemblyPaths = assemblyPaths,
+        };
+
+        PipelineInput? observed = null;
+        var result = driver.Compile(options, input =>
+        {
+            observed = input;
+            using var provider = AmbientProviderTestHelper.ProviderOver(input.Diagnostics, [.. input.ResolvedAssemblyPaths]);
+            var model = HandBuiltModel.CreateModel();
+            AmbientProviderTestHelper.RegisterStandardTypes(model);
+            provider.BuildAndRegister(model);
+            var widget = Assert.IsType<ClassType>(model.FindQualifiedType("Widgets.Widget"));
+            Assert.Contains(widget.ConstructorsList, constructor => constructor.ParametersList.Count == 0);
+            Assert.Contains(widget.FieldsList, field => field.Name == "Answer" && field.Modifiers.IsStatic);
+            return new CompilerResult(!input.Diagnostics.HasErrors, null, input.Diagnostics.ToImmutableArray());
         });
-    }
 
-    private static string Errors(CompilerResult result)
-    {
-        return string.Join("\n", result.Diagnostics
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .Select(d => $"  {d.Number.Value}: {d.Message}"));
-    }
-
-    private sealed class FixtureTypes(AmbientTypeProviderV2 provider) : IAmbientTypeSource
-    {
-        public void BuildAndRegister(ProgramModelClass programModel)
-        {
-            provider.BuildAndRegister(programModel);
-            StandardInteropAmbient.Register(programModel);
-        }
-
-        public Type? FindClrType(string fullName)
-        {
-            return provider.FindClrType(fullName) ?? StubAmbientTypeSource.Instance.FindClrType(fullName);
-        }
-
-        public void Dispose()
-        {
-            provider.Dispose();
-        }
+        Assert.True(result.Succeeded, string.Join(Environment.NewLine, result.Diagnostics));
+        Assert.NotNull(observed);
+        return observed;
     }
 }

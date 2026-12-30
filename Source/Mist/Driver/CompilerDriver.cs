@@ -51,34 +51,46 @@ public sealed class CompilerDriver : ICompilerDriver
 
     public CompilerResult Compile(CompilerOptions options)
     {
+        return Compile(options, execute: null);
+    }
+
+    internal CompilerResult Compile(
+        CompilerOptions options,
+        Func<PipelineInput, CompilerResult>? execute = null,
+        Func<string, string, DotnetOutcome>? restore = null)
+    {
+        return Start(options, BuildChain.Current, diagnostics => CompileAdmitted(options, diagnostics, execute ?? standardPipeline.Execute, restore));
+    }
+
+    internal static CompilerResult Start(
+        CompilerOptions options, Func<ImmutableArray<string>> inheritedChain, Func<DiagnosticBag, CompilerResult> load)
+    {
         if(options.Pipeline != PipelineMode.Standard)
         {
             throw new InvalidOperationException($"Unknown pipeline: {options.Pipeline}.");
         }
 
-        var operation = options.DiagnosticOperation ?? new DiagnosticOperation();
-        var allDiagnostics = new DiagnosticBag(operation);
+        var allDiagnostics = new DiagnosticBag(options.DiagnosticOperation ?? new DiagnosticOperation());
 
-        if(options.Backend != BackendId.CSharp)
+        if(CheckBackend(options.Backend, allDiagnostics) is { } rejected)
         {
-            allDiagnostics.ReportTyped(DriverDiagnostics.UnknownBackend, new Absent(AbsenceReason.Unavailable), new NameValue(options.Backend.Value));
-
-            return new CompilerResult(false, null, allDiagnostics.ToImmutableArray());
+            return rejected;
         }
 
-        if(!string.IsNullOrEmpty(options.ProjectFolder))
+        if(!string.IsNullOrEmpty(options.ProjectFolder)
+            && CheckBuildChain(options.ProjectFolder, inheritedChain(), allDiagnostics) is { } cycle)
         {
-            var manifestPath = Path.GetFullPath(Path.Combine(options.ProjectFolder, ProjectFileParser.FileName));
-            var chain = BuildChain.Current();
-            if(BuildChain.Contains(chain, manifestPath))
-            {
-                allDiagnostics.ReportTyped(DriverDiagnostics.ReferenceCycle, new FileOnly(manifestPath),
-                    new SequenceValue(SlotKind.Name, [.. BuildChain.Extend(chain, manifestPath).Select(path => new NameValue(path))], " -> "),
-                    new OptionalValue(SlotKind.Path, null), new OptionalValue(SlotKind.Name, null));
-                return new CompilerResult(false, null, allDiagnostics.ToImmutableArray());
-            }
+            return cycle;
         }
 
+        return load(allDiagnostics);
+    }
+
+    private CompilerResult CompileAdmitted(
+        CompilerOptions options, DiagnosticBag allDiagnostics, Func<PipelineInput, CompilerResult> execute,
+        Func<string, string, DotnetOutcome>? restore)
+    {
+        var operation = allDiagnostics.Operation;
         var runtimeIdentifier = TargetRuntime.Select(
             options.Platform, RuntimeInformation.RuntimeIdentifier, RuntimeInformation.OSArchitecture, options.RuntimeIdentifier);
 
@@ -93,7 +105,7 @@ public sealed class CompilerDriver : ICompilerDriver
         options = ProjectDependencyUnion.Apply(options, loadResult.ReferencedConfigurations);
 
         var resolutionDiagnostics = new ResolutionDiagnostics(allDiagnostics.ToImmutableArray().Length, resolutionListener, operation);
-        var (packagePaths, packages) = ResolvePackages(options, resolutionDiagnostics, runtimeIdentifier);
+        var (packagePaths, packages) = ResolvePackages(options, resolutionDiagnostics, runtimeIdentifier, restore);
         var resolvedAssemblyPaths = WithExternalAssemblies(packagePaths.AddRange(options.AssemblyPaths), loadResult);
 
         var ridGraph = packages.RuntimeIdentifierGraph ?? RidGraph.BuiltIn;
@@ -103,14 +115,7 @@ public sealed class CompilerDriver : ICompilerDriver
             return resolutionDiagnostics.JoinInto(new CompilerResult(false, null, allDiagnostics.ToImmutableArray()));
         }
 
-        var lexResult = Lex(compilation, allDiagnostics);
-
-        compilation = Parse(
-            compilation,
-            lexResult.TokenStreams,
-            lexResult.StdlibTokensForCache,
-            lexResult.CachedStdlib,
-            allDiagnostics);
+        compilation = LexAndParse(compilation, allDiagnostics);
 
         var pipelineInput = new PipelineInput(
             compilation, resolvedAssemblyPaths,
@@ -118,7 +123,7 @@ public sealed class CompilerDriver : ICompilerDriver
             loadResult.ExternalAssemblies, loadResult.ComposedProjects,
             RidGraph.FallbackOrder(ridGraph, runtimeIdentifier), packages.RuntimeAssets);
 
-        var result = resolutionDiagnostics.JoinInto(standardPipeline.Execute(pipelineInput));
+        var result = resolutionDiagnostics.JoinInto(execute(pipelineInput));
         if(options.WarnOnMissingTestFrameworkPackage && result.Succeeded && TestFrameworkDetection.ShouldWarn(compilation.Units, rootPackages))
         {
             var warnings = new DiagnosticBag(operation);
@@ -128,6 +133,31 @@ public sealed class CompilerDriver : ICompilerDriver
         }
 
         return result;
+    }
+
+    internal static CompilerResult? CheckBackend(BackendId backend, DiagnosticBag diagnostics)
+    {
+        if(backend == BackendId.CSharp)
+        {
+            return null;
+        }
+
+        diagnostics.ReportTyped(DriverDiagnostics.UnknownBackend, new Absent(AbsenceReason.Unavailable), new NameValue(backend.Value));
+        return new CompilerResult(false, null, diagnostics.ToImmutableArray());
+    }
+
+    internal static CompilerResult? CheckBuildChain(string projectFolder, ImmutableArray<string> chain, DiagnosticBag diagnostics)
+    {
+        var manifestPath = Path.GetFullPath(Path.Combine(projectFolder, ProjectFileParser.FileName));
+        if(!BuildChain.Contains(chain, manifestPath))
+        {
+            return null;
+        }
+
+        diagnostics.ReportTyped(DriverDiagnostics.ReferenceCycle, new FileOnly(manifestPath),
+            new SequenceValue(SlotKind.Name, [.. BuildChain.Extend(chain, manifestPath).Select(path => new NameValue(path))], " -> "),
+            new OptionalValue(SlotKind.Path, null), new OptionalValue(SlotKind.Name, null));
+        return new CompilerResult(false, null, diagnostics.ToImmutableArray());
     }
 
     private sealed record LoadResult(
@@ -222,15 +252,9 @@ public sealed class CompilerDriver : ICompilerDriver
         var userUnits = ImmutableArray.CreateBuilder<CompilationUnit>();
         foreach(var path in options.SourcePaths)
         {
-            try
+            if(ReadUnit(path, options.NamespaceRoot, options.ProjectFolder, null, File.ReadAllText, allDiagnostics) is { } unit)
             {
-                var contents = File.ReadAllText(path);
-                var sourceText = new SourceText(path, contents);
-                userUnits.Add(new CompilationUnit(sourceText, options.NamespaceRoot, options.ProjectFolder));
-            }
-            catch(Exception ex)
-            {
-                allDiagnostics.ReportTyped(DriverDiagnostics.FileError, new FileOnly(path), new PathValue(path), new TextValue(ex.Message));
+                userUnits.Add(unit);
             }
         }
 
@@ -261,18 +285,9 @@ public sealed class CompilerDriver : ICompilerDriver
 
             foreach(var path in proj.SourcePaths)
             {
-                try
+                if(ReadUnit(path, proj.Configuration.NamespaceRoot, proj.ProjectFolder, proj.CanonicalTomlPath, File.ReadAllText, allDiagnostics) is { } unit)
                 {
-                    var contents = File.ReadAllText(path);
-                    var sourceText = new SourceText(path, contents);
-                    refUnitBuilder.Add(new CompilationUnit(sourceText, proj.Configuration.NamespaceRoot, proj.ProjectFolder)
-                    {
-                        OriginProjectPath = proj.CanonicalTomlPath,
-                    });
-                }
-                catch(Exception ex)
-                {
-                    allDiagnostics.ReportTyped(DriverDiagnostics.FileError, new FileOnly(path), new PathValue(path), new TextValue(ex.Message));
+                    refUnitBuilder.Add(unit);
                 }
             }
         }
@@ -299,19 +314,42 @@ public sealed class CompilerDriver : ICompilerDriver
             manifest.References.BuiltCSharpProjectCount);
     }
 
+    internal static CompilationUnit? ReadUnit(
+        string path, string namespaceRoot, string projectFolder, string? originProjectPath,
+        Func<string, string> read, DiagnosticBag diagnostics)
+    {
+        try
+        {
+            return new CompilationUnit(new SourceText(path, read(path)), namespaceRoot, projectFolder)
+            {
+                OriginProjectPath = originProjectPath,
+            };
+        }
+        catch(Exception ex)
+        {
+            diagnostics.ReportTyped(DriverDiagnostics.FileError, new FileOnly(path), new PathValue(path), new TextValue(ex.Message));
+            return null;
+        }
+    }
+
+    internal static ImmutableArray<string> EffectiveUsings(ProjectConfiguration? root, ImmutableArray<string> optionUsings)
+    {
+        var selected = root?.GlobalUsings ?? optionUsings;
+        return selected.IsDefault ? [] : selected;
+    }
+
     /// <summary>
     /// Null when the manifest or its references fail. Tests and CLI invocations often supply a project folder
     /// without a <c>mist.toml</c>.
     /// </summary>
     private static ManifestLoad? ReadManifest(CompilerOptions options, DiagnosticBag allDiagnostics)
     {
-        var globalUsings = options.GlobalUsings.IsDefault ? ImmutableArray<string>.Empty : options.GlobalUsings;
         var none = new LoadedReferences([], [], 0);
 
         if(string.IsNullOrEmpty(options.ProjectFolder)
             || !File.Exists(Path.Combine(options.ProjectFolder, ProjectFileParser.FileName)))
         {
-            return new ManifestLoad(globalUsings, none);
+            return new ManifestLoad(EffectiveUsings(null, options.GlobalUsings), none);
         }
 
         var parseBag = new DiagnosticBag(allDiagnostics.Operation);
@@ -327,13 +365,8 @@ public sealed class CompilerDriver : ICompilerDriver
             return null;
         }
 
-        if(projectConfig is null)
-        {
-            return new ManifestLoad(globalUsings, none);
-        }
-
-        globalUsings = projectConfig.GlobalUsings.IsDefault ? ImmutableArray<string>.Empty : projectConfig.GlobalUsings;
-        if(projectConfig.References.IsEmpty)
+        var globalUsings = EffectiveUsings(projectConfig, options.GlobalUsings);
+        if(projectConfig is null || projectConfig.References.IsEmpty)
         {
             return new ManifestLoad(globalUsings, none);
         }
@@ -368,6 +401,12 @@ public sealed class CompilerDriver : ICompilerDriver
         Dictionary<CompilationUnit, TokenStream> TokenStreams,
         ImmutableArray<TokenStream>.Builder? StdlibTokensForCache,
         StdlibParseCache.Entry? CachedStdlib);
+
+    internal MistCompilation LexAndParse(MistCompilation compilation, DiagnosticBag diagnostics)
+    {
+        var lexed = Lex(compilation, diagnostics);
+        return Parse(compilation, lexed.TokenStreams, lexed.StdlibTokensForCache, lexed.CachedStdlib, diagnostics);
+    }
 
     private LexResult Lex(MistCompilation compilation, DiagnosticBag allDiagnostics)
     {
@@ -501,19 +540,18 @@ public sealed class CompilerDriver : ICompilerDriver
     }
 
     private (ImmutableArray<string> AssemblyPaths, PackageResolutionResult Packages) ResolvePackages(
-        CompilerOptions options, ResolutionDiagnostics resolutionDiagnostics, string runtimeIdentifier)
+        CompilerOptions options, ResolutionDiagnostics resolutionDiagnostics, string runtimeIdentifier,
+        Func<string, string, DotnetOutcome>? restore)
     {
-        var hasPackages = !options.Packages.IsDefaultOrEmpty;
-        var hasFrameworkRefs = !options.FrameworkReferences.IsDefaultOrEmpty;
-
-        if(!hasPackages && !hasFrameworkRefs)
+        var stage = ResolutionProgress.Stage(!options.Packages.IsDefaultOrEmpty, !options.FrameworkReferences.IsDefaultOrEmpty, options.VerboseResolution);
+        if(stage == ResolutionStage.Skip)
         {
             return ([], new PackageResolutionResult([], [], FailureCount: 0));
         }
 
         var resolutionStopwatch = Stopwatch.StartNew();
 
-        if(options.VerboseResolution)
+        if(stage == ResolutionStage.Verbose)
         {
             progressReporter.ReportStageStart("1.5", "Package Resolution");
         }
@@ -521,7 +559,8 @@ public sealed class CompilerDriver : ICompilerDriver
         // The framework references let a package assembly the framework already provides be skipped.
         var packageResult = PackageResolver.ResolvePackages(
             options.Packages, options.FrameworkReferences, options.TargetFramework, resolutionDiagnostics.Reported,
-            resolutionDiagnostics.Deliver, runtimeIdentifier);
+            resolutionDiagnostics.Deliver, restore ?? DotnetRestoreProcess.RunWithOutcome, runtimeIdentifier,
+            restore is null ? PackageRestoreCache.Default : null);
 
         var frameworkResult = FrameworkReferenceResolver.Resolve(
             options.FrameworkReferences, options.TargetFramework, resolutionDiagnostics.Reported);
@@ -542,34 +581,9 @@ public sealed class CompilerDriver : ICompilerDriver
 
         resolutionStopwatch.Stop();
 
-        if(options.VerboseResolution)
+        if(stage == ResolutionStage.Verbose)
         {
-            var details = new List<string>();
-
-            foreach(var pkg in packageResult.Resolved)
-            {
-                details.Add($"Restored {pkg.Name} {pkg.Version} ({pkg.SelectedTfm})");
-            }
-
-            foreach(var fw in frameworkResult.Resolved)
-            {
-                details.Add($"Resolved {fw.Name} {fw.Version}");
-            }
-
-            foreach(var pkg in packageResult.Resolved)
-            {
-                if(pkg.AssemblyCount == 0)
-                {
-                    details.Add($"{pkg.Name} contributed no assemblies for {options.TargetFramework}");
-                }
-            }
-
-            details.Add($"{(int)resolutionStopwatch.Elapsed.TotalMilliseconds} ms");
-
-            var successCount = packageResult.Resolved.Length + frameworkResult.Resolved.Length;
-            var failureCountTotal = packageResult.FailureCount + frameworkResult.FailureCount;
-            details.Add($"{successCount} succeeded, {failureCountTotal} failed");
-
+            var details = ResolutionProgress.Details(packageResult, frameworkResult, options.TargetFramework, resolutionStopwatch.Elapsed);
             progressReporter.ReportStageComplete("1.5", resolutionStopwatch.Elapsed, details);
         }
 

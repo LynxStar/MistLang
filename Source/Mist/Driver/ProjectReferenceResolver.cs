@@ -226,34 +226,31 @@ public static class ProjectReferenceResolver
         }
     }
 
+    internal static Admission? ManifestFailure(string path, bool fileExists, bool parentExists, string expectedName, PipelineStage stage)
+    {
+        var named = Path.GetFileName(path).Equals(expectedName, StringComparison.Ordinal);
+        if(fileExists && named)
+        {
+            return null;
+        }
+
+        var missingManifest = !fileExists && parentExists && named;
+        return DiagnosticFactory.Create(
+            missingManifest ? DriverDiagnostics.ProjectReferenceNoProjectFile : DriverDiagnostics.ProjectReferenceNotFound,
+            new ProjectLocation(path, null), stage,
+            [new PathValue(missingManifest ? Path.GetDirectoryName(path)! : path)]);
+    }
+
     private static ProjectConfiguration? LoadManifest(string canonicalTomlPath, DiagnosticBag diagnostics)
     {
-        if(!File.Exists(canonicalTomlPath))
-        {
-            var directory = Path.GetDirectoryName(canonicalTomlPath);
-            if(directory is not null
-                && Directory.Exists(directory)
-                && Path.GetFileName(canonicalTomlPath)
-                       .Equals(ProjectFileParser.FileName, StringComparison.Ordinal))
-            {
-                diagnostics.ReportTyped(DriverDiagnostics.ProjectReferenceNoProjectFile, new ProjectLocation(canonicalTomlPath, null), new PathValue(directory));
-            }
-            else
-            {
-                diagnostics.ReportTyped(DriverDiagnostics.ProjectReferenceNotFound, new ProjectLocation(canonicalTomlPath, null), new PathValue(canonicalTomlPath));
-            }
-
-            return null;
-        }
-
-        if(!Path.GetFileName(canonicalTomlPath)
-                 .Equals(ProjectFileParser.FileName, StringComparison.Ordinal))
-        {
-            diagnostics.ReportTyped(DriverDiagnostics.ProjectReferenceNotFound, new ProjectLocation(canonicalTomlPath, null), new PathValue(canonicalTomlPath));
-            return null;
-        }
-
         var projectFolder = Path.GetDirectoryName(canonicalTomlPath)!;
+        var exists = File.Exists(canonicalTomlPath);
+        if(ManifestFailure(canonicalTomlPath, exists, !exists && Directory.Exists(projectFolder), ProjectFileParser.FileName, diagnostics.Stage) is { } failure)
+        {
+            diagnostics.Admit(failure);
+            return null;
+        }
+
         var parseBag = new DiagnosticBag(diagnostics.Operation);
         var config = ProjectFileParser.Parse(projectFolder, parseBag);
 

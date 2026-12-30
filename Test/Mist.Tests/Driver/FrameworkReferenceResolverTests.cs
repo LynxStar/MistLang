@@ -10,66 +10,6 @@ public sealed class FrameworkReferenceResolverTests
     private const string TargetFramework = "net10.0";
     private const string AspNetCore = "Microsoft.AspNetCore.App";
 
-    /// <summary>
-    /// Mirrors the resolver's own pack discovery (same dotnet root, TFM-major match and at least
-    /// one ref assembly) so installation-dependent tests assert the success path when the pack is
-    /// present and MIST0034 when it is absent, passing on any host.
-    /// </summary>
-    private static (bool Installed, string? Version) ProbeHighestMatchingPack(
-        string frameworkName,
-        string tfm)
-    {
-        var dotnetRoot = SdkDiscovery.FindDotnetRoot();
-        if(dotnetRoot is null)
-        {
-            return (false, null);
-        }
-
-        var packsDir = Path.Combine(dotnetRoot, "packs", $"{frameworkName}.Ref");
-        if(!Directory.Exists(packsDir))
-        {
-            return (false, null);
-        }
-
-        var tfmMajor = SdkDiscovery.ExtractTfmMajorVersion(tfm);
-
-        Version? highest = null;
-        string? highestName = null;
-
-        foreach(var versionDir in Directory.GetDirectories(packsDir))
-        {
-            var dirName = Path.GetFileName(versionDir);
-            if(!Version.TryParse(dirName, out var version))
-            {
-                continue;
-            }
-
-            if(tfmMajor.HasValue && version.Major != tfmMajor.Value)
-            {
-                continue;
-            }
-
-            var refPath = Path.Combine(versionDir, "ref", tfm);
-            if(!Directory.Exists(refPath))
-            {
-                continue;
-            }
-
-            if(Directory.GetFiles(refPath, "*.dll").Length == 0)
-            {
-                continue;
-            }
-
-            if(highest is null || version > highest)
-            {
-                highest = version;
-                highestName = dirName;
-            }
-        }
-
-        return highestName is null ? (false, null) : (true, highestName);
-    }
-
     [Trait("Tier", "2")]
     [Fact]
     public void EmptyFrameworks_ReturnsEmptyResultWithZeroFailures()
@@ -108,108 +48,75 @@ public sealed class FrameworkReferenceResolverTests
     [Fact]
     public void AspNetCore_ResolvesWhenInstalled_ElseEmitsMistFwref001()
     {
-        var (installed, expectedVersion) = ProbeHighestMatchingPack(AspNetCore, TargetFramework);
-
         var diagnostics = new DiagnosticBag();
-        var result = FrameworkReferenceResolver.Resolve(
-            [new FrameworkReference(AspNetCore)],
-            TargetFramework,
-            diagnostics);
-
-        if(installed)
+        var result = FrameworkReferenceResolver.Resolve([new FrameworkReference(AspNetCore)], TargetFramework, diagnostics);
+        var root = SdkDiscovery.FindDotnetRoot();
+        var pack = root is null ? null : Path.Combine(root, "packs", $"{AspNetCore}.Ref");
+        var installed = pack is not null && Directory.Exists(pack)
+            && Directory.EnumerateFiles(pack, "Microsoft.AspNetCore.Http.dll", SearchOption.AllDirectories)
+                .Any(path => Path.GetFileName(Path.GetDirectoryName(path)) == TargetFramework);
+        if(installed || !result.Resolved.IsEmpty)
         {
-            Assert.False(diagnostics.HasErrors);
+            Assert.Empty(diagnostics.Admitted);
             Assert.Equal(0, result.FailureCount);
-            Assert.NotEmpty(result.AssemblyPaths);
-            Assert.All(result.AssemblyPaths, p => Assert.EndsWith(".dll", p));
-
             var info = Assert.Single(result.Resolved);
             Assert.Equal(AspNetCore, info.Name);
-            Assert.Equal(expectedVersion, info.Version);
-
-            Assert.True(Version.TryParse(info.Version, out var resolvedVersion));
-            var tfmMajor = SdkDiscovery.ExtractTfmMajorVersion(TargetFramework);
-            Assert.True(tfmMajor.HasValue);
-            Assert.Equal(tfmMajor!.Value, resolvedVersion!.Major);
-        }
-        else
-        {
-            Assert.Empty(result.Resolved);
-            Assert.Empty(result.AssemblyPaths);
-            Assert.Equal(1, result.FailureCount);
-
-            var diag = Assert.Single(diagnostics.ToImmutableArray());
-            Assert.Equal("MIST0034", diag.Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-            Assert.Contains(AspNetCore, diag.Message);
-            Assert.Contains(TargetFramework, diag.Message);
-        }
-    }
-
-    [Trait("Tier", "4")]
-    [Fact]
-    public void AspNetCore_VersionSelection_MajorMatchesTfmAndIsHighest()
-    {
-        var (installed, expectedVersion) = ProbeHighestMatchingPack(AspNetCore, TargetFramework);
-
-        // Without the pack there is nothing to select; the MIST0034 tests cover that case.
-        if(!installed)
-        {
-            return;
-        }
-
-        var diagnostics = new DiagnosticBag();
-        var result = FrameworkReferenceResolver.Resolve(
-            [new FrameworkReference(AspNetCore)],
-            TargetFramework,
-            diagnostics);
-
-        var info = Assert.Single(result.Resolved);
-
-        Assert.Equal(expectedVersion, info.Version);
-
-        Assert.True(Version.TryParse(info.Version, out var selected));
-        var tfmMajor = SdkDiscovery.ExtractTfmMajorVersion(TargetFramework);
-        Assert.True(tfmMajor.HasValue);
-        Assert.Equal(tfmMajor!.Value, selected!.Major);
-    }
-
-    [Trait("Tier", "4")]
-    [Fact]
-    public void KnownFramework_NotInstalledForTfm_EmitsSingleMistFwref001()
-    {
-        const string unavailableTfm = "net5.0";
-
-        // Some Windows installations retain old ref packs.
-        var (installed, _) = ProbeHighestMatchingPack(AspNetCore, unavailableTfm);
-
-        var diagnostics = new DiagnosticBag();
-
-        var result = FrameworkReferenceResolver.Resolve(
-            [new FrameworkReference(AspNetCore)],
-            unavailableTfm,
-            diagnostics);
-
-        if(installed)
-        {
-            Assert.NotEmpty(result.Resolved);
+            Assert.Equal(10, Version.Parse(info.Version).Major);
             Assert.NotEmpty(result.AssemblyPaths);
-            Assert.Equal(0, result.FailureCount);
-            Assert.False(diagnostics.HasErrors);
+            Assert.All(result.AssemblyPaths, path =>
+            {
+                Assert.True(File.Exists(path), path);
+                Assert.EndsWith(".dll", path);
+                Assert.EndsWith(Path.Combine(info.Version, "ref", TargetFramework), Path.GetDirectoryName(path));
+            });
         }
         else
         {
-            Assert.Empty(result.Resolved);
             Assert.Empty(result.AssemblyPaths);
             Assert.Equal(1, result.FailureCount);
-
-            var diag = Assert.Single(diagnostics.ToImmutableArray());
-            Assert.Equal("MIST0034", diag.Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-            Assert.Contains(AspNetCore, diag.Message);
-            Assert.Contains(unavailableTfm, diag.Message);
-            Assert.Contains($"{AspNetCore}.Ref", diag.Message);
+            AssertMissing(diagnostics, TargetFramework);
         }
+    }
+
+    [Trait("Tier", "1")]
+    [Fact]
+    public void HighestMatchingVersionWithAssembliesWins()
+    {
+        var result = FrameworkReferenceResolver.SelectPack([
+            new("invalid", _ => throw new InvalidOperationException()),
+            new("11.0.0", _ => throw new InvalidOperationException()),
+            new("10.0.2", _ => ["old.dll"]),
+            new("10.0.10", target => target == TargetFramework ? ["first.dll", "second.dll"] : []),
+            new("10.0.13", _ => []),
+            new("10.0.3", _ => ["other.dll"]),
+        ], TargetFramework);
+
+        var selected = Assert.NotNull(result);
+        Assert.Equal("10.0.10", selected.Version);
+        Assert.Equal<string>(["first.dll", "second.dll"], selected.Assemblies);
+    }
+
+    [Trait("Tier", "1")]
+    [Fact]
+    public void MissingTargetDirectoryReportsThePackAndTarget()
+    {
+        var diagnostics = new DiagnosticBag();
+        var result = FrameworkReferenceResolver.Resolve([new FrameworkReference(AspNetCore)], "net5.0", diagnostics,
+            _ => [new("5.0.1", target => target == TargetFramework ? ["other.dll"] : [])], () => null);
+
+        Assert.Empty(result.Resolved);
+        Assert.Empty(result.AssemblyPaths);
+        Assert.Equal(1, result.FailureCount);
+        AssertMissing(diagnostics, "net5.0");
+    }
+
+    private static void AssertMissing(DiagnosticBag diagnostics, string target)
+    {
+        var diag = Assert.Single(diagnostics.Admitted);
+        Assert.Equal("MIST0034", diag.Number.Value);
+        Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
+        Assert.Contains($"{AspNetCore}.Ref", diag.Message);
+        Assert.Contains(target, diag.Message);
     }
 
     [Trait("Tier", "2")]
@@ -234,41 +141,37 @@ public sealed class FrameworkReferenceResolverTests
         Assert.Contains(unknown, diag.Message);
     }
 
-    [Trait("Tier", "4")]
-    [Fact]
-    public void MixedFailures_EmitOneIndependentDiagnosticEach()
+    [Trait("Tier", "1")]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnknownNameDoesNotPreventTheNextFramework(bool installed)
     {
         const string unknown = "Totally.Unknown.Framework";
-        const string unavailableTfm = "net5.0";
-
-        var (aspNetInstalled, _) = ProbeHighestMatchingPack(AspNetCore, unavailableTfm);
-
         var diagnostics = new DiagnosticBag();
+        var result = FrameworkReferenceResolver.Resolve([new FrameworkReference(unknown), new FrameworkReference(AspNetCore)],
+            "net5.0", diagnostics, name =>
+            {
+                Assert.Equal(AspNetCore, name);
+                return installed ? [new("5.0.1", _ => ["web.dll"])] : [];
+            }, () => "sdk");
 
-        var result = FrameworkReferenceResolver.Resolve(
-            [
-                new FrameworkReference(unknown),
-                new FrameworkReference(AspNetCore),
-            ],
-            unavailableTfm,
-            diagnostics);
-
-        var diags = diagnostics.ToImmutableArray();
-        Assert.Contains(diags, d => d.Number.Value == "MIST0035" && d.Message.Contains(unknown, StringComparison.Ordinal));
-
-        if(aspNetInstalled)
+        var errors = diagnostics.ToImmutableArray();
+        Assert.Equal(installed ? 1 : 2, result.FailureCount);
+        Assert.Equal(result.FailureCount, errors.Length);
+        Assert.Equal("MIST0035", errors[0].Number.Value);
+        Assert.Contains(unknown, errors[0].Message);
+        if(installed)
         {
-            Assert.NotEmpty(result.Resolved);
-            Assert.Equal(1, result.FailureCount);
-            _ = Assert.Single(diags);
+            Assert.Equal(new ResolvedFrameworkInfo(AspNetCore, "5.0.1"), Assert.Single(result.Resolved));
+            Assert.Equal("web.dll", Assert.Single(result.AssemblyPaths));
         }
         else
         {
             Assert.Empty(result.Resolved);
             Assert.Empty(result.AssemblyPaths);
-            Assert.Equal(2, result.FailureCount);
-            Assert.Equal(2, diags.Length);
-            Assert.Contains(diags, d => d.Number.Value == "MIST0034" && d.Message.Contains(AspNetCore, StringComparison.Ordinal));
+            Assert.Equal("MIST0034", errors[1].Number.Value);
+            Assert.Contains(Path.Combine("sdk", "packs", $"{AspNetCore}.Ref"), errors[1].Message);
         }
     }
 }

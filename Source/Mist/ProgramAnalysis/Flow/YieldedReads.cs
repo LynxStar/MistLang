@@ -10,9 +10,10 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
-/// The reads that hand their reader a value nothing else can hold: an operator, a slice and a getter that makes every
-/// value it returns, looking through the Mist members it calls. An unknown answer counts as held, because ending a held
-/// value takes it from its holder and awaiting a held task can wait forever; an abstract member and a CLR one are unknown.
+/// The reads that hand their reader a value nothing else can hold: an array literal that makes every task in it, and an
+/// operator, a slice and a getter that makes every value it returns, looking through the Mist members it calls. An
+/// unknown answer counts as held, because ending a held value takes it from its holder and awaiting a held task can wait
+/// forever; an abstract member and a CLR one are unknown.
 /// A relevant local has ended by the time the member that declares it returns it, so that one is not handed over either.
 /// </summary>
 internal sealed class YieldedReads

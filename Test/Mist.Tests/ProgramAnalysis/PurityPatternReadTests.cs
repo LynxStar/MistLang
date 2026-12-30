@@ -1,5 +1,4 @@
-// What a pure scope reads through a pattern, a counted slice and an index, and what each refusal names
-// (specs/purity/requirements.md Requirements 7, 8.1 and 10; the judge table in specs/purity/design.md).
+// Purity Requirements 7, 8.1 and 10, and the judge table in specs/purity/design.md.
 
 using Mist.Generated;
 using Mist.ProgramAnalysis;

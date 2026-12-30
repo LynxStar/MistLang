@@ -1,6 +1,5 @@
-// Mist's structural func and a CLR delegate of the same signature are ONE type to Mist, so nothing in the
-// model or in a program's output distinguishes them -- a sample passing a func where a Predicate is declared
-// fails at the C# compiler, a whole pipeline away from the predicate deciding it.
+// A function type's name leaves out the CLR delegate it stands for, which emission needs to spell the type, so one
+// forgotten here would surface only at the C# compiler.
 
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;

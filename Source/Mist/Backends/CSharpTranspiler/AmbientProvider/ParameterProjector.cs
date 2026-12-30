@@ -83,8 +83,7 @@ internal static class ParameterProjector
     }
 
     /// <summary>
-    /// The CLR carries no ownership tier. IsReadonly FOLLOWS THE DIRECTION rather than being decided
-    /// beside it, so the two cannot disagree.
+    /// The CLR carries no ownership tier. IsReadonly follows the direction, so the two cannot disagree.
     /// </summary>
     internal static ParameterModifier BuildModifier(ParameterInfo parameter)
     {

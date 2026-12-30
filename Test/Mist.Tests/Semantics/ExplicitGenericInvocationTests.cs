@@ -8,9 +8,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 /// <summary>
-/// Tier 3: a call that states its type arguments on an UNQUALIFIED name. That is one primary node,
-/// not the qualified form's receiver plus suffix, and a primary the binder does not handle resolves
-/// to nothing at all, so the qualified form's tests cannot cover it.
+/// An unqualified name with its type arguments stated is one primary node, not the qualified form's
+/// receiver plus suffix, and a primary the binder does not handle resolves to nothing at all, so the
+/// qualified form's tests cannot cover it.
 /// </summary>
 [Trait("Tier", "4")]
 public sealed class ExplicitGenericInvocationTests : ProgramModelProbe

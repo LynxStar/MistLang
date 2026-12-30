@@ -304,7 +304,7 @@ internal sealed partial class ScopeResolver
     internal IMistType ResolveNamed(
         QualifiedIdentifierNode name, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        // Qualified if dotted, simple otherwise; the arity marker is the resolver's to add.
+        // The arity marker is ResolveGenericDefinition's to add.
         var stem = name.IDENTIFIERs.Length > 0
             ? QualifiedNameHelper.Build(name)
             : name.IDENTIFIER.Lexeme;

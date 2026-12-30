@@ -1,6 +1,5 @@
-// The drops a scope makes without writing them, as purity, readonly inference and context calls read
-// them: a linear local's is judged exactly when some path -- a branch, a loop exit or a throw -- leaves
-// its scope still owning the value, which is when the lowered release can run.
+// Purity, readonly inference and handling judge a linear local's exit drop exactly when some path -- a branch, a
+// loop exit or a throw -- leaves its scope still owning the value, which is when the lowered release can run.
 
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;

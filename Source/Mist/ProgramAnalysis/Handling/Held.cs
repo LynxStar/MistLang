@@ -58,10 +58,10 @@ internal readonly record struct Misuse(object Source, HandlingKind Kind, TypePar
 /// field of its own instance, from another field of it included: harmless where the caller follows that instance, and a
 /// misuse everywhere else. That is the only misuse of a parameter written readonly, since the member's own body is refused
 /// for any other. <see cref="Unseen"/> is what it lets code reach that none of these describe, <see cref="Held.Anything"/>
-/// where that cannot be told. A source is the declaration's own <see cref="Parameter"/>, a setter's value, or an
+/// where that cannot be told. A source is the declaration's own <see cref="Parameter"/>, a setter's value, an
 /// <see cref="InstancePart"/>, a clause's <see cref="ContextBinding"/> or an <see cref="AmbientValue"/>, and for a local
-/// function also a variable of the body around it. OnlyIf is the type parameter
-/// whose argument decides whether anything can change the value, and null where something can whatever the argument is.
+/// function also a variable of the body around it. OnlyIf is the type parameter whose argument decides whether anything
+/// can change the value, and null where something can whatever the argument is.
 /// </summary>
 internal sealed record HandlingSignature(ImmutableHashSet<Misuse> Misuses, ImmutableHashSet<Held> Results, ImmutableHashSet<Placed> Stored, ImmutableHashSet<Held> Unseen)
 {

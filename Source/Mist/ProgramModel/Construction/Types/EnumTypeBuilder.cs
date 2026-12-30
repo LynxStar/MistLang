@@ -58,9 +58,9 @@ internal sealed class EnumTypeBuilder
     }
 
     /// <summary>
-    /// An annotation, or a name-only enum's byte, is settled here. A base the variants' written values
-    /// decide (enums spec, Requirement 3) is left unset for <see cref="Binding.EnumMemberBinder"/>,
-    /// since no value has a type until it binds.
+    /// An annotation, or a name-only enum's byte, is settled here. A base that the variants' written values
+    /// (enums spec, Requirement 3) or a flags enum's width decides is left unset for
+    /// <see cref="Binding.EnumMemberBinder"/>, since no value has a type until it binds.
     /// </summary>
     private void ResolveUnderlyingType(EnumDeclarationNode enumDecl, EnumType typeDef)
     {

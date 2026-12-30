@@ -10,8 +10,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Handling;
 
 /// <summary>
-/// A member's signature is proved the first time it is asked for, together with those of what it calls. Changes to an ordered snapshot also
-/// invalidate readers when the unordered sources are unchanged.
+/// A member's signature is proved the first time it is asked for, together with those of what it calls. A change in its
+/// <see cref="HandlingSignature.Effects"/> alone also has its readers proved again.
 /// </summary>
 internal sealed class HandlingSignatures(FlowGraphs flowGraphs, PurityInference purity, CloneDerivation clones)
 {

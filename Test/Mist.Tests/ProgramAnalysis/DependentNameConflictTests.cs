@@ -7,8 +7,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// A dependent parameter sharing a name with a member of its own type (dependent-types 6.5): the value
-/// property the parameter projects would be a second member of that name.
+/// A dependent parameter projects a value property, which a member of its name would duplicate (dependent-types 6.5).
 /// </summary>
 public sealed class DependentNameConflictTests
 {

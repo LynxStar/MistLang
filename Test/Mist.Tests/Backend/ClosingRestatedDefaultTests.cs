@@ -12,8 +12,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A default restated into a conformer of an abstract with a dependent slot (abstract-type-unification 14.10 and 15.7 as
-/// the runtime-dependent-values design reads them).
+/// Abstract-type-unification 14.10 refuses the call as 15.7 refuses one that reaches a default through two closings.
 /// </summary>
 public sealed class ClosingRestatedDefaultTests
 {

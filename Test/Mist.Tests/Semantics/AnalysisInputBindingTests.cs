@@ -1,5 +1,8 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -14,6 +17,187 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class AnalysisInputBindingTests
 {
+    [Theory]
+    [InlineData("animal is Dog d", "Animal", "Dog", "d")]
+    [InlineData("dog is Animal a", "Dog", "Animal", "a")]
+    [InlineData("dog is Dog same", "Dog", "Dog", "same")]
+    [InlineData("shape is Dog d", "IShape", "Dog", "d")]
+    [InlineData("dog is IShape sh", "Dog", "IShape", "sh")]
+    [InlineData("any is Dog d", "unknown", "Dog", "d")]
+    [InlineData("any is int i", "unknown", "Int32", "i")]
+    [InlineData("n is AdultAge age", "Int32", "AdultAge", "age")]
+    [InlineData("mixed is string s", "mixed", "String", "s")]
+    [InlineData("n is string s", "Int32", "String", "s")]
+    public void ATypePatternPreservesItsWrittenTypeAndBinding(string text, string held, string tested, string name)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var @string = f.Built.Type("String");
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var shape = new AbstractType("IShape", "Probe", new Scope(null), null, null);
+        var adult = HandBuiltModel.Refined(integer, "AdultAge");
+        adult.Predicate = new ComparisonPattern(HandBuiltModel.Node(), integer, ComparisonKind.GreaterThanOrEqual,
+            HandBuiltModel.Literal(integer, 18L));
+        var aliasSyntax = ParsedSyntax.Parse("type AdultAge = int >= 18;", MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var alias = new TypeAlias("AdultAge", "Probe", f.Types, null, aliasSyntax) { AliasedType = adult };
+        var mixed = f.Built.Interner.GetOrCreateUnionType([integer, @string]);
+        f.Register(animal);
+        f.Register(dog);
+        f.Register(shape);
+        f.Register(alias);
+        var types = new Dictionary<string, IMistType>(StringComparer.Ordinal)
+        {
+            ["Animal"] = animal,
+            ["Dog"] = dog,
+            ["IShape"] = shape,
+            ["AdultAge"] = adult,
+            ["Int32"] = integer,
+            ["String"] = @string,
+            ["unknown"] = UnknownType.Instance,
+            ["mixed"] = mixed,
+        };
+        _ = f.Local(text[..text.IndexOf(' ')], types[held]);
+
+        var bound = Assert.IsType<IsPatternExpression>(Bind(f, text));
+        Assert.Same(types[held], bound.Scrutinee.Type);
+        var pattern = Assert.IsType<TypeTestPattern>(bound.Pattern);
+        Assert.Same(types[tested], pattern.NarrowedType);
+        Assert.Equal(name, pattern.Binding?.Name);
+        Assert.Same(types[tested], pattern.Binding?.Type);
+        if(tested == "AdultAge")
+        {
+            var refinement = Assert.IsType<ComparisonPattern>(pattern.Refinement);
+            Assert.Equal(ComparisonKind.GreaterThanOrEqual, refinement.Kind);
+            Assert.Equal(18L, Assert.IsType<long>(Assert.IsType<LiteralExpression>(refinement.Bound).Value));
+        }
+        else
+        {
+            Assert.Null(pattern.Refinement);
+        }
+
+        Assert.Same(held == "mixed" ? types[tested] : null, pattern.Constituent);
+    }
+
+    [Theory]
+    [InlineData("l is > 3", "Int64", "GreaterThan")]
+    [InlineData("n is 3", "Int32", "Equal")]
+    [InlineData("l is 3", "Int64", "Equal")]
+    [InlineData("mixed is 3", "mixed", "Equal")]
+    public void AComparisonPatternRetainsItsOriginalConstant(string text, string held, string kind)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var input = held == "mixed" ? f.Built.Interner.GetOrCreateUnionType([integer, f.Built.Type("String")]) : f.Built.Type(held);
+        _ = f.Local(text[..text.IndexOf(' ')], input);
+
+        var bound = Assert.IsType<IsPatternExpression>(Bind(f, text));
+        Assert.Same(input, bound.Scrutinee.Type);
+        var pattern = Assert.IsType<ComparisonPattern>(bound.Pattern);
+        Assert.Equal(Enum.Parse<ComparisonKind>(kind), pattern.Kind);
+        var literal = Assert.IsType<LiteralExpression>(pattern.Bound);
+        Assert.Same(integer, literal.Type);
+        Assert.Equal(3, Assert.IsType<int>(literal.Value));
+    }
+
+    [Theory]
+    [InlineData("nothing is string s", false)]
+    [InlineData("n is < nothing", true)]
+    public void APatternRetainsItsUnresolvedInputAtTheWrittenPosition(string text, bool boundFailed)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        _ = f.Local("n", integer);
+
+        var bound = Assert.IsType<IsPatternExpression>(ExpressionBinder.BindExpression(
+            ParsedSyntax.Expression(text), f.Binding, f.Builder));
+
+        Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        if(boundFailed)
+        {
+            Assert.Same(integer, bound.Scrutinee.Type);
+            var comparison = Assert.IsType<ComparisonPattern>(bound.Pattern);
+            Assert.Equal(ComparisonKind.LessThan, comparison.Kind);
+            Assert.Same(ErrorType.Instance, comparison.Bound.Type);
+        }
+        else
+        {
+            Assert.Same(ErrorType.Instance, bound.Scrutinee.Type);
+        }
+    }
+
+    [Theory]
+    [InlineData("animal switch { Dog d => 1, Cat c => 2, _ => 3 }", "Animal", "Dog", "Cat")]
+    [InlineData("animal switch { Dog d => 1, Animal x => 2 }", "Animal", "Dog", "Animal")]
+    [InlineData("n switch { 1 => 1, 2 => 2, _ => 3 }", "Int32", "1", "2")]
+    [InlineData("animal switch { Dog d when n > 1 => 1, Dog e => 2, _ => 3 }", "Animal", "Dog", "Dog")]
+    [InlineData("mixed switch { int i => 1, string s => 2 }", "mixed", "Int32", "String")]
+    [InlineData("animal switch { Animal x => 1, Dog d => 2 }", "Animal", "Animal", "Dog")]
+    public void SwitchArmsPreserveTheirOrderAndGuard(string text, string held, string first, string second)
+    {
+        var f = new BindingFragments();
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var cat = HandBuiltModel.Class("Cat", animal);
+        f.Register(animal);
+        f.Register(dog);
+        f.Register(cat);
+        var integer = f.Built.Type("Int32");
+        var @string = f.Built.Type("String");
+        var mixed = f.Built.Interner.GetOrCreateUnionType([integer, @string]);
+        var types = new Dictionary<string, IMistType>(StringComparer.Ordinal)
+        {
+            ["Animal"] = animal,
+            ["Dog"] = dog,
+            ["Cat"] = cat,
+            ["Int32"] = integer,
+            ["String"] = @string,
+            ["mixed"] = mixed,
+        };
+        _ = f.Local("animal", animal);
+        _ = f.Local("mixed", mixed);
+        var n = Assert.IsType<LocalReferenceExpression>(f.Local("n", integer));
+
+        var selection = Assert.IsType<SwitchExpression>(Bind(f, text));
+        Assert.Same(types[held], selection.Scrutinee.Type);
+        Assert.Equal(text.Contains("_ =>", StringComparison.Ordinal) ? 3 : 2, selection.Arms.Count);
+        checkArm(selection.Arms[0].Pattern, first);
+        checkArm(selection.Arms[1].Pattern, second);
+        Assert.Null(selection.Arms[1].Guard);
+        if(selection.Arms.Count == 3)
+        {
+            _ = Assert.IsType<CatchAllPattern>(selection.Arms[2].Pattern);
+        }
+
+        if(text.Contains("when", StringComparison.Ordinal))
+        {
+            var guard = Assert.IsType<BinaryExpression>(selection.Arms[0].Guard);
+            Assert.Equal(BinaryOperatorKind.GreaterThan, guard.OperatorKind);
+            Assert.Same(n.Local, Assert.IsType<LocalReferenceExpression>(guard.Left).Local);
+            Assert.Equal(1, Assert.IsType<int>(Assert.IsType<LiteralExpression>(guard.Right).Value));
+        }
+        else
+        {
+            Assert.Null(selection.Arms[0].Guard);
+        }
+
+        void checkArm(Pattern pattern, string expected)
+        {
+            if(types.TryGetValue(expected, out var type))
+            {
+                Assert.Same(type, Assert.IsType<TypeTestPattern>(pattern).NarrowedType);
+            }
+            else
+            {
+                var comparison = Assert.IsType<ComparisonPattern>(pattern);
+                Assert.Equal(ComparisonKind.Equal, comparison.Kind);
+                var literal = Assert.IsType<LiteralExpression>(comparison.Bound);
+                Assert.Same(integer, literal.Type);
+                Assert.Equal(expected == "1" ? 1 : 2, Assert.IsType<int>(literal.Value));
+            }
+        }
+    }
+
     [Theory]
     [InlineData("value is Point", "bare")]
     [InlineData("value is not Point", "negation")]
@@ -298,6 +482,108 @@ public sealed class AnalysisInputBindingTests
         Assert.True(write.IsCoalescing);
         Assert.Same(declared.Local, Assert.IsType<LocalReferenceExpression>(write.Target).Local);
         Assert.Same(integer, write.Type);
+    }
+
+    [Theory]
+    [InlineData("maybe?.Name", "optional")]
+    [InlineData("dog?.Name", "plain")]
+    [InlineData("nothing?.Name", "unresolved")]
+    public void ConditionalMemberBindingPreservesTheReceiverAndSelectedField(string text, string receiver)
+    {
+        var f = new BindingFragments();
+        var dog = HandBuiltModel.Class("Dog");
+        dog.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var @string = f.Built.Type("String");
+        var @void = f.Built.Type("Void");
+        var field = new Field("Name", @string, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = dog };
+        dog.FieldsList.Add(field);
+        var optional = f.Built.Interner.GetOrCreateUnionType([dog, @void]);
+        var input = Assert.IsType<LocalReferenceExpression>(f.Local(receiver == "optional" ? "maybe" : "dog",
+            receiver == "optional" ? optional : dog));
+
+        var bound = Assert.IsType<MemberAccessExpression>(ExpressionBinder.BindExpression(
+            ParsedSyntax.Expression(text), f.Binding, f.Builder));
+
+        Assert.True(bound.IsConditional);
+        if(receiver == "unresolved")
+        {
+            Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+            Assert.Same(ErrorType.Instance, bound.Receiver.Type);
+        }
+        else
+        {
+            Assert.Empty(f.Diagnostics.ToImmutableArray());
+            Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(bound.Receiver).Local);
+        }
+
+        if(receiver == "optional")
+        {
+            Assert.Same(field, Assert.IsType<FieldResult>(bound.Member).Field);
+            Assert.Same(f.Built.Interner.GetOrCreateUnionType([@string, @void]), bound.Type);
+        }
+        else
+        {
+            if(receiver == "unresolved")
+            {
+                _ = Assert.IsType<NotFoundResult>(bound.Member);
+            }
+            else
+            {
+                Assert.Null(bound.Member);
+            }
+
+            Assert.Same(ErrorType.Instance, bound.Type);
+        }
+    }
+
+    [Theory]
+    [InlineData("func<int, int> f = x => x + captured;", false)]
+    [InlineData("func<int, int> f = static x => x + captured;", true)]
+    public void AParsedLambdaKeepsTheOuterCaptureAndItsOwnParameterDistinct(string text, bool isStatic)
+    {
+        var f = new BindingFragments();
+        var captured = Assert.IsType<LocalReferenceExpression>(f.Local("captured", f.Built.Type("Int32")));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var lambda = Assert.IsType<LambdaExpression>(declaration.Initializer);
+        Assert.Equal(isStatic, lambda.IsStatic);
+        var sum = Assert.IsType<BinaryExpression>(lambda.Result);
+        Assert.Same(Assert.Single(lambda.Parameters), Assert.IsType<LocalReferenceExpression>(sum.Left).Local);
+        Assert.Same(captured.Local, Assert.IsType<LocalReferenceExpression>(sum.Right).Local);
+    }
+
+    [Fact]
+    public void AStaticLambdaBlockBindsItsArithmeticToItsOwnParameter()
+    {
+        var f = new BindingFragments();
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement("func<int, int> f = static x => { int y = x + 1; return y; };"), f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var lambda = Assert.IsType<LambdaExpression>(declaration.Initializer);
+        Assert.True(lambda.IsStatic);
+        var body = Assert.IsType<Block>(lambda.Body);
+        var y = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
+        var sum = Assert.IsType<BinaryExpression>(y.Initializer);
+        Assert.Same(Assert.Single(lambda.Parameters), Assert.IsType<LocalReferenceExpression>(sum.Left).Local);
+        Assert.Same(y.Local, Assert.IsType<LocalReferenceExpression>(Assert.IsType<ReturnStatement>(body.Statements[1]).Value).Local);
+    }
+
+    [Fact]
+    public void AParsedAssignmentKeepsItsLocalDestinationAndUnconvertedLiteral()
+    {
+        var f = new BindingFragments();
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement("int k = 1;"), f.Binding, f.Builder));
+
+        var write = Assert.IsType<AssignmentExpression>(Bind(f, "k = 2"));
+
+        Assert.Same(declaration.Local, Assert.IsType<LocalReferenceExpression>(write.Target).Local);
+        var value = Assert.IsType<LiteralExpression>(write.Value);
+        Assert.Same(f.Built.Type("Int32"), value.Type);
+        Assert.Equal(2, Assert.IsType<int>(value.Value));
     }
 
     [Fact]

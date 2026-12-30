@@ -75,7 +75,8 @@ public sealed class ReadonlyContextDecisionTests
                     Body = ctor.Body,
                 };
                 Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), frozenConstructor.Body, owner: box, member: frozenConstructor));
-                Check(Method("Next", Block(Return(new NewExpression(Node(), box, [value], frozenConstructor, [], [h.Int]))), plain, box));
+                var incremented = h.Binary(value, BinaryOperatorKind.Add, one, h.Int);
+                Check(Method("Next", Block(Return(new NewExpression(Node(), box, [incremented], frozenConstructor, [], [h.Int]))), plain, box));
                 break;
             case "inferred readonly":
                 Check(Method("Uses", Block(Return(Call(current, inferred))), readOnly));

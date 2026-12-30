@@ -78,12 +78,14 @@ internal sealed class NewtypeConversionFragments
 
         var tagged = Struct("Tagged<,>");
         var packed = Struct("Packed<,>");
-        Pack(tagged);
-        Pack(packed);
+        var packDomain = Class("TypeArray");
+        Pack(tagged, packDomain);
+        Pack(packed, packDomain);
         packed.CloneSource = tagged;
         packed.CloneSourceType = Interner.GetOrCreateConstructedType(tagged, packed.TypeParametersList);
-        _ = Close("Tagged<int,string>", tagged, types["int"], Built.Type("String"));
-        _ = Close("Packed<int,string>", packed, types["int"], Built.Type("String"));
+        var stringPack = Interner.LiftPack(packDomain, new TypePackValue([Built.Type("String")]));
+        _ = Close("Tagged<int,string>", tagged, types["int"], stringPack);
+        _ = Close("Packed<int,string>", packed, types["int"], stringPack);
 
         types.Add("(Kept<int>,int)", Interner.GetOrCreateTupleType([keptInt, types["int"]]));
         types.Add("(Held<int>,int)", Interner.GetOrCreateTupleType([heldInt, types["int"]]));
@@ -152,9 +154,11 @@ internal sealed class NewtypeConversionFragments
         return type;
     }
 
-    private static void Pack(ConcreteType owner)
+    private static void Pack(ConcreteType owner, MistType domain)
     {
         _ = DeclarationFragments.Parameter(owner, owner.Scope, "T");
-        DeclarationFragments.Parameter(owner, owner.Scope, "TRest").PackKind = TypePackKind.Unbracketed;
+        var rest = DeclarationFragments.Parameter(owner, owner.Scope, "TRest");
+        rest.PackKind = TypePackKind.Unbracketed;
+        rest.Domain = domain;
     }
 }

@@ -5,6 +5,8 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Generators;
@@ -65,6 +67,77 @@ public sealed class ClosedOperatorBindingTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(logicalNot, bound.Operator);
         Assert.Same(boolean, bound.Type);
+    }
+
+    [Theory]
+    [InlineData("a < b", "LessThan", "Int32", "Int64", "Boolean")]
+    [InlineData("a == d", "Equal", "Int32", "Double", "Boolean")]
+    [InlineData("s == \"b\"", "Equal", "String", "String", "Boolean")]
+    [InlineData("p && false", "LogicalAnd", "Boolean", "Boolean", "Boolean")]
+    [InlineData("color == Color.Red", "Equal", "Color", "Color", "Boolean")]
+    [InlineData("color < Color.Green", "LessThan", "Color", "Color", "Boolean")]
+    [InlineData("money == money", "Equal", "Money", "Money", "Boolean")]
+    [InlineData("money + money", "Add", "Money", "Money", "Money")]
+    [InlineData("box == box2", "Equal", "Box", "Box", "Boolean")]
+    [InlineData("adult + 5", "Add", "AdultAge", "Int32", "Int32")]
+    [InlineData("s + 1", "Add", "String", "Int32", "String")]
+    [InlineData("1 + s", "Add", "Int32", "String", "String")]
+    [InlineData("a * b", "Multiply", "Int32", "Int64", "Int64")]
+    [InlineData("a / d", "Divide", "Int32", "Double", "Double")]
+    [InlineData("s < 1", "LessThan", "String", "Int32", "Error")]
+    public void AWrittenBinaryOperatorPreservesItsOperandOrderAndSelection(
+        string text, string kind, string left, string right, string result)
+    {
+        var boolean = f.Built.Type("Boolean");
+        var money = HandBuiltModel.Struct("Money");
+        var plus = Declare(money, OperatorKind.Plus, money, money, money);
+        var equal = Declare(money, OperatorKind.EqualEqual, boolean, money, money);
+        var underlying = f.Built.Type("Byte");
+        var color = HandBuiltModel.Enum("Color", underlying);
+        var red = new EnumMember("Red", false, HandBuiltModel.Literal(underlying, 0L));
+        var green = new EnumMember("Green", false, HandBuiltModel.Literal(underlying, 1L));
+        color.MembersList.AddRange([red, green]);
+        var box = new AnonymousType(["X"], [Integer]);
+        var adult = HandBuiltModel.Refined(Integer, "AdultAge");
+        adult.Predicate = new ComparisonPattern(HandBuiltModel.Node(), Integer, ComparisonKind.GreaterThanOrEqual,
+            HandBuiltModel.Literal(Integer, 18L));
+        f.Register(color);
+        _ = f.Local("a", Integer);
+        _ = f.Local("b", f.Built.Type("Int64"));
+        _ = f.Local("d", f.Built.Type("Double"));
+        _ = f.Local("s", f.Built.Type("String"));
+        _ = f.Local("p", boolean);
+        _ = f.Local("color", color);
+        _ = f.Local("money", money);
+        _ = f.Local("box", box);
+        _ = f.Local("box2", box);
+        _ = f.Local("adult", adult);
+
+        var bound = Assert.IsType<BinaryExpression>(Bind(ParsedSyntax.Expression(text)));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal(Enum.Parse<BinaryOperatorKind>(kind), bound.OperatorKind);
+        Assert.Same(resolveType(left), bound.Left.Type);
+        Assert.Same(resolveType(right), bound.Right.Type);
+        Assert.Same(resolveType(result), bound.Type);
+        Assert.Same(left == "Money" ? kind == "Add" ? plus : equal : null, bound.Operator);
+        if(right == "Color")
+        {
+            var member = Assert.IsType<EnumMemberResult>(Assert.IsType<MemberAccessExpression>(bound.Right).Member);
+            Assert.Same(kind == "Equal" ? red : green, member.Member);
+        }
+
+        IMistType resolveType(string name)
+        {
+            return name switch
+            {
+                "Color" => color,
+                "Money" => money,
+                "Box" => box,
+                "AdultAge" => adult,
+                "Error" => ErrorType.Instance,
+                _ => f.Built.Type(name),
+            };
+        }
     }
 
     [Theory]

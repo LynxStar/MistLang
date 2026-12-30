@@ -11,23 +11,37 @@ namespace Mist.Tests.Construction;
 public sealed class RefinedReferenceBindingTests
 {
     [Theory]
-    [InlineData("public ref Positive Make() { return ref held; }", true, false)]
-    [InlineData("public void Fill(ref Positive value) { value = 1; }", false, false)]
-    [InlineData("public ref T Make() { return ref held; }", true, true)]
-    [InlineData("public void Fill(ref T value) { }", false, true)]
-    public void AWrittenReferenceSignatureKeepsItsStorageType(string text, bool returns, bool generic)
+    [InlineData("public ref Positive Make() { return ref held; }", true, "Positive")]
+    [InlineData("public void Fill(ref Positive value) { value = 1; }", false, "Positive")]
+    [InlineData("public ref T Make() { return ref held; }", true, "T")]
+    [InlineData("public void Fill(ref T value) { }", false, "T")]
+    [InlineData("public ref NonNegative Make() { return ref held; }", true, "NonNegative")]
+    [InlineData("public ref int Make() { return ref held; }", true, "int")]
+    [InlineData("public void Fill(ref Strong value) { value = 2; }", false, "Strong")]
+    [InlineData("public void Fill(ref NonNegative value) { value = 0; }", false, "NonNegative")]
+    public void AWrittenReferenceSignatureKeepsItsStorageType(string text, bool returns, string written)
     {
         var f = new BindingFragments();
-        var refined = HandBuiltModel.Refined(f.Built.Type("Int32"), "Positive");
-        f.Types.DeclareTopLevelType("Positive", refined);
+        var integer = f.Built.Type("Int32");
+        var generic = written == "T";
         var host = new ClassType(generic ? "Base<>" : "Holder", "Probe", f.Types, null, null);
         var parameter = new TypeParameter("T", 0, host.Scope, host);
+        var refined = HandBuiltModel.Refined(integer, written);
         if(generic)
         {
             host.TypeParametersList.Add(parameter);
         }
+        else if(written != "int")
+        {
+            f.Types.DeclareTopLevelType(written, refined);
+        }
 
-        var expected = generic ? (MistType)parameter : refined;
+        MistType expected = written switch
+        {
+            "T" => parameter,
+            "int" => integer,
+            _ => refined,
+        };
         var methodDeclaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseMethodDeclaration);
         var resolver = f.Builder.Resolver;
         var parameters = new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics);
@@ -50,5 +64,41 @@ public sealed class RefinedReferenceBindingTests
             Assert.Equal(ByRefDirection.Ref, input.Modifier.Direction);
             Assert.Same(expected, input.Type);
         }
+    }
+
+    [Theory]
+    [InlineData("IFactory<Positive>", "Base<Positive>", "Positive")]
+    [InlineData("IWriter<Positive>", "Base<Positive>", "Positive")]
+    [InlineData("IFactory<Positive>", "Base<Strong>", "Strong")]
+    [InlineData("IWriter<Positive>", "Base<NonNegative>", "NonNegative")]
+    public void WrittenGenericInheritanceRetainsEachRefinedStorageArgument(string promised, string implemented, string argument)
+    {
+        var f = new BindingFragments();
+        var parent = HandBuiltModel.Class("Base<>");
+        _ = DeclarationFragments.Parameter(parent, parent.Scope, "T");
+        var contract = new AbstractType(promised.StartsWith("IFactory", StringComparison.Ordinal) ? "IFactory<>" : "IWriter<>",
+            "Probe", f.Types, null, null);
+        _ = DeclarationFragments.Parameter(contract, contract.Scope, "T");
+        f.Register(parent);
+        f.Register(contract);
+        var integer = f.Built.Type("Int32");
+        var positive = HandBuiltModel.Refined(integer, "Positive");
+        var actual = argument == "Positive" ? positive : HandBuiltModel.Refined(integer, argument);
+        f.Types.DeclareTopLevelType("Positive", positive);
+        if(argument != "Positive")
+        {
+            f.Types.DeclareTopLevelType(argument, actual);
+        }
+
+        var ancestor = Assert.IsType<ConstructedType>(f.Builder.Resolver.Resolve(
+            ParsedSyntax.Parse(implemented, MistParser.WithPositions.ParseTypeReference), f.Scope));
+        var implementedContract = Assert.IsType<ConstructedType>(f.Builder.Resolver.Resolve(
+            ParsedSyntax.Parse(promised, MistParser.WithPositions.ParseTypeReference), f.Scope));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(parent, ancestor.Definition);
+        Assert.Same(actual, Assert.Single(ancestor.TypeArguments));
+        Assert.Same(contract, implementedContract.Definition);
+        Assert.Same(positive, Assert.Single(implementedContract.TypeArguments));
     }
 }

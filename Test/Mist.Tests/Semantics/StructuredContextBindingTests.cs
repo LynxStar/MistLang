@@ -5,8 +5,6 @@ using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
-using static Mist.Tests.Helpers.BindingFragments;
-
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
@@ -23,37 +21,15 @@ public sealed class StructuredContextBindingTests
     {
         string[] names = ["a", "b", "c"];
         string[] types = ["String", "Int32", "Boolean"];
-        PrimaryNode[] values =
-        [
-            new StringLiteralExpressionPrimaryNode { StringLiteral = Token("\"x\"") },
-            new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = Token("1") },
-            new TrueLiteralExpressionPrimaryNode(),
-        ];
-        var statements = new List<StatementNode>();
+        string[] values = ["\"x\"", "1", "true"];
+        var statements = new List<string>();
         for(var i = 0; i < count; i++)
         {
-            var value = Expression(values[i]);
-            statements.Add(i == 0 && !typed
-                ? new WithVarDeclarationStatementStatementNode
-                {
-                    WithVarDeclaration = new WithVarDeclarationStatementNode { Name = Token(names[i]), Initializer = value },
-                }
-                : new WithTypedDeclarationStatementStatementNode
-                {
-                    WithTypedDeclaration = new WithTypedDeclarationStatementNode { Name = Token(names[i]), Type = TypeName(types[i]), Initializer = value },
-                });
+            var type = i == 0 && !typed ? "var" : types[i];
+            statements.Add($"with {type} {names[i]} = {values[i]};");
         }
 
-        statements.Add(new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-            {
-                Type = TypeName(types[count - 1]),
-                Name = Token("r"),
-                Initializer = Expression(Identifier(names[count - 1])),
-            },
-        });
-
+        statements.Add($"{types[count - 1]} r = {names[count - 1]};");
         var scope = Bind(statements);
         for(var i = 0; i < count; i++)
         {
@@ -79,13 +55,7 @@ public sealed class StructuredContextBindingTests
         circle.BaseAbstractTypes.Add(shape);
         f.Register(shape);
         f.Register(circle);
-        var value = Expression(new ObjectCreationExpressionPrimaryNode { Type = Name("Circle") });
-        StatementNode statement = discard
-            ? new WithDiscardDeclarationStatementStatementNode
-            {
-                WithDiscardDeclaration = new WithDiscardDeclarationStatementNode { Type = TypeName("Shape"), Initializer = value },
-            }
-            : new WithPushStatementStatementNode { WithPushStatement = new WithPushStatementNode { Value = value } };
+        var statement = discard ? "with Shape _ = new Circle();" : "with new Circle();";
 
         var scope = Bind([statement]);
 
@@ -94,9 +64,10 @@ public sealed class StructuredContextBindingTests
         Assert.Null(scope.Binding);
     }
 
-    private WithBlockStatement Bind(IReadOnlyList<StatementNode> statements)
+    private WithBlockStatement Bind(IReadOnlyList<string> statements)
     {
-        var body = BodyBinder.BindStatementList(new BlockNode(), statements, f.Scope, f.Binding, f.Builder);
+        var block = ParsedSyntax.Parse($"{{ {string.Join(" ", statements)} }}", MistParser.WithPositions.ParseBlock);
+        var body = BodyBinder.BindStatementList(block, block.Statements, f.Scope, f.Binding, f.Builder);
         Assert.Empty(f.Diagnostics.Admitted);
         return Assert.IsType<WithBlockStatement>(Assert.Single(body.Statements));
     }

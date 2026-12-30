@@ -222,31 +222,19 @@ public sealed class AwaitOperandBindingTests
         };
         helpers.MethodsList.Add(method);
         f.Register(helpers);
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        call.Name = BindingFragments.Token(method.Name);
-        var operand = BindingFragments.At<PostfixExpressionUnaryNode>();
-        operand.Primary = new PostfixNode { Target = BindingFragments.Identifier("Helpers"), Suffix = [call] };
-        UnaryNode syntax = use switch
+        var prefix = use switch
         {
-            "await" => new AwaitExpressionUnaryNode { Operand = operand },
-            "lift" or "suppress" => new AsyncExpressionUnaryNode { Operand = operand },
-            _ => operand,
+            "await" => "await ",
+            "lift" or "suppress" => "async ",
+            _ => "",
         };
-
-        var statement = new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
-            {
-                Name = BindingFragments.Token("x"),
-                Initializer = BindingFragments.Expression(syntax),
-            },
-        };
+        var block = ParsedSyntax.Parse($"{{ var x = {prefix}Helpers.{method.Name}(); }}", MistParser.WithPositions.ParseBlock);
         var caller = new Method("Run", use == "async" ? pending : integer, [],
             DeclarationFragments.Public with { IsStatic = true, IsAsync = use == "async" })
         {
             DeclaringType = helpers,
             Scope = new MethodScope(helpers.Scope) { IsStatic = true },
-            Body = new Block(new BlockNode { Statements = [statement] }),
+            Body = new Block(block),
         };
 
         var body = BodyBinder.BindDelegateBody(caller, f.Builder).Body;
@@ -285,10 +273,8 @@ public sealed class AwaitOperandBindingTests
         var integer = f.Built.Type("Int32");
         var local = Assert.IsType<LocalReferenceExpression>(f.Local("t", f.Built.Interner.GetOrCreateConstructedType(task, [integer])));
         f.Binding.IsAsyncContext = family == "ValueTask<>";
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        call.Name = BindingFragments.Token("Drop");
-
-        var bound = written ? f.Bind(BindingFragments.Identifier("t"), call) : Bind(f, Await("t"));
+        var syntax = ParsedSyntax.Expression(written ? "t.Drop()" : "await t");
+        var bound = ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder);
 
         Assert.Empty(f.Diagnostics.Admitted);
         var invocation = Assert.IsType<InvocationExpression>(bound);

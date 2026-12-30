@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -7,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 using static Mist.Tests.Helpers.BindingFragments;
@@ -35,39 +37,30 @@ public sealed class StampableClosingTests
     {
         var (owner, parameter) = Constrained(name);
         var count = Static(owner, "Count", f.Built.Type("Int32"));
-        var args = TypeArguments(argument);
+        var type = $"{name}<{argument}>";
         Storm.Runtime.SyntaxNode anchor;
         switch(form)
         {
             case "reference":
-                var reference = At<NamedSingleTypeRefSingleTypeRefNode>();
-                reference.Name = Name(name);
-                reference.TypeArgs = args;
+                var reference = ParsedSyntax.Parse(type, MistParser.WithPositions.ParseSingleTypeRef);
                 anchor = reference;
                 _ = f.Builder.Resolver.Resolve(reference, f.Scope);
                 break;
             case "new":
-                var creation = At<ObjectCreationExpressionPrimaryNode>();
-                creation.Type = Name(name);
-                creation.TypeArgs = args;
-                creation.Arguments = Arguments(Value(argument));
-                anchor = creation;
-                _ = Assert.IsType<NewExpression>(f.Bind(creation));
+                var creation = ParsedSyntax.Postfix($"new {type}({Value(argument)})");
+                anchor = creation.Target;
+                _ = Assert.IsType<NewExpression>(PostfixBinder.BindPostfix(creation, f.Binding, f.Builder));
                 break;
             case "static":
-                var call = At<GenericTypeMemberAccessExpressionPrimaryNode>();
-                call.Type = Name(name);
-                call.TypeArgs = args;
-                call.Member = Token("Count");
-                anchor = call;
-                Assert.Same(count, Assert.IsType<InvocationExpression>(f.Bind(call, At<InvocationSuffixPostfixSuffixNode>(44))).Method);
+                var call = ParsedSyntax.Postfix($"{type}.Count()");
+                anchor = call.Target;
+                Assert.Same(count, Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(call, f.Binding, f.Builder)).Method);
                 break;
             default:
-                var literal = At<GenericNameExpressionPrimaryNode>();
-                literal.Name = Token(name);
-                literal.TypeArgs = args;
-                anchor = literal;
-                _ = Assert.IsType<TypeLiteralExpression>(f.Bind(literal));
+                var parentheses = (ParenthesizedExpressionPrimaryNode)ParsedSyntax.Parse($"({type})", MistParser.WithPositions.ParsePrimary);
+                var literal = ((PostfixExpressionUnaryNode)MistAstGenerator.ExtractUnary(parentheses.Inner)).Primary;
+                anchor = literal.Target;
+                _ = Assert.IsType<TypeLiteralExpression>(PostfixBinder.BindPostfix(literal, f.Binding, f.Builder));
                 break;
         }
 
@@ -80,7 +73,8 @@ public sealed class StampableClosingTests
     public void OpenAliasesRecordTheTargetParameter(bool constrained)
     {
         var (_, parameter) = Constrained("Gate");
-        var alias = new TypeAlias("Alias<>", "Probe", f.Types, null, new());
+        var declaration = ParsedSyntax.Parse("type Alias<T> = Gate<T>;", MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var alias = new TypeAlias("Alias<>", "Probe", f.Types, null, declaration);
         var argument = new TypeParameter("T", 0, alias.Scope, alias);
         alias.TypeParametersList.Add(argument);
         if(constrained)
@@ -88,9 +82,7 @@ public sealed class StampableClosingTests
             argument.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
         }
 
-        var reference = At<NamedSingleTypeRefSingleTypeRefNode>();
-        reference.Name = Name("Gate");
-        reference.TypeArgs = TypeArguments("T");
+        var reference = ParsedSyntax.Parse("Gate<T>", MistParser.WithPositions.ParseSingleTypeRef);
         alias.AliasedType = f.Builder.Resolver.Resolve(reference, alias.Scope);
 
         Check(parameter, argument, reference);
@@ -115,11 +107,10 @@ public sealed class StampableClosingTests
         if(shape is "Int32" or "String")
         {
             need.ParametersList.Add(new Parameter("value", parameter));
-            var call = At<InvocationSuffixPostfixSuffixNode>();
-            call.Arguments = Arguments(Value(shape));
+            var call = ParsedSyntax.Postfix($"Need({Value(shape)})");
 
-            Assert.Same(need, Assert.IsType<InvocationExpression>(f.Bind(Identifier("Need"), call)).Method);
-            Check(parameter, f.Built.Type(shape), call);
+            Assert.Same(need, Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(call, f.Binding, f.Builder)).Method);
+            Check(parameter, f.Built.Type(shape), call.Suffix.Single());
         }
         else
         {
@@ -131,12 +122,10 @@ public sealed class StampableClosingTests
             }
 
             scope.DeclareType("T", argument);
-            var call = At<GenericInvocationExpressionPrimaryNode>();
-            call.Name = Token("Need");
-            call.TypeArgs = TypeArguments("T");
+            var call = ParsedSyntax.Postfix("Need<T>()");
 
-            Assert.Same(need, Assert.IsType<InvocationExpression>(f.Bind(call)).Method);
-            Check(parameter, argument, call);
+            Assert.Same(need, Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(call, f.Binding, f.Builder)).Method);
+            Check(parameter, argument, call.Target);
         }
     }
 
@@ -151,23 +140,19 @@ public sealed class StampableClosingTests
     {
         var (gate, parameter) = Constrained("Gate");
         IMistType expected;
-        TypeArgumentNode argument;
+        var argument = name;
         if(item is not null)
         {
             var box = HandBuiltModel.Struct("Box<>");
             _ = DeclarationFragments.Parameter(box, box.Scope, "T");
             f.Register(box);
-            var nested = At<NamedSingleTypeRefSingleTypeRefNode>(40);
-            nested.Name = Name(name);
-            nested.TypeArgs = new TypeArgumentListNode { TypeArgument = Primitive(item) };
-            argument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = nested } };
+            argument = $"{name}<{Primitive(item)}>";
             expected = f.Built.Interner.GetOrCreateConstructedType(box, [f.Built.Type(item)]);
         }
         else if(name is "Good" or "Bad")
         {
             expected = HandBuiltModel.Struct(name);
             f.Register(expected);
-            argument = TypeArguments(name).TypeArgument;
         }
         else
         {
@@ -175,7 +160,7 @@ public sealed class StampableClosingTests
             argument = Primitive(name);
         }
 
-        var closing = ResolveGate(gate, parameter, new TypeArgumentListNode { TypeArgument = argument });
+        var closing = ResolveGate(gate, parameter, argument);
 
         Assert.Same(expected, closing.Argument);
     }
@@ -192,19 +177,17 @@ public sealed class StampableClosingTests
         var source = DeclarationFragments.Parameter(forward, forward.Scope, "T");
         if(kind is { } guarantee)
         {
-            ConstraintNode keyword = guarantee switch
+            var keyword = guarantee switch
             {
-                TypeParameterConstraintKind.Struct => new StructConstraintConstraintNode(),
-                TypeParameterConstraintKind.Default => new DefaultConstraintConstraintNode(),
-                _ => new StampableConstraintConstraintNode(),
+                TypeParameterConstraintKind.Struct => "struct",
+                TypeParameterConstraintKind.Default => "default",
+                _ => "stampable",
             };
-            ResolveConstraints(forward, source, new ConstraintListNode { Constraint = keyword });
+            ResolveConstraints(forward, source, keyword);
             Assert.Equal(guarantee, Assert.Single(source.ConstraintsList).Kind);
         }
 
-        var reference = At<NamedSingleTypeRefSingleTypeRefNode>();
-        reference.Name = Name("Gate");
-        reference.TypeArgs = TypeArguments("T");
+        var reference = ParsedSyntax.Parse("Gate<T>", MistParser.WithPositions.ParseSingleTypeRef);
         _ = f.Builder.Resolver.Resolve(reference, new MethodScope(forward.Scope) { IsStatic = true });
 
         Check(parameter, source, reference);
@@ -218,9 +201,7 @@ public sealed class StampableClosingTests
     {
         var (gate, parameter) = Constrained("Gate");
         MakePack(parameter);
-        var arguments = last == "empty"
-            ? new TypeArgumentListNode { TypeArgument = new BracketedPackTypeArgumentTypeArgumentNode() }
-            : new TypeArgumentListNode { TypeArgument = Primitive("Int32"), TypeArguments = [Primitive(last)] };
+        var arguments = last == "empty" ? "[]" : $"int, {Primitive(last)}";
 
         var closing = ResolveGate(gate, parameter, arguments);
 
@@ -254,14 +235,7 @@ public sealed class StampableClosingTests
             source.ConstraintsList.Add(new KeywordConstraint(constraint == "struct" ? TypeParameterConstraintKind.Struct : TypeParameterConstraintKind.Stampable));
         }
 
-        var spread = At<SpreadSingleTypeRefSingleTypeRefNode>(40);
-        spread.Name = Name(source.Name);
-        var arguments = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = spread } },
-        };
-
-        var closing = ResolveGate(gate, parameter, arguments, forward.Scope);
+        var closing = ResolveGate(gate, parameter, $"{source.Name}...", forward.Scope);
 
         Assert.Same(source, Assert.IsType<SpreadType>(Assert.Single(PackElements(closing))).Operand);
     }
@@ -288,22 +262,11 @@ public sealed class StampableClosingTests
             MakePack(v);
         }
 
-        var bound = At<NamedSingleTypeRefSingleTypeRefNode>(60);
-        bound.Name = Name("IKeyed");
-        bound.TypeArgs = TypeArguments("K");
-        ResolveConstraints(gate, v, new ConstraintListNode
-        {
-            Constraint = new StampableConstraintConstraintNode(),
-            Constraints = [new TypeConstraintConstraintNode { Type = new TypeReferenceNode { First = bound } }],
-        });
+        ResolveConstraints(gate, v, "stampable, IKeyed<K>");
         Assert.Collection(v.ConstraintsList,
             first => Assert.Equal(TypeParameterConstraintKind.Stampable, first.Kind),
             second => Assert.Same(f.Built.Interner.GetOrCreateConstructedType(keyed, [k]), Assert.IsType<TypeConstraint>(second).ConstraintType));
-        var arguments = new TypeArgumentListNode
-        {
-            TypeArgument = Primitive(key),
-            TypeArguments = pack ? [ValueTypeArgument(), ValueTypeArgument()] : [ValueTypeArgument()],
-        };
+        var arguments = $"{Primitive(key)}, {(pack ? "Value, Value" : "Value")}";
 
         var closing = ResolveGate(gate, v, arguments);
 
@@ -318,11 +281,9 @@ public sealed class StampableClosingTests
         }
     }
 
-    private void ResolveConstraints(ClassType owner, TypeParameter parameter, ConstraintListNode constraints)
+    private void ResolveConstraints(ClassType owner, TypeParameter parameter, string constraints)
     {
-        var clause = At<GenericConstraintClauseWhereClauseNode>(50);
-        clause.Name = Token(parameter.Name);
-        clause.Constraints = constraints;
+        var clause = ParsedSyntax.Parse($"where {parameter.Name}: {constraints}", MistParser.WithPositions.ParseWhereClause);
         new ConstraintResolver(f.Builder, f.Builder.Resolver).ResolveGeneric([clause], owner.TypeParametersList, owner.Scope);
     }
 
@@ -335,18 +296,9 @@ public sealed class StampableClosingTests
         parameter.Domain = f.Built.Interner.GetOrCreateConstructedType(array, [f.Built.Type("Type"), length]);
     }
 
-    private static TypeArgumentNode Primitive(string name)
+    private static string Primitive(string name)
     {
-        var primitive = new PrimitiveSingleTypeRefSingleTypeRefNode
-        {
-            PrimitiveType = name == "Int32" ? new IntTypePrimitiveTypeNode() : new StringTypePrimitiveTypeNode(),
-        };
-        return new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = primitive } };
-    }
-
-    private static TypeArgumentNode ValueTypeArgument()
-    {
-        return new TypeReferenceTypeArgumentTypeArgumentNode { Type = TypeName("Value") };
+        return name == "Int32" ? "int" : "string";
     }
 
     private static IReadOnlyList<IMistType> PackElements(TypeArgumentClosing closing)
@@ -354,11 +306,9 @@ public sealed class StampableClosingTests
         return Assert.IsType<TypePackValue>(Assert.IsType<LiftedType>(closing.Argument).Value).Elements;
     }
 
-    private TypeArgumentClosing ResolveGate(MemberType gate, TypeParameter parameter, TypeArgumentListNode arguments, Scope? scope = null)
+    private TypeArgumentClosing ResolveGate(MemberType gate, TypeParameter parameter, string arguments, Scope? scope = null)
     {
-        var reference = At<NamedSingleTypeRefSingleTypeRefNode>();
-        reference.Name = Name("Gate");
-        reference.TypeArgs = arguments;
+        var reference = ParsedSyntax.Parse($"Gate<{arguments}>", MistParser.WithPositions.ParseSingleTypeRef);
         var resolved = Assert.IsType<ConstructedType>(f.Builder.Resolver.Resolve(reference, scope ?? f.Scope));
 
         Assert.Empty(f.Diagnostics.Admitted);
@@ -385,7 +335,8 @@ public sealed class StampableClosingTests
                 DeclaringType = box,
                 Scope = new MethodScope(box.Scope),
             });
-            var alias = new TypeAlias("Alias<>", "Probe", f.Types, null, new());
+            var declaration = ParsedSyntax.Parse("type Alias<T> = Box<T>;", MistParser.WithPositions.ParseTypeAliasDeclaration);
+            var alias = new TypeAlias("Alias<>", "Probe", f.Types, null, declaration);
             required = new TypeParameter("T", 0, alias.Scope, alias);
             alias.TypeParametersList.Add(required);
             alias.AliasedType = new ConstructedType(box, [required]);
@@ -407,10 +358,9 @@ public sealed class StampableClosingTests
         return method;
     }
 
-    private static ExpressionNode Value(string argument)
+    private static string Value(string argument)
     {
-        return argument == "Int32" ? Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = Token("1") })
-            : Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = Token("\"x\"") });
+        return argument == "Int32" ? "1" : "\"x\"";
     }
 
     private void Check(TypeParameter parameter, IMistType argument, Storm.Runtime.SyntaxNode node)

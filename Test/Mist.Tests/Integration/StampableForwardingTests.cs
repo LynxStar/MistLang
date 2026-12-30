@@ -1,6 +1,8 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -26,9 +28,7 @@ public sealed class StampableForwardingTests
         gate.TypeParametersList.Add(typeSlot);
         f.Register(gate);
 
-        var reference = At<NamedSingleTypeRefSingleTypeRefNode>(14);
-        reference.Name = Name("Gate");
-        reference.TypeArgs = TypeArguments("T");
+        var reference = ParsedSyntax.Parse("              Gate<T>", MistParser.WithPositions.ParseSingleTypeRef);
         _ = f.Builder.Resolver.Resolve(reference, forward.Scope);
 
         var use = new ClassType("Use", "Probe", f.Types, null, null);
@@ -43,17 +43,21 @@ public sealed class StampableForwardingTests
         use.MethodsList.Add(need);
         var methodSlot = Parameter(need, "T");
         methodSlot.DeclaringMethod = need;
-        var call = At<GenericInvocationExpressionPrimaryNode>(45);
-        call.Name = Token("Need");
-        call.TypeArgs = TypeArguments("T");
-        Assert.Same(need, Assert.IsType<InvocationExpression>(f.Bind(call)).Method);
+        var call = ParsedSyntax.Postfix("                                             Need<T>()");
+        Assert.Same(need, Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(call, f.Binding, f.Builder)).Method);
 
         var constraints = new ConstraintResolver(f.Builder, f.Builder.Resolver);
         constraints.ResolveGeneric([Clause(60)], [typeSlot], gate.Scope);
         constraints.ResolveGeneric([Clause(75)], [methodSlot], need.Scope);
         Assert.Empty(f.Diagnostics.Admitted);
 
-        var errors = f.Built.Analyze(new ConstraintAnalyzer());
+        var analyzer = new ConstraintAnalyzer();
+        var diagnostics = new DiagnosticBag();
+        var sourcePath = DiagnosticHelper.ResolveLocation(reference).Location.Path!;
+        analyzer.Analyze(new AnalysisContext(f.Built.Model, new AnalysisScope([], [], [], []), [], new Dictionary<object, SourceRoot>(),
+            new Dictionary<object, Expression>(), new HashSet<string>(StringComparer.Ordinal) { sourcePath }, diagnostics,
+            analyzer.Id, CloneConversionRefusals.None, new()));
+        var errors = diagnostics.ToImmutableArray();
 
         Assert.Equal([15, 46], errors.Select(error => error.Position().Start.Column).Order());
         Assert.All(errors, error =>
@@ -66,9 +70,7 @@ public sealed class StampableForwardingTests
 
     private static GenericConstraintClauseWhereClauseNode Clause(int offset)
     {
-        var clause = At<GenericConstraintClauseWhereClauseNode>(offset);
-        clause.Name = Token("T");
-        clause.Constraints = new ConstraintListNode { Constraint = new StampableConstraintConstraintNode() };
-        return clause;
+        return (GenericConstraintClauseWhereClauseNode)ParsedSyntax.Parse(
+            new string(' ', offset) + "where T: stampable", MistParser.WithPositions.ParseWhereClause);
     }
 }

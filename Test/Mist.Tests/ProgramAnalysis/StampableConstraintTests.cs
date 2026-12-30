@@ -128,7 +128,8 @@ public sealed class StampableConstraintTests
         concrete.BaseAbstractTypes.Add(storage);
         if(structure)
         {
-            var item = new StructType("Item", "Probe", concrete.Scope, concrete, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+            var declaration = ParsedSyntax.Parse("public struct Item { public int Value; }", MistParser.WithPositions.ParseTypeDeclaration);
+            var item = new StructType("Item", "Probe", concrete.Scope, concrete, declaration)
             {
                 Modifiers = DeclarationFragments.Public,
             };

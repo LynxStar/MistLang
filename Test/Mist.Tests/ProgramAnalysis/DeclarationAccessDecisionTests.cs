@@ -79,7 +79,7 @@ public sealed class DeclarationAccessDecisionTests
         IMistType result = Int;
         if(shape == "nested-result")
         {
-            var inner = new Newtype("Inner", "Refusal", owner.Scope, owner, At<NewtypeDeclarationNode>()) { Modifiers = Public, SourceType = Int };
+            var inner = new Newtype("Inner", "Refusal", owner.Scope, owner, ParsedSyntax.Parse("type Inner = new int;", MistParser.WithPositions.ParseNewtypeDeclaration)) { Modifiers = Public, SourceType = Int };
             owner.NestedTypes.Add(inner);
             fragment.Types.Add(inner);
             result = inner;
@@ -103,7 +103,7 @@ public sealed class DeclarationAccessDecisionTests
     public void DistinctEnumMembersAreAdmitted()
     {
         Int.Modifiers = Public with { IsReadonly = true, IsIntrinsic = true };
-        var distinct = new EnumType("Distinct", "Refusal", new Scope(null), null, At<EnumDeclarationNode>()) { UnderlyingType = Int, Modifiers = Public };
+        var distinct = new EnumType("Distinct", "Refusal", new Scope(null), null, ParsedSyntax.Parse("enum Distinct : int { A = 1, B = 2 }", MistParser.WithPositions.ParseEnumDeclaration)) { UnderlyingType = Int, Modifiers = Public };
         distinct.MembersList.AddRange([new EnumMember("A", false, Literal(Int, 1L)), new EnumMember("B", false, Literal(Int, 2L))]);
         fragment.Types.Add(distinct);
         fragment.Namings.Add(new TypeNaming(distinct, Node(30), fragment.Class("Probe"), distinct.Assembly));
@@ -120,9 +120,9 @@ public sealed class DeclarationAccessDecisionTests
         text.Modifiers = Public with { IsIntrinsic = true, IsReadonly = true };
         var frozen = fragment.Class("Frozen");
         frozen.Modifiers = Public with { IsReadonly = true };
-        var named = new EnumType("Named", "Refusal", new Scope(null), null, At<EnumDeclarationNode>()) { UnderlyingType = text, Modifiers = Public };
+        var named = new EnumType("Named", "Refusal", new Scope(null), null, ParsedSyntax.Parse("enum Named : string { A = \"a\", B = \"b\" }", MistParser.WithPositions.ParseEnumDeclaration)) { UnderlyingType = text, Modifiers = Public };
         named.MembersList.AddRange([new EnumMember("A", false, Literal(text, "a")), new EnumMember("B", false, Literal(text, "b"))]);
-        var overFrozen = new EnumType("OverFrozen", "Refusal", new Scope(null), null, At<EnumDeclarationNode>()) { UnderlyingType = frozen, Modifiers = Public };
+        var overFrozen = new EnumType("OverFrozen", "Refusal", new Scope(null), null, ParsedSyntax.Parse("enum OverFrozen : Frozen { A = new Frozen() }", MistParser.WithPositions.ParseEnumDeclaration)) { UnderlyingType = frozen, Modifiers = Public };
         overFrozen.MembersList.Add(new EnumMember("A", false, new NewExpression(Node(), frozen, [], null, [], null)));
         fragment.Types.AddRange([named, overFrozen]);
 
@@ -335,7 +335,7 @@ public sealed class DeclarationAccessDecisionTests
         var wrap = fragment.Class("Wrap");
         wrap.CloneSource = keeper;
         wrap.CloneSourceType = keeper;
-        wrap.NewtypeDeclaration = At<NewtypeDeclarationNode>();
+        wrap.NewtypeDeclaration = ParsedSyntax.Parse("type Wrap = new Keeper;", MistParser.WithPositions.ParseNewtypeDeclaration);
         fragment.Namings.Add(new TypeNaming(hidden, Node(30), keeper, keeper.Assembly));
 
         Assert.Empty(fragment.Run(new AccessibilityAnalyzer()));
@@ -385,7 +385,8 @@ public sealed class DeclarationAccessDecisionTests
         DeclaredType named = alias
             ? fragment.Alias("Small", Int, access: Accessibility.Internal)
             : new ClassType(site == "qualified-namespace" ? "Hush" : "Secret", site == "qualified-namespace" ? "Hushed" : "Probe",
-                new Scope(null), null, At<BodyTypeTypeDeclarationNode>())
+                new Scope(null), null, ParsedSyntax.Parse(site == "qualified-namespace" ? "internal class Hush { }" : "internal class Secret { }",
+                    MistParser.WithPositions.ParseTypeDeclaration))
             { Modifiers = Public with { Accessibility = Accessibility.Internal } };
         named.Assembly = library;
         fragment.Namings.Add(new TypeNaming(named, Node(30), caller, caller.Assembly));

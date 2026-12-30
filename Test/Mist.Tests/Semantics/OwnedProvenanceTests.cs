@@ -1,10 +1,10 @@
 // The result of a conversion that runs a Clone body (newtypes spec Requirement 10.1) is already a clone, so
 // cloning it again allocates twice. OwnedProvenance.Yields says why a field-by-field copy still needs one.
 
-using Mist.Generated;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -15,8 +15,6 @@ using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
-using static Mist.Tests.Helpers.BindingFragments;
-
 namespace Mist.Tests.Semantics;
 
 public sealed class OwnedProvenanceTests
@@ -25,39 +23,28 @@ public sealed class OwnedProvenanceTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public void OnlyOwnedLocalsCloneSharedInitializers(bool owned, bool viaOwnedLocal)
+    [InlineData("owned Config c = shared;", true, false)]
+    [InlineData("Config c = shared;", false, false)]
+    [InlineData("owned Config c = a;", true, true)]
+    public void OnlyOwnedLocalsCloneSharedInitializers(string text, bool owned, bool viaOwnedLocal)
     {
         var f = new BindingFragments();
-        var type = Config(false);
-        var shared = DeclareShared(f, type);
+        var (type, shared) = DeclareShared(f);
 
-        LocalDeclarationStatement declare(string name, LocalVariable source)
+        LocalVariable declare(string statement, LocalVariable source)
         {
-            var statement = new VariableDeclarationStatementStatementNode
-            {
-                VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-                {
-                    OwnershipSpecifier = owned ? new OwnedSpecifierOwnershipSpecifierNode() : null,
-                    Type = TypeName("Config"),
-                    Name = Token(name),
-                    Initializer = Expression(Identifier(source.Name)),
-                },
-            };
-
-            var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(statement, f.Binding, f.Builder));
+            var syntax = ParsedSyntax.Statement(statement);
+            var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
             Assert.Empty(f.Diagnostics.Admitted);
             Assert.Same(type, declaration.Local.Type);
             Assert.Equal(owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, declaration.Local.Ownership);
             var value = owned && source == shared ? Assert.IsType<CloneExpression>(declaration.Initializer).Source : declaration.Initializer;
             Assert.Same(source, Assert.IsType<LocalReferenceExpression>(value).Local);
-            return declaration;
+            return declaration.Local;
         }
 
-        var source = viaOwnedLocal ? declare("a", shared).Local : shared;
-        _ = declare("c", source);
+        var source = viaOwnedLocal ? declare("owned Config a = shared;", shared) : shared;
+        _ = declare(text, source);
     }
 
     [Theory]
@@ -86,16 +73,15 @@ public sealed class OwnedProvenanceTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("TakesOwned", true)]
-    [InlineData("Vault", true)]
-    [InlineData("TakesPlain", false)]
-    public void OnlyOwnedParametersCloneSharedArguments(string name, bool owned)
+    [InlineData("Sink.TakesOwned(shared)", "TakesOwned", true)]
+    [InlineData("new Vault(shared)", "Vault", true)]
+    [InlineData("Sink.TakesPlain(shared)", "TakesPlain", false)]
+    public void OnlyOwnedParametersCloneSharedArguments(string text, string name, bool owned)
     {
         var f = new BindingFragments();
-        var type = Config(false);
-        var shared = DeclareShared(f, type);
+        var (type, shared) = DeclareShared(f);
         var parameter = new Parameter("c", type, new ParameterModifier(false, false, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted));
-        var arguments = Arguments(Expression(Identifier("shared")));
+        var syntax = ParsedSyntax.Postfix(text);
         Expression argument;
         if(name == "Vault")
         {
@@ -104,7 +90,7 @@ public sealed class OwnedProvenanceTests
             vault.ConstructorsList.Add(constructor);
             f.Register(vault);
 
-            var creation = Assert.IsType<NewExpression>(f.Bind(new ObjectCreationExpressionPrimaryNode { Type = Name(name), Arguments = arguments }));
+            var creation = Assert.IsType<NewExpression>(PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder));
             Assert.Same(constructor, creation.Constructor);
             argument = Assert.Single(creation.Arguments);
         }
@@ -115,8 +101,7 @@ public sealed class OwnedProvenanceTests
             sink.MethodsList.Add(method);
             f.Register(sink);
 
-            var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("Sink"),
-                new MethodCallSuffixPostfixSuffixNode { Name = Token(name), Arguments = arguments }));
+            var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder));
             Assert.Same(method, call.Method);
             argument = Assert.Single(call.Arguments);
         }
@@ -126,21 +111,15 @@ public sealed class OwnedProvenanceTests
         Assert.Same(shared, Assert.IsType<LocalReferenceExpression>(source).Local);
     }
 
-    private static LocalVariable DeclareShared(BindingFragments f, ClassType type)
+    private static (ClassType Type, LocalVariable Shared) DeclareShared(BindingFragments f)
     {
+        var type = Config(false);
         f.Register(type);
-        var statement = new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
-            {
-                Name = Token("shared"),
-                Initializer = Expression(new ObjectCreationExpressionPrimaryNode { Type = Name(type.Name) }),
-            },
-        };
+        var statement = ParsedSyntax.Statement("var shared = new Config();");
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(statement, f.Binding, f.Builder));
         Assert.Same(type, Assert.IsType<NewExpression>(declaration.Initializer).Type);
         Assert.Equal(OwnershipKind.Unrestricted, declaration.Local.Ownership);
-        return declaration.Local;
+        return (type, declaration.Local);
     }
 
     private static ClassType Config(bool bare)

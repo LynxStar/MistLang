@@ -12,8 +12,6 @@ using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
-using static Mist.Tests.Helpers.BindingFragments;
-
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
@@ -66,12 +64,11 @@ public sealed class AllocationBindingTests
         var open = Alias("PairAlias<>", t => f.Built.Interner.GetOrCreateConstructedType(pair, [t]));
         _ = Alias("PairAliasChain<>", t => f.Builder.Resolver.ExpandAlias(open, [t]));
         var closed = f.Built.Interner.GetOrCreateConstructedType(pair, [Integer]);
-        f.Register(new TypeAlias("PointAlias", "Probe", f.Types, null, new()) { AliasedType = point });
-        f.Register(new TypeAlias("IntPairAlias", "Probe", f.Types, null, new()) { AliasedType = closed });
-        _ = f.Built.Model.RegisterType(new TypeAlias("IntPair", "Ns", f.Types, null, new()) { AliasedType = closed });
+        f.Register(new TypeAlias("PointAlias", "Probe", f.Types, null, ParsedSyntax.Parse("type PointAlias = Ns.Point;", MistParser.WithPositions.ParseTypeAliasDeclaration)) { AliasedType = point });
+        f.Register(new TypeAlias("IntPairAlias", "Probe", f.Types, null, ParsedSyntax.Parse("type IntPairAlias = Ns.Pair<int>;", MistParser.WithPositions.ParseTypeAliasDeclaration)) { AliasedType = closed });
+        _ = f.Built.Model.RegisterType(new TypeAlias("IntPair", "Ns", f.Types, null, ParsedSyntax.Parse("type IntPair = Ns.Pair<int>;", MistParser.WithPositions.ParseTypeAliasDeclaration)) { AliasedType = closed });
 
-        var syntax = Named(name, generic ? IntArguments() : null);
-        var element = CheckIdentity(kind, syntax, new NamedSingleTypeRefSingleTypeRefNode { Name = syntax.Name, TypeArgs = syntax.TypeArgs });
+        var element = CheckIdentity(kind, generic ? $"{name}<int>" : name);
 
         if(name is "PointAlias" or "Ns.Point")
         {
@@ -103,8 +100,9 @@ public sealed class AllocationBindingTests
     public void InvalidElementsReportNameAndArity(string kind, string name, int arity, string requested)
     {
         _ = Alias("PairAlias<>", t => new ConstructedType(pair, [t]));
-        var syntax = Named(name, arity == 0 ? null : IntArguments(arity));
-        var element = Element(Bind(kind, syntax));
+        var type = arity == 0 ? name : $"{name}<{string.Join(", ", Enumerable.Repeat("int", arity))}>";
+        var (allocation, syntax) = Bind(kind, type);
+        var element = Element(allocation);
 
         Missing(requested, syntax);
         _ = Assert.IsType<ErrorType>(element);
@@ -117,12 +115,16 @@ public sealed class AllocationBindingTests
     [InlineData("stackalloc", "func")]
     public void MissingArgumentsAreReportedAtTheInnerName(string kind, string name)
     {
-        var missing = At<NamedSingleTypeRefSingleTypeRefNode>(51);
-        missing.Name = Name("Missing");
-        var args = name == "func" ? IntArguments(2) : TypeArguments("Missing");
-        args.TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = missing } };
-
-        var element = Element(Bind(kind, name == "func" ? Function(args) : Named(name, args)));
+        var type = name == "func" ? "func<Missing, int>" : "Ns.Pair<Missing>";
+        var (allocation, syntax) = Bind(kind, type);
+        var element = Element(allocation);
+        var first = syntax switch
+        {
+            FuncElementTypeRefElementTypeRefNode function => function.TypeArgs.TypeArgument,
+            NamedElementTypeRefElementTypeRefNode named => named.TypeArgs!.TypeArgument,
+            _ => throw new InvalidOperationException(type),
+        };
+        var missing = ((TypeReferenceTypeArgumentTypeArgumentNode)first).Type.First;
 
         Missing("Missing", missing);
         if(name == "Ns.Pair")
@@ -149,13 +151,15 @@ public sealed class AllocationBindingTests
         func.TypeParametersList.Add(new TypeParameter("TResult", 1, func.Scope, func));
         f.Register(func);
         _ = Alias("Mapper<>", t => f.Built.Interner.GetOrCreateFunctionType([t], Integer));
-        f.Register(new TypeAlias("Callback", "Probe", f.Types, null, new()) { AliasedType = f.Built.Interner.GetOrCreateFunctionType([], f.Built.Type("Void")) });
+        f.Register(new TypeAlias("Callback", "Probe", f.Types, null, ParsedSyntax.Parse("type Callback = func;", MistParser.WithPositions.ParseTypeAliasDeclaration)) { AliasedType = f.Built.Interner.GetOrCreateFunctionType([], f.Built.Type("Void")) });
 
-        var args = name == "Mapper" ? IntArguments() : IntArguments(2);
-        var named = Named(name, name == "Callback" ? null : args);
-        var element = name == "func"
-            ? CheckIdentity(kind, Function(args), new FuncSingleTypeRefSingleTypeRefNode { TypeArgs = args })
-            : CheckIdentity(kind, named, new NamedSingleTypeRefSingleTypeRefNode { Name = named.Name, TypeArgs = named.TypeArgs });
+        var type = name switch
+        {
+            "Callback" => name,
+            "Mapper" => "Mapper<int>",
+            _ => $"{name}<int, int>",
+        };
+        var element = CheckIdentity(kind, type);
 
         var function = Assert.IsType<FunctionType>(element);
         Assert.Same(name == "Callback" ? f.Built.Type("Void") : Integer, function.ReturnType);
@@ -176,14 +180,9 @@ public sealed class AllocationBindingTests
         _ = f.Built.Model.RegisterType(carrier);
         var reference = RefPoint();
         var argument = byRef ? reference : point;
-        var args = TypeArguments(argument.Name);
-        args.TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode
-        {
-            Type = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(argument.FullyQualifiedName) } },
-        };
-        var syntax = Named(byRef ? "Ns.Pair" : "Ns.ConstructorCarrier", args);
-
-        var element = Assert.IsType<ConstructedType>(Element(Bind(kind, syntax)));
+        var name = byRef ? "Ns.Pair" : "Ns.ConstructorCarrier";
+        var (allocation, syntax) = Bind(kind, $"{name}<{argument.FullyQualifiedName}>");
+        var element = Assert.IsType<ConstructedType>(Element(allocation));
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.Same(byRef ? pair : carrier, element.Definition);
@@ -215,14 +214,14 @@ public sealed class AllocationBindingTests
     {
         var owner = new ClassType("Owner", "Ns", null, null, null);
         _ = f.Built.Model.RegisterType(owner);
-        f.Register(new TypeAlias("OwnerAlias", "Probe", f.Types, null, new()) { AliasedType = owner });
+        f.Register(new TypeAlias("OwnerAlias", "Probe", f.Types, null, ParsedSyntax.Parse("type OwnerAlias = Ns.Owner;", MistParser.WithPositions.ParseTypeAliasDeclaration)) { AliasedType = owner });
         var box = new StructType("NonStampable<>", "Ns", null, null, null);
         box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
         _ = f.Built.Model.RegisterType(box);
         var reference = RefPoint();
         var generic = name == "Ns.NonStampable";
 
-        var element = Element(Bind(kind, Named(name, generic ? TypeArguments("String") : null)));
+        var element = Element(Bind(kind, generic ? $"{name}<String>" : name).Allocation);
 
         Assert.Empty(f.Diagnostics.Admitted);
         IMistType expected = generic ? f.Built.Interner.GetOrCreateConstructedType(box, [f.Built.Type("String")])
@@ -248,27 +247,18 @@ public sealed class AllocationBindingTests
         var definition = f.Built.Model.TypesByFQN[$"{family}<,>"];
         f.Register(point);
         IMistType element = userStruct ? point : Integer;
-        var args = userStruct ? TypeArguments("Point") : IntArguments();
-        args.TypeArguments = [new IntegerLiteralTypeArgumentTypeArgumentNode { Literal = Token(length.ToString(CultureInfo.InvariantCulture)) }];
-        var written = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(family), TypeArgs = args };
+        var elementName = userStruct ? "Point" : "int";
+        var written = ParsedSyntax.Parse(
+            $"{family}<{elementName}, {length.ToString(CultureInfo.InvariantCulture)}>", MistParser.WithPositions.ParseSingleTypeRef);
         var expected = f.Builder.Resolver.Resolve(written, f.Scope);
-        TypeReferenceNode? declared = null;
-        if(target != "var")
+        if(alias)
         {
-            var arguments = userStruct ? TypeArguments("Point") : IntArguments();
-            if(alias)
-            {
-                _ = Alias(target + "<>", t => new ConstructedType(definition, [t, UnknownType.Instance]));
-            }
-            else
-            {
-                arguments.TypeArguments = [UnknownArgument()];
-            }
-
-            declared = SpanType(alias ? target : family, arguments);
+            _ = Alias(target + "<>", t => new ConstructedType(definition, [t, UnknownType.Instance]));
         }
 
-        var local = BindStackalloc(declared, userStruct ? Named("Point") : IntElement(), size);
+        var declared = target == "var" ? "var"
+            : alias ? $"{target}<{elementName}>" : $"{family}<{elementName}, unknown>";
+        var local = BindStackalloc(declared, elementName, size);
         var allocation = Assert.IsType<StackallocExpression>(local.Initializer);
         var localType = Assert.IsType<ConstructedType>(local.Local.Type);
         Assert.Same(definition, localType.Definition);
@@ -308,23 +298,13 @@ public sealed class AllocationBindingTests
         var definition = f.Built.Model.TypesByFQN["Standard." + family + "<,>"];
         var closed = f.Built.Interner.GetOrCreateConstructedType(local, [Integer]);
         _ = Alias("PairAlias<>", t => new ConstructedType(local, [t]));
-        f.Register(new TypeAlias("ClosedPairAlias", "Probe", f.Types, null, new()) { AliasedType = closed });
+        f.Register(new TypeAlias("ClosedPairAlias", "Probe", f.Types, null, ParsedSyntax.Parse("type ClosedPairAlias = Pair<int>;", MistParser.WithPositions.ParseTypeAliasDeclaration)) { AliasedType = closed });
         _ = Alias(family + "<>", t => new ConstructedType(definition, [t, UnknownType.Instance]));
         IMistType element = name == "int" ? Integer : closed;
-        var args = IntArguments();
-        if(name != "int")
-        {
-            var pair = new NamedSingleTypeRefSingleTypeRefNode { Name = Name("Pair"), TypeArgs = IntArguments() };
-            args.TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = pair } };
-        }
-
-        if(explicitLength)
-        {
-            args.TypeArguments = [UnknownArgument()];
-        }
-
-        var syntax = Named(name, name is "Pair" or "PairAlias" ? IntArguments() : null);
-        var declaration = BindStackalloc(SpanType(family, args), name == "int" ? IntElement() : syntax, "2");
+        var elementName = name is "Pair" or "PairAlias" ? $"{name}<int>" : name;
+        var typeArgument = name == "int" ? "int" : "Pair<int>";
+        var declared = explicitLength ? $"{family}<{typeArgument}, unknown>" : $"{family}<{typeArgument}>";
+        var declaration = BindStackalloc(declared, elementName, "2");
         var target = Assert.IsType<ConstructedType>(declaration.Local.Type);
         Assert.Same(definition, target.Definition);
         Assert.Same(element, target.TypeArguments[0]);
@@ -342,12 +322,10 @@ public sealed class AllocationBindingTests
     [Fact]
     public void BooleanLengthCannotWidenToAnUnknownIntegerLength()
     {
-        var args = IntArguments();
-        args.TypeArguments = [new TrueLiteralTypeArgumentTypeArgumentNode()];
-        var source = Assert.IsType<ConstructedType>(f.Builder.Resolver.Resolve(SpanType("Standard.Span", args), f.Scope));
-        var unknown = IntArguments();
-        unknown.TypeArguments = [UnknownArgument()];
-        var target = Assert.IsType<ConstructedType>(f.Builder.Resolver.Resolve(SpanType("Standard.Span", unknown), f.Scope));
+        var boolean = ParsedSyntax.Parse("Standard.Span<int, true>", MistParser.WithPositions.ParseTypeReference);
+        var source = Assert.IsType<ConstructedType>(f.Builder.Resolver.Resolve(boolean, f.Scope));
+        var unknown = ParsedSyntax.Parse("Standard.Span<int, unknown>", MistParser.WithPositions.ParseTypeReference);
+        var target = Assert.IsType<ConstructedType>(f.Builder.Resolver.Resolve(unknown, f.Scope));
 
         Assert.Empty(f.Diagnostics.Admitted);
         var literal = Assert.IsType<LiftedType>(source.TypeArguments[1]);
@@ -357,43 +335,17 @@ public sealed class AllocationBindingTests
         Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(source, target, f.Built.Interner));
     }
 
-    private LocalDeclarationStatement BindStackalloc(TypeReferenceNode? declared, ElementTypeRefNode element, string size)
+    private LocalDeclarationStatement BindStackalloc(string declared, string element, string size)
     {
-        var value = Expression(new StackallocExpressionPrimaryNode { Type = element, Size = Size(size) });
-        var statement = new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = declared is null
-                ? new InferredVariableDeclarationVariableDeclarationStatementNode { Name = Token("actual"), Initializer = value }
-                : new TypedVariableDeclarationVariableDeclarationStatementNode { Type = declared, Name = Token("actual"), Initializer = value },
-        };
+        var statement = ParsedSyntax.Statement($"{declared} actual = stackalloc {element}[{size}];");
         return Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(statement, f.Binding, f.Builder));
     }
 
-    private static TypeReferenceNode SpanType(string name, TypeArgumentListNode arguments)
+    private IMistType CheckIdentity(string kind, string type)
     {
-        return new() { First = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(name), TypeArgs = arguments } };
-    }
-
-    private static TypeReferenceTypeArgumentTypeArgumentNode UnknownArgument()
-    {
-        return new() { Type = new TypeReferenceNode { First = new UnknownSingleTypeRefSingleTypeRefNode() } };
-    }
-
-    private static TypeArgumentListNode IntArguments(int count = 1)
-    {
-        static TypeArgumentNode intArgument()
-        {
-            var primitive = new PrimitiveSingleTypeRefSingleTypeRefNode { PrimitiveType = new IntTypePrimitiveTypeNode() };
-            return new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = primitive } };
-        }
-
-        return new() { TypeArgument = intArgument(), TypeArguments = [.. Enumerable.Range(1, count - 1).Select(_ => intArgument())] };
-    }
-
-    private IMistType CheckIdentity(string kind, ElementTypeRefNode syntax, SingleTypeRefNode ordinary)
-    {
+        var ordinary = ParsedSyntax.Parse(type, MistParser.WithPositions.ParseSingleTypeRef);
         var expected = f.Builder.Resolver.Resolve(ordinary, f.Scope);
-        var allocation = Bind(kind, syntax);
+        var (allocation, _) = Bind(kind, type);
         Assert.Empty(f.Diagnostics.Admitted);
         var element = Element(allocation);
         Assert.Same(expected, element);
@@ -413,7 +365,8 @@ public sealed class AllocationBindingTests
 
     private TypeAlias Alias(string name, Func<TypeParameter, IMistType> target)
     {
-        var alias = new TypeAlias(name, "Probe", f.Types, null, new());
+        var declaration = ParsedSyntax.Parse($"type {name.TrimEnd('<', '>')}<T> = T;", MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var alias = new TypeAlias(name, "Probe", f.Types, null, declaration);
         var parameter = new TypeParameter("T", 0, alias.Scope, alias);
         alias.TypeParametersList.Add(parameter);
         alias.AliasedType = target(parameter);
@@ -428,44 +381,16 @@ public sealed class AllocationBindingTests
         return reference;
     }
 
-    private static QualifiedIdentifierNode Qualified(string name)
+    private (Expression Allocation, ElementTypeRefNode Element) Bind(string kind, string element)
     {
-        var parts = name.Split('.');
-        return new QualifiedIdentifierNode { IDENTIFIER = Token(parts[0]), IDENTIFIERs = [.. parts.Skip(1).Select(Token)] };
-    }
-
-    private static NamedElementTypeRefElementTypeRefNode Named(string name, TypeArgumentListNode? args = null)
-    {
-        var node = At<NamedElementTypeRefElementTypeRefNode>();
-        node.Name = Qualified(name);
-        node.TypeArgs = args;
-        return node;
-    }
-
-    private static FuncElementTypeRefElementTypeRefNode Function(TypeArgumentListNode args)
-    {
-        var node = At<FuncElementTypeRefElementTypeRefNode>();
-        node.TypeArgs = args;
-        return node;
-    }
-
-    private static PrimitiveElementTypeRefElementTypeRefNode IntElement()
-    {
-        return new() { PrimitiveType = new IntTypePrimitiveTypeNode() };
-    }
-
-    private static ExpressionNode Size(string size)
-    {
-        return size == "0x2" ? Expression(new HexLiteralExpressionPrimaryNode { HexLiteral = Token(size) })
-            : Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = Token(size) });
-    }
-
-    private Expression Bind(string kind, ElementTypeRefNode element)
-    {
-        var length = Size("2");
-        PrimaryNode node = kind == "new" ? new ArrayCreationExpressionPrimaryNode { Type = element, Size = length }
-            : new StackallocExpressionPrimaryNode { Type = element, Size = length };
-        return ExpressionBinder.BindPrimary(node, f.Binding, f.Builder);
+        var node = ParsedSyntax.Parse($"{kind} {element}[2]", MistParser.WithPositions.ParsePrimary);
+        var syntax = node switch
+        {
+            ArrayCreationExpressionPrimaryNode array => array.Type,
+            StackallocExpressionPrimaryNode stack => stack.Type,
+            _ => throw new InvalidOperationException(kind),
+        };
+        return (ExpressionBinder.BindPrimary(node, f.Binding, f.Builder), syntax);
     }
 
     private static IMistType Element(Expression allocation)

@@ -20,7 +20,9 @@ public sealed class ConstraintKeywordValidationTests
         var gate = HandBuiltModel.Class("Gate<>");
         var parameter = new TypeParameter("T", 0, gate.Scope, gate);
         gate.TypeParametersList.Add(parameter);
-        var clause = withClass ? Clause("T", 12, Keyword("class"), Keyword("stampable")) : Clause("T", 12, Keyword("stampable"));
+        var clause = ParsedSyntax.Parse(
+            withClass ? "            where T: class, stampable" : "            where T: stampable",
+            MistParser.WithPositions.ParseWhereClause);
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], gate.TypeParametersList, gate.Scope);
 

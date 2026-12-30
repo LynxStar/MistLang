@@ -41,7 +41,8 @@ public sealed class StackallocLengthWideningTests
     public void ExistingUnknownValueDomainsKeepTheirRefinementRestrictions()
     {
         var integer = new StructType("Int32", "Standard", null, null, null);
-        var refined = new RefinedType(integer, new AndPatternNode(), "NonNegative");
+        var predicate = ParsedSyntax.Parse(">= 0", MistParser.WithPositions.ParseAndPattern);
+        var refined = new RefinedType(integer, predicate, "NonNegative");
         var definition = new StructType("Values<>", "Probe", null, null, null);
         var source = new ConstructedType(definition, [new LiftedType(integer, 2L)]);
         var unknownInteger = new ConstructedType(definition, [new UnknownValueType(integer)]);

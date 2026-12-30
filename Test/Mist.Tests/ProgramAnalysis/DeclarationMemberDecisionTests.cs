@@ -47,7 +47,9 @@ public sealed class DeclarationMemberDecisionTests
             type = new UnionType([Int, fragment.Built.Type("Void")]);
         }
 
-        fragment.Root = Returning(new DefaultExpression(At<DefaultExpressionPrimaryNode>(30), type));
+        var written = shape == "optional" ? "int?" : shape;
+        var syntax = ParsedSyntax.Parse($"default({written})", MistParser.WithPositions.ParsePrimary);
+        fragment.Root = Returning(new DefaultExpression(syntax, type));
         Assert.Empty(fragment.Run(new DefaultabilityAnalyzer()));
         Assert.Empty(fragment.Run(new DeclarationShapeAnalyzer()));
     }

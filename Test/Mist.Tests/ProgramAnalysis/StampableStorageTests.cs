@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
@@ -77,7 +78,9 @@ public sealed class StampableStorageTests
         var pair = HandBuiltModel.Struct("Pair<>");
         pair.TypeParametersList.Add(new TypeParameter("T", 0, pair.Scope, pair));
         var argument = Element("RefPoint");
-        var node = DeclarationFragments.At<NamedElementTypeRefElementTypeRefNode>();
+        const string written = "          Pair<RefPoint>";
+        var node = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseElementTypeRef);
+        node.Origin = new ParsedOrigin(new SourceText("hand-built.mist", written));
         built.Model.ConstructorConstraintClosures.RecordType(pair, [argument], node);
 
         var error = Assert.Single(built.Analyze(new RefStructPositionAnalyzer()));
@@ -105,8 +108,12 @@ public sealed class StampableStorageTests
     [InlineData("unmarked", true)]
     public void MarkedStructsMustProveInstanceStorage(string storage, bool accepted)
     {
-        var node = DeclarationFragments.At<BodyTypeTypeDeclarationNode>();
         var generic = storage is "open" or "struct" or "stampable" or "unused" or "unmarked";
+        var modifier = storage == "unmarked" ? "" : "stampable ";
+        var name = generic ? "Value<T>" : "Value";
+        var written = $"          {modifier}struct {name} {{ }}";
+        var node = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeDeclaration);
+        node.Origin = new ParsedOrigin(new SourceText("hand-built.mist", written));
         var type = new StructType(generic ? "Value<>" : "Value", "Probe", null, null, node)
         {
             Modifiers = new MemberModifiers { IsStampable = storage != "unmarked" },

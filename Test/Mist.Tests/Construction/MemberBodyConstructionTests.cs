@@ -208,15 +208,9 @@ public sealed class MemberBodyConstructionTests
         var task = f.Built.Type("Task<>");
         task.TypeParametersList.Add(new TypeParameter("T", 0, task.Scope, task));
         f.Register(task);
-        var declaration = Method(false, true, name);
-        declaration.ReturnType = new TypeReferenceNode
-        {
-            First = result == "Void" ? new VoidSingleTypeRefSingleTypeRefNode()
-                : new PrimitiveSingleTypeRefSingleTypeRefNode { PrimitiveType = new IntTypePrimitiveTypeNode() },
-        };
-        declaration.Modifiers = asyncMethod
-            ? [new PublicModifierModifierNode(), new StaticModifierModifierNode(), new AsyncModifierModifierNode()]
-            : [new PublicModifierModifierNode(), new StaticModifierModifierNode()];
+        var returnType = result == "Void" ? "void" : "int";
+        var modifiers = asyncMethod ? "public static async" : "public static";
+        var declaration = ParsedSyntax.Parse($"{modifiers} {returnType} {name}() {{ }}", MistParser.WithPositions.ParseMethodDeclaration);
 
         var method = Build(Class(false), declaration);
 
@@ -236,10 +230,8 @@ public sealed class MemberBodyConstructionTests
     [Fact]
     public void OwnedModifierMarksTheMethodResult()
     {
-        var declaration = Method(false, true, "Produce");
         f.Register(HandBuiltModel.Class("Config"));
-        declaration.ReturnType = BindingFragments.TypeName("Config");
-        declaration.Modifiers = [new PublicModifierModifierNode(), new StaticModifierModifierNode(), new OwnedModifierModifierNode()];
+        var declaration = ParsedSyntax.Parse("public static owned Config Produce() { }", MistParser.WithPositions.ParseMethodDeclaration);
 
         var method = Build(Class(false), declaration);
 
@@ -255,26 +247,17 @@ public sealed class MemberBodyConstructionTests
     {
         var config = HandBuiltModel.Class("Config");
         f.Register(config);
-        var parameter = new ParameterNode
-        {
-            Name = BindingFragments.Token("c"),
-            Type = BindingFragments.TypeName("Config"),
-            OwnershipSpecifier = expected == OwnershipKind.Owned ? new WrittenOwnershipSpecifierParameterOwnershipSpecifierNode
-            {
-                Specifier = new OwnedSpecifierOwnershipSpecifierNode(),
-            } : null,
-        };
-        var parameters = new ParameterListNode { Parameter = parameter };
+        var ownership = expected == OwnershipKind.Owned ? "owned " : "";
+        var parameter = $"{ownership}Config c";
         Method member;
         if(name == "Vault")
         {
-            member = BuildConstructor([new PublicModifierModifierNode()], parameterList: parameters);
+            var declaration = ParsedSyntax.Parse($"public Holder({parameter}) {{ }}", MistParser.WithPositions.ParseConstructorDeclaration);
+            member = BuildConstructor(declaration);
         }
         else
         {
-            var declaration = Method(false, true, name);
-            declaration.Modifiers = [new PublicModifierModifierNode(), new StaticModifierModifierNode()];
-            declaration.Parameters = parameters;
+            var declaration = ParsedSyntax.Parse($"public static int {name}({parameter}) {{ }}", MistParser.WithPositions.ParseMethodDeclaration);
             member = Build(Class(false), declaration);
         }
 
@@ -304,15 +287,17 @@ public sealed class MemberBodyConstructionTests
         return Assert.Single(host.MethodsList);
     }
 
-    private Constructor BuildConstructor(ModifierNode[] modifiers, WithClauseNode? clause = null, ParameterListNode? parameterList = null)
+    private Constructor BuildConstructor(ModifierNode[] modifiers, WithClauseNode clause)
     {
-        var declaration = BindingFragments.At<ConstructorDeclarationNode>(MemberOffset);
+        var declaration = ParsedSyntax.Parse(
+            new string(' ', MemberOffset) + "Holder() { }", MistParser.WithPositions.ParseConstructorDeclaration);
         declaration.Modifiers = [.. modifiers];
-        declaration.Name = BindingFragments.Token("Holder");
-        declaration.WithClauses = clause is null ? [] : [clause];
-        declaration.Parameters = parameterList;
-        declaration.Body = new CallableBlockBodyCallableBodyNode { Block = new BlockNode() };
+        declaration.WithClauses = [clause];
+        return BuildConstructor(declaration);
+    }
 
+    private Constructor BuildConstructor(ConstructorDeclarationNode declaration)
+    {
         var host = Class(intrinsic: false);
         var resolver = f.Builder.Resolver;
         var parameters = new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics);

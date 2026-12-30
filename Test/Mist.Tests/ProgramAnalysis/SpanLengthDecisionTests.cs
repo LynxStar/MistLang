@@ -26,6 +26,7 @@ public sealed class SpanLengthDecisionTests
         var length = Assert.Single(nodes.OfType<MemberAccessExpression>(), access => access.MemberName == "Length");
         var parameter = Assert.IsType<TypeParameter>(Assert.IsType<TypeResult>(length.Member).Type);
         var slice = Assert.Single(nodes.OfType<InvocationExpression>());
+        var result = Assert.IsType<ConstructedType>(slice.Type);
 
         Assert.Same(parameter.Domain, length.Type);
         Assert.Equal("Standard.Int32", ConversionRelation.Unrefined(length.Type).FullyQualifiedName);
@@ -37,6 +38,9 @@ public sealed class SpanLengthDecisionTests
         Assert.Null(Lengths.Typed(length.Receiver.Type));
         Assert.NotNull(slice.ParameterTypes);
         Assert.Equal("Standard.Int32", slice.ParameterTypes[1].FullyQualifiedName);
+        Assert.Equal("Standard.Span<,>", result.Definition.FullyQualifiedName);
+        Assert.IsNotType<LiftedType>(result.TypeArguments[1]);
+        Assert.Null(Lengths.Typed(result));
     }
 
     [Fact]

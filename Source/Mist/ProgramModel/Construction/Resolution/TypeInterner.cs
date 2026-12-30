@@ -298,8 +298,8 @@ internal sealed class TypeInterner
     }
 
     /// <summary>
-    /// Every distinct union interned so far; the backend reads this to synthesize the
-    /// carrier structs program-wide.
+    /// Every distinct union interned so far that <see cref="Pool.IsListed"/> admits; the backend reads
+    /// this to synthesize the carrier structs program-wide.
     /// </summary>
     public IReadOnlyCollection<UnionType> UnionTypes => pool.UnionSequence;
 

@@ -12,10 +12,6 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed partial class ScopeResolver
 {
-    // Resolving a bare name is the scopes' own job -- see Scope.Lookup. What remains here
-    // are the two callers that need something narrower than a raw symbol: a type reference,
-    // which must reject non-types, and a qualification step off a namespace.
-
     /// <summary>
     /// One qualification step off a namespace. Exposed here so binders have a single resolution
     /// facade to talk to; the semantics are <see cref="Model.ProgramModel.LookupQualified"/>'s.
@@ -41,9 +37,8 @@ internal sealed partial class ScopeResolver
         string name, Scope scope, Storm.Runtime.SyntaxNode locationNode, string stem, TypeArgumentListNode? typeArguments,
         (TypeParameter Receiver, string Slot)? missingSlot = null, QualifiedIdentifierNode? unresolvedName = null)
     {
-        // `object` is a SPELLING of unknown rather than a type of its own. Mist's top type is
-        // unknown, which the backend lowers to object, and a program naming the C# spelling means the
-        // same thing -- so it resolves here rather than failing to find a type nothing declares.
+        // `object` is the C# spelling of Mist's top type, unknown, which the backend lowers to object.
+        // No type declares the name, so the lookup below would fail.
         if(string.Equals(name, "object", StringComparison.Ordinal))
         {
             return UnknownType.Instance;

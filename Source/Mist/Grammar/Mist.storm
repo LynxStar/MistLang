@@ -780,7 +780,7 @@ rule ConstructedTypeQualifier = DOT name:QualifiedIdentifier typeArgs:TypeArgume
 
 rule TypeLiteralStart = !IDENTIFIER | &(IDENTIFIER (DOT | LESS_THAN)) LayeredTypeLiteralStart;
 
-// Keep the existing single-qualifier reading of `O<int>.Value < a, b > []` as two comparisons.
+// Requires a layered qualifier, so `O<int>.Value < a, b > []` reads as two comparisons.
 rule LayeredTypeLiteralStart = QualifiedIdentifier TypeArgumentList ConstructedTypeQualifier+ DOT QualifiedIdentifier ConstructedTypeLiteralTail;
 
 rule ConstructedTypeLiteralTail

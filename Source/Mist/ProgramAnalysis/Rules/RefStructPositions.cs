@@ -11,12 +11,11 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// Ref-structs Requirement 3.6 refuses even computed properties in non-ref classes and structs;
-/// static properties in a ref struct are refused only when backed by storage. A hole formats its value as an
-/// object, except a span of characters, which is appended as text without leaving the stack, and a ref struct
-/// whose own implicit conversion C# applies first, which formats the result instead; several with none preferred are
-/// an ambiguous conversion (cast-operators Requirements 7.6 and 13.5). A type slot takes its
-/// filler as a type argument (Requirement 3.7); one with type parameters of its own stands for its bound.
+/// Ref-structs Requirement 3.6 refuses even computed properties in non-ref classes and structs. A hole formats its
+/// value as an object, except a span of characters, which is appended as text without leaving the stack, and a ref
+/// struct whose own implicit conversion C# applies first, which formats the result instead; several with none preferred
+/// are an ambiguous conversion (cast-operators Requirements 7.6 and 13.5). A type slot takes its filler as a type
+/// argument (Requirement 3.7); one with type parameters of its own stands for its bound.
 /// </summary>
 internal static class RefStructPositions
 {

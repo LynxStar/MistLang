@@ -1,6 +1,3 @@
-// Union canonicalization, widening and optional representation. See ProgramModelProbe for why these
-// assert on the model.
-
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;

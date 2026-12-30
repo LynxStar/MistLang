@@ -33,13 +33,11 @@ internal static class ProjectFileEmitter
     }
 
     /// <summary>
-    /// Every assembly lands in one CLR assembly, so a library that composes an executable
-    /// carries that executable's <c>Main</c>. The test SDK synthesizes a second one unless
-    /// told not to, and the two collide as CS0017 -- but told not to when the sources carry
-    /// none, it still turns the output into an executable, and that has no entry point at all
-    /// (CS5001), which is what a plain test project is. So the suppression follows the
-    /// <c>Main</c>. Splitting emission per assembly removes the need for this; see
-    /// Carbonek task <c>MIST-172</c>.
+    /// Every assembly lands in one CLR assembly, so a library that composes an executable carries its
+    /// <c>Main</c>, which collides with the one the test SDK synthesizes (CS0017). A plain test project
+    /// carries none and needs the synthesized one: the SDK makes it an executable either way, and
+    /// suppression would leave that without an entry point (CS5001). Splitting emission per assembly
+    /// removes the need for this; see Carbonek task <c>MIST-172</c>.
     /// </summary>
     private static string EmitEntryPointSuppression(ProjectOutputType outputType, bool carriesEntryPoint)
     {

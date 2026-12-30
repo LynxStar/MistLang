@@ -257,7 +257,6 @@ public sealed class CloneScopeLookupTests
         return new LookupRequest(name, MemberVisibility.StaticOnly, null);
     }
 
-    // class Outer<T> { static T count; static T Size { get; } static T Next(); class Own { } }
     private static (ClassType Outer, ClassType Source) Enclosed(bool isGeneric = true)
     {
         var outer = isGeneric ? Generic("Outer<>", null, "T") : Generic("Outer", null);

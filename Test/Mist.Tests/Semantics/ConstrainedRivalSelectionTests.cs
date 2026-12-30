@@ -13,8 +13,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 /// <summary>
-/// Two abstracts one receiver reaches declare defaults of one signature that differ in what they require of a type
-/// argument (generic-discipline-and-borrow-contracts Requirement 15.2).
+/// Defaults of one signature that one receiver reaches, told apart only by what they require of a type argument
+/// (generic-discipline-and-borrow-contracts Requirement 15.2).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ConstrainedRivalSelectionTests

@@ -20,8 +20,8 @@ internal sealed class NativeEnum
     }
 
     /// <summary>
-    /// Constraints are also judged while bodies bind, when a member may have no value yet. Such an enum gets no reason
-    /// and nothing is remembered: analysis judges the same constraint again once every value is bound.
+    /// Constraints are also judged while bodies bind, when a member may have no value yet. Such an enum gets no reason:
+    /// analysis judges the same constraint again once every value is bound.
     /// </summary>
     public static string? WhyNot(EnumType type)
     {

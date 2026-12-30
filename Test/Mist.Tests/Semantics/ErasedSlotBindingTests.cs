@@ -87,8 +87,10 @@ public sealed class ErasedSlotBindingTests
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var domain = HandBuiltRefinements.RefinePattern(integer, new ComparisonPattern(HandBuiltModel.Node(), integer,
+        var nonnegative = HandBuiltRefinements.RefinePattern(integer, new ComparisonPattern(HandBuiltModel.Node(), integer,
             ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(integer, 0L)), "ZeroOrPositiveInt");
+        var declaration = ParsedSyntax.Parse("public type ZeroOrPositiveInt = int >= 0;", MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var domain = new TypeAlias("ZeroOrPositiveInt", "Standard", f.Types, null, declaration) { AliasedType = nonnegative };
         var definition = type == "Array"
             ? (ConcreteType)f.Built.Type("Array<,>")
             : new StructType(type + "<,>", "Standard", f.Types, null, null);

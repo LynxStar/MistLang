@@ -162,9 +162,14 @@ public sealed class SpanLengthDecisionTests
     public void ASliceCall_ResolvesItsDeclaredSlotsAndRetainsItsErasedLength()
     {
         Build("public static int Read(ReadOnlySpan<int> span) { if(span.Length >= 2) { var slice = span.Slice(0, 2); return slice[1]; } return 0; }", out var nodes);
+        var length = Assert.Single(nodes.OfType<MemberAccessExpression>(), access => access.MemberName == "Length");
+        var lengthSlot = Assert.IsType<TypeParameter>(Assert.IsType<TypeResult>(length.Member).Type);
+        var domain = Assert.IsType<TypeAlias>(lengthSlot.Domain);
         var slice = Assert.Single(nodes.OfType<InvocationExpression>());
         var result = Assert.IsType<ConstructedType>(slice.Type);
 
+        Assert.Equal("Standard.ZeroOrPositiveInt", domain.FullyQualifiedName);
+        Assert.Same(domain, length.Type);
         Assert.Equal("Slice", slice.Method?.Name);
         Assert.NotNull(slice.ParameterTypes);
         Assert.Equal(2, slice.ParameterTypes.Count);

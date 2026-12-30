@@ -52,6 +52,21 @@ public sealed class ClosedOperatorBindingTests
         Assert.Same(Integer, bound.OperatorClosing.Apply(held, f.Built.Interner));
     }
 
+    [Fact]
+    public void AUserLogicalNotBindsTheSelectedOperatorAndItsReturnType()
+    {
+        var money = HandBuiltModel.Struct("Money");
+        var boolean = f.Built.Type("Boolean");
+        var logicalNot = Declare(money, OperatorKind.Exclamation, boolean, money);
+        _ = f.Local("money", money);
+
+        var bound = Assert.IsType<UnaryExpression>(Bind(ParsedSyntax.Expression("!money")));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(logicalNot, bound.Operator);
+        Assert.Same(boolean, bound.Type);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

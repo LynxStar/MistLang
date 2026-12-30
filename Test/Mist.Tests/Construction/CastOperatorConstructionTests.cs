@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -83,6 +84,32 @@ public sealed class CastOperatorConstructionTests
         Assert.True(recorded.IsImplicit);
         Assert.Equal("value", recorded.SourceParameter.Name);
         Assert.Equal("Int32", recorded.TargetType.Name);
+    }
+
+    [Fact]
+    public void ADeclaredImplicitCastToANewtypeKeepsItsKindAndTypes()
+    {
+        var gauge = new ClassType("Gauge", "Probe", f.Types, null, null);
+        var point = HandBuiltModel.Struct("Point");
+        var position = HandBuiltModel.Struct("Position");
+        position.CloneSource = point;
+        position.CloneSourceType = point;
+        f.Register(gauge);
+        f.Register(position);
+        var syntax = ParsedSyntax.Parse(
+            "public static implicit operator Position(Gauge g) { return (Position)new Point(2); }",
+            MistParser.WithPositions.ParseCastOperatorDeclaration);
+        var resolver = f.Builder.Resolver;
+        var delegates = new DelegateResolver(f.Builder, new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics), resolver);
+
+        new CastOperatorBuilder(f.Builder, resolver, delegates).Resolve(syntax, gauge);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var recorded = Assert.Single(gauge.CastOperatorsList);
+        Assert.True(recorded.IsImplicit);
+        Assert.Equal("g", recorded.SourceParameter.Name);
+        Assert.Same(gauge, recorded.SourceParameter.Type);
+        Assert.Same(position, recorded.TargetType);
     }
 
     private ClassType Build(CastOperatorDeclarationNode cast)

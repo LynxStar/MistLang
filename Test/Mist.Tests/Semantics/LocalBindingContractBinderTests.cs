@@ -163,6 +163,25 @@ public sealed class LocalBindingContractBinderTests
     }
 
     [Fact]
+    public void ReassigningAnIndexLocalKeepsTheIntegerLiteralType()
+    {
+        var f = new BindingFragments();
+        var declaration = ParsedSyntax.Statement("Index end = ^1;");
+        var reassignment = ParsedSyntax.Statement("end = 4;");
+
+        var local = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(declaration, f.Binding, f.Builder)).Local;
+        var statement = Assert.IsType<ExpressionStatement>(StatementBinder.BindStatement(reassignment, f.Binding, f.Builder));
+        var assignment = Assert.IsType<AssignmentExpression>(statement.Expression);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(f.Built.Type("Index"), local.Type);
+        Assert.Same(local, Assert.IsType<LocalReferenceExpression>(assignment.Target).Local);
+        var literal = Assert.IsType<LiteralExpression>(assignment.Value);
+        Assert.Same(f.Built.Type("Int32"), literal.Type);
+        Assert.Equal(4, Assert.IsType<int>(literal.Value));
+    }
+
+    [Fact]
     public void AForeachBodyShadowsItsReadonlyIteratorAndKeepsCollectionIdentity()
     {
         var f = new BindingFragments();

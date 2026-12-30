@@ -168,14 +168,13 @@ the loop; it is one build and two short test runs per condition.
   keep count, cases by tier after, and the replacement table.
 - Every handoff to review carries the complete report, after rework too: the whole
   replacement table and the whole sweep table, not only what the last round changed. A
-  reviewer sees only your latest report. Use only the handoff keys the workflow defines
-  for your step; it rejects a report with invented keys, and the one key has a size
-  limit. Carry the tables there in compact form, under about 24,000 characters in all:
-  one short line per old case (old test and row, then what now proves it), and the sweep
-  grouped by file and function with three counts (failed on both sides, failed only on
-  the new tests, passed on both sides), listing one by one only what the old tests caught
-  and the new ones did not, which must be nothing. That compact form is the complete
-  report. Keep the full tables as files under `TestResults/` and list them as artifacts.
+  reviewer sees only your latest report. The tables go in the report's evidence list,
+  not in the handoff output, which has a small size limit and accepts only the keys the
+  workflow defines: one evidence entry per old test class for the replacement table and
+  one per source file for the sweep, each under about 4,000 characters. Keep the handoff
+  output to a few sentences: the commit range, the totals, and "use the report's
+  replacement table and sweep for sampling". Keep the full tables as files under
+  `TestResults/` too, listed as artifacts.
 
 ## For the reviewer
 
@@ -196,7 +195,8 @@ Try to show that something was lost, and pass the change only if you cannot.
   converge on these tasks.
 - A handoff that lacks the complete replacement table or sweep is a finding: return
   ChangesRequested asking for the complete report. Do not stop the run for it. The
-  compact form "Done means" describes is complete; do not ask for more than that.
+  tables are in the report's evidence list, as "Done means" says, not in the handoff
+  output; read them there.
 - Run the full test suite, the build and the format check on the checkpoint yourself.
 - The workflow's handoff shows you the implementer's report first. That cannot be helped;
   say so, and do your own tracing from the old test files at the parent commit.

@@ -248,6 +248,25 @@ public sealed class NewtypeCloneTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void FlippedOnSwap_ReversesTheClonesOwnTypeParameters()
+    {
+        var f = new BindingFragments();
+        _ = Pair(f);
+        var swap = Clone(f, "type Swap<A, B> = new Pair<B, A>;");
+
+        var flipped = swap.MethodsList.Single(method => method.Name == "Flipped");
+        var result = Assert.IsType<ConstructedType>(flipped.ReturnType);
+        Assert.Same(swap, result.Definition);
+        Assert.Collection(result.TypeArguments,
+            first => Assert.Same(swap.TypeParametersList[1], first),
+            second => Assert.Same(swap.TypeParametersList[0], second));
+
+        var call = BindLocal(f, "var flipped = new Swap<int, string>(\"s\", 1).Flipped();");
+        Assert.Equal("Probe.Swap<String, Int32>", call.Local.Type.FullyQualifiedName);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void ASourcesConstraint_ConstrainsTheCloneParameterItIsBoundTo()
     {
         var f = new BindingFragments();

@@ -157,6 +157,15 @@ public sealed class ListPatternResolutionTests
         _ = Assert.Single(f.Errors("MIST0348"));
     }
 
+    [Fact]
+    public void ADiscardSliceIsMarkedAsASliceAndCarriesNoSubpattern()
+    {
+        var pattern = BindListPattern("[10, ..]", numbers);
+
+        var slice = Assert.Single(pattern.Elements, element => element.IsSlice);
+        Assert.Null(slice.Subpattern);
+    }
+
     private ListPattern BindListPattern(string text, IMistType input)
     {
         var pattern = Assert.IsType<ListPattern>(f.BindPattern(text, input));

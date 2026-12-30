@@ -27,13 +27,13 @@ public sealed class InequalityGuardDecisionTests
         var h = new HandBuiltRefinements();
         var xs = Local(h.Sequence(), "xs");
         var condition = Compare(h, h.Length(xs), h.Literal(0L), reversed, equality, negated);
-        var index = fromEnd
-            ? new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), h.Back(h.Literal(1L)), h.Int)
-            : h.At(Read(xs.Local), h.Literal(0L));
+        var position = fromEnd ? (Expression)h.Back(h.Literal(1L)) : h.Literal(0L);
+        var index = new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), position, h.Int);
         var read = new ReturnStatement(index, h.Int);
         var fallback = new ReturnStatement(h.Literal(0L), h.Int);
         var access = write
-            ? HandBuiltModel.Block(Evaluate(Assign(h.At(Read(xs.Local), h.Literal(0L)), h.Literal(1L))), read)
+            ? HandBuiltModel.Block(
+                Evaluate(Assign(new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), h.Literal(0L), h.Int), h.Literal(1L))), read)
             : HandBuiltModel.Block(read);
         var body = earlyReturn
             ? HandBuiltModel.Block(If(condition, fallback), read)
@@ -60,7 +60,8 @@ public sealed class InequalityGuardDecisionTests
         var notMinusOne = Compare(h, i, new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, h.Literal(1L), h.Int),
             reversed, equality, equality || earlyReturn);
         var enough = h.Binary(h.Length(xs), BinaryOperatorKind.GreaterThanOrEqual, h.Literal(2L));
-        var read = new ReturnStatement(h.At(Read(xs.Local), Read(i.Local)), h.Int);
+        var access = new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), Read(i.Local), h.Int);
+        var read = new ReturnStatement(access, h.Int);
         var fallback = new ReturnStatement(h.Literal(0L), h.Int);
         var body = earlyReturn
             ? HandBuiltModel.Block(If(notMinusOne, fallback), If(enough, read), new ReturnStatement(h.Literal(0L), h.Int))

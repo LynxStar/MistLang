@@ -239,13 +239,13 @@ public sealed class IntrinsicIndexBindingTests
             ("word", "w", "Standard.Int32"),
         ];
 
-        public Fixture()
+        public Fixture(bool declaresArrayIndexer = true)
         {
             Fragments.Register(Character);
             Fragments.Register(Fragments.Built.Type("Range"));
             String.Modifiers = String.Modifiers with { IsIntrinsic = true };
             _ = AddIndexer(String, Integer, Character);
-            var array = Family("Array", "ArrayBounds");
+            var array = Family("Array", "ArrayBounds", declaresArrayIndexer);
             var span = Family("Span", "SpanBounds");
             var readOnly = Family("ReadOnlySpan", "SpanBounds");
             var unknown = Fragments.Built.Interner.GetOrCreateUnknownValue(Integer);
@@ -278,15 +278,19 @@ public sealed class IntrinsicIndexBindingTests
             return bound;
         }
 
-        private ClassType Family(string name, string alias)
+        private ClassType Family(string name, string alias, bool declaresIndexer = true)
         {
             var owner = Fragments.Built.Type(name + "<,>");
             var element = new TypeParameter("Element", 0, owner.Scope, owner);
             var length = new TypeParameter("Length", 1, owner.Scope, owner) { IsDependent = true, Domain = Integer };
             owner.TypeParametersList.AddRange([element, length]);
-            var f = new HandBuiltRefinements();
-            var bounds = f.Refine(Integer, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length), alias);
-            _ = AddIndexer(owner, bounds, element);
+            if(declaresIndexer)
+            {
+                var f = new HandBuiltRefinements();
+                var bounds = f.Refine(Integer, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length), alias);
+                _ = AddIndexer(owner, bounds, element);
+            }
+
             Fragments.Register(owner);
             return owner;
         }

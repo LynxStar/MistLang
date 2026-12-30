@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -70,13 +71,8 @@ public sealed partial class RefinementInputBindingTests
         AssertComparison(parameter.Predicate, ComparisonKind.GreaterThan, type, 0.0);
     }
 
-    [Fact]
-    public void AnIntegralParameterWherePredicateRetainsItsOrderedInclusiveBounds()
+    private static void AssertIntegralIndexBounds(RefinedType parameter, IMistType type)
     {
-        var f = new BindingFragments();
-        var type = f.Built.Type("Int32");
-        var parameter = BindWhereParameter(f, "int", ">= -1 and <= 1");
-
         Assert.Same(type, parameter.BaseType);
         var conjunction = Assert.IsType<ConjunctionPattern>(parameter.Predicate);
         Assert.Collection(conjunction.Operands,
@@ -250,7 +246,7 @@ public sealed partial class RefinementInputBindingTests
         string statements, bool reversed, bool equal, bool negated, bool earlyReturn = false, bool hasElse = false,
         bool fromEnd = false, bool writes = false)
     {
-        var fixture = new IntrinsicIndexBindingTests.Fixture();
+        var fixture = new IntrinsicIndexBindingTests.Fixture(declaresArrayIndexer: false);
         var f = fixture.Fragments;
         var array = f.Built.Type("Array<,>");
         var sequence = f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]);
@@ -286,17 +282,16 @@ public sealed partial class RefinementInputBindingTests
             Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(index.Receiver).Local);
             Assert.Same(fixture.Integer, index.Type);
             Assert.Null(index.Indexer);
+            Assert.Null(index.ParameterType);
             if(fromEnd)
             {
                 var unary = Assert.IsType<UnaryExpression>(index.Index);
                 Assert.Equal(UnaryOperatorKind.FromEnd, unary.OperatorKind);
                 AssertLiteral(unary.Operand, fixture.Integer, 1);
-                Assert.Null(index.ParameterType);
             }
             else
             {
                 AssertLiteral(index.Index, fixture.Integer, 0);
-                Assert.Equal("ArrayBounds", index.ParameterType?.FullyQualifiedName);
             }
         }
     }
@@ -372,18 +367,31 @@ public sealed partial class RefinementInputBindingTests
     [InlineData("if(!(i != -1)) { return 0; } if(xs.Length >= 2) { return xs[i]; } return 0;", false, true, true)]
     public void BoundedIndexGuardsRetainTheNegativeConstantAndLengthComparison(string statements, bool reversed, bool negated, bool separate)
     {
-        var fixture = new IntrinsicIndexBindingTests.Fixture();
+        var fixture = new IntrinsicIndexBindingTests.Fixture(declaresArrayIndexer: false);
         var f = fixture.Fragments;
         var array = f.Built.Type("Array<,>");
         var arrayType = f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]);
-        var local = Assert.IsType<LocalReferenceExpression>(f.Local("xs", arrayType));
-        var function = Assert.IsType<LocalFunctionStatement>(Assert.Single(Bind(f,
-            $"int At(int i) where i >= -1 and <= 1 {{ {statements} }}").Statements));
-        var index = Assert.Single(function.Parameters);
-        var type = Assert.IsType<RefinedType>(index.Type);
-        var branches = function.Body.Statements.OfType<IfStatement>().ToList();
-        Assert.Same(type, Assert.Single(function.Function.ParametersList).Type);
-        Assert.Same(fixture.Integer, type.BaseType);
+        var arrayParameter = new Parameter("xs", arrayType);
+        var declaration = ParsedSyntax.Parse($"public static int At(int[] xs, int i) where i >= -1 and <= 1 {{ {statements} }}",
+            MistParser.WithPositions.ParseMethodDeclaration);
+        var clause = Assert.IsType<AdhocRefinementConstraintWhereClauseNode>(Assert.Single(declaration.Constraints));
+        var type = new RefinedType(fixture.Integer, clause.Predicate, null);
+        var indexParameter = new Parameter("i", type);
+        var owner = new ClassType("Guarded", "Probe", f.Types, null, null);
+        f.Register(owner);
+        var method = new Method("At", fixture.Integer, [arrayParameter, indexParameter], DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = owner,
+            DeclarationNode = declaration,
+            Scope = new MethodScope(owner.Scope) { IsStatic = true },
+            Body = new Block(Assert.IsType<CallableBlockBodyCallableBodyNode>(declaration.Body).Block),
+        };
+        owner.MethodsList.Add(method);
+        PredicateBinder.BindAll(f.Built.Model, f.Builder);
+        var body = BodyBinder.BindDelegateBody(method, f.Builder).Body;
+        var branches = body.Statements.OfType<IfStatement>().ToList();
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        AssertIntegralIndexBounds(type, fixture.Integer);
         Expression compared;
         BinaryExpression length;
         if(separate)
@@ -409,21 +417,24 @@ public sealed partial class RefinementInputBindingTests
 
         var comparison = Assert.IsType<BinaryExpression>(compared);
         Assert.Equal(negated && !separate ? BinaryOperatorKind.Equal : BinaryOperatorKind.NotEqual, comparison.OperatorKind);
-        Assert.Same(index, Assert.IsType<LocalReferenceExpression>(reversed ? comparison.Right : comparison.Left).Local);
+        var index = Assert.IsType<LocalReferenceExpression>(reversed ? comparison.Right : comparison.Left).Local;
+        Assert.Same(indexParameter, index.Parameter);
         var negative = Assert.IsType<UnaryExpression>(reversed ? comparison.Left : comparison.Right);
         Assert.Equal(UnaryOperatorKind.Negate, negative.OperatorKind);
         Assert.Same(fixture.Integer, negative.Type);
         AssertLiteral(negative.Operand, fixture.Integer, 1);
         Assert.Equal(BinaryOperatorKind.GreaterThanOrEqual, length.OperatorKind);
         var lengthAccess = Assert.IsType<MemberAccessExpression>(length.Left);
-        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(lengthAccess.Receiver).Local);
+        var local = Assert.IsType<LocalReferenceExpression>(lengthAccess.Receiver).Local;
+        Assert.Same(arrayParameter, local.Parameter);
         Assert.Same(array.TypeParametersList[1], Assert.IsType<TypeResult>(lengthAccess.Member).Type);
         AssertLiteral(length.Right, fixture.Integer, 2);
         var access = Assert.IsType<IndexExpression>(Assert.IsType<ReturnStatement>(Assert.Single(branches[^1].ThenBranch.Statements)).Value);
-        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+        Assert.Same(local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
         Assert.Same(index, Assert.IsType<LocalReferenceExpression>(access.Index).Local);
         Assert.Same(type, access.Index.Type);
-        Assert.Equal("ArrayBounds", access.ParameterType?.FullyQualifiedName);
+        Assert.Null(access.Indexer);
+        Assert.Null(access.ParameterType);
         Assert.Same(fixture.Integer, access.Type);
     }
 

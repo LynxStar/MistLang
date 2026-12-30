@@ -37,7 +37,7 @@ public sealed partial class AccessorUseBindingTests
     [Fact]
     public void TheArrayWriteHasNoSelectedUserIndexer()
     {
-        var fixture = new IntrinsicIndexBindingTests.Fixture();
+        var fixture = new IntrinsicIndexBindingTests.Fixture(declaresArrayIndexer: false);
         var f = fixture.Fragments;
         var syntax = ParsedSyntax.Block("{ int[] cells = [1]; cells[0] = 2; }");
         var body = BodyBinder.BindStatementList(syntax, syntax.Statements, f.Scope, f.Binding, f.Builder);
@@ -49,6 +49,7 @@ public sealed partial class AccessorUseBindingTests
 
         Assert.Same(cells.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
         Assert.Null(access.Indexer);
+        Assert.Null(access.ParameterType);
         AssertLiteral(access.Index, fixture.Integer, 0);
         AssertLiteral(assignment.Value, fixture.Integer, 2);
     }

@@ -134,7 +134,8 @@ public sealed class AccessorDecisionTests
     public void AnElementAccessTheTargetSupplies_IsNotJudged()
     {
         var cells = Local(h.Sequence(length: 1), "cells");
-        Check(HandBuiltModel.Block(Evaluate(Assign(h.At(cells, h.Literal(0L)), h.Literal(2L)))));
+        var access = new IndexExpression(HandBuiltModel.Node(), cells, h.Literal(0L), h.Int);
+        Check(HandBuiltModel.Block(Evaluate(Assign(access, h.Literal(2L)))));
     }
 
     [Theory]

@@ -92,11 +92,11 @@ public sealed class CastAdmissionBindingTests
     }
 
     [Theory]
-    [InlineData("(ulong)2", "Int32", "UInt64")]
-    [InlineData("(ulong)2L", "Int64", "UInt64")]
-    [InlineData("(SmallAdult)20", "Int32", "SmallAdult")]
-    [InlineData("(byte?)2", "Int32", "Byte?")]
-    public void AConstantCastKeepsTheOriginalOperandTypeAndWrittenDestination(string source, string operand, string target)
+    [InlineData("(ulong)2", "Int32", "UInt64", 2)]
+    [InlineData("(ulong)2L", "Int64", "UInt64", 2L)]
+    [InlineData("(SmallAdult)20", "Int32", "SmallAdult", 20)]
+    [InlineData("(byte?)2", "Int32", "Byte?", 2)]
+    public void AConstantCastKeepsTheWrittenLiteralAndDestination(string source, string operand, string target, object value)
     {
         var f = new BindingFragments();
         var fixture = new CastAdmissionModel(f.Built);
@@ -105,7 +105,9 @@ public sealed class CastAdmissionBindingTests
         f.Register(fixture.Type("SmallAdult"));
         var cast = Assert.IsType<CastExpression>(Bind(f, source));
 
-        Assert.Same(fixture.Type(operand), cast.Operand.Type);
+        var literal = Assert.IsType<LiteralExpression>(cast.Operand);
+        Assert.Same(fixture.Type(operand), literal.Type);
+        Assert.Equal(value, literal.Value);
         Assert.Equal(fixture.Type(target).FullyQualifiedName, cast.TargetType.FullyQualifiedName);
         Assert.Null(cast.Operator);
     }

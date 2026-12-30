@@ -72,7 +72,7 @@ public sealed class DecodedSliceDecisionTests
         var pastEnd = form.EndsWith("past end", StringComparison.Ordinal);
         if(!form.Contains("character access", StringComparison.Ordinal))
         {
-            Expression range = new RangeExpression(HandBuiltModel.Node(40), h.Literal(0L), h.Literal(pastEnd ? 4L : 3L), h.Range);
+            Expression range = new RangeExpression(HandBuiltModel.Node(40), h.Literal(0), h.Literal(pastEnd ? 4 : 3), h.Range);
             if(form.StartsWith("stored", StringComparison.Ordinal) || form == "copy joined with equivalent apostrophe")
             {
                 var window = Local(h.Range, "window", 40);
@@ -100,7 +100,7 @@ public sealed class DecodedSliceDecisionTests
             };
             var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, chars, member: new MethodGroupResult([method]));
             var call = new InvocationExpression(HandBuiltModel.Node(), access, [], chars, method, []);
-            receiver = new IndexExpression(HandBuiltModel.Node(40), call, h.Literal(pastEnd ? 3L : 2L, offset: 40), h.Built.Type("Char"))
+            receiver = new IndexExpression(HandBuiltModel.Node(40), call, h.Literal(pastEnd ? 3 : 2, offset: 40), h.Built.Type("Char"))
             {
                 ParameterType = h.Int,
             };

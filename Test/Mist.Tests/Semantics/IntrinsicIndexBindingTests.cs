@@ -101,6 +101,7 @@ public sealed class IntrinsicIndexBindingTests
     public void StringSliceAndCharacterConversionRecordTheSourceOfLength(string syntax, bool slice)
     {
         var f = new Fixture();
+        _ = f.Fragments.Local("window", f.Fragments.Built.Type("Range"));
         var bound = Assert.IsType<IndexExpression>(f.Bind(syntax));
         var call = Assert.IsType<InvocationExpression>(bound.Receiver);
         var accessed = Assert.IsType<MemberAccessExpression>(call.Receiver);
@@ -172,7 +173,6 @@ public sealed class IntrinsicIndexBindingTests
             };
             String.MethodsList.Add(ToCharArray);
             _ = Fragments.Local("word", String);
-            _ = Fragments.Local("window", Fragments.Built.Type("Range"));
             _ = Fragments.Local("array", Construct(array));
             _ = Fragments.Local("unsized", Fragments.Built.Interner.GetOrCreateConstructedType(array, [Integer, unknown]));
             _ = Fragments.Local("span", Construct(span));

@@ -168,7 +168,10 @@ the loop; it is one build and two short test runs per condition.
   keep count, cases by tier after, and the replacement table.
 - Every handoff to review carries the complete report, after rework too: the whole
   replacement table and the whole sweep table, not only what the last round changed. A
-  reviewer sees only your latest report.
+  reviewer sees only your latest report. Use only the handoff keys the workflow defines
+  for your step; it rejects a report with invented keys. Put the tables inline under the
+  step's own key, or write them to files under `TestResults/` in your worktree, list
+  those files as artifacts, and give the totals inline.
 
 ## For the reviewer
 

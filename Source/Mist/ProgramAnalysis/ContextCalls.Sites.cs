@@ -11,7 +11,6 @@ namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// Read assignment direction before visiting its children to record the correct accessors.
-/// Scope cleanup follows <see cref="LocalLifetimes.Releases"/>.
 /// </summary>
 internal sealed partial class ContextCalls
 {

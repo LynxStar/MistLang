@@ -652,8 +652,8 @@ internal static class StatementBinder
                     new Block(null!));
         }
 
-        // Read-only as C#'s iteration variable is. A loop whose element converts emits its variable as an
-        // ordinary local, so Roslyn cannot be the one to refuse a reassignment.
+        // Read-only as C#'s iteration variable is. It is emitted as an ordinary local, so Roslyn cannot be
+        // the one to refuse a reassignment.
         var variable = new LocalVariable(variableName.Lexeme, variableType)
         {
             DeclarationNode = node,

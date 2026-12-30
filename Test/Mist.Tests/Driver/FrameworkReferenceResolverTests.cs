@@ -152,9 +152,7 @@ public sealed class FrameworkReferenceResolverTests
     {
         var (installed, expectedVersion) = ProbeHighestMatchingPack(AspNetCore, TargetFramework);
 
-        // Skip the meaningful selection assertion only when the pack is entirely
-        // absent — there is nothing to select. The dedicated MIST0034 test
-        // covers the not-installed behavior.
+        // Without the pack there is nothing to select; the MIST0034 tests cover that case.
         if(!installed)
         {
             return;
@@ -182,8 +180,7 @@ public sealed class FrameworkReferenceResolverTests
     {
         const string unavailableTfm = "net5.0";
 
-        // Environment-adaptive: probe whether net5.0 packs are actually installed
-        // on this machine. Some Windows installations retain old ref packs.
+        // Some Windows installations retain old ref packs.
         var (installed, _) = ProbeHighestMatchingPack(AspNetCore, unavailableTfm);
 
         var diagnostics = new DiagnosticBag();
@@ -262,8 +259,8 @@ public sealed class FrameworkReferenceResolverTests
         if(aspNetInstalled)
         {
             Assert.NotEmpty(result.Resolved);
-            Assert.Equal(1, result.FailureCount); // only the unknown framework fails
-            _ = Assert.Single(diags); // only MIST0035
+            Assert.Equal(1, result.FailureCount);
+            _ = Assert.Single(diags);
         }
         else
         {

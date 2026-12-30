@@ -1,6 +1,3 @@
-// Tier 1 (Unit): how a constructed generic names itself. Definition and arguments are constructed
-// directly; nothing upstream runs.
-
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -39,8 +36,7 @@ public sealed class ConstructedTypeNamingTests
     }
 
     /// <summary>
-    /// The qualified name carries the definition's namespace, which is what distinguishes two
-    /// constructions of same-named definitions from different namespaces.
+    /// The namespace is what distinguishes constructions of two definitions that share a name.
     /// </summary>
     [Trait("Tier", "1")]
     [Fact]

@@ -17,7 +17,7 @@ namespace Mist.ProgramAnalysis;
 /// remain unseen callers. Uncalled members have no boundary to refuse.
 /// Lambdas are judged where written and method values where named: function values carry no
 /// context clause. Open keys stop at their declaration because callers determine their types.
-/// Instance initializers and default entries are excluded: <see cref="PurityAnalyzer"/>
+/// Instance initializers and default entries are excluded: <see cref="Rules.PurityAnalyzer"/>
 /// refuses their reachable ambient reads, so this graph would duplicate those findings.
 /// </summary>
 internal sealed partial class ContextCalls

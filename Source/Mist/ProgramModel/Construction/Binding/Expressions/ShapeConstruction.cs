@@ -8,7 +8,7 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
 /// Whether <c>new</c> may name an alias of a tuple or a union, which declare no constructor. Admitted are the forms
-/// C#'s own representation constructs: a union or an optional of a value from nothing, an optional or a one-element tuple
+/// C#'s own representation constructs: a union from nothing, an optional of a value or a one-element tuple from nothing or
 /// from what Mist can convert to the value it holds, and whatever a closing of a type parameter or a pack still decides.
 /// </summary>
 internal static class ShapeConstruction

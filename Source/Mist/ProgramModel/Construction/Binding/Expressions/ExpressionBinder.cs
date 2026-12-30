@@ -455,8 +455,7 @@ internal static class ExpressionBinder
 
     /// <summary>
     /// The type whose constructors a construction selects from: a newtype declares none of its
-    /// own, so construction reaches through to its source's -- the emitted wrapper carries the
-    /// source's constructors under the newtype's name. The expression's type stays the newtype.
+    /// own, so construction reaches through to its source's. The expression's type stays the newtype.
     /// </summary>
     private static IMistType ConstructionTarget(IMistType type)
     {
@@ -505,8 +504,8 @@ internal static class ExpressionBinder
     }
 
     /// <summary>
-    /// Selects nothing, and reports nothing, for a type that is not concrete: a type parameter goes to
-    /// <see cref="TypeParameterConstruction"/>, and any other such construction is reported elsewhere.
+    /// Selects nothing, and reports nothing, for a type that is neither concrete nor a refined scalar: a type
+    /// parameter goes to <see cref="TypeParameterConstruction"/>, and any other such construction is reported elsewhere.
     /// </summary>
     private static (IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice) SelectConstructor(
         IMistType type,

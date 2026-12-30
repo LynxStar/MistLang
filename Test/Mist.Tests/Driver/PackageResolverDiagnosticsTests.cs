@@ -113,7 +113,6 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.True(result.FailureCount >= 1,
             "Expected at least 1 failure for the invalid version package");
 
-        // The valid package should resolve (if network is available).
         if(result.Resolved.Length > 0)
         {
             var info = result.Resolved.FirstOrDefault(r =>
@@ -134,7 +133,6 @@ public sealed class PackageResolverDiagnosticsTests
             TargetFramework,
             diagnostics);
 
-        // If network is available and dotnet is installed, this should succeed.
         if(!diagnostics.HasErrors)
         {
             Assert.Equal(0, result.FailureCount);

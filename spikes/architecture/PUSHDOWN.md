@@ -71,6 +71,13 @@ reads are model values. Build them with `HandBuiltModel`, `DeclarationFragments`
 `StandardModelProbe`, and no `ProgramModelBuilder.Build` over parsed declarations to get a
 model for another function's test.
 
+**A rule's input is model.** The owner chose this on 2026-12-30 over binding a parsed
+fragment: a test of an analysis rule builds the bound switch, pattern, statement or
+declaration it judges by hand, and runs the rule only. Where the rule's answer depends on a
+shape or a fact the binder records, a binder test on parsed text shows that the binder
+produces what the rule test builds by hand. Use the one that exists, or add it beside the
+binder's tests, and name it in the replacement table next to the rows that lean on it.
+
 A binder step that turns a declaration's syntax into model is a function with syntax
 input like any other: its tests parse the declaration text and call that step. A test that
 needs an earlier local in scope may bind that local's parsed statement through the same

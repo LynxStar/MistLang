@@ -1,7 +1,11 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltRefinements;
 
@@ -25,15 +29,15 @@ public sealed class InequalityGuardDecisionTests
         bool reversed, bool equality, bool negated, bool earlyReturn, bool otherwise, bool fromEnd, bool write)
     {
         var h = new HandBuiltRefinements();
-        var xs = Local(h.Sequence(), "xs");
-        var condition = Compare(h, h.Length(xs), h.Literal(0L), reversed, equality, negated);
-        var position = fromEnd ? (Expression)h.Back(h.Literal(1L)) : h.Literal(0L);
+        var xs = ParameterRead("xs", ErasedArray(h));
+        var condition = Compare(h, h.Length(xs), h.Literal(0), reversed, equality, negated);
+        var position = fromEnd ? (Expression)h.Back(h.Literal(1)) : h.Literal(0);
         var index = new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), position, h.Int);
         var read = new ReturnStatement(index, h.Int);
-        var fallback = new ReturnStatement(h.Literal(0L), h.Int);
+        var fallback = new ReturnStatement(h.Literal(0), h.Int);
         var access = write
             ? HandBuiltModel.Block(
-                Evaluate(Assign(new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), h.Literal(0L), h.Int), h.Literal(1L))), read)
+                Evaluate(Assign(new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), h.Literal(0), h.Int), h.Literal(1))), read)
             : HandBuiltModel.Block(read);
         var body = earlyReturn
             ? HandBuiltModel.Block(If(condition, fallback), read)
@@ -41,7 +45,7 @@ public sealed class InequalityGuardDecisionTests
                 ? HandBuiltModel.Block(new IfStatement(condition, access, HandBuiltModel.Block(fallback)))
                 : HandBuiltModel.Block(new IfStatement(condition, access, null), fallback);
 
-        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body));
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body, member: Method(h, body, xs.Local.Parameter!)));
     }
 
     [Theory]
@@ -52,22 +56,22 @@ public sealed class InequalityGuardDecisionTests
     public void AnInequalityWithinAnIntegralBound_ProvesTheElementAccess(bool reversed, bool equality, bool earlyReturn)
     {
         var h = new HandBuiltRefinements();
-        var xs = Local(h.Sequence(), "xs");
-        var minusOne = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, h.Literal(1L), h.Int);
+        var xs = ParameterRead("xs", ErasedArray(h));
+        var minusOne = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, h.Literal(1), h.Int);
         var domain = RefinePattern(h.Int, new ConjunctionPattern(HandBuiltModel.Node(), h.Int,
-            [h.Compare(h.Int, ComparisonKind.GreaterThanOrEqual, minusOne), h.Compare(h.Int, ComparisonKind.LessThanOrEqual, 1L)]));
-        var i = Local(domain, "i");
-        var notMinusOne = Compare(h, i, new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, h.Literal(1L), h.Int),
+            [h.Compare(h.Int, ComparisonKind.GreaterThanOrEqual, minusOne), h.Compare(h.Int, ComparisonKind.LessThanOrEqual, 1)]), null);
+        var i = ParameterRead("i", domain);
+        var notMinusOne = Compare(h, i, new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, h.Literal(1), h.Int),
             reversed, equality, equality || earlyReturn);
-        var enough = h.Binary(h.Length(xs), BinaryOperatorKind.GreaterThanOrEqual, h.Literal(2L));
+        var enough = h.Binary(h.Length(xs), BinaryOperatorKind.GreaterThanOrEqual, h.Literal(2));
         var access = new IndexExpression(HandBuiltModel.Node(), Read(xs.Local), Read(i.Local), h.Int);
         var read = new ReturnStatement(access, h.Int);
-        var fallback = new ReturnStatement(h.Literal(0L), h.Int);
+        var fallback = new ReturnStatement(h.Literal(0), h.Int);
         var body = earlyReturn
-            ? HandBuiltModel.Block(If(notMinusOne, fallback), If(enough, read), new ReturnStatement(h.Literal(0L), h.Int))
+            ? HandBuiltModel.Block(If(notMinusOne, fallback), If(enough, read), new ReturnStatement(h.Literal(0), h.Int))
             : HandBuiltModel.Block(If(h.And(notMinusOne, enough), read), fallback);
 
-        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body));
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body, member: Method(h, body, xs.Local.Parameter!, i.Local.Parameter!)));
     }
 
     [Theory]
@@ -82,19 +86,36 @@ public sealed class InequalityGuardDecisionTests
         bool reversed, bool equality, bool negated, bool earlyReturn, bool needsZero)
     {
         var h = new HandBuiltRefinements();
-        var x = Local(h.Int, "x");
-        var zero = h.Compare(h.Int, ComparisonKind.Equal, 0L);
-        var target = RefinePattern(h.Int, needsZero ? zero : new NegatedPattern(HandBuiltModel.Node(), h.Int, zero));
+        var x = ParameterRead("x", h.Int);
+        var zero = h.Compare(h.Int, ComparisonKind.Equal, 0);
+        var target = RefinePattern(h.Int, needsZero ? zero : new NegatedPattern(HandBuiltModel.Node(), h.Int, zero), needsZero ? "Zero" : "NonZero");
         var copy = Local(target, "copy");
         var declaration = Give(copy, Read(x.Local));
         var read = new ReturnStatement(Read(copy.Local), h.Int);
-        var fallback = new ReturnStatement(h.Literal(1L), h.Int);
-        var condition = Compare(h, x, h.Literal(0L), reversed, equality, negated);
+        var fallback = new ReturnStatement(h.Literal(1), h.Int);
+        var condition = Compare(h, x, h.Literal(0), reversed, equality, negated);
         var body = earlyReturn
             ? HandBuiltModel.Block(If(condition, fallback), declaration, read)
             : HandBuiltModel.Block(If(condition, declaration, read), fallback);
 
-        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body));
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body, member: Method(h, body, x.Local.Parameter!)));
+    }
+
+    private static ConstructedType ErasedArray(HandBuiltRefinements h)
+    {
+        var sequence = Assert.IsType<ConstructedType>(h.Sequence());
+        return h.Built.Interner.GetOrCreateConstructedType(sequence.Definition,
+            [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
+    }
+
+    private static LocalReferenceExpression ParameterRead(string name, IMistType type)
+    {
+        return Read(new LocalVariable(name, type) { Parameter = new Parameter(name, type) });
+    }
+
+    private static Method Method(HandBuiltRefinements h, Block body, params Parameter[] parameters)
+    {
+        return new Method("At", h.Int, [.. parameters], DeclarationFragments.Public with { IsStatic = true }) { Body = body };
     }
 
     private static Expression Compare(

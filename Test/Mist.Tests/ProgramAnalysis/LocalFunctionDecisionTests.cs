@@ -30,7 +30,7 @@ public sealed class LocalFunctionDecisionTests
     {
         var h = new HandBuiltRefinements();
         var captured = Local(h.Int, writes ? "count" : "seed");
-        var incremented = h.Binary(Read(captured.Local), BinaryOperatorKind.Add, h.Literal(1L), h.Int);
+        var incremented = h.Binary(Read(captured.Local), BinaryOperatorKind.Add, h.Literal(1), h.Int);
         var returnType = writes ? h.Built.Type("Void") : h.Int;
         var function = new Method(writes ? "Bump" : "Grow", returnType, [], default)
         {
@@ -38,7 +38,7 @@ public sealed class LocalFunctionDecisionTests
         };
         var site = HandBuiltModel.Node(40);
         var call = new InvocationExpression(site, new MethodReferenceExpression(site, function), [], returnType, function, []);
-        var initialized = Give(captured, h.Literal(writes ? 0L : 1L));
+        var initialized = Give(captured, h.Literal(writes ? 0 : 1));
         var declaration = new LocalFunctionStatement(function, []);
         var root = writes
             ? HandBuiltModel.Block(initialized, declaration, Evaluate(call), Need(Read(captured.Local), h.Int))
@@ -61,9 +61,9 @@ public sealed class LocalFunctionDecisionTests
         };
         var site = HandBuiltModel.Node();
         var call = new InvocationExpression(site,
-            new MethodReferenceExpression(site, function), [h.Literal(2L)], h.Int, function, [h.Int]);
+            new MethodReferenceExpression(site, function), [h.Literal(2)], h.Int, function, [h.Int]);
         var tail = HandBuiltModel.Block(new LocalFunctionStatement(function, [local]), Need(call, h.Int));
-        var with = new WithBlockStatement(h.Literal(1L), tail, binding.Local);
+        var with = new WithBlockStatement(h.Literal(1), tail, binding.Local);
 
         Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), HandBuiltModel.Block(with)));
     }
@@ -96,7 +96,7 @@ public sealed class LocalFunctionDecisionTests
         var returned = passedAsValue ? h.Int : voidType;
         var function = new Method(writing ? "Set" : passedAsValue ? "Peek" : "Show", returned, [], default)
         {
-            Body = HandBuiltModel.Block(writing ? set(1L) : passedAsValue
+            Body = HandBuiltModel.Block(writing ? set(1) : passedAsValue
                 ? new ReturnStatement(Read(x.Local, 60), h.Int) : Need(Read(x.Local, 60), h.Int)),
         };
         var declared = new LocalFunctionStatement(function, []);
@@ -106,21 +106,21 @@ public sealed class LocalFunctionDecisionTests
         switch(form)
         {
             case "assigned before call":
-                statements.AddRange([declared, set(1L), call]);
+                statements.AddRange([declared, set(1), call]);
                 break;
             case "assigned before call and declaration":
-                statements.AddRange([set(1L), call, declared]);
+                statements.AddRange([set(1), call, declared]);
                 break;
             case "written inside and then outside":
-                statements.AddRange([declared, call, set(2L), Need(Read(x.Local), h.Int)]);
+                statements.AddRange([declared, call, set(2), Need(Read(x.Local), h.Int)]);
                 break;
             case "assigned on both arms":
-                statements.AddRange([declared, new IfStatement(Local(h.Bool, "flag"), HandBuiltModel.Block(set(1L)), HandBuiltModel.Block(set(2L))), call]);
+                statements.AddRange([declared, new IfStatement(Local(h.Bool, "flag"), HandBuiltModel.Block(set(1)), HandBuiltModel.Block(set(2))), call]);
                 break;
             case "turned into a function value after assignment":
                 var type = h.Built.Interner.GetOrCreateFunctionType([], returned);
                 var held = Local(type, "f");
-                statements.AddRange([declared, set(1L), Give(held, new FunctionReferenceExpression(atCall, null, function, type)),
+                statements.AddRange([declared, set(1), Give(held, new FunctionReferenceExpression(atCall, null, function, type)),
                     Need(new InvocationExpression(atCall, held, [], returned, null, []), returned)]);
                 break;
             case "written only inside":
@@ -129,7 +129,7 @@ public sealed class LocalFunctionDecisionTests
             case "two calls before assignment":
                 var second = HandBuiltModel.Node(50);
                 statements.AddRange([declared, call, Evaluate(new InvocationExpression(second, new MethodReferenceExpression(second, function),
-                    [], returned, function, [])), set(1L)]);
+                    [], returned, function, [])), set(1)]);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(form));
@@ -137,7 +137,7 @@ public sealed class LocalFunctionDecisionTests
 
         return h.Built.Analyze(new DefiniteAssignmentAnalyzer(), HandBuiltModel.Block([.. statements]));
 
-        ExpressionStatement set(long value)
+        ExpressionStatement set(int value)
         {
             return Evaluate(Assign(Read(x.Local), h.Literal(value)));
         }

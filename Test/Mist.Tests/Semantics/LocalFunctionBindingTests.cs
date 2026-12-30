@@ -80,17 +80,27 @@ public sealed class LocalFunctionBindingTests
     [Fact]
     public void AParameterWhereIsTheParametersType()
     {
-        var body = Bind("int Half(int x) where x > 0 { return x / 2; } var h = Half(8);");
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var body = Bind("int Half(int x) where x > 0 { return x / 2; } var h = Half(8);", f);
         var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
         var type = Assert.IsType<RefinedType>(Assert.Single(function.Function.ParametersList).Type);
 
-        Assert.Same(type, Assert.Single(function.Parameters).Type);
-        Assert.Same(type, Assert.Single(Initializer<InvocationExpression>(body, "h").ParameterTypes!));
+        var parameter = Assert.Single(function.Parameters);
+        Assert.Same(type, parameter.Type);
+        var call = Initializer<InvocationExpression>(body, "h");
+        Assert.Same(function.Function, call.Method);
+        Assert.Same(type, Assert.Single(call.ParameterTypes!));
+        AssertLiteral(Assert.Single(call.Arguments), integer, 8);
         var comparison = Assert.IsType<ComparisonPattern>(type.Predicate);
-        var bound = Assert.IsType<LiteralExpression>(comparison.Bound);
         Assert.Equal(ComparisonKind.GreaterThan, comparison.Kind);
-        Assert.Equal(0, bound.Value);
-        Assert.Same(type.BaseType, bound.Type);
+        Assert.Same(integer, type.BaseType);
+        AssertLiteral(comparison.Bound, integer, 0);
+        var value = Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements));
+        var division = Assert.IsType<BinaryExpression>(value.Value);
+        Assert.Equal(BinaryOperatorKind.Divide, division.OperatorKind);
+        Assert.Same(parameter, Assert.IsType<LocalReferenceExpression>(division.Left).Local);
+        AssertLiteral(division.Right, integer, 2);
     }
 
     [Theory]
@@ -133,17 +143,17 @@ public sealed class LocalFunctionBindingTests
     }
 
     [Theory]
-    [InlineData("var seed = 1; int Grow() { return seed + 1; } var r = Grow();", "seed", "Grow", 1, false, 1)]
-    [InlineData("var count = 0; void Bump() { count = count + 1; } Bump(); var r = count;", "count", "Bump", 0, true, 1)]
-    [InlineData("int x; void Show() { var y = x; } x = 1; Show();", "x", "Show", null, false, 1, 1)]
-    [InlineData("int x; x = 1; Show(); void Show() { var y = x; }", "x", "Show", null, false, 1, 1)]
-    [InlineData("int x; void Set() { x = 1; } Set(); x = 2; var r = x;", "x", "Set", null, true, 1, 2)]
-    [InlineData("int x; void Show() { var y = x; } if(flag) { x = 1; } else { x = 2; } Show();", "x", "Show", null, false, 1, 1, 2)]
-    [InlineData("int x; int Peek() { return x; } x = 1; func<int> f = Peek; var r = f();", "x", "Peek", null, false, 0, 1)]
-    [InlineData("int x; void Set() { x = 1; } Set(); var r = x;", "x", "Set", null, true, 1)]
-    [InlineData("int x; void Show() { var y = x; } Show(); Show(); x = 1;", "x", "Show", null, false, 2, 1)]
+    [InlineData("var seed = 1; int Grow() { return seed + 1; } var r = Grow();", "seed", "Grow", "seed,Grow,r", 1, false, 1)]
+    [InlineData("var count = 0; void Bump() { count = count + 1; } Bump(); var r = count;", "count", "Bump", "count,Bump,call,r", 0, true, 1)]
+    [InlineData("int x; void Show() { var y = x; } x = 1; Show();", "x", "Show", "x,Show,write,call", null, false, 1, 1)]
+    [InlineData("int x; x = 1; Show(); void Show() { var y = x; }", "x", "Show", "x,write,call,Show", null, false, 1, 1)]
+    [InlineData("int x; void Set() { x = 1; } Set(); x = 2; var r = x;", "x", "Set", "x,Set,call,write,r", null, true, 1, 2)]
+    [InlineData("int x; void Show() { var y = x; } if(flag) { x = 1; } else { x = 2; } Show();", "x", "Show", "x,Show,if,call", null, false, 1, 1, 2)]
+    [InlineData("int x; int Peek() { return x; } x = 1; func<int> f = Peek; var r = f();", "x", "Peek", "x,Peek,write,f,r", null, false, 0, 1)]
+    [InlineData("int x; void Set() { x = 1; } Set(); var r = x;", "x", "Set", "x,Set,call,r", null, true, 1)]
+    [InlineData("int x; void Show() { var y = x; } Show(); Show(); x = 1;", "x", "Show", "x,Show,call,call,write", null, false, 2, 1)]
     public void ALocalFunctionBindsTheSameCapturedStorageAsItsCaller(
-        string statements, string variable, string method, int? initial, bool writes, int calls, int? firstWrite = null, int? secondWrite = null)
+        string statements, string variable, string method, string order, int? initial, bool writes, int calls, int? firstWrite = null, int? secondWrite = null)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
@@ -154,11 +164,20 @@ public sealed class LocalFunctionBindingTests
         var functionNodes = BodyWalker.DescendantsAndSelf(function.Body).ToList();
         var callerNodes = body.Statements.Where(statement => statement != function).SelectMany(BodyWalker.DescendantsAndSelf).ToList();
 
+        Assert.Equal(order.Split(','), body.Statements.Select(statement => statement switch
+        {
+            LocalDeclarationStatement local => local.Local.Name,
+            LocalFunctionStatement localFunction => localFunction.Function.Name,
+            ExpressionStatement { Expression: AssignmentExpression } => "write",
+            ExpressionStatement { Expression: InvocationExpression } => "call",
+            IfStatement => "if",
+            _ => statement.GetType().Name,
+        }));
         Assert.Equal(variable, captured.Name);
         Assert.Same(integer, captured.Type);
         if(initial is int initialValue)
         {
-            assertLiteral(declaration.Initializer, initialValue);
+            AssertLiteral(declaration.Initializer, integer, initialValue);
         }
         else
         {
@@ -177,19 +196,37 @@ public sealed class LocalFunctionBindingTests
             Assert.Same(captured, Assert.IsType<LocalReferenceExpression>(write.Target).Local);
             if(initial is null)
             {
-                assertLiteral(write.Value, 1);
+                AssertLiteral(write.Value, integer, 1);
             }
             else
             {
                 var add = Assert.IsType<BinaryExpression>(write.Value);
                 Assert.Equal(BinaryOperatorKind.Add, add.OperatorKind);
                 Assert.Same(captured, Assert.IsType<LocalReferenceExpression>(add.Left).Local);
-                assertLiteral(add.Right, 1);
+                AssertLiteral(add.Right, integer, 1);
             }
         }
         else
         {
             Assert.Empty(functionNodes.OfType<AssignmentExpression>());
+            switch(method)
+            {
+                case "Grow":
+                    var add = Assert.IsType<BinaryExpression>(Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements)).Value);
+                    Assert.Equal(BinaryOperatorKind.Add, add.OperatorKind);
+                    Assert.Same(captured, Assert.IsType<LocalReferenceExpression>(add.Left).Local);
+                    AssertLiteral(add.Right, integer, 1);
+                    break;
+                case "Peek":
+                    var read = Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements));
+                    Assert.Same(captured, Assert.IsType<LocalReferenceExpression>(read.Value).Local);
+                    break;
+                default:
+                    var local = Assert.IsType<LocalDeclarationStatement>(Assert.Single(function.Body.Statements));
+                    Assert.Same(integer, local.Local.Type);
+                    Assert.Same(captured, Assert.IsType<LocalReferenceExpression>(local.Initializer).Local);
+                    break;
+            }
         }
 
         var callers = callerNodes.OfType<InvocationExpression>().ToList();
@@ -213,20 +250,26 @@ public sealed class LocalFunctionBindingTests
         if(firstWrite is int first)
         {
             Assert.Same(captured, Assert.IsType<LocalReferenceExpression>(written[0].Target).Local);
-            assertLiteral(written[0].Value, first);
+            AssertLiteral(written[0].Value, integer, first);
         }
 
         if(secondWrite is int second)
         {
             Assert.Same(captured, Assert.IsType<LocalReferenceExpression>(written[1].Target).Local);
-            assertLiteral(written[1].Value, second);
+            AssertLiteral(written[1].Value, integer, second);
         }
 
-        void assertLiteral(Expression? expression, int expected)
+        if(secondWrite.HasValue)
         {
-            var literal = Assert.IsType<LiteralExpression>(expression);
-            Assert.Same(integer, literal.Type);
-            Assert.Equal(expected, literal.Value);
+            var branch = Assert.Single(body.Statements.OfType<IfStatement>());
+            Assert.Equal("flag", Assert.IsType<LocalReferenceExpression>(branch.Condition).Local.Name);
+            Assert.Same(written[0], Assert.IsType<ExpressionStatement>(Assert.Single(branch.ThenBranch.Statements)).Expression);
+            Assert.Same(written[1], Assert.IsType<ExpressionStatement>(Assert.Single(Assert.IsType<Block>(branch.ElseBranch).Statements)).Expression);
+        }
+
+        if(method is "Set" or "Bump")
+        {
+            Assert.Same(captured, Initializer<LocalReferenceExpression>(body, "r").Local);
         }
     }
 
@@ -265,14 +308,33 @@ public sealed class LocalFunctionBindingTests
     [InlineData("var before = 0; with var w = 1; int Twice(int x) { return x * w; } var r = Twice(2);")]
     public void AFunctionAfterAWithDeclarationBelongsToItsTail(string statements)
     {
-        var body = Bind(statements);
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var body = Bind(statements, f);
         var tail = Assert.IsType<WithBlockStatement>(body.Statements.Last());
 
         Assert.DoesNotContain(body.Statements, statement => statement is LocalFunctionStatement);
         var twice = Assert.Single(tail.Body.Statements.OfType<LocalFunctionStatement>());
-        Assert.Same(twice.Function, Initializer<InvocationExpression>(tail.Body, "r").Method);
-        Assert.Contains(BodyWalker.DescendantsAndSelf(twice.Body), node => node is LocalReferenceExpression reference
-            && ReferenceEquals(reference.Local, tail.Binding));
+        var binding = tail.Binding;
+        Assert.NotNull(binding);
+        Assert.Same(integer, binding.Type);
+        AssertLiteral(tail.Value, integer, 1);
+        Assert.Same(twice, tail.Body.Statements[0]);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(twice.Body.Statements));
+        var product = Assert.IsType<BinaryExpression>(returned.Value);
+        Assert.Equal(BinaryOperatorKind.Multiply, product.OperatorKind);
+        Assert.Same(Assert.Single(twice.Parameters), Assert.IsType<LocalReferenceExpression>(product.Left).Local);
+        Assert.Same(binding, Assert.IsType<LocalReferenceExpression>(product.Right).Local);
+        var call = Initializer<InvocationExpression>(tail.Body, "r");
+        Assert.Same(twice.Function, call.Method);
+        AssertLiteral(Assert.Single(call.Arguments), integer, 2);
+    }
+
+    private static void AssertLiteral(Expression? expression, ClassType type, int expected)
+    {
+        var literal = Assert.IsType<LiteralExpression>(expression);
+        Assert.Same(type, literal.Type);
+        Assert.Equal(expected, literal.Value);
     }
 
     private static T Initializer<T>(Block body, string name) where T : Expression

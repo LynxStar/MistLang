@@ -51,7 +51,9 @@ public sealed class IntrinsicIndexBindingTests
                     Assert.Same(green, Assert.IsType<EnumMemberResult>(member.Member).Member);
                     break;
                 case "Counter":
-                    Assert.Same(counter, Assert.IsType<NewExpression>(local.Initializer).Type);
+                    var creation = Assert.IsType<NewExpression>(local.Initializer);
+                    Assert.Same(counter, creation.Type);
+                    Assert.Same(Assert.Single(counter.ConstructorsList), creation.Constructor);
                     break;
                 case "Char":
                     AssertLiteral(local.Initializer, f.Character, 'a');
@@ -81,7 +83,29 @@ public sealed class IntrinsicIndexBindingTests
             Assert.Null(access.Indexer);
             Assert.Equal(parameter, access.ParameterType?.FullyQualifiedName);
             Assert.Same(receiver == "word" ? f.Character : f.Integer, access.Type);
-            Assert.Equal(receiver, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local.Name);
+            var storage = Assert.IsType<LocalReferenceExpression>(access.Receiver);
+            Assert.Equal(receiver, storage.Local.Name);
+            if(receiver == "word")
+            {
+                Assert.Same(f.String, storage.Type);
+                Assert.Same(f.Integer, access.ParameterType);
+            }
+            else
+            {
+                var sequence = Assert.IsType<ConstructedType>(storage.Type);
+                Assert.Same(f.Integer, sequence.TypeArguments[0]);
+                var bound = Assert.IsType<RefinedType>(access.ParameterType);
+                Assert.Same(f.Integer, bound.BaseType);
+                if(receiver == "array")
+                {
+                    Assert.Equal(3, Assert.IsType<LiftedType>(sequence.TypeArguments[1]).Value);
+                }
+                else
+                {
+                    Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(sequence.TypeArguments[1]).Domain);
+                }
+            }
+
             var written = access.Index;
             if(source == "Counter" && receiver == "word")
             {
@@ -116,7 +140,9 @@ public sealed class IntrinsicIndexBindingTests
         Assert.Same(conversion, converted.Operator);
         Assert.Same(f.Integer, converted.Type);
         Assert.Same(f.Integer, index.ParameterType);
-        Assert.Same(counter, Assert.IsType<NewExpression>(converted.Operand).Type);
+        var operand = Assert.IsType<NewExpression>(converted.Operand);
+        Assert.Same(counter, operand.Type);
+        Assert.Same(Assert.Single(counter.ConstructorsList), operand.Constructor);
         Assert.Null(index.Indexer);
     }
 
@@ -144,19 +170,40 @@ public sealed class IntrinsicIndexBindingTests
 
         Assert.Null(bound.ParameterType);
         Assert.Null(bound.Indexer);
-        Assert.Equal(text ? "word" : "array", Assert.IsType<LocalReferenceExpression>(bound.Receiver).Local.Name);
+        var receiver = Assert.IsType<LocalReferenceExpression>(bound.Receiver);
+        Assert.Equal(text ? "word" : "array", receiver.Local.Name);
         if(range)
         {
             var slice = Assert.IsType<RangeExpression>(bound.Index);
             Assert.Same(f.Fragments.Built.Type("Range"), slice.Type);
             AssertLiteral(slice.Start, f.Integer, 0);
             AssertLiteral(slice.End, f.Integer, 2);
-            var result = text ? f.String : f.Fragments.Built.Type("Array<,>");
-            Assert.Same(result, bound.Type is ConstructedType constructed ? constructed.Definition : bound.Type);
+            if(text)
+            {
+                Assert.Same(f.String, receiver.Type);
+                Assert.Same(f.String, bound.Type);
+            }
+            else
+            {
+                var sized = Assert.IsType<ConstructedType>(receiver.Type);
+                var erased = Assert.IsType<ConstructedType>(bound.Type);
+                Assert.Same(f.Fragments.Built.Type("Array<,>"), sized.Definition);
+                Assert.Same(sized.Definition, erased.Definition);
+                Assert.Collection(sized.TypeArguments, element => Assert.Same(f.Integer, element), length =>
+                {
+                    var value = Assert.IsType<LiftedType>(length);
+                    Assert.Same(f.Integer, value.Type);
+                    Assert.Equal(3, value.Value);
+                });
+                Assert.Collection(erased.TypeArguments, element => Assert.Same(f.Integer, element),
+                    length => Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(length).Domain));
+            }
         }
         else
         {
             var offset = Assert.IsType<UnaryExpression>(bound.Index);
+            Assert.Same(f.String, receiver.Type);
+            Assert.Same(f.Fragments.Built.Type("Index"), offset.Type);
             Assert.Equal(UnaryOperatorKind.FromEnd, offset.OperatorKind);
             AssertLiteral(offset.Operand, f.Integer, 1);
             Assert.Same(f.Character, bound.Type);
@@ -259,8 +306,8 @@ public sealed class IntrinsicIndexBindingTests
             _ = Fragments.Local("word", String);
             _ = Fragments.Local("array", Construct(array));
             _ = Fragments.Local("unsized", Fragments.Built.Interner.GetOrCreateConstructedType(array, [Integer, unknown]));
-            _ = Fragments.Local("span", Construct(span));
-            _ = Fragments.Local("readOnlySpan", Construct(readOnly));
+            _ = Fragments.Local("span", Fragments.Built.Interner.GetOrCreateConstructedType(span, [Integer, unknown]));
+            _ = Fragments.Local("readOnlySpan", Fragments.Built.Interner.GetOrCreateConstructedType(readOnly, [Integer, unknown]));
         }
 
         public Expression Bind(string source)
@@ -278,9 +325,10 @@ public sealed class IntrinsicIndexBindingTests
             return bound;
         }
 
-        private ClassType Family(string name, string alias, bool declaresIndexer = true)
+        private ConcreteType Family(string name, string alias, bool declaresIndexer = true)
         {
-            var owner = Fragments.Built.Type(name + "<,>");
+            var owner = name == "Array" ? (ConcreteType)Fragments.Built.Type("Array<,>")
+                : new StructType(name + "<,>", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsRef = true } };
             var element = new TypeParameter("Element", 0, owner.Scope, owner);
             var length = new TypeParameter("Length", 1, owner.Scope, owner) { IsDependent = true, Domain = Integer };
             owner.TypeParametersList.AddRange([element, length]);
@@ -295,12 +343,12 @@ public sealed class IntrinsicIndexBindingTests
             return owner;
         }
 
-        private ConstructedType Construct(ClassType owner)
+        private ConstructedType Construct(ConcreteType owner)
         {
             return Fragments.Built.Interner.GetOrCreateConstructedType(owner, [Integer, new LiftedType(Integer, 3)]);
         }
 
-        private static Indexer AddIndexer(ClassType owner, IMistType parameter, IMistType element)
+        private static Indexer AddIndexer(ConcreteType owner, IMistType parameter, IMistType element)
         {
             var indexer = new Indexer(element, [new Parameter("at", parameter)], DeclarationFragments.Public with { IsIntrinsic = true })
             {

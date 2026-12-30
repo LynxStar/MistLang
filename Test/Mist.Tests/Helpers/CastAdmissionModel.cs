@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Helpers;
@@ -21,7 +22,9 @@ internal sealed class CastAdmissionModel
         var small = Built.Type("Byte");
         var text = Built.Type("String");
         types.Add("Priority", HandBuiltModel.Enum("Priority", integer));
-        types.Add("Rival", HandBuiltModel.Enum("Rival", integer));
+        var rival = HandBuiltModel.Enum("Rival", integer);
+        rival.MembersList.Add(new EnumMember("One", false, HandBuiltModel.Literal(integer, 1)));
+        types.Add("Rival", rival);
         types.Add("Wide", HandBuiltModel.Enum("Wide", wide));
         types.Add("Color", HandBuiltModel.Enum("Color", small));
         types.Add("Mixed", HandBuiltModel.Enum("Mixed", Built.Interner.GetOrCreateUnionType([integer, text])));
@@ -59,6 +62,15 @@ internal sealed class CastAdmissionModel
 
     private Expression Operand(string source, object? constant)
     {
+        if(source == "Rival")
+        {
+            var type = (EnumType)Type(source);
+            var member = type.MembersList.Single();
+            var at = HandBuiltModel.Node();
+            return new MemberAccessExpression(at, new TypeReferenceExpression(at, type), member.Name, type,
+                member: new EnumMemberResult(member, type));
+        }
+
         return constant is null
             ? new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", Type(source)))
             : HandBuiltModel.Literal(Type(source), constant);

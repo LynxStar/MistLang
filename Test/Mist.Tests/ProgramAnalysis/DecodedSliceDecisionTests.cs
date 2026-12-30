@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -10,10 +11,10 @@ using static Mist.Tests.Helpers.HandBuiltRefinements;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "2")]
 public sealed class DecodedSliceDecisionTests
 {
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("literal slice")]
     [InlineData("stored range")]
     [InlineData("copy joined with equivalent apostrophe")]
@@ -24,6 +25,7 @@ public sealed class DecodedSliceDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("literal slice past end")]
     [InlineData("stored range past end")]
     [InlineData("literal character access past end")]
@@ -35,13 +37,37 @@ public sealed class DecodedSliceDecisionTests
         Assert.Equal(41, finding.Position().Start.Column);
     }
 
+    [Fact]
+    [Trait("Tier", "4")]
+    public void StandardToCharArrayCarriesDecodedSliceLengthIntoTheIndexRule()
+    {
+        var model = StandardModelProbe.Build("""var slice = "a\nb"[0..3]; var last = slice.ToCharArray()[2];""", out var diagnostics);
+        Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run");
+        var body = Assert.IsType<Block>(run.Body);
+        var slice = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
+        var last = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]);
+        var at = Assert.IsType<IndexExpression>(last.Initializer);
+        var call = Assert.IsType<InvocationExpression>(at.Receiver);
+        var text = Assert.IsType<ClassType>(model.TypesByFQN["Standard.String"]);
+
+        Assert.Same(Assert.Single(text.MethodsList, method => method.Name == "ToCharArray"), call.Method);
+        var length = Assert.IsType<SequenceOperation.Length>(call.Sequence);
+        Assert.Same(slice.Local, Assert.IsType<LocalReferenceExpression>(length.Source).Local);
+        Assert.Same(text, length.Source.Type);
+        var array = Assert.IsType<ConstructedType>(call.Type);
+        Assert.Same(model.TypesByFQN["Standard.Char"], array.TypeArguments[0]);
+        Assert.Same(model.TypesByFQN["Standard.Int32"], Assert.IsType<UnknownValueType>(array.TypeArguments[1]).Domain);
+        Assert.Empty(new HandBuiltModel().Analyze(new RefinementAnalyzer(), body));
+    }
+
     private static IReadOnlyList<Diagnostic> Findings(string form)
     {
         var h = new HandBuiltRefinements();
         var textType = h.Built.Type("String");
         textType.Modifiers = textType.Modifiers with { IsIntrinsic = true };
-        var statements = new List<Statement>();
         var flag = Local(h.Bool, "flag");
+        var statements = new List<Statement> { Give(flag, h.Literal(true)) };
         var text = Local(h.String, "text");
         var copy = Local(h.String, "copy");
         Expression receiver = h.Literal(form.Contains("apostrophe", StringComparison.Ordinal) ? @"a\'b" : @"a\nb");
@@ -93,7 +119,8 @@ public sealed class DecodedSliceDecisionTests
             }
 
             var array = (ConstructedType)h.Sequence();
-            var chars = h.Built.Interner.GetOrCreateConstructedType(array.Definition, [h.Built.Type("Char"), array.TypeArguments[1]]);
+            var chars = h.Built.Interner.GetOrCreateConstructedType(array.Definition,
+                [h.Built.Type("Char"), h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
             var method = new Method("ToCharArray", chars, [], new MemberModifiers { IsIntrinsic = true })
             {
                 DeclaringType = textType,
@@ -102,11 +129,13 @@ public sealed class DecodedSliceDecisionTests
             var call = new InvocationExpression(HandBuiltModel.Node(), access, [], chars, method, []);
             receiver = new IndexExpression(HandBuiltModel.Node(40), call, h.Literal(pastEnd ? 3 : 2, offset: 40), h.Built.Type("Char"))
             {
-                ParameterType = h.Int,
+                ParameterType = h.Refine(h.Int, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(),
+                    Assert.IsType<ClassType>(array.Definition).TypeParametersList[1]), "ArrayBounds"),
             };
         }
 
-        statements.Add(Evaluate(receiver));
+        var resultName = pastEnd && !form.Contains("character access", StringComparison.Ordinal) ? "slice" : "last";
+        statements.Add(Give(Local(receiver.Type, resultName), receiver));
         return h.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block([.. statements]));
     }
 }

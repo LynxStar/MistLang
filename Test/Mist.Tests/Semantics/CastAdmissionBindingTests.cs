@@ -32,8 +32,7 @@ public sealed class CastAdmissionBindingTests
         f.Register(fixture.Type(target));
         var operandType = fixture.Type(operand);
         var rival = (EnumType)fixture.Type("Rival");
-        var variant = new EnumMember("One", false, HandBuiltModel.Literal(f.Built.Type("Int32"), 1));
-        rival.MembersList.Add(variant);
+        var variant = Assert.Single(rival.MembersList);
         f.Register(rival);
         LocalVariable? local = null;
         if(operand == "Byte")
@@ -63,6 +62,7 @@ public sealed class CastAdmissionBindingTests
         else if(operand == "Rival")
         {
             var member = Assert.IsType<MemberAccessExpression>(cast.Operand);
+            Assert.Same(rival, Assert.IsType<TypeReferenceExpression>(member.Receiver).ReferencedType);
             Assert.Same(variant, Assert.IsType<EnumMemberResult>(member.Member).Member);
         }
         else
@@ -158,6 +158,7 @@ public sealed class CastAdmissionBindingTests
     [InlineData("ulong aNonNegativeLongConstant = (ulong)2L;", "Int64", "UInt64", 2L)]
     [InlineData("SmallAdult aConstantTheRefinedBaseHolds = (SmallAdult)20;", "Int32", "SmallAdult", 20)]
     [InlineData("byte? aConstantAnOptionalsInnerTypeHolds = (byte?)2;", "Int32", "Byte?", 2)]
+    [InlineData("byte aFittingConstant = (byte)2;", "Int32", "Byte", 2)]
     public void AConstantCastKeepsTheWrittenLiteralAndDestination(string statement, string operand, string target, object value)
     {
         var f = new BindingFragments();

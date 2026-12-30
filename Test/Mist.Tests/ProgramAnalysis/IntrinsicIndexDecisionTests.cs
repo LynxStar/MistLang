@@ -66,17 +66,19 @@ public sealed class IntrinsicIndexDecisionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("array", 0L, 2L)]
-    [InlineData("string", 0L, 2L)]
-    [InlineData("string", null, 1L)]
-    public void ComputedPositionsWithoutAnAssignmentSlotAreProvenByRangeAnalysis(string receiver, long? start, long end)
+    [InlineData("array", 0, 2)]
+    [InlineData("string", 0, 2)]
+    [InlineData("string", null, 1)]
+    public void ComputedPositionsWithoutAnAssignmentSlotAreProvenByRangeAnalysis(string receiver, int? start, int end)
     {
         var h = new HandBuiltRefinements();
         var type = receiver == "array" ? h.Sequence(length: 3) : h.String;
-        Expression value = receiver == "array" ? Local(type) : h.Literal("abc");
+        var value = Local(type, receiver == "array" ? "array" : "word");
         Expression position = start is { } low ? h.Slice(h.Literal(low), h.Literal(end)) : h.Back(h.Literal(end));
-        var access = new IndexExpression(HandBuiltModel.Node(), value, position, start is not null ? type : h.Built.Type("Char"));
-        var body = HandBuiltModel.Block(Evaluate(access));
+        var result = receiver == "array" ? ErasedArray(h) : start is not null ? h.String : h.Built.Type("Char");
+        var access = new IndexExpression(HandBuiltModel.Node(), value, position, result);
+        var declaration = receiver == "array" ? (Expression)ArrayInitializer(h) : h.Literal("abc");
+        var body = HandBuiltModel.Block(Give(value, declaration), Give(Local(result, "e"), access));
 
         Assert.Empty(h.Built.Analyze(new AssignabilityAnalyzer(), body));
         Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), body));
@@ -100,17 +102,17 @@ public sealed class IntrinsicIndexDecisionTests
         var span = spanFamily("Span");
         var readOnly = spanFamily("ReadOnlySpan");
         var array = Assert.IsType<ConstructedType>(h.Sequence(length: 3));
-        var unsized = h.Built.Interner.GetOrCreateConstructedType(array.Definition,
-            [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
-        var types = new IMistType[]
+        var unsized = ErasedArray(h);
+        var receivers = new (LocalReferenceExpression Storage, Expression Value, string Destination)[]
         {
-            array,
-            unsized,
-            span.Erased,
-            readOnly.Erased,
-            h.String,
+            (Local(array, "array"), ArrayInitializer(h), "a"),
+            (Local(unsized, "unsized"), ArrayInitializer(h), "u"),
+            (Local(span.Erased, "span"), new StackallocExpression(HandBuiltModel.Node(), h.Int, h.Literal(3), span.Known), "s"),
+            (Local(readOnly.Erased, "readOnlySpan"), new StackallocExpression(HandBuiltModel.Node(), h.Int, h.Literal(3), readOnly.Known), "r"),
+            (Local(h.String, "word"), h.Literal("abc"), "w"),
         };
-        var statements = new List<Statement>();
+        var statements = receivers.Select(pair => (Statement)Give(pair.Storage, pair.Value)).ToList();
+        var writes = new List<Statement>();
         var writtenType = source switch
         {
             "Color" => (IMistType)HandBuiltModel.Enum("Color", h.Built.Type("Byte")),
@@ -118,6 +120,15 @@ public sealed class IntrinsicIndexDecisionTests
             _ => h.Built.Type(source),
         };
         var local = Local(writtenType, "i");
+        CastOperator? conversion = null;
+        Constructor? constructor = null;
+        if(source == "Counter" && writtenType is ClassType counter)
+        {
+            conversion = HandBuiltModel.Conversion(counter, counter, h.Int);
+            constructor = new Constructor("Counter", counter, [], DeclarationFragments.Public) { DeclaringType = counter };
+            counter.ConstructorsList.Add(constructor);
+        }
+
         if(!literal)
         {
             var node = HandBuiltModel.Node();
@@ -126,49 +137,39 @@ public sealed class IntrinsicIndexDecisionTests
                 "Char" => h.Literal('a', writtenType),
                 "Color" => new MemberAccessExpression(node, new TypeReferenceExpression(node, writtenType), "Green", writtenType,
                     member: new EnumMemberResult(new EnumMember("Green", false, h.Literal((byte)1, h.Built.Type("Byte"))), writtenType)),
-                "Counter" => (Expression)new NewExpression(node, writtenType, [], null, [], []),
+                "Counter" => (Expression)new NewExpression(node, writtenType, [], constructor, [], []),
                 _ => h.Literal(1),
             };
             statements.Add(Give(local, initializer));
         }
 
-        foreach(var (receiverType, index) in types.Select((type, i) => (type, i)))
+        foreach(var ((receiver, _, destination), index) in receivers.Select((pair, i) => (pair, i)))
         {
-            var receiver = Local(receiverType, $"receiver{index}");
             var isString = index == 4;
             var isWrite = !literal && index is 0 or 2;
-            Expression value = literal ? h.Literal(source == "Char" ? (object)'a' : 1L, writtenType) : Read(local.Local);
+            Expression value = literal ? h.Literal(source == "Char" ? (object)'a' : 1, writtenType) : Read(local.Local);
             var parameter = isString ? h.Int : h.Between(h.Int, 0L, 2L, index < 2 ? "ArrayBounds" : "SpanBounds");
-            if(writtenType is ClassType counter && source == "Counter")
+            if(isString && conversion is not null)
             {
-                var conversion = HandBuiltModel.Conversion(counter, counter, h.Int);
                 value = new ImplicitConversionExpression(HandBuiltModel.Node(), value, parameter,
                     [new ConversionFunction(conversion, writtenType, h.Int)]);
             }
 
-            var initializer = index switch
-            {
-                2 => new StackallocExpression(HandBuiltModel.Node(), h.Int, h.Literal(3), span.Known),
-                3 => new StackallocExpression(HandBuiltModel.Node(), h.Int, h.Literal(3), readOnly.Known),
-                4 => h.Literal("abc"),
-                _ => h.Array(3),
-            };
-            statements.Add(Give(receiver, initializer));
             var element = isString ? h.Built.Type("Char") : h.Int;
             IndexExpression readAt()
             {
                 return new(HandBuiltModel.Node(), Read(receiver.Local), value, element) { ParameterType = parameter };
             }
 
-            var read = Local(element, $"read{index}");
+            var read = Local(element, destination);
             statements.Add(Give(read, readAt()));
             if(isWrite)
             {
-                statements.Add(Evaluate(Assign(readAt(), read)));
+                writes.Add(Evaluate(Assign(readAt(), read)));
             }
         }
 
-        var body = HandBuiltModel.Block([.. statements]);
+        var body = HandBuiltModel.Block([.. statements, .. writes]);
         Assert.Empty(h.Built.Analyze(new AssignabilityAnalyzer(), body));
         Assert.All(h.Built.Analyze(new RefinementAnalyzer(), body),
             diagnostic => Assert.Contains(diagnostic.Number.Value, new[] { "MIST0274", "MIST0275" }));
@@ -186,6 +187,18 @@ public sealed class IntrinsicIndexDecisionTests
             var erased = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
             return (known, erased);
         }
+    }
+
+    private static ConstructedType ErasedArray(HandBuiltRefinements h)
+    {
+        var sized = Assert.IsType<ConstructedType>(h.Sequence(length: 3));
+        return h.Built.Interner.GetOrCreateConstructedType(sized.Definition,
+            [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
+    }
+
+    private static ArrayLiteralExpression ArrayInitializer(HandBuiltRefinements h)
+    {
+        return new ArrayLiteralExpression(HandBuiltModel.Node(), h.Int, [h.Literal(10), h.Literal(20), h.Literal(30)], h.Sequence(length: 3));
     }
 
     private static (ProgramModel.Model.ProgramModel Model, Block Body) BindStandard(string statement)

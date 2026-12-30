@@ -62,6 +62,18 @@ public sealed partial class RefinementInputBindingTests
         AssertValue(local.Initializer, f.Built.Type(literalType), value, negated);
     }
 
+    [Fact]
+    public void ALongRegexSubjectRemainsTheCompleteWrittenLiteral()
+    {
+        var f = new BindingFragments();
+        var subject = new string('a', 10000);
+        var target = RegisterRefinement(f, "Slow", "String");
+        var local = Assert.IsType<LocalDeclarationStatement>(Assert.Single(Bind(f, $"Slow value = \"{subject}\";").Statements));
+
+        Assert.Same(target, local.Local.Type);
+        AssertValue(local.Initializer, target.BaseType, subject);
+    }
+
     [Theory]
     [InlineData("Positive value = input;", "Positive", "Double", "input")]
     [InlineData("Letters value = inputText;", "Letters", "String", "inputText")]

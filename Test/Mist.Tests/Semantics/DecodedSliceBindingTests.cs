@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -109,6 +110,9 @@ public sealed class DecodedSliceBindingTests
         var syntax = ParsedSyntax.Block("{ bool flag = true; " + statements + " }");
         var block = BodyBinder.BindStatementList(syntax, syntax.Statements, fragments.Scope, fragments.Binding, fragments.Builder);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+        var flag = Assert.IsType<LocalDeclarationStatement>(block.Statements[0]);
+        Assert.Same(fragments.Built.Type("Boolean"), flag.Local.Type);
+        AssertLiteral(flag.Local.Type, true, flag.Initializer);
         return block;
     }
 
@@ -152,6 +156,10 @@ public sealed class DecodedSliceBindingTests
         var member = Assert.IsType<MemberAccessExpression>(call.Receiver);
         var length = Assert.IsType<SequenceOperation.Length>(call.Sequence);
         Assert.Same(fixture.ToCharArray, call.Method);
+        var array = Assert.IsType<ConstructedType>(call.Type);
+        Assert.Same(fixture.Fragments.Built.Type("Array<,>"), array.Definition);
+        Assert.Collection(array.TypeArguments, element => Assert.Same(fixture.Character, element),
+            lengthType => Assert.Same(fixture.Integer, Assert.IsType<UnknownValueType>(lengthType).Domain));
         Assert.Same(member.Receiver, length.Source);
         Assert.Same(fixture.String, length.Source.Type);
         return length.Source;

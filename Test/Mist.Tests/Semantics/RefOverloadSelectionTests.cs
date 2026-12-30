@@ -1,5 +1,3 @@
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.CallFragments;
@@ -27,19 +25,17 @@ public sealed class RefOverloadSelectionTests
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void SoleByRefCandidate_IsStillSelected()
     {
-        var f = new HandBuiltModel();
-        var owner = HandBuiltModel.Class("Ov");
-        var integer = f.Type("Int32");
-        var method = Method(owner, "Only", integer, true, integer);
-        method.ParametersList[0] = Ref("v", integer);
+        var f = new CallFragments();
+        var owner = f.Class("Ov");
+        var method = Method(owner, "Only", f.Int, true, f.Int);
+        method.ParametersList[0] = Ref("v", f.Int);
+        f.Local("arg", f.Int);
 
-        var arg = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("arg", integer));
-        var choice = OverloadResolution.Select([method], [arg], null, null, f.Interner,
-            argumentIsRef: [true]);
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("Ov.Only(ref arg)"));
 
-        Assert.Same(method, choice.Selected);
+        Assert.Same(method, call.Method);
     }
 }

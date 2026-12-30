@@ -103,7 +103,7 @@ public sealed class TypeParameterDomainTests
 
         _ = Populate(f, $"<V:{keyword}>");
 
-        var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0407");
+        var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0407" && d.Severity == DiagnosticSeverity.Error);
         Assert.Contains(keyword, error.Message, StringComparison.OrdinalIgnoreCase);
     }
 

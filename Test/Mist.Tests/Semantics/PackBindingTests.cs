@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -114,7 +115,7 @@ public sealed class PackBindingTests
 
         _ = f.Resolve("Between<int>");
 
-        var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0411");
+        var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0411" && d.Severity == DiagnosticSeverity.Error);
         Assert.Contains("needs at least 2 type arguments", error.Message);
     }
 

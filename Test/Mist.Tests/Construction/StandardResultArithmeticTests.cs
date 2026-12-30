@@ -101,6 +101,8 @@ public sealed class StandardResultArithmeticTests(StandardResultArithmeticFixtur
             && StandardResultArithmeticFixture.Errors(op.ParametersList[0].Type) == left
             && StandardResultArithmeticFixture.Errors(op.ParametersList[1].Type) == right);
 
+        Assert.All(declaration.ParametersList, parameter =>
+            Assert.Same(payload, ResultTypes.Of(parameter.Type)?.Success ?? parameter.Type));
         Assert.Equal(result, StandardResultArithmeticFixture.Errors(declaration.ReturnType));
         Assert.Same(payload, ResultTypes.Of(declaration.ReturnType)!.Success);
     }

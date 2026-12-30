@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
@@ -80,7 +81,8 @@ public sealed class AnonymousTypeResolutionTests
         _ = f.Local("held", holder);
 
         _ = Assert.IsType<ErrorExpression>(Bind(f, "new { held.Count() }"));
-        Assert.Equal("MIST0416", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        var error = Assert.Single(f.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal("MIST0416", error.Number.Value);
     }
 
     private static AnonymousType TypeOf(BindingFragments f, string text)

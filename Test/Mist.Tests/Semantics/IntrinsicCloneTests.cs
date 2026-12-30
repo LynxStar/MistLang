@@ -119,6 +119,56 @@ public sealed class IntrinsicCloneTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
+    public void ACastBetweenSiblingClones_SelectsTheDestinationCopy()
+    {
+        var f = new TypeResolutionFragments();
+        var source = new StructType("Double", "Standard", null, null, null)
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true },
+        };
+        var meters = RegisterNumericClone(f, "Meters", source);
+        var feet = RegisterNumericClone(f, "Feet", source);
+        var copyIntoMeters = CloneFragments.CopyConversion(meters, source, meters, isImplicit: false);
+        _ = CloneFragments.CopyConversion(meters, meters, source, isImplicit: true);
+        _ = CloneFragments.CopyConversion(feet, source, feet, isImplicit: false);
+        _ = CloneFragments.CopyConversion(feet, feet, source, isImplicit: true);
+        _ = f.Binding.Local("feet", feet);
+
+        var crossed = f.Declare("Meters crossed = (Meters)feet;");
+
+        Assert.Empty(Errors(f.Binding.Diagnostics.ToImmutableArray()));
+        var cast = Assert.IsType<CastExpression>(crossed.Initializer);
+        Assert.Same(copyIntoMeters, cast.Operator);
+        Assert.Same(source, cast.ParameterType);
+        Assert.Same(meters, cast.Type);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ABareCloneArray_RecordsItsElementTypeAndLength()
+    {
+        var f = new TypeResolutionFragments();
+        var array = f.RegisterArray();
+        var source = new StructType("Double", "Standard", null, null, null)
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true },
+        };
+        var meters = RegisterNumericClone(f, "Meters", source);
+
+        var distances = f.Declare("var distances = new Meters[3];");
+
+        Assert.Empty(Errors(f.Binding.Diagnostics.ToImmutableArray()));
+        var allocation = Assert.IsType<ArrayCreationExpression>(distances.Initializer);
+        Assert.Same(meters, allocation.ElementType);
+        Assert.False(allocation.ElementTypeIsFailed);
+        var type = Assert.IsType<ConstructedType>(allocation.Type);
+        Assert.Same(array, type.Definition);
+        Assert.Same(meters, type.TypeArguments[0]);
+        Assert.Equal(3L, Assert.IsType<long>(Assert.IsType<LiftedType>(type.TypeArguments[1]).Value));
+    }
+
+    [Fact]
     [Trait("Tier", "1")]
     public void AnIntrinsicClone_IsWithinItsSourceAndNeverAnotherNewtypeOverIt()
     {
@@ -143,6 +193,17 @@ public sealed class IntrinsicCloneTests
         Assert.True(ConversionRelation.IsWithin(age, integer));
         Assert.False(ConversionRelation.IsWithin(integer, age));
         Assert.False(ConversionRelation.IsWithin(meters, feet));
+    }
+
+    private static StructType RegisterNumericClone(TypeResolutionFragments f, string name, StructType source)
+    {
+        var clone = HandBuiltModel.Struct(name);
+        clone.CloneSource = source;
+        clone.CloneSourceType = source;
+        clone.Modifiers = source.Modifiers;
+        clone.FieldsList.Add(new Field("Value", source, default, DeclarationFragments.Public) { DeclaringType = clone });
+        f.Binding.Register(clone);
+        return clone;
     }
 
     private sealed class Fixture

@@ -111,7 +111,7 @@ public sealed class TypePackDeclarationTests
         var f = new TypeResolutionFragments();
         BindPackMember(f, "TArgs.Nonsense");
 
-        _ = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0301");
+        _ = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0301" && d.Severity == DiagnosticSeverity.Error);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class TypePackDeclarationTests
         var diagnostics = new DiagnosticBag();
         var type = Populate("<params A, params B>", diagnostics);
 
-        var error = Assert.Single(diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0404");
+        var error = Assert.Single(diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0404" && d.Severity == DiagnosticSeverity.Error);
         Assert.Contains("'B' is a second bracket-free pack after 'A'", error.Message);
         Assert.Equal(TypePackKind.Bracketed, type.TypeParametersList[1].PackKind);
     }

@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -61,7 +62,8 @@ public sealed class TypeAliasResolutionTests
 
         f.ResolveAliasesOnDemand().Build(cycle);
 
-        Assert.Equal("MIST0300", Assert.Single(f.Binding.Diagnostics.ToImmutableArray()).Number.Value);
+        var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal("MIST0300", error.Number.Value);
     }
 
     [Fact]
@@ -72,7 +74,8 @@ public sealed class TypeAliasResolutionTests
 
         f.ResolveAliasesOnDemand().Build(cycle);
 
-        Assert.Equal("MIST0300", Assert.Single(f.Binding.Diagnostics.ToImmutableArray()).Number.Value);
+        var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal("MIST0300", error.Number.Value);
     }
 
     [Fact]

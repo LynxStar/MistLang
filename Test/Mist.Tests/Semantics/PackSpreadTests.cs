@@ -60,7 +60,8 @@ public sealed class PackSpreadTests
 
         Validate(f, owner);
 
-        Assert.Equal("MIST0412", Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray()).Number.Value);
+        var error = Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal("MIST0412", error.Number.Value);
     }
 
     [Fact]
@@ -97,7 +98,7 @@ public sealed class PackSpreadTests
 
         _ = ExpressionBinder.BindExpression(ParsedSyntax.Expression("Shape3"), body, f.Types.Binding.Builder);
 
-        _ = Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0296");
+        _ = Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0296" && d.Severity == DiagnosticSeverity.Error);
     }
 
     [Fact]

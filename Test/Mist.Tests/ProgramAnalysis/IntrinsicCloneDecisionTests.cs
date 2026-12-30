@@ -1,17 +1,18 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
 public sealed class IntrinsicCloneDecisionTests
 {
     [Fact]
+    [Trait("Tier", "1")]
     public void NumericCloneWidensToLong()
     {
         var built = new HandBuiltModel();
@@ -25,6 +26,7 @@ public sealed class IntrinsicCloneDecisionTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void StringCloneUnwrapsToString()
     {
         var built = new HandBuiltModel();
@@ -38,6 +40,7 @@ public sealed class IntrinsicCloneDecisionTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void NumericSiblingCanBeCast()
     {
         var built = new HandBuiltModel();
@@ -57,8 +60,10 @@ public sealed class IntrinsicCloneDecisionTests
     }
 
     [Fact]
-    public void NumericCloneCanStampAnArray()
+    [Trait("Tier", "2")]
+    public void ABareNumericCloneArrayNeedsNoInitializer()
     {
+        var h = new HandBuiltRefinements();
         var source = new StructType("Double", "Standard", null, null, null)
         {
             Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true },
@@ -66,8 +71,13 @@ public sealed class IntrinsicCloneDecisionTests
         var meters = HandBuiltModel.Struct("Meters");
         meters.CloneSource = source;
         meters.CloneSourceType = source;
-        meters.FieldsList.Add(new Field("Value", source, default, default) { DeclaringType = meters });
+        meters.Modifiers = source.Modifiers;
+        meters.FieldsList.Add(new Field("Value", source, default, DeclarationFragments.Public) { DeclaringType = meters });
+        var array = (ConstructedType)h.Sequence(length: 3L);
+        var distances = h.Built.Interner.GetOrCreateConstructedType(array.Definition, [meters, array.TypeArguments[1]]);
+        var allocation = new ArrayCreationExpression(HandBuiltModel.Node(), meters, h.Literal(3L), distances);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("distances", distances), allocation));
 
-        Assert.Null(Stampability.WhyNotStampable(meters));
+        Assert.Empty(h.Built.Analyze(new StampabilityAnalyzer(), body));
     }
 }

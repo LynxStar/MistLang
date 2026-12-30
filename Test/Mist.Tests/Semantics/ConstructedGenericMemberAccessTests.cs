@@ -208,7 +208,7 @@ public sealed class ConstructedGenericMemberAccessTests
 
         _ = f.Types.Resolve("Box<int>.Missing");
 
-        _ = Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0298");
+        _ = Assert.Single(f.Types.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0298" && d.Severity == DiagnosticSeverity.Error);
     }
 
     [Theory]

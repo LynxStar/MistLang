@@ -6,11 +6,9 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// The rows of top-level-statements Requirements 1.6 and 2 to 4 and attributes-and-test-command's library
-/// rule, over the four facts the decision reads: the files holding top-level statements (each followed by
-/// the block namespaces it declares in brackets, <c>Program.mist[Foo,Baz]</c>), the class declaring each
-/// <c>Main</c> (named twice when it declares two), the manifest's <c>entry_point</c>, and whether the
-/// project is a library. Lists are separated by <c>;</c>. A refusal is asserted as its whole message
-/// because Requirements 1.6, 2.2, 3.3 and 3.4 are claims about what the message names.
+/// rule. Lists are separated by <c>;</c>: a file is followed by the block namespaces it declares in brackets,
+/// <c>Program.mist[Foo,Baz]</c>, and a class that declares two <c>Main</c>s is named twice. A refusal is asserted
+/// as its whole message because Requirements 1.6, 2.2, 3.3 and 3.4 are claims about what the message names.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class EntryPointSelectionTests

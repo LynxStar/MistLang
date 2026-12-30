@@ -54,8 +54,8 @@ internal abstract record ValueEnding
 }
 
 /// <summary>
-/// What a swap leaves its slot holding. A relevant value may already have been handed on along only some paths, and
-/// then the slot receiving it takes the answer its source kept at run time.
+/// A relevant value may already have been handed on along only some paths. The slot receiving it then takes the answer
+/// its source kept at run time.
 /// </summary>
 internal readonly record struct SwappedHolding(object Owner, object? Source, Holding Holding);
 

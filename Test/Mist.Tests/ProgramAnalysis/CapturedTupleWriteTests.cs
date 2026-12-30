@@ -1,5 +1,4 @@
-// Purity Requirement 16.4: a pure function reads a captured variable only when nothing can assign it after the capture.
-// A captured tuple is asked about its elements, and what an object it holds stores is not part of it.
+// Purity Requirement 16.4, asked of a captured tuple's elements: what an object it holds stores is not part of it.
 
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;

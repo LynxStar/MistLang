@@ -36,9 +36,6 @@ public sealed class LifetimeOwnersDecisionTests
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
     }
 
-    /// <summary>
-    /// A write through a ref local refills the storage it names now, not the storage it was declared over.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -66,8 +63,7 @@ public sealed class LifetimeOwnersDecisionTests
     }
 
     /// <summary>
-    /// A binding whose declaration already carries a diagnostic takes no custody, so the failure adds no
-    /// release obligation of its own and the source it would have moved keeps its release.
+    /// A failed binding's declaration already carries a diagnostic, so the failure adds no release obligation.
     /// </summary>
     [Theory]
     [InlineData(false)]

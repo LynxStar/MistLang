@@ -84,8 +84,7 @@ public sealed class CloneResultPurityTests
         Receiver,
     }
 
-    // pure int Bump(Point p) { var c = p.Clone(); c.X = c.X + 1; return c.X; }, with the copy made by a call of
-    // Clone(), by an inserted clone, or by a conversion that clones through Clone().
+    // pure int Bump(Point p) { var c = p.Clone(); c.X = c.X + 1; return c.X; }, with the copy made as form says.
     private IReadOnlyList<Diagnostic> Bump(Returns returns, Copy form, bool published)
     {
         var x = new Field("X", integer, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = point };

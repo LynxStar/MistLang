@@ -12,9 +12,8 @@ using Convert = Mist.Backends.CSharpTranspiler.Emitter.Data.Convert;
 namespace Mist.Backends.CSharpTranspiler.Emitter.Steps;
 
 /// <summary>
-/// Optionals and unions. A value of either is held like any other value; what is written out here is each time one is
-/// made, asked what it holds, or opened. Opening always follows the test that allows it, in the branch where the test
-/// held, so no step ever reads a payload that might not be there.
+/// Opening an optional or a union always follows the test that allows it, in the branch where the test held, so no step
+/// ever reads a payload that might not be there.
 /// </summary>
 internal sealed partial class BodyLowering
 {

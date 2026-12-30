@@ -19,7 +19,7 @@ internal sealed record WaitSafeProgram(Representation Representation, ImmutableD
 /// <summary>
 /// A local declared before a wait and used after it is alive across it. One that C# holds as a value or an object
 /// reference is kept: the local itself outlives the wait. A place built from kept parts is spelled again from them
-/// where it is used, so no C# reference to storage is ever held over a wait. What cannot be kept is refused here.
+/// where it is used, so no C# reference to storage is ever held over a wait.
 /// </summary>
 internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bool> waiting)
 {

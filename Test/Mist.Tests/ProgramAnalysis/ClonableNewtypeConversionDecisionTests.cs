@@ -201,7 +201,7 @@ public sealed class ClonableConversionPrograms
 public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPrograms programs) : IClassFixture<ClonableConversionPrograms>
 {
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     [InlineData("Jaguar", null, false)]
     [InlineData("Jaguar", null, true)]
     [InlineData("IntCell", "Int32", false)]
@@ -220,7 +220,7 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         var fixture = new ClonableCastModel(family, closing);
         var cast = fixture.Cast(toSource);
 
-        Assert.Null(CastAnalyzer.Judge(cast, fixture.Built.Interner, CloneConversionRefusals.None));
+        Assert.Empty(fixture.Built.Analyze(new CastAnalyzer(), cast));
     }
 
     [Theory]

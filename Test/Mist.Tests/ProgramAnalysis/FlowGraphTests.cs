@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
@@ -79,6 +80,35 @@ public sealed class FlowGraphTests
         var nested = graph.Nested[function];
         Assert.Contains(nested.Blocks.SelectMany(block => block.Steps), step => step.Kind == FlowStepKind.Introduce && step.Variable == function.Parameters[0]);
         Assert.Contains(nested.Blocks.SelectMany(block => block.Steps), step => inner.Contains(step.Node));
+    }
+
+    [Theory]
+    [InlineData("void Show() { }")]
+    [InlineData("int Half(int x) where x > 0 { return x / 2; }")]
+    public void LocalFunctionSignatureSitesShareTheOuterGraphPosition(string source)
+    {
+        var syntax = Assert.IsType<LocalFunctionDeclarationStatementStatementNode>(ParsedSyntax.Statement(source)).LocalFunction;
+        var parameter = syntax.Parameters is null ? null : new Parameter("x", h.Int);
+        var local = parameter is null ? null : new LocalVariable("x", h.Int) { Parameter = parameter };
+        var returnType = local is null ? h.Built.Type("Void") : h.Int;
+        var body = local is null ? HandBuiltModel.Block() : HandBuiltModel.Block(
+            new ReturnStatement(h.Binary(Read(local), BinaryOperatorKind.Divide, h.Literal(2L), h.Int), h.Int));
+        var method = new Method(syntax.Name.Lexeme, returnType, parameter is null ? [] : [parameter], default)
+        {
+            DeclarationNode = syntax,
+            Body = body,
+        };
+        var function = new LocalFunctionStatement(method, local is null ? [] : [local]);
+        var graph = FlowGraphBuilder.Build(HandBuiltModel.Block(function));
+
+        var site = graph.LocalFunctionSites[function];
+        Assert.Same(site, graph.SyntaxSites[syntax.ReturnType]);
+        if(syntax.Parameters is not null)
+        {
+            Assert.Same(site, graph.SyntaxSites[syntax.Parameters]);
+        }
+
+        Assert.All(syntax.Constraints, clause => Assert.Same(site, graph.SyntaxSites[clause]));
     }
 
     [Fact]

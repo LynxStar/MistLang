@@ -49,6 +49,22 @@ public sealed class RegexChainSelectionTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void AnExplicitRegexToStringCast_SelectsTheIntrinsicOperator()
+    {
+        var f = new BindingFragments();
+        var regex = f.Built.Type("Regex");
+        var text = f.Built.Type("String");
+        var expected = HandBuiltModel.Conversion(regex, regex, text, isIntrinsic: true);
+        _ = f.Local("pattern", regex);
+
+        var cast = f.BindExpression<CastExpression>("(string)pattern");
+
+        Assert.Same(expected, cast.Operator);
+        Assert.Same(text, cast.Type);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void AnOverloadTheRegexReachesThroughTheIntrinsicStep_IsApplicable()
     {
         var f = new BindingFragments();

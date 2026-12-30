@@ -152,6 +152,20 @@ public sealed class ReadonlyContextDecisionTests
     }
 
     [Fact]
+    public void AWritableReferenceParameterCanBeAssignedInAMutableMethod()
+    {
+        var parameter = new Parameter("value", h.Int, new ParameterModifier { IsRef = true, Direction = ByRefDirection.Ref });
+        var reference = new LocalReferenceExpression(Node(), new LocalVariable(parameter.Name, parameter.Type)
+        {
+            IsRef = true,
+            Parameter = parameter,
+        });
+        var fill = Method("Fill", Block(Evaluate(Assign(reference, h.Literal(1L)))), default, parameters: [parameter]);
+
+        Assert.Empty(Analyze(fill));
+    }
+
+    [Fact]
     public void AMutableCallIsReportedOnceAtEachCall()
     {
         var field = Field("n");

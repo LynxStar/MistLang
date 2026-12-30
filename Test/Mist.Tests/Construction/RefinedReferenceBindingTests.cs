@@ -1,7 +1,10 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -62,7 +65,21 @@ public sealed class RefinedReferenceBindingTests
             var input = Assert.Single(method.ParametersList);
             Assert.True(input.Modifier.IsRef);
             Assert.Equal(ByRefDirection.Ref, input.Modifier.Direction);
+            Assert.False(input.Modifier.IsReadonly);
             Assert.Same(expected, input.Type);
+            if(written != "T")
+            {
+                BodyBinder.BindDelegate(method, f.Builder);
+
+                Assert.Empty(f.Diagnostics.ToImmutableArray());
+                Assert.False(method.Modifiers.IsReadonly);
+                var statement = Assert.IsType<ExpressionStatement>(Assert.Single(method.Body!.Statements));
+                var assignment = Assert.IsType<AssignmentExpression>(statement.Expression);
+                var destination = Assert.IsType<LocalReferenceExpression>(assignment.Target);
+                Assert.True(destination.Local.IsRef);
+                Assert.Same(input, destination.Local.Parameter);
+                Assert.Same(expected, destination.Type);
+            }
         }
     }
 

@@ -43,27 +43,28 @@ public sealed class RefinementInputBindingTests
     }
 
     [Theory]
-    [InlineData("-2.5", "Double")]
-    [InlineData("-0.0", "Double")]
-    [InlineData("-0.5f", "Single")]
-    [InlineData("-value", "Double")]
-    public void ARealNegationRetainsItsOperandAndOperator(string spelling, string type)
+    [InlineData("-2.5", "Double", 2.5)]
+    [InlineData("-0.0", "Double", 0.0)]
+    [InlineData("-0.5f", "Single", 0.5f)]
+    [InlineData("-value", "Double", null)]
+    public void ARealNegationRetainsItsOperandAndOperator(string spelling, string type, object? literalValue)
     {
         var f = new BindingFragments();
         f.Register(f.Built.Type("Single"));
-        var local = Assert.IsType<LocalReferenceExpression>(f.Local("value", f.Built.Type(type)));
+        var operandType = f.Built.Type(type);
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("value", operandType));
         var negated = Assert.IsType<UnaryExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(spelling), f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
-        Assert.Same(f.Built.Type(type), negated.Type);
-        if(spelling == "-value")
+        Assert.Same(operandType, negated.Type);
+        if(literalValue is null)
         {
             Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(negated.Operand).Local);
         }
         else
         {
-            _ = Assert.IsType<LiteralExpression>(negated.Operand);
+            AssertLiteral(negated.Operand, operandType, literalValue);
         }
     }
 
@@ -301,19 +302,47 @@ public sealed class RefinementInputBindingTests
         var fixture = new IntrinsicIndexBindingTests.Fixture();
         var f = fixture.Fragments;
         var array = f.Built.Type("Array<,>");
-        _ = f.Local("xs", f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]));
-        var branch = Assert.Single(Bind(f, $"if({guard}) {{ return; }}").Statements.OfType<IfStatement>());
-        var condition = negated ? Assert.IsType<UnaryExpression>(branch.Condition).Operand : branch.Condition;
-        var comparison = Assert.IsType<BinaryExpression>(condition);
+        var arrayType = f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]);
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("xs", arrayType));
+        var comparison = BindEqualityGuard(f, guard, equal, negated);
 
-        Assert.Equal(equal ? BinaryOperatorKind.Equal : BinaryOperatorKind.NotEqual, comparison.OperatorKind);
         var length = Assert.IsType<MemberAccessExpression>(reverse ? comparison.Right : comparison.Left);
+        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(length.Receiver).Local);
         Assert.Same(array.TypeParametersList[1], Assert.IsType<TypeResult>(length.Member).Type);
-        _ = Assert.IsType<LiteralExpression>(reverse ? comparison.Left : comparison.Right);
+        AssertLiteral(reverse ? comparison.Left : comparison.Right, fixture.Integer, 0);
+    }
+
+    [Theory]
+    [InlineData("x != 0", false, false, false)]
+    [InlineData("0 != x", true, false, false)]
+    [InlineData("!(x == 0)", false, true, true)]
+    [InlineData("!(0 == x)", true, true, true)]
+    [InlineData("!(x != 0)", false, false, true)]
+    public void IntegralLocalComparisonsRetainTheirOperandOrderAndNegation(string guard, bool reverse, bool equal, bool negated)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("x", integer));
+        var comparison = BindEqualityGuard(f, guard, equal, negated);
+
+        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(reverse ? comparison.Right : comparison.Left).Local);
+        AssertLiteral(reverse ? comparison.Left : comparison.Right, integer, 0);
+    }
+
+    private static BinaryExpression BindEqualityGuard(BindingFragments f, string guard, bool equal, bool negated)
+    {
+        var branch = Assert.Single(Bind(f, $"if({guard}) {{ return; }}").Statements.OfType<IfStatement>());
+        var condition = branch.Condition;
         if(negated)
         {
-            Assert.Equal(UnaryOperatorKind.LogicalNot, Assert.IsType<UnaryExpression>(branch.Condition).OperatorKind);
+            var not = Assert.IsType<UnaryExpression>(condition);
+            Assert.Equal(UnaryOperatorKind.LogicalNot, not.OperatorKind);
+            condition = not.Operand;
         }
+
+        var comparison = Assert.IsType<BinaryExpression>(condition);
+        Assert.Equal(equal ? BinaryOperatorKind.Equal : BinaryOperatorKind.NotEqual, comparison.OperatorKind);
+        return comparison;
     }
 
     [Theory]
@@ -326,7 +355,8 @@ public sealed class RefinementInputBindingTests
         var fixture = new IntrinsicIndexBindingTests.Fixture();
         var f = fixture.Fragments;
         var array = f.Built.Type("Array<,>");
-        _ = f.Local("xs", f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]));
+        var arrayType = f.Built.Interner.GetOrCreateConstructedType(array, [fixture.Integer, f.Built.Interner.GetOrCreateUnknownValue(fixture.Integer)]);
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("xs", arrayType));
         var index = Assert.IsType<LocalReferenceExpression>(f.Local("i", fixture.Integer));
         var text = separate ? $"if({guard}) {{ return; }} if(xs.Length >= 2) {{ return; }}" : $"if({guard}) {{ return; }}";
         var branches = Bind(f, text).Statements.OfType<IfStatement>().ToList();
@@ -358,9 +388,13 @@ public sealed class RefinementInputBindingTests
         Assert.Same(index.Local, Assert.IsType<LocalReferenceExpression>(reversed ? comparison.Right : comparison.Left).Local);
         var negative = Assert.IsType<UnaryExpression>(reversed ? comparison.Left : comparison.Right);
         Assert.Equal(UnaryOperatorKind.Negate, negative.OperatorKind);
-        Assert.Equal(1, Assert.IsType<LiteralExpression>(negative.Operand).Value);
+        Assert.Same(fixture.Integer, negative.Type);
+        AssertLiteral(negative.Operand, fixture.Integer, 1);
         Assert.Equal(BinaryOperatorKind.GreaterThanOrEqual, length.OperatorKind);
-        Assert.Same(array.TypeParametersList[1], Assert.IsType<TypeResult>(Assert.IsType<MemberAccessExpression>(length.Left).Member).Type);
+        var lengthAccess = Assert.IsType<MemberAccessExpression>(length.Left);
+        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(lengthAccess.Receiver).Local);
+        Assert.Same(array.TypeParametersList[1], Assert.IsType<TypeResult>(lengthAccess.Member).Type);
+        AssertLiteral(length.Right, fixture.Integer, 2);
     }
 
     [Theory]

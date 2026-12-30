@@ -338,40 +338,6 @@ public sealed class CSharpCompilationDriver
 
     private static void WriteRuntimeConfig(string path, ImmutableArray<string> sharedFrameworks)
     {
-        var tfm = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
-        var version = tfm.Replace(".NET ", "").Trim();
-        var parts = version.Split('.');
-        var majorMinor = parts.Length >= 2 ? $"{parts[0]}.{parts[1]}" : version;
-
-        var frameworks = string.Join(",\n", sharedFrameworks.Select(name => $$"""
-                  {
-                    "name": "{{name}}",
-                    "version": "{{version}}"
-                  }
-            """));
-
-        var json = sharedFrameworks.Length > 1
-            ? $$"""
-                {
-                  "runtimeOptions": {
-                    "tfm": "net{{majorMinor}}",
-                    "frameworks": [
-                {{frameworks}}
-                    ]
-                  }
-                }
-                """
-            : $$"""
-                {
-                  "runtimeOptions": {
-                    "tfm": "net{{majorMinor}}",
-                    "framework": {
-                      "name": "Microsoft.NETCore.App",
-                      "version": "{{version}}"
-                    }
-                  }
-                }
-                """;
-        File.WriteAllText(path, json);
+        File.WriteAllText(path, RuntimeConfigEmitter.Emit(sharedFrameworks, Environment.Version));
     }
 }

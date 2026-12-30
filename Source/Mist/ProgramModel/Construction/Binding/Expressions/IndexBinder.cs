@@ -13,8 +13,8 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// cannot type it. An element access into a receiver that declares indexers selects one by the index, as
 /// a call selects a method by its arguments, and is refused as a call is when none or several could take
 /// it. A range uses the same selection, with an indexer supplied by CLR projection when the
-/// receiver supports C#'s implicit range protocol. The index is tried in several ways before one is chosen, and an
-/// enum inside it is read as its underlying value only where the whole access fails without that.
+/// receiver supports C#'s implicit range protocol. An enum inside the index is read as its underlying
+/// value only where the whole access fails without that.
 /// </summary>
 internal static class IndexBinder
 {

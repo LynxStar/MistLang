@@ -13,7 +13,7 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// specific ones join the choice only where none does (extension-methods Requirements 11.3 and 11.5). A lone method
 /// is chosen without asking whether it takes the arguments, so the call it would make is judged as Stage 5 judges it.
 /// A call nothing answers keeps the error the most specific blocks give it. The attempt that decides a call is kept
-/// as its binding, so asking costs nothing where the most specific blocks answer. Only its declarations and narrowings belong to the call's scope.
+/// as its binding, so asking costs nothing where the most specific blocks answer.
 /// </summary>
 internal static class ExtensionFallback
 {

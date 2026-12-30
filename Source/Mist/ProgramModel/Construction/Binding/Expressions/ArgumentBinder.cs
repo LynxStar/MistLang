@@ -373,10 +373,9 @@ internal static class ArgumentBinder
             return;
         }
 
-        // A pack spread into a slot declared as THAT pack is proven for every instantiation, so it
-        // survives unexpanded: there is nothing to expand it into yet and nothing that needs it to
-        // be. Forwarding `args...` into a function whose parameter list is TArgs is the case, and
-        // it is the one spread whose correctness does not depend on the arity being known.
+        // A pack spread into a slot declared as THAT pack, as when `args...` is forwarded into a function
+        // whose parameter list is TArgs, is proven for every instantiation. It survives unexpanded, there
+        // being nothing to expand it into yet.
         if(ProvenAgainst(spread.Operand.Type, target, absorbing))
         {
             bound.Add(target is SpreadType || absorbing is not null ? spread : spread.Operand);
@@ -404,8 +403,7 @@ internal static class ArgumentBinder
             ? new SpreadSourceExpression(spread.Node, spread.Operand)
             : spread.Operand;
 
-        // Named positionally, which is how a tuple's elements are reachable and therefore what the
-        // expansion emits as.
+        // Named positionally, which is how a tuple's elements are always reachable.
         for(var i = 0; i < elements.Count; i++)
         {
             var receiver = i > 0 && tuple is SpreadSourceExpression source ? new SpreadSourceReadExpression(spread.Node, source) : tuple;
@@ -494,9 +492,9 @@ internal static class ArgumentBinder
     /// Each argument targets its parameter's type where <paramref name="candidates"/> holds exactly one
     /// member of the right arity. The target is substituted against <paramref name="receiverConstructed"/>
     /// and any <paramref name="typeArguments"/> the call states, so target-typed forms such as the void
-    /// literal, and a lambda's parameters, read the slot's CLOSED type. A
-    /// homogeneous params slot targets what it collects with its ELEMENT type: every argument once the
-    /// count says the call is in expanded form, and a lambda always, since a lambda is never the array.
+    /// literal, and a lambda's parameters, read the slot's CLOSED type. A homogeneous params slot targets
+    /// what it collects with its ELEMENT type: every argument once the count says the call is in expanded
+    /// form, and a lambda or a tuple literal always, since neither is ever the array.
     /// </summary>
     internal static BoundArguments Bind<T>(
         ArgumentListNode? argumentList,

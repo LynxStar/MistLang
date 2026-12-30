@@ -260,10 +260,8 @@ internal sealed partial class TypeSubstitution
     /// An array needs no arm of its own, being a construction of <c>Standard.Array</c>.
     /// </summary>
     /// <param name="interner">
-    /// Null from the emitter's struct flattening, which has none: the interner belongs to construction
-    /// and nothing hands it across. Without one the construction built here is equal to the interned
-    /// one but not the same object, which the conversion relation does not mind, since it compares
-    /// types by qualified name.
+    /// Null where none is at hand, as in the emitter. The construction built then is equal to the interned
+    /// one but not the same object, so it must not be compared by reference.
     /// </param>
     public IMistType Apply(IMistType type, TypeInterner? interner)
     {

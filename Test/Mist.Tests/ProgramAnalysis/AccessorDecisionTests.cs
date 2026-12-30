@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -22,7 +23,7 @@ public sealed class AccessorDecisionTests
     public void AReadWriteSlot_IsReadAndWritten(bool index)
     {
         var slot = new Slot(h, index, getter: true, setter: true);
-        Check(HandBuiltModel.Block(Evaluate(Assign(slot.Access(), h.Literal(4L))), Need(slot.Access(), h.Int)));
+        Check(HandBuiltModel.Block(Evaluate(Assign(slot.Access(), h.Literal(4))), Need(slot.Access(), h.Int)));
     }
 
     [Theory]
@@ -33,8 +34,8 @@ public sealed class AccessorDecisionTests
     public void AReadWriteSlot_IsReadAndWrittenByOneStatement(bool index, bool coalescing)
     {
         var slot = new Slot(h, index, getter: true, setter: true, optional: coalescing);
-        var assignment = new AssignmentExpression(HandBuiltModel.Node(), slot.Access(),
-            coalescing ? h.Literal(5L) : h.Binary(slot.Access(), BinaryOperatorKind.Add, h.Literal(10L), h.Int), h.Int, coalescing);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), slot.Access(2),
+            coalescing ? h.Literal(5) : h.Binary(slot.Access(2), BinaryOperatorKind.Add, h.Literal(10), h.Int), h.Int, coalescing);
         Check(HandBuiltModel.Block(Evaluate(assignment)));
     }
 
@@ -44,7 +45,7 @@ public sealed class AccessorDecisionTests
     public void ASlot_IsUsedInTheDirectionItsAccessorAdmits(bool read)
     {
         var slot = new Slot(h, index: true, getter: read, setter: !read);
-        Check(HandBuiltModel.Block(read ? Need(slot.Access(), h.Int) : Evaluate(Assign(slot.Access(), h.Literal(1L)))));
+        Check(HandBuiltModel.Block(read ? Need(slot.Access(0), h.Int) : Evaluate(Assign(slot.Access(0), h.Literal(1)))));
     }
 
     [Theory]
@@ -85,10 +86,10 @@ public sealed class AccessorDecisionTests
             Getter = new PropertyAccessor { IsAuto = true },
         };
         var own = HandBuiltModel.Block(
-            Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), count), h.Literal(3L))),
-            Evaluate(Assign(Access(new ThisExpression(HandBuiltModel.Node(), owner), count), h.Literal(4L))));
+            Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), count), h.Literal(3))),
+            Evaluate(Assign(Access(new ThisExpression(HandBuiltModel.Node(), owner), count), h.Literal(4))));
         var statics = HandBuiltModel.Block(
-            Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), made), h.Literal(1L))));
+            Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), made), h.Literal(1))));
         Check(own, owner, new Constructor("Seeded", owner, [], default) { DeclaringType = owner, Body = own });
         Check(statics, owner, new Constructor("Seeded", owner, [], new MemberModifiers { IsStatic = true }) { DeclaringType = owner, Body = statics });
         Check(HandBuiltModel.Block(Need(h.Binary(Access(Local(owner), count), BinaryOperatorKind.Add,
@@ -133,9 +134,13 @@ public sealed class AccessorDecisionTests
     [Fact]
     public void AnElementAccessTheTargetSupplies_IsNotJudged()
     {
-        var cells = Local(h.Sequence(length: 1), "cells");
-        var access = new IndexExpression(HandBuiltModel.Node(), cells, h.Literal(0L), h.Int);
-        Check(HandBuiltModel.Block(Evaluate(Assign(access, h.Literal(2L)))));
+        var sized = Assert.IsType<ConstructedType>(h.Sequence(length: 1));
+        var erased = h.Built.Interner.GetOrCreateConstructedType(sized.Definition,
+            [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
+        var cells = Local(erased, "cells");
+        var values = new ArrayLiteralExpression(HandBuiltModel.Node(), h.Int, [h.Literal(1)], sized);
+        var access = new IndexExpression(HandBuiltModel.Node(), Read(cells.Local), h.Literal(0), h.Int);
+        Check(HandBuiltModel.Block(Give(cells, values), Evaluate(Assign(access, h.Literal(2)))));
     }
 
     [Theory]
@@ -153,12 +158,13 @@ public sealed class AccessorDecisionTests
         var derived = HandBuiltModel.Class("Crate", owner);
         var depth = Property(derived, "Depth", getter: true, auto: false, setter: new PropertyAccessor { IsInit = true });
         var target = form == "derived crate" ? derived : owner;
-        Property[] assignments = form switch
+        (Property, int)[] assignments = form switch
         {
-            "jar with size and spare" => [size, spare],
-            "jar with computed init" => [twice],
-            "derived crate" => [depth, size],
-            _ => [size],
+            "jar with size and spare" => [(size, 1), (spare, 2)],
+            "jar with computed init" => [(twice, 8)],
+            "derived crate" => [(depth, 2), (size, 3)],
+            "initializer inside lambda" => [(size, 5)],
+            _ => [(size, 2)],
         };
         var creation = Create(target, assignments);
         Expression initializer = form == "initializer inside lambda"
@@ -168,15 +174,19 @@ public sealed class AccessorDecisionTests
 
         if(form == "jar with computed init")
         {
-            CheckInitBody(owner, twice, new PropertyReferenceExpression(HandBuiltModel.Node(), size),
-                Access(new ThisExpression(HandBuiltModel.Node(), owner), spare));
+            var value = new LocalVariable("value", h.Int);
+            var half = h.Binary(Read(value), BinaryOperatorKind.Divide, h.Literal(2), h.Int);
+            CheckInitBody(owner, twice, HandBuiltModel.Block(
+                Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), size), half)),
+                Evaluate(Assign(Access(new ThisExpression(HandBuiltModel.Node(), owner), spare), Read(value)))));
         }
         else if(form == "derived crate")
         {
-            CheckInitBody(derived, depth, new PropertyReferenceExpression(HandBuiltModel.Node(), size));
+            CheckInitBody(derived, depth, HandBuiltModel.Block(
+                Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), size), Local(h.Int, "value")))));
             var writes = HandBuiltModel.Block(
-                Evaluate(Assign(Access(new ThisExpression(HandBuiltModel.Node(), derived), size), h.Literal(20L))),
-                Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), size), h.Literal(21L))));
+                Evaluate(Assign(Access(new ThisExpression(HandBuiltModel.Node(), derived), size), h.Literal(20))),
+                Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), size), h.Literal(21))));
             Check(writes, derived, new Constructor("Crate", derived, [], default) { DeclaringType = derived, Body = writes });
         }
     }
@@ -189,8 +199,8 @@ public sealed class AccessorDecisionTests
         var owner = HandBuiltModel.Class(pattern ? "Jar" : "Stamped");
         var property = Property(owner, pattern ? "Size" : "Serial", true, true, new PropertyAccessor { IsInit = true });
         var instance = Local(owner);
-        Expression use = pattern ? Match(instance, property) : Access(instance, property);
-        Check(HandBuiltModel.Block(Give(instance, pattern ? Create(owner) : Create(owner, property)), Need(use, use.Type)));
+        Expression use = pattern ? Match(instance, property, 3) : Access(instance, property);
+        Check(HandBuiltModel.Block(Give(instance, pattern ? Create(owner) : Create(owner, (property, 2))), Need(use, use.Type)));
     }
 
     [Fact]
@@ -206,12 +216,12 @@ public sealed class AccessorDecisionTests
             Getter = new PropertyAccessor(),
             Setter = new PropertyAccessor { Accessibility = Accessibility.Private },
         };
-        IndexExpression at(Expression receiver, long index)
+        IndexExpression at(Expression receiver, int index)
         {
-            return new(HandBuiltModel.Node(), receiver, h.Literal(index), h.Int) { Indexer = indexer };
+            return new(HandBuiltModel.Node(), receiver, h.Literal(index), h.Int) { Indexer = indexer, ParameterType = h.Int };
         }
 
-        ExpressionStatement increment(Expression target, Expression read, long delta)
+        ExpressionStatement increment(Expression target, Expression read, int delta)
         {
             return Evaluate(Assign(target, h.Binary(read, BinaryOperatorKind.Add, h.Literal(delta), h.Int)));
         }
@@ -219,17 +229,18 @@ public sealed class AccessorDecisionTests
         var node = HandBuiltModel.Node();
         var self = new ThisExpression(node, owner);
         var later = new LambdaExpression(node, [], null, HandBuiltModel.Block(
-            Evaluate(Assign(new PropertyReferenceExpression(node, property), h.Literal(5L))),
+            Evaluate(Assign(new PropertyReferenceExpression(node, property), h.Literal(5))),
             new ReturnStatement(new PropertyReferenceExpression(node, property), h.Int)),
             false, h.Built.Interner.GetOrCreateFunctionType([], h.Int));
-        Check(HandBuiltModel.Block(increment(new PropertyReferenceExpression(node, property), new PropertyReferenceExpression(node, property), 1L),
-            increment(Access(self, property), Access(self, property), 1L), increment(at(self, 0L), at(self, 0L), 1L), Need(later, later.Type)), owner);
+        Check(HandBuiltModel.Block(increment(new PropertyReferenceExpression(node, property), new PropertyReferenceExpression(node, property), 1),
+            increment(Access(self, property), Access(self, property), 1), increment(at(self, 0), at(self, 0), 1), Need(later, later.Type)), owner);
         var made = Local(owner, "made");
-        Check(HandBuiltModel.Block(Give(made, Create(owner, property)),
-            increment(Access(made, property), Access(Read(made.Local), property), 1L), Evaluate(Assign(at(made, 1L), h.Literal(2L)))), owner);
+        Check(HandBuiltModel.Block(Give(made, Create(owner, (property, 40))),
+            increment(Access(made, property), Access(Read(made.Local), property), 1), Evaluate(Assign(at(made, 1), h.Literal(2))),
+            new ReturnStatement(Read(made.Local), owner)), owner);
         var counter = Local(owner, "counter");
-        Check(HandBuiltModel.Block(increment(Access(counter, property), Access(Read(counter.Local), property), 100L),
-            Evaluate(Assign(at(counter, 2L), h.Literal(3L)))), helper);
+        Check(HandBuiltModel.Block(increment(Access(counter, property), Access(Read(counter.Local), property), 100),
+            Evaluate(Assign(at(counter, 2), h.Literal(3)))), helper);
     }
 
     [Theory]
@@ -241,11 +252,11 @@ public sealed class AccessorDecisionTests
         var slot = new Slot(h, form == "indexer", getter: true, setter: true, privateSetter: true);
         if(form == "pattern")
         {
-            Check(HandBuiltModel.Block(Need(Match(Local(slot.Owner), slot.Property), h.Bool)));
+            Check(HandBuiltModel.Block(Need(Match(slot.Receiver, slot.Property, 0), h.Bool)));
         }
         else
         {
-            Check(HandBuiltModel.Block(Need(slot.Access(), h.Int)));
+            Check(HandBuiltModel.Block(Need(slot.Access(2), h.Int)));
         }
     }
 
@@ -256,7 +267,7 @@ public sealed class AccessorDecisionTests
         var field = new Field("stored", h.Int, default, DeclarationFragments.Public) { DeclaringType = owner };
         var read = new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var write = new FieldReferenceExpression(HandBuiltModel.Node(), field);
-        var sum = h.Binary(read, BinaryOperatorKind.Add, h.Literal(1L), h.Int);
+        var sum = h.Binary(read, BinaryOperatorKind.Add, h.Literal(1), h.Int);
 
         Check(HandBuiltModel.Block(Evaluate(Assign(write, sum))), owner);
     }
@@ -266,9 +277,8 @@ public sealed class AccessorDecisionTests
         Assert.Empty(h.Built.Analyze(new AccessorAnalyzer(), body, owner: owner, member: member));
     }
 
-    private void CheckInitBody(ClassType owner, Property accessor, params Expression[] targets)
+    private void CheckInitBody(ClassType owner, Property accessor, Block writes)
     {
-        var writes = HandBuiltModel.Block([.. targets.Select(target => Evaluate(Assign(target, h.Literal(1L))))]);
         var member = new Property(accessor.Name, accessor.Type, accessor.Modifiers)
         {
             DeclaringType = owner,
@@ -289,17 +299,17 @@ public sealed class AccessorDecisionTests
         };
     }
 
-    private NewExpression Create(ClassType type, params Property[] writes)
+    private NewExpression Create(ClassType type, params (Property Property, int Value)[] writes)
     {
-        return new NewExpression(HandBuiltModel.Node(), type, [], null, [.. writes.Select(property =>
-            new ObjectInitializerAssignment(HandBuiltModel.Node(), property.Name, h.Literal(2L), property.Type,
-                member: new PropertyResult(property, property.DeclaringType!, [])))], []);
+        return new NewExpression(HandBuiltModel.Node(), type, [], null, [.. writes.Select(write =>
+            new ObjectInitializerAssignment(HandBuiltModel.Node(), write.Property.Name, h.Literal(write.Value), write.Property.Type,
+                member: new PropertyResult(write.Property, write.Property.DeclaringType!, [])))], []);
     }
 
-    private IsPatternExpression Match(Expression value, Property property)
+    private IsPatternExpression Match(Expression value, Property property, int constant)
     {
         var pattern = new PropertyPattern(HandBuiltModel.Node(), value.Type,
-            [new PropertySubpattern(HandBuiltModel.Node(), property.Name, h.Compare(property.Type, ComparisonKind.Equal, 0L),
+            [new PropertySubpattern(HandBuiltModel.Node(), property.Name, h.Compare(property.Type, ComparisonKind.Equal, constant),
                 property.Type, new PropertyResult(property, property.DeclaringType!, []))]);
         return new IsPatternExpression(HandBuiltModel.Node(), value, pattern, h.Bool);
     }
@@ -315,36 +325,38 @@ public sealed class AccessorDecisionTests
         private readonly HandBuiltRefinements h;
         private readonly bool index;
         private readonly Indexer indexer;
+        private readonly LocalVariable storage;
 
         public Slot(HandBuiltRefinements h, bool index, bool getter, bool setter, bool optional = false, bool privateSetter = false)
         {
             this.h = h;
             this.index = index;
-            Owner = HandBuiltModel.Class("Shelf");
+            var owner = HandBuiltModel.Class(privateSetter ? "Counter" : !getter ? "SetOnly" : !setter ? "GetOnly" : "ReadWrite");
+            storage = new LocalVariable(privateSetter ? "counter" : !getter ? "setOnly" : !setter ? "getOnly" : "rw", owner);
             var type = optional ? h.Built.Interner.GetOrCreateUnionType([h.Int, h.Built.Type("Void")]) : h.Int;
             var get = getter ? new PropertyAccessor() : null;
             var set = setter ? new PropertyAccessor { Accessibility = privateSetter ? Accessibility.Private : Accessibility.Public } : null;
-            Property = new Property("Slot", type, DeclarationFragments.Public) { DeclaringType = Owner, Getter = get, Setter = set };
+            Property = new Property(privateSetter ? "Count" : optional ? "Spare" : "Level", type, DeclarationFragments.Public)
+            { DeclaringType = owner, Getter = get, Setter = set };
             indexer = new Indexer(type, [new Parameter("key", optional ? h.String : h.Int)], DeclarationFragments.Public)
             {
-                DeclaringType = Owner,
+                DeclaringType = owner,
                 Getter = get,
                 Setter = set,
             };
         }
 
-        public ClassType Owner { get; }
+        public LocalReferenceExpression Receiver => Read(storage);
 
         public Property Property { get; }
 
-        public Expression Access()
+        public Expression Access(int position = 1)
         {
-            var receiver = Local(Owner);
             var key = indexer.ParametersList[0].Type;
             return index
-                ? new IndexExpression(HandBuiltModel.Node(), receiver, key == h.String ? h.Literal("k") : h.Literal(1L), indexer.Type)
+                ? new IndexExpression(HandBuiltModel.Node(), Receiver, key == h.String ? h.Literal("k") : h.Literal(position), indexer.Type)
                 { Indexer = indexer, ParameterType = key }
-                : AccessorDecisionTests.Access(receiver, Property);
+                : AccessorDecisionTests.Access(Receiver, Property);
         }
     }
 }

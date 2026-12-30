@@ -145,7 +145,7 @@ public sealed class LiteralPredicateDecisionTests
                     var other = form switch
                     {
                         "join with same number" => h.Literal(0.5),
-                        "join with different number" => h.Literal(-0.75),
+                        "join with different number" => Value(h, -0.75),
                         _ => h.Literal("a'"),
                     };
                     return HandBuiltModel.Block(Give(stored, value), If(flag, Evaluate(Assign(Read(stored.Local), other))),
@@ -161,7 +161,7 @@ public sealed class LiteralPredicateDecisionTests
                 case "refined return and copy":
                 case "unknown function result":
                     var returns = form == "unknown function result" ? h.Double : target;
-                    var method = new Method("Make", returns, [], default)
+                    var method = new Method(form == "unknown function result" ? "Special" : "Make", returns, [], default)
                     {
                         Body = HandBuiltModel.Block(new ReturnStatement(value, returns)),
                     };
@@ -170,12 +170,12 @@ public sealed class LiteralPredicateDecisionTests
                     var result = form == "refined return and copy" ? Local(target, "result", 40) : copied;
                     return form == "return" ? HandBuiltModel.Block(function) : HandBuiltModel.Block(function, Give(result, call), Need(result, target));
                 case "reassignment":
-                    return HandBuiltModel.Block(Give(stored, value), Evaluate(Assign(Read(stored.Local), h.Literal(-1.0))),
+                    return HandBuiltModel.Block(Give(stored, value), Evaluate(Assign(Read(stored.Local), Value(h, -1.0))),
                         Need(Read(stored.Local, 40), target));
                 case "captured write":
                     var lambdaType = h.Built.Interner.GetOrCreateFunctionType([], h.Built.Type("Void"));
                     var lambda = new LambdaExpression(site, [], null,
-                        HandBuiltModel.Block(Evaluate(Assign(Read(stored.Local), h.Literal(-1.0)))), false, lambdaType);
+                        HandBuiltModel.Block(Evaluate(Assign(Read(stored.Local), Value(h, -1.0)))), false, lambdaType);
                     var writer = Local(lambdaType, "write");
                     return HandBuiltModel.Block(Give(stored, value), Give(writer, lambda),
                         Evaluate(new InvocationExpression(site, writer, [], h.Built.Type("Void"), null, [])), Need(Read(stored.Local, 40), target));

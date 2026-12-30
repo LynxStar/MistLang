@@ -47,6 +47,16 @@ public sealed partial class AccessorUseBindingTests
         var assignment = Assert.IsType<AssignmentExpression>(write.Expression);
         var access = Assert.IsType<IndexExpression>(assignment.Target);
 
+        var values = Assert.IsType<ArrayLiteralExpression>(cells.Initializer);
+        AssertLiteral(Assert.Single(values.Elements), fixture.Integer, 1);
+        var sized = Assert.IsType<ConstructedType>(values.Type);
+        var erased = Assert.IsType<ConstructedType>(cells.Local.Type);
+        Assert.Same(f.Built.Type("Array<,>"), sized.Definition);
+        Assert.Same(sized.Definition, erased.Definition);
+        Assert.Same(fixture.Integer, sized.TypeArguments[0]);
+        Assert.Same(fixture.Integer, erased.TypeArguments[0]);
+        Assert.Equal(1L, Assert.IsType<LiftedType>(sized.TypeArguments[1]).Value);
+        Assert.Same(fixture.Integer, Assert.IsType<UnknownValueType>(erased.TypeArguments[1]).Domain);
         Assert.Same(cells.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
         Assert.Null(access.Indexer);
         Assert.Null(access.ParameterType);
@@ -169,7 +179,10 @@ public sealed partial class AccessorUseBindingTests
         Assert.Same(poke, Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(called.Statements[2]).Expression).Method);
         Assert.Same(fixture.Count, Assert.IsType<PropertyReferenceExpression>(Assignment(bumped, 0).Target).Property);
         Assert.Same(fixture.Count, SelectedProperty(Assignment(bumped, 1).Target));
-        Assert.Same(fixture.ByIndex, Assert.IsType<IndexExpression>(Assignment(bumped, 2).Target).Indexer);
+        Assert.Same(fixture.Count, Assert.IsType<PropertyReferenceExpression>(assertAdd(Assignment(bumped, 0).Value, 1).Left).Property);
+        Assert.Same(fixture.Count, SelectedProperty(assertAdd(Assignment(bumped, 1).Value, 1).Left));
+        assertIndex(Assignment(bumped, 2).Target, 0);
+        assertIndex(assertAdd(Assignment(bumped, 2).Value, 1).Left, 0);
         var later = Assert.IsType<LambdaExpression>(Assert.IsType<LocalDeclarationStatement>(bumped.Statements[3]).Initializer);
         var lambdaBody = Assert.IsType<Block>(later.Body);
         var lambdaWrite = Assignment(lambdaBody, 0);
@@ -177,11 +190,33 @@ public sealed partial class AccessorUseBindingTests
         AssertLiteral(lambdaWrite.Value, integer, 5);
         Assert.Same(fixture.Count, Assert.IsType<PropertyReferenceExpression>(Assert.IsType<ReturnStatement>(lambdaBody.Statements[1]).Value).Property);
         var creation = Assert.IsType<NewExpression>(Assert.IsType<LocalDeclarationStatement>(constructed.Statements[0]).Initializer);
-        Assert.Same(fixture.Count, Assert.IsType<PropertyResult>(Assert.Single(creation.Initializer).Member).Property);
+        var initializer = Assert.Single(creation.Initializer);
+        Assert.Same(fixture.Count, Assert.IsType<PropertyResult>(initializer.Member).Property);
+        AssertLiteral(initializer.Value, integer, 40);
         Assert.Same(fixture.Count, SelectedProperty(Assignment(constructed, 1).Target));
-        Assert.Same(fixture.ByIndex, Assert.IsType<IndexExpression>(Assignment(constructed, 2).Target).Indexer);
+        Assert.Same(fixture.Count, SelectedProperty(assertAdd(Assignment(constructed, 1).Value, 1).Left));
+        assertIndex(Assignment(constructed, 2).Target, 1);
+        AssertLiteral(Assignment(constructed, 2).Value, integer, 2);
         Assert.Same(fixture.Count, SelectedProperty(Assignment(poked, 0).Target));
-        Assert.Same(fixture.ByIndex, Assert.IsType<IndexExpression>(Assignment(poked, 1).Target).Indexer);
+        Assert.Same(fixture.Count, SelectedProperty(assertAdd(Assignment(poked, 0).Value, 100).Left));
+        assertIndex(Assignment(poked, 1).Target, 2);
+        AssertLiteral(Assignment(poked, 1).Value, integer, 3);
+
+        BinaryExpression assertAdd(Expression expression, int amount)
+        {
+            var sum = Assert.IsType<BinaryExpression>(expression);
+            Assert.Equal(BinaryOperatorKind.Add, sum.OperatorKind);
+            AssertLiteral(sum.Right, integer, amount);
+            return sum;
+        }
+
+        void assertIndex(Expression expression, int offset)
+        {
+            var index = Assert.IsType<IndexExpression>(expression);
+            Assert.Same(fixture.ByIndex, index.Indexer);
+            Assert.Same(integer, index.ParameterType);
+            AssertLiteral(index.Index, integer, offset);
+        }
     }
 
     private static Method StaticMethod(MemberType owner, string name, IMistType result, params Parameter[] parameters)

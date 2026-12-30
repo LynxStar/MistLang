@@ -95,6 +95,7 @@ public sealed partial class AccessorUseBindingTests
         var fixture = new Fixture(owner, readIndex: read, defaultSetter: !read);
         var body = fixture.BindBody(statements);
         var storage = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]).Local;
+        var integer = fixture.Fragments.Built.Type("Int32");
         var value = read ? Assert.IsType<LocalDeclarationStatement>(body.Statements[1]).Initializer
             : Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(body.Statements[1]).Expression).Target;
         var access = Assert.IsType<IndexExpression>(value);
@@ -103,7 +104,11 @@ public sealed partial class AccessorUseBindingTests
         Assert.Same(storage, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
         Assert.Equal(read, fixture.ByIndex.Getter is not null);
         Assert.Equal(!read, fixture.ByIndex.Setter is not null);
-        AssertLiteral(access.Index, fixture.Fragments.Built.Type("Int32"), 0);
+        AssertLiteral(access.Index, integer, 0);
+        if(!read)
+        {
+            AssertLiteral(Assignment(body, 1).Value, integer, 1);
+        }
     }
 
     [Theory]
@@ -115,25 +120,32 @@ public sealed partial class AccessorUseBindingTests
     {
         var fixture = new Fixture(form == "init pattern" ? "Jar" : "Counter", writeIndex: new PropertyAccessor { Accessibility = Accessibility.Private });
         var body = fixture.BindBody(statements);
+        var receiver = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]).Local;
         var value = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]).Initializer;
         if(form == "index")
         {
             var access = Assert.IsType<IndexExpression>(value);
             Assert.Same(fixture.ByIndex, access.Indexer);
+            Assert.Same(receiver, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
             Assert.Equal(Accessibility.Private, fixture.ByIndex.Setter!.Accessibility);
             AssertLiteral(access.Index, fixture.Fragments.Built.Type("Int32"), 2);
         }
         else if(form is "pattern" or "init pattern")
         {
-            var subpattern = Assert.Single(Assert.IsType<PropertyPattern>(Assert.IsType<IsPatternExpression>(value).Pattern).Subpatterns);
+            var match = Assert.IsType<IsPatternExpression>(value);
+            Assert.Same(receiver, Assert.IsType<LocalReferenceExpression>(match.Scrutinee).Local);
+            var subpattern = Assert.Single(Assert.IsType<PropertyPattern>(match.Pattern).Subpatterns);
             var property = Assert.IsType<PropertyResult>(subpattern.Member).Property;
             Assert.Same(form == "pattern" ? fixture.Count : fixture.Size, property);
             var comparison = Assert.IsType<ComparisonPattern>(subpattern.Pattern);
+            Assert.Equal(ComparisonKind.Equal, comparison.Kind);
             AssertLiteral(comparison.Bound, fixture.Fragments.Built.Type("Int32"), form == "pattern" ? 0 : 3);
         }
         else
         {
-            var property = Assert.IsType<PropertyResult>(Assert.IsType<MemberAccessExpression>(value).Member).Property;
+            var access = Assert.IsType<MemberAccessExpression>(value);
+            Assert.Same(receiver, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
+            var property = Assert.IsType<PropertyResult>(access.Member).Property;
             Assert.Same(fixture.Count, property);
             Assert.Equal(Accessibility.Private, property.Setter!.Accessibility);
         }
@@ -186,15 +198,15 @@ public sealed partial class AccessorUseBindingTests
     }
 
     [Theory]
-    [InlineData("Size = 3", false, false)]
-    [InlineData("this.Size = 4", false, false)]
-    [InlineData("Spare ??= 1", false, false)]
-    [InlineData("this.Size = 20", true, false)]
-    [InlineData("Size = 21", true, false)]
-    [InlineData("Count = 3", false, false)]
-    [InlineData("this.Count = 4", false, false)]
-    [InlineData("Made = 1", false, true)]
-    public void SelfWritesRetainWhetherTheReceiverIsExplicitAndStatic(string syntax, bool derived, bool statics)
+    [InlineData("Size = 3", false, false, 3)]
+    [InlineData("this.Size = 4", false, false, 4)]
+    [InlineData("Spare ??= 1", false, false, 1)]
+    [InlineData("this.Size = 20", true, false, 20)]
+    [InlineData("Size = 21", true, false, 21)]
+    [InlineData("Count = 3", false, false, 3)]
+    [InlineData("this.Count = 4", false, false, 4)]
+    [InlineData("Made = 1", false, true, 1)]
+    public void SelfWritesRetainWhetherTheReceiverIsExplicitAndStatic(string syntax, bool derived, bool statics, int value)
     {
         var f = new Fixture();
         var owner = derived ? f.Derived : f.Shelf;
@@ -205,6 +217,7 @@ public sealed partial class AccessorUseBindingTests
             : Assert.IsType<PropertyReferenceExpression>(bound.Target).Property;
 
         Assert.Same(f.Shelf, property.DeclaringType);
+        AssertLiteral(bound.Value, f.Fragments.Built.Type("Int32"), value);
         Assert.Equal(statics, property.Modifiers.IsStatic);
         Assert.Equal(syntax.Contains("??=", StringComparison.Ordinal), bound.IsCoalescing);
         if(!statics && syntax.StartsWith("this.", StringComparison.Ordinal))
@@ -233,6 +246,25 @@ public sealed partial class AccessorUseBindingTests
         var write = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(initBody.Statements[0]).Expression);
         Assert.Same(f.Size, Assert.IsType<PropertyReferenceExpression>(write.Target).Property);
         Assert.True(f.Size.Setter!.IsInit);
+        if(derived)
+        {
+            Assert.Same(type, Assert.IsType<LocalReferenceExpression>(write.Value).Type);
+            Assert.Equal("value", Assert.IsType<LocalReferenceExpression>(write.Value).Local.Name);
+        }
+        else
+        {
+            var division = Assert.IsType<BinaryExpression>(write.Value);
+            Assert.Equal(BinaryOperatorKind.Divide, division.OperatorKind);
+            var input = Assert.IsType<LocalReferenceExpression>(division.Left);
+            Assert.Same(type, input.Type);
+            Assert.Equal("value", input.Local.Name);
+            AssertLiteral(division.Right, type, 2);
+            var spareWrite = Assignment(initBody, 1);
+            var target = Assert.IsType<MemberAccessExpression>(spareWrite.Target);
+            Assert.Same(owner, Assert.IsType<ThisExpression>(target.Receiver).Type);
+            Assert.Same(f.Spare, SelectedProperty(target));
+            Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(spareWrite.Value).Local);
+        }
     }
 
     [Fact]

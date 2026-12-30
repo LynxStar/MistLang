@@ -88,10 +88,7 @@ public sealed class ProgramModelBuilder
 
         // Phase 3.
         PredicateBinder.BindAll(programModel, context);
-        MemberBinder.BindEnums(sourceTypes, context);
-        context.Domains.Settle();
-        MemberBinder.BindAll(sourceTypes.Where(type => type is not ConcreteType { CloneSource: not null }), context);
-        CloneDiagnostics.Run(clones, clone => MemberBinder.BindAll([clone], context), diagnostics);
+        MemberBinder.BindInOrder(sourceTypes, clones, context);
 
         foreach(var clone in clones)
         {
@@ -218,17 +215,13 @@ public sealed class ProgramModelBuilder
 
         newtypeBuilder.RejectCycles(sourceTypes.OfType<Newtype>());
 
-        var cloneAttributes = new Dictionary<ConcreteType, Action>();
-        CloneDiagnostics.Run(clones,
-            clone => cloneAttributes.Add(clone, context.Attributes.Defer(() => concreteTypeBuilder.Build(clone))),
-            context.Diagnostics);
-
+        var bindCloneAttributes = NewtypeCloner.BuildSignatures(clones, concreteTypeBuilder, context);
         context.Resolver.ResolveBase = null;
 
         return () =>
         {
             bindAttributes();
-            CloneDiagnostics.Run(clones, clone => cloneAttributes[clone](), context.Diagnostics);
+            bindCloneAttributes();
         };
     }
 

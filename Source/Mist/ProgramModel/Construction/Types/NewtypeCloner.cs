@@ -25,7 +25,7 @@ internal static class NewtypeCloner
         var sources = NewtypeSourceDeclarations.ForDiscovery(context);
         foreach(var newtype in placeholders)
         {
-            _ = CloneOf(newtype, context, sources, clones, []);
+            _ = Clone(newtype, context.ProgramModel, sources, clones);
         }
     }
 
@@ -37,6 +37,17 @@ internal static class NewtypeCloner
         {
             _ = BindSource(clone, context, roots);
         }
+    }
+
+    internal static Action BuildSignatures(
+        IReadOnlyList<ConcreteType> clones, ConcreteTypeBuilder concreteTypeBuilder, BuilderContext context)
+    {
+        var cloneAttributes = new Dictionary<ConcreteType, Action>();
+        CloneDiagnostics.Run(clones,
+            clone => cloneAttributes.Add(clone, context.Attributes.Defer(() => concreteTypeBuilder.Build(clone))),
+            context.Diagnostics);
+
+        return () => CloneDiagnostics.Run(clones, clone => cloneAttributes[clone](), context.Diagnostics);
     }
 
     private static IMistType BindSource(ConcreteType clone, BuilderContext context, Dictionary<ConcreteType, IMistType> roots)
@@ -69,39 +80,35 @@ internal static class NewtypeCloner
         return root;
     }
 
-    private static DeclaredType? CloneOf(
-        Newtype newtype, BuilderContext context, NewtypeSourceDeclarations sources,
-        Dictionary<Newtype, DeclaredType?> clones, HashSet<Newtype> visiting)
+    internal static DeclaredType? Clone(
+        Newtype newtype, Model.ProgramModel model, NewtypeSourceDeclarations sources,
+        Dictionary<Newtype, DeclaredType?> clones)
     {
         if(clones.TryGetValue(newtype, out var known))
         {
             return known;
         }
 
-        if(!visiting.Add(newtype))
-        {
-            return null;
-        }
-
+        // A recursive lookup sees an unfinished declaration as uncloneable until the source chain closes.
+        clones[newtype] = null;
         var source = sources.Find(newtype.DeclarationNode.SourceType, newtype.Scope);
         if(source is Newtype other)
         {
-            source = CloneOf(other, context, sources, clones, visiting);
+            source = Clone(other, model, sources, clones);
         }
 
         DeclaredType? clone = source switch
         {
-            EnumType { DeclarationNode.Packed: not null } flags => ReplaceEnum(newtype, flags, context.ProgramModel),
+            EnumType { DeclarationNode.Packed: not null } flags => ReplaceEnum(newtype, flags, model),
             ITupleType or TupleNewtype => Replace(newtype,
                 new TupleNewtype(newtype.Name, newtype.NamespaceName, newtype.Scope.Parent, newtype.DeclaringType),
-                context.ProgramModel),
-            ConcreteType { CloneSource: { } root } => Replace(newtype, CreateClone(newtype, root), context.ProgramModel),
+                model),
+            ConcreteType { CloneSource: { } root } => Replace(newtype, CreateClone(newtype, root), model),
             ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } concrete
-                when Cloneable(body) => Replace(newtype, CreateClone(newtype, concrete), context.ProgramModel),
+                when Cloneable(body) => Replace(newtype, CreateClone(newtype, concrete), model),
             _ => null,
         };
 
-        _ = visiting.Remove(newtype);
         clones[newtype] = clone;
         return clone;
     }

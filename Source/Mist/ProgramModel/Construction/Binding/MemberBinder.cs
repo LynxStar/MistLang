@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -24,6 +25,15 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class MemberBinder
 {
+    public static void BindInOrder(
+        IReadOnlyList<IMistType> sourceTypes, IReadOnlyList<ConcreteType> clones, BuilderContext context)
+    {
+        BindEnums(sourceTypes, context);
+        context.Domains.Settle();
+        BindAll(sourceTypes.Where(type => type is not ConcreteType { CloneSource: not null }), context);
+        CloneDiagnostics.Run(clones, clone => BindAll([clone], context), context.Diagnostics);
+    }
+
     /// <summary>
     /// Safe to run over any source program even where the binder is unfinished: a construct it does
     /// not yet handle binds to a sentinel node rather than throwing or reporting.
@@ -38,7 +48,7 @@ internal static class MemberBinder
         }
     }
 
-    public static void BindEnums(IEnumerable<IMistType> sourceTypes, BuilderContext context)
+    private static void BindEnums(IEnumerable<IMistType> sourceTypes, BuilderContext context)
     {
         foreach(var enumType in sourceTypes.OfType<EnumType>())
         {

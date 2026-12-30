@@ -1,107 +1,97 @@
-// Member access and construction on a newtype over a class or a struct, asserted on the MODEL: the
-// clone's own members answer with the source's member types, and its constructors are its own. A newtype
-// over an intrinsic cannot be built against this probe's Standard shells; IntrinsicCloneTests holds those.
-
-using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
+using Mist.Generated;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.NewtypeFragments;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "4")]
-public sealed class NewtypeResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class NewtypeResolutionTests
 {
-    private const string FixtureTypes = """
-        public type Position = new Point;
-        public type Actor = new Entity;
-
-        public struct Point
-        {
-            public int X;
-            public int Y;
-
-            public Point(int x, int y)
-            {
-                this.X = x;
-                this.Y = y;
-            }
-
-            public string Describe()
-            {
-                return "pt";
-            }
-        }
-
-        public class Entity
-        {
-            private string name;
-
-            public Entity(string name)
-            {
-                this.name = name;
-            }
-
-            public string GetName()
-            {
-                return this.name;
-            }
-        }
-        """;
-
-    public NewtypeResolutionTests()
-        : base("MistNewtype_")
-    {
-    }
-
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        Position pos = new Position(3, 7);
-        Actor actor = new Actor("Hero");
-        """;
-
     [Fact]
     public void AClonedField_HasTheSourceMemberType()
     {
-        var local = SingleLocal("var x = pos.X;");
+        var f = new BindingFragments();
+        var position = Position(f);
+        _ = f.Local("pos", position);
+        var local = BindLocal(f, "var x = pos.X;");
 
-        Assert.Equal("Standard.Int32", local.Type.FullyQualifiedName);
+        var access = Assert.IsType<MemberAccessExpression>(local.Initializer);
+        var field = Assert.IsType<FieldResult>(access.Member).Field;
+        Assert.Same(position, field.DeclaringType);
+        Assert.Equal("X", field.Name);
+        Assert.Same(f.Built.Type("Int32"), local.Local.Type);
     }
 
     [Fact]
     public void AClonedMethod_HasTheSourceReturnType()
     {
-        var local = SingleLocal("var d = pos.Describe();");
+        var f = new BindingFragments();
+        var position = Position(f);
+        _ = f.Local("pos", position);
+        var local = BindLocal(f, "var d = pos.Describe();");
 
-        Assert.Equal("Standard.String", local.Type.FullyQualifiedName);
+        var method = Assert.Single(position.MethodsList);
+        Assert.Same(method, Assert.IsType<InvocationExpression>(local.Initializer).Method);
+        Assert.Same(position, method.DeclaringType);
+        Assert.Same(f.Built.Type("String"), local.Local.Type);
     }
 
     [Fact]
     public void AClonedClassMethod_HasTheSourceReturnType()
     {
-        var local = SingleLocal("var n = actor.GetName();");
+        var f = new BindingFragments();
+        var syntax = ParsedSyntax.Parse("""
+            public class Entity
+            {
+                private string name;
+                public Entity(string name) { this.name = name; }
+                public string GetName() { return this.name; }
+            }
+            """, MistParser.WithPositions.ParseTypeDeclaration);
+        f.Register(new ClassType("Entity", "Probe", f.Types, null, syntax));
+        var actor = Clone(f, "public type Actor = new Entity;");
+        _ = f.Local("actor", actor);
+        var local = BindLocal(f, "var n = actor.GetName();");
 
-        Assert.Equal("Standard.String", local.Type.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void APrivateMemberOfAClone_IsInaccessibleOutsideIt()
-    {
-        var model = BuildModel("var n = actor.name;", extraTypes: "", extraPreamble: "", out _);
-        var findings = new DiagnosticBag();
-        _ = ProgramAnalysisRunner.Run(model, findings);
-
-        _ = Assert.Single(findings.ToImmutableArray(), finding => finding.Number.Value == "MIST0159");
+        Assert.Equal(Accessibility.Private, Assert.Single(actor.FieldsList).Modifiers.Accessibility);
+        var method = Assert.Single(actor.MethodsList);
+        Assert.Same(method, Assert.IsType<InvocationExpression>(local.Initializer).Method);
+        Assert.Same(actor, method.DeclaringType);
+        Assert.Same(f.Built.Type("String"), local.Local.Type);
     }
 
     [Fact]
     public void Construction_SelectsTheClonesOwnConstructor()
     {
-        var creation = InitializerOf<NewExpression>("var p = new Position(1, 2);");
+        var f = new BindingFragments();
+        var position = Position(f);
+        var creation = Assert.IsType<NewExpression>(BindLocal(f, "var p = new Position(1, 2);").Initializer);
 
         Assert.NotNull(creation.Constructor);
+        Assert.Same(position, creation.Constructor.DeclaringType);
+        Assert.Same(Assert.Single(position.ConstructorsList), creation.Constructor);
         Assert.Equal(2, creation.Constructor.ParametersList.Count);
+        Assert.All(creation.Constructor.ParametersList, p => Assert.Same(f.Built.Type("Int32"), p.Type));
+        Assert.Same(position, creation.Type);
         Assert.Equal("Probe.Position", creation.Type.FullyQualifiedName);
+    }
+
+    private static StructType Position(BindingFragments f)
+    {
+        var syntax = ParsedSyntax.Parse("""
+            public struct Point
+            {
+                public int X;
+                public int Y;
+                public Point(int x, int y) { this.X = x; this.Y = y; }
+                public string Describe() { return "pt"; }
+            }
+            """, MistParser.WithPositions.ParseTypeDeclaration);
+        f.Register(new StructType("Point", "Probe", f.Types, null, syntax));
+        return Assert.IsType<StructType>(Clone(f, "public type Position = new Point;"));
     }
 }

@@ -8,10 +8,9 @@ using Mist.ProgramModel.Model.Members;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// How a call's arguments meet one candidate's substituted parameters where more than one way is
-/// possible. A homogeneous <c>params</c> collection takes them in its NORMAL form, one argument that
-/// already is the collection, or EXPANDED, each argument an element; and native defaults fill trailing
-/// parameters the call leaves out.
+/// How a call's arguments meet one candidate's substituted parameters. A homogeneous <c>params</c>
+/// collection takes them in its NORMAL form, one argument that already is the collection, or EXPANDED,
+/// each argument an element; and native defaults fill trailing parameters the call leaves out.
 /// <para>
 /// <see cref="Prefer"/> orders two candidates whose parameter types the arguments cannot separate by
 /// the rules C# applies to the emitted call, so the overload bound is the one that runs. Negative

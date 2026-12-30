@@ -36,7 +36,7 @@ internal sealed class OverloadChoice<T>(CallForm? form = null)
     public IReadOnlyList<T> Ambiguous { get; init; } = [];
 
     /// <summary>
-    /// The arity matches, empty unless every one of them failed applicability.
+    /// The closed candidates a refusal names, empty unless none of them applies.
     /// </summary>
     public IReadOnlyList<T> Unresolvable { get; init; } = [];
 

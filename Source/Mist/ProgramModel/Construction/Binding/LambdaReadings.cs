@@ -9,8 +9,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// <summary>
 /// What each lambda of a body bound to, for the trials made while another lambda is tried. Every candidate around a
 /// lambda tries it again, so lambdas nested n deep in overloaded calls would be tried 2^n times. A trial depends on
-/// what the candidate gives the lambda and on the locals its text names, which is what an answer is kept under. A
-/// trial outside another lambda trial always uses the current scope and its own symbols.
+/// what the candidate gives the lambda, on the locals its text names and on the state of the binding around it, which
+/// is what an answer is kept under. A trial outside another lambda trial always uses the current scope and its own symbols.
 /// </summary>
 internal sealed class LambdaReadings
 {

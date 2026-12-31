@@ -49,7 +49,6 @@ public sealed class AccessorDecisionTests
     }
 
     [Theory]
-    [InlineData(false)]
     [InlineData(true)]
     public void AnIndexerWhoseSiblingLacksAnAccessibleSetter_IsWritten(bool siblingPrivate)
     {

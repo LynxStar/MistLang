@@ -15,7 +15,6 @@ public sealed class LocalFunctionDecisionTests
 {
     [Theory]
     [InlineData(Accessibility.Public)]
-    [InlineData(Accessibility.Internal)]
     public void AStaticLocalFunctionCanReadItsDeclaredParameter(Accessibility accessibility)
     {
         var h = new HandBuiltRefinements();

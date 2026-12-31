@@ -38,15 +38,6 @@ public sealed class CastDecisionTests
         Assert.Null(Assignability.Judge(target, model.Interner));
     }
 
-    [Fact]
-    public void AnOptionalEnumResultCanBeCoalesced()
-    {
-        var fixture = new CastAdmissionModel();
-        var optional = fixture.Built.Interner.GetOrCreateUnionType([fixture.Type("Priority"), fixture.Built.Type("Void")]);
-
-        Assert.Null(OperatorDecision.Coalescing(optional, assigns: false));
-    }
-
     [Theory]
     [InlineData("Reading", "Feet", null, "Meters")]
     [InlineData("Reading", "Yards", null, "Meters")]

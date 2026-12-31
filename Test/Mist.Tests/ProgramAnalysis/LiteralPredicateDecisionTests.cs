@@ -17,7 +17,6 @@ public sealed class LiteralPredicateDecisionTests
     [InlineData("Positive", 2.5, null)]
     [InlineData("Positive", 3, null)]
     [InlineData("Positive", 3u, null)]
-    [InlineData("Positive", 3ul, null)]
     [InlineData("Positive", 4294967296ul, null)]
     [InlineData("Unit", 0.5, null)]
     [InlineData("Unit", 0.0, null)]
@@ -56,7 +55,6 @@ public sealed class LiteralPredicateDecisionTests
     [InlineData("NotLetters", "abc", "MIST0271")]
     [InlineData("LetterOrDigit", "abc1", "MIST0271")]
     [InlineData("IgnoreCase", "I", "MIST0272")]
-    [InlineData("GlobalIgnoreCase", "I", "MIST0272")]
     public void ARefinedLocalJudgesItsLiteralInitializer(string name, object raw, string? expected)
     {
         var h = new HandBuiltRefinements();

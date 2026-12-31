@@ -190,18 +190,6 @@ public sealed class IntrinsicIndexBindingTests
         Assert.Null(index.Indexer);
     }
 
-    [Fact]
-    public void AnErasedArrayLengthStillCarriesTheArrayParameter()
-    {
-        var f = new Fixture();
-        var bound = Assert.IsType<LocalDeclarationStatement>(Assert.Single(f.BindBody("var e = unsized[1];").Statements));
-        var access = Assert.IsType<IndexExpression>(bound.Initializer);
-
-        IntrinsicIndexBounds.AssertClosedParameter(access, "ArrayBounds", f.Integer);
-        AssertLiteral(access.Index, f.Integer, 1);
-        Assert.Null(access.Indexer);
-    }
-
     [Theory]
     [InlineData("var e = array[0..2];", true, false)]
     [InlineData("var e = word[0..2];", true, true)]

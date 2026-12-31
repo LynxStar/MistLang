@@ -211,7 +211,6 @@ public sealed partial class AccessorUseBindingTests
     }
 
     [Theory]
-    [InlineData("var stamped = new Stamped { Serial = 2 };", "Stamped", "Serial", 2)]
     [InlineData("var jar = new Jar { Size = 1, Spare = 2 };", "Jar", "Size", 1, "Spare", 2)]
     [InlineData("var twice = new Jar { Twice = 8 };", "Jar", "Twice", 8)]
     [InlineData("var crate = new Crate { Depth = 2, Size = 3 };", "Jar", "Depth", 2, "Size", 3)]

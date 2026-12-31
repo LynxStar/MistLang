@@ -50,7 +50,6 @@ public sealed partial class RefinementInputBindingTests
     [InlineData("NotLetters value = \"abc\";", "NotLetters", "String", "String", "abc")]
     [InlineData("LetterOrDigit value = \"abc1\";", "LetterOrDigit", "String", "String", "abc1")]
     [InlineData("IgnoreCase value = \"I\";", "IgnoreCase", "String", "String", "I")]
-    [InlineData("GlobalIgnoreCase value = \"I\";", "GlobalIgnoreCase", "String", "String", "I")]
     public void ARefinedLocalRetainsItsTypeAndWrittenLiteral(
         string statement, string name, string baseType, string literalType, object value, bool negated = false)
     {

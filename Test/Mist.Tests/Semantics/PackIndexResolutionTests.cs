@@ -76,10 +76,7 @@ public sealed class PackIndexResolutionTests
 
     private TypeResolution Resolve(string name, string size)
     {
-        var written = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(WrittenAt);
-        written.Name = BindingFragments.Name(name);
-        written.ArrayRank = new SizedArrayRankArrayRankSuffixNode { Size = BindingFragments.Token(size) };
-
-        return f.Builder.Resolver.ResolveWithFailure(new TypeReferenceNode { First = written }, f.Scope);
+        var written = ParsedSyntax.Parse($"{new string(' ', WrittenAt)}{name}[{size}]", MistParser.WithPositions.ParseTypeReference);
+        return f.Builder.Resolver.ResolveWithFailure(written, f.Scope);
     }
 }

@@ -46,10 +46,9 @@ public sealed class MemberClosingRecordingTests
         if(shape == "conditional")
         {
             _ = f.Local("receiver", f.Built.Interner.GetOrCreateUnionType([receiver, f.Built.Type("Void")]));
-            var suffix = BindingFragments.At<OptionalMemberAccessSuffixPostfixSuffixNode>();
-            suffix.Name = BindingFragments.Token("Stored");
-            at = suffix;
-            _ = f.Bind(BindingFragments.Identifier("receiver"), suffix);
+            var syntax = ParsedSyntax.Postfix("receiver?.Stored");
+            at = syntax.Suffix[0];
+            _ = f.Bind(syntax.Target, [.. syntax.Suffix]);
         }
         else
         {
@@ -66,9 +65,10 @@ public sealed class MemberClosingRecordingTests
         var field = AddField("Stored");
         var method = DeclarationFragments.Method(owner, "Read", f.Built.Type("Void"));
         var body = new BodyScope(method.Scope);
-        var name = BindingFragments.Identifier("Stored");
+        var syntax = ParsedSyntax.Postfix("Stored");
+        var name = syntax.Target;
 
-        _ = PostfixBinder.BindPostfix(new PostfixNode { Target = name, Suffix = [] }, new BindingContext(body, null), f.Builder);
+        _ = PostfixBinder.BindPostfix(syntax, new BindingContext(body, null), f.Builder);
 
         var closing = Assert.Single(Registry.MemberClosings);
         AssertClosing(closing, field.Scope, name, slot);
@@ -119,10 +119,10 @@ public sealed class MemberClosingRecordingTests
         owner.IndexersList.Add(indexer);
         _ = f.Local("receiver", receiver);
         _ = f.Local("position", Integer);
-        var suffix = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-        suffix.Index = BindingFragments.Expression(BindingFragments.Identifier("position"));
+        var syntax = ParsedSyntax.Postfix("receiver[position]");
+        var suffix = syntax.Suffix[0];
 
-        _ = Assert.IsType<IndexExpression>(f.Bind(BindingFragments.Identifier("receiver"), suffix));
+        _ = Assert.IsType<IndexExpression>(f.Bind(syntax.Target, suffix));
 
         AssertClosing(Assert.Single(Registry.MemberClosings), indexer.Scope, suffix, Integer);
     }
@@ -136,10 +136,10 @@ public sealed class MemberClosingRecordingTests
         var slice = projected.ProjectedSlice!.Method!;
         _ = f.Local("receiver", receiver);
         _ = f.Local("range", f.Built.Type("Range"));
-        var suffix = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-        suffix.Index = BindingFragments.Expression(BindingFragments.Identifier("range"));
+        var syntax = ParsedSyntax.Postfix("receiver[range]");
+        var suffix = syntax.Suffix[0];
 
-        _ = Assert.IsType<IndexExpression>(f.Bind(BindingFragments.Identifier("receiver"), suffix));
+        _ = Assert.IsType<IndexExpression>(f.Bind(syntax.Target, suffix));
 
         var closings = Registry.MemberClosings;
         Assert.Equal(2, closings.Count);
@@ -209,13 +209,10 @@ public sealed class MemberClosingRecordingTests
         };
         owner.CastOperatorsList.Add(cast);
         _ = f.Local("receiver", receiver);
-        var node = new CastExpressionUnaryNode
-        {
-            TargetType = BindingFragments.TypeName("Int32"),
-            Operand = MistAstGenerator.ExtractUnary(BindingFragments.Expression(BindingFragments.Identifier("receiver"))),
-        };
+        var expression = ParsedSyntax.Expression("(Int32)receiver");
+        var node = MistAstGenerator.ExtractUnary(expression);
 
-        _ = Assert.IsType<CastExpression>(ExpressionBinder.BindExpression(BindingFragments.Expression(node), f.Binding, f.Builder));
+        _ = Assert.IsType<CastExpression>(ExpressionBinder.BindExpression(expression, f.Binding, f.Builder));
 
         AssertClosing(Assert.Single(Registry.MemberClosings), cast.Scope, node, Integer);
     }
@@ -235,10 +232,8 @@ public sealed class MemberClosingRecordingTests
         };
         owner.OperatorsList.Add(declared);
         _ = f.Local("receiver", receiver);
-        var operand = BindingFragments.Expression(BindingFragments.Identifier("receiver"));
-
-        _ = ExpressionBinder.BindExpression(
-            unary ? MistAstGenerator.MakeNegate(operand) : MistAstGenerator.MakeAdditive(operand, operand), f.Binding, f.Builder);
+        var syntax = ParsedSyntax.Expression(unary ? "-receiver" : "receiver + receiver");
+        _ = ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder);
 
         var closing = Assert.Single(Registry.MemberClosings);
         Assert.Same(declared.Scope, closing.Target);
@@ -262,9 +257,8 @@ public sealed class MemberClosingRecordingTests
     {
         var add = DeclarationFragments.Method(owner, "Add", f.Built.Type("Void"), slot);
         _ = f.Local("item", Integer);
-        var element = BindingFragments.At<CollectionElementAssignmentPropertyAssignmentNode>(40);
-        element.Value = BindingFragments.Expression(BindingFragments.Identifier("item"));
-        var block = new PropertyInitializerBlockNode { Assignments = new PropertyAssignmentListNode { PropertyAssignment = element } };
+        var block = ParsedSyntax.Parse("{ item }", MistParser.WithPositions.ParsePropertyInitializerBlock);
+        var element = block.Assignments!.PropertyAssignment;
 
         _ = Assert.Single(ObjectInitializerBinder.Bind(block, receiver, f.Binding, f.Builder));
 

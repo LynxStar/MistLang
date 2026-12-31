@@ -1,8 +1,6 @@
-using Mist.Generated;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.BindingFragments;
-using static Mist.Tests.Helpers.FlagsFragments;
 
 namespace Mist.Tests.Semantics;
 
@@ -18,7 +16,7 @@ public sealed class FlagReadBindingTests
     {
         _ = f.Fragments.Local("reading", HandBuiltModel.Refined(f.Access, "Reading"));
 
-        var read = Read(Local(receiver, Index(Local("write"))));
+        var read = Read($"{receiver}[write]");
 
         Assert.Same(f.Built.Type("Boolean"), read.Type);
         Assert.Same(f.Access, read.FlagsType);
@@ -32,7 +30,7 @@ public sealed class FlagReadBindingTests
     {
         foreach(var target in new[] { null, f.Array(f.Access), f.Share })
         {
-            var read = Assert.IsType<FlagReadExpression>(f.Bind(Local("read", Index(Literal(Local("read"), Literal(Local("write"))))), target));
+            var read = Assert.IsType<FlagReadExpression>(f.Bind(ParsedSyntax.Expression("read[[read, [write]]]"), target));
 
             var flags = Assert.IsType<FlagsLiteralExpression>(read.Flags);
             Assert.Same(f.Access, flags.Type);
@@ -45,7 +43,7 @@ public sealed class FlagReadBindingTests
     [Fact]
     public void ALiteralIndexIsNoPartOfTheChoiceOfAnOverloadAroundIt()
     {
-        var (read, wanted) = f.Fragments.Binding.Flags.Withhold(() => Read(Local("read", Index(Literal(Local("write"))))));
+        var (read, wanted) = f.Fragments.Binding.Flags.Withhold(() => Read("read[[write]]"));
 
         _ = Assert.IsType<FlagsLiteralExpression>(read.Flags);
         Assert.False(wanted);
@@ -59,7 +57,7 @@ public sealed class FlagReadBindingTests
         _ = Member(api, "Load", f.Access);
         _ = f.Fragments.Local("api", api);
 
-        var read = Read(Local("api", Call("Load"), Index(Local("read"))));
+        var read = Read("api.Load()[read]");
 
         _ = Assert.IsType<InvocationExpression>(read.Receiver);
         Assert.Empty(f.Errors);
@@ -73,7 +71,8 @@ public sealed class FlagReadBindingTests
     {
         _ = f.Fragments.Local("day", HandBuiltModel.Enum("Day", f.Integer));
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(Local(receiver switch { "optional" => "maybe", "ordinary" => "day", _ => "Access" }, Index(Local("read")))));
+        var name = receiver switch { "optional" => "maybe", "ordinary" => "day", _ => "Access" };
+        _ = Assert.IsType<ErrorExpression>(f.Bind(ParsedSyntax.Expression($"{name}[read]")));
 
         Assert.Equal(["MIST0354"], f.Errors);
     }
@@ -87,9 +86,7 @@ public sealed class FlagReadBindingTests
     {
         _ = f.Fragments.Local("on", f.Built.Type("Boolean"));
 
-        _ = f.Bind(written == "++"
-            ? Local("read", Index(Local("write")), new IncrementSuffixPostfixSuffixNode { Operator = Token(written) })
-            : Assign(Local("read", Index(Local("write"))), written, Local("on")));
+        _ = f.Bind(ParsedSyntax.Expression(written == "++" ? "read[write]++" : $"read[write] {written} on"));
 
         var finding = Assert.Single(f.Fragments.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0703", finding.Number.Value);
@@ -103,14 +100,14 @@ public sealed class FlagReadBindingTests
     {
         _ = f.Fragments.Local("broken", f.Access, failed: true);
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(receiver ? Local("broken", Index(Local("read"))) : Local("read", Index(Local("broken")))));
+        _ = Assert.IsType<ErrorExpression>(f.Bind(ParsedSyntax.Expression(receiver ? "broken[read]" : "read[broken]")));
 
         Assert.Empty(f.Errors);
     }
 
-    private FlagReadExpression Read(ExpressionNode expression)
+    private FlagReadExpression Read(string text)
     {
-        return Assert.IsType<FlagReadExpression>(f.Bind(expression));
+        return Assert.IsType<FlagReadExpression>(f.Bind(ParsedSyntax.Expression(text)));
     }
 
     private static string LocalName(Expression expression)

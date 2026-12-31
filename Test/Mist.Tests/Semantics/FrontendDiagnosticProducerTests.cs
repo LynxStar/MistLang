@@ -61,13 +61,8 @@ public sealed class FrontendDiagnosticProducerTests
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var declaration = BindingFragments.At<GenericConstraintClauseWhereClauseNode>(12);
-        declaration.Name = BindingFragments.Token("T");
-        declaration.Constraints = new ConstraintListNode
-        {
-            Constraint = new ClassConstraintConstraintNode(),
-            Constraints = conflicting ? [new StructConstraintConstraintNode()] : [new ClassConstraintConstraintNode()],
-        };
+        var declaration = ParsedSyntax.Parse(conflicting ? "            where T : class, struct" : "            where T : class, class",
+            MistParser.WithPositions.ParseWhereClause);
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
         resolver.Resolve([declaration], [parameter], f.Scope);
@@ -91,7 +86,7 @@ public sealed class FrontendDiagnosticProducerTests
         var second = new WithholdingFrame(new SymbolValue("Base.Hidden(string)", "Hidden"), new EnumValue("byRefReturn"));
         parent.WithheldMembers.AddRange([first, second]);
         parent.WithheldMembers.Add(new WithholdingFrame(new SymbolValue("Base.Other()", "Other"), new EnumValue("pointer")));
-        var node = BindingFragments.Identifier("Hidden");
+        var node = (IdentifierExpressionPrimaryNode)ParsedSyntax.Postfix("Hidden").Target;
 
         if(unqualified)
         {
@@ -117,18 +112,19 @@ public sealed class FrontendDiagnosticProducerTests
         var owner = HandBuiltModel.Class("Indexed");
         var frame = new WithholdingFrame(new SymbolValue("Indexed.Item(int)", "Item"), new EnumValue("pointer"));
         owner.WithheldMembers.Add(frame);
-        var node = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
+        IndexSuffixPostfixSuffixNode node;
         if(deferred)
         {
             _ = f.Local("unknown", UnknownType.Instance);
             var access = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
             access.Name = BindingFragments.Token("Length");
+            node = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
             node.Index = BindingFragments.Expression(BindingFragments.Identifier("unknown"), access);
         }
         else
         {
             _ = f.Local("index", f.Built.Type("Int32"));
-            node.Index = BindingFragments.Expression(BindingFragments.Identifier("index"));
+            node = (IndexSuffixPostfixSuffixNode)ParsedSyntax.Parse("[index]", MistParser.WithPositions.ParsePostfixSuffix);
         }
 
         var error = Assert.IsType<ErrorExpression>(

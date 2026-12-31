@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -7,7 +6,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -59,8 +57,9 @@ public sealed class GenericTypeMemberBinderDecisionTests
     [Fact]
     public void AStaticThroughANestedTypeOfARuntimeClosingIsRefusedForTheValueItNames()
     {
-        var primary = Access("n", "Inner");
-        var bound = f.Bind(primary, new MethodCallSuffixPostfixSuffixNode { Name = BindingFragments.Token("Twice") });
+        var syntax = ParsedSyntax.Postfix("Holder<n>.Inner.Twice()");
+        var primary = syntax.Target;
+        var bound = f.Bind(primary, [.. syntax.Suffix]);
 
         var nested = Assert.IsType<ErrorExpression>(Assert.IsType<MemberAccessExpression>(Assert.IsType<InvocationExpression>(bound).Receiver).Receiver);
         Assert.Same(primary, nested.Node);
@@ -77,8 +76,8 @@ public sealed class GenericTypeMemberBinderDecisionTests
     [Fact]
     public void AStaticThroughANestedTypeOfALiteralClosingBinds()
     {
-        var bound = Assert.IsType<InvocationExpression>(
-            f.Bind(Access("3", "Inner"), new MethodCallSuffixPostfixSuffixNode { Name = BindingFragments.Token("Twice") }));
+        var syntax = ParsedSyntax.Postfix("Holder<3>.Inner.Twice()");
+        var bound = Assert.IsType<InvocationExpression>(f.Bind(syntax.Target, [.. syntax.Suffix]));
 
         Assert.Equal("Twice", bound.Method?.Name);
         Assert.Same(inner, Assert.IsType<ConstructedType>(
@@ -89,11 +88,7 @@ public sealed class GenericTypeMemberBinderDecisionTests
     [Fact]
     public void AStatedCallThroughARuntimeClosingOwnsTheClosingsCapture()
     {
-        var call = BindingFragments.At<GenericTypeMethodCallExpressionPrimaryNode>();
-        call.Type = BindingFragments.Name("Holder");
-        call.TypeArgs = Value("n");
-        call.Member = BindingFragments.Token("Get");
-        call.MethodTypeArgs = BindingFragments.TypeArguments("Int32");
+        var call = ParsedSyntax.Postfix("Holder<n>.Get<Int32>()").Target;
 
         var bound = Assert.IsType<InvocationExpression>(f.Bind(call));
 
@@ -111,7 +106,8 @@ public sealed class GenericTypeMemberBinderDecisionTests
     [Fact]
     public void AFunctionValuedStaticCalledThroughARuntimeClosingKeepsTheCaptureOnItsRead()
     {
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(Access("n", "Callback"), new InvocationSuffixPostfixSuffixNode()));
+        var syntax = ParsedSyntax.Postfix("Holder<n>.Callback()");
+        var bound = Assert.IsType<InvocationExpression>(f.Bind(syntax.Target, [.. syntax.Suffix]));
 
         var read = Assert.IsType<MemberAccessExpression>(bound.Receiver);
         var capture = Assert.Single(read.Captures);
@@ -125,7 +121,7 @@ public sealed class GenericTypeMemberBinderDecisionTests
     [Fact]
     public void AnAliasProjectionReadThroughARuntimeClosingOwnsTheCapture()
     {
-        var access = Assert.IsType<MemberAccessExpression>(f.Bind(Access("n", "M", type: "Alias")));
+        var access = Assert.IsType<MemberAccessExpression>(f.Bind(ParsedSyntax.Postfix("Alias<n>.M").Target));
 
         var found = Assert.IsType<PropertyResult>(access.Member);
         Assert.Same(alias.TypeParametersList[0], found.Property.ProjectedParameter);
@@ -142,7 +138,8 @@ public sealed class GenericTypeMemberBinderDecisionTests
     [Fact]
     public void AnAliasNamedForAStaticRecordsItsClosingOnce()
     {
-        _ = f.Bind(Access("3", "Read", type: "Alias"), new InvocationSuffixPostfixSuffixNode());
+        var syntax = ParsedSyntax.Postfix("Alias<3>.Read()");
+        _ = f.Bind(syntax.Target, [.. syntax.Suffix]);
 
         var closing = Assert.Single(f.Built.Model.ConstructorConstraintClosures.Closings);
         Assert.Same(alias.TypeParametersList[0], closing.Parameter);
@@ -155,7 +152,7 @@ public sealed class GenericTypeMemberBinderDecisionTests
     {
         using var target = f.Binding.PushTargetType(new FunctionType([], f.Built.Type("Int32")));
 
-        var reference = Assert.IsType<FunctionReferenceExpression>(f.Bind(Access("n", "Read")));
+        var reference = Assert.IsType<FunctionReferenceExpression>(f.Bind(ParsedSyntax.Postfix("Holder<n>.Read").Target));
 
         Assert.Equal("Read", reference.Method.Name);
         var capture = Assert.Single(reference.Captures);
@@ -167,7 +164,8 @@ public sealed class GenericTypeMemberBinderDecisionTests
     [Fact]
     public void ACallThroughARuntimeClosingOwnsTheCaptureOnce()
     {
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(Access("n", "Read"), new InvocationSuffixPostfixSuffixNode()));
+        var syntax = ParsedSyntax.Postfix("Holder<n>.Read()");
+        var bound = Assert.IsType<InvocationExpression>(f.Bind(syntax.Target, [.. syntax.Suffix]));
 
         _ = Assert.Single(bound.Captures);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -179,13 +177,8 @@ public sealed class GenericTypeMemberBinderDecisionTests
         var nested = new ClassType("Nested<>", "Probe", new Scope(holder.Scope), holder, null) { Modifiers = DeclarationFragments.Public };
         nested.TypeParametersList.Add(new TypeParameter("T", 0, nested.Scope, nested));
         holder.NestedTypes.Add(nested);
-        var node = Access("3", "Missing");
-        node.Nested = [new ConstructedTypeQualifierNode { Name = BindingFragments.Name("Nested"), TypeArgs = BindingFragments.TypeArguments("Int32") }];
-        const string prefix = "Holder<3>.Nested<int>.";
-        const string member = "Missing";
-        node.Origin = new ParsedOrigin(new SourceText("member.mist", prefix + member));
-        node.Span = new(0, prefix.Length + member.Length);
-        node.Member = MistTypeGenerator.MakeToken(member, start: prefix.Length);
+        var node = (GenericTypeMemberAccessExpressionPrimaryNode)ParsedSyntax.Parse(
+            "Holder<3>.Nested<Int32>.Missing", MistParser.WithPositions.ParsePrimary, "member.mist");
 
         _ = f.Bind(node);
 
@@ -194,27 +187,6 @@ public sealed class GenericTypeMemberBinderDecisionTests
         var range = Assert.IsType<SourceRange>(diagnostic.Location);
         Assert.Equal(node.Member.Span.Start, range.Offset);
         Assert.Equal(node.Member.Span.Length, range.Length);
-    }
-
-    private static GenericTypeMemberAccessExpressionPrimaryNode Access(string value, string member, string type = "Holder")
-    {
-        var primary = BindingFragments.At<GenericTypeMemberAccessExpressionPrimaryNode>();
-        primary.Type = BindingFragments.Name(type);
-        primary.TypeArgs = Value(value);
-        primary.Member = BindingFragments.Token(member);
-        return primary;
-    }
-
-    private static TypeArgumentListNode Value(string value)
-    {
-        if(!char.IsDigit(value[0]))
-        {
-            return BindingFragments.TypeArguments(value);
-        }
-
-        var literal = BindingFragments.At<IntegerLiteralTypeArgumentTypeArgumentNode>();
-        literal.Literal = BindingFragments.Token(value);
-        return new TypeArgumentListNode { TypeArgument = literal, TypeArguments = [] };
     }
 
     private static IMistType SlotOf(Expression receiver)

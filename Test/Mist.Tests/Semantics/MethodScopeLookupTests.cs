@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.Tests.Helpers;
 
@@ -11,7 +12,7 @@ public sealed class MethodScopeLookupTests
     {
         var parent = new RecordingParentScope();
         var method = new MethodScope(parent) { IsStatic = true };
-        var location = BindingFragments.TypeName("Gauge").First;
+        var location = ParsedSyntax.Parse("Gauge", MistParser.WithPositions.ParseSingleTypeRef);
         var request = new LookupRequest("Gauge", MemberVisibility.None, location);
 
         _ = method.Lookup(request);
@@ -24,7 +25,7 @@ public sealed class MethodScopeLookupTests
     {
         var parent = new RecordingParentScope();
         var method = new MethodScope(parent) { IsStatic = true };
-        var location = BindingFragments.Identifier("Gauge");
+        var location = ParsedSyntax.Postfix("Gauge").Target;
         var request = new LookupRequest("Gauge", MemberVisibility.InstanceAndStatic, location);
 
         _ = method.Lookup(request);

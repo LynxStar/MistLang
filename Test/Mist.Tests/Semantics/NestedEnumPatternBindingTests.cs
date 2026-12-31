@@ -56,17 +56,7 @@ public sealed class NestedEnumPatternBindingTests
 
     private Pattern Bind(string member)
     {
-        var named = BindingFragments.At<NestedGenericSingleTypeRefSingleTypeRefNode>();
-        named.Outer = BindingFragments.Name("Box");
-        named.OuterArgs = BindingFragments.TypeArguments("String");
-        named.Nested = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token("Color"), IDENTIFIERs = [BindingFragments.Token(member)] };
-        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
-        primary.Type = new TypeReferenceNode { First = named };
-        var syntax = new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
-
+        var syntax = ParsedSyntax.Parse($"Box<String>.Color.{member}", MistParser.WithPositions.ParsePattern);
         return PatternBinder.Bind(syntax, UnknownType.Instance, f.Binding, f.Builder)!;
     }
 }

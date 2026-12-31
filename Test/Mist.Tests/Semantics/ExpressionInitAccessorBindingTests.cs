@@ -24,8 +24,9 @@ public sealed class ExpressionInitAccessorBindingTests
     [Fact]
     public void AnExpressionBodiedInitAccessorIsAnInitOnlySetterThatKeepsItsExpression()
     {
-        var body = BindingFragments.Expression(BindingFragments.Identifier("value"));
-        var host = Build(body);
+        var declaration = Declaration();
+        var body = ((ExpressionInitAccessorAccessorDeclarationNode)declaration.Accessors[1]).Expression;
+        var host = Build(declaration);
 
         var property = Assert.Single(host.PropertiesList);
         var setter = Assert.IsType<PropertyAccessor>(property.Setter);
@@ -40,7 +41,7 @@ public sealed class ExpressionInitAccessorBindingTests
     [Fact]
     public void TheInitExpressionReadsTheImplicitValueAtThePropertyType()
     {
-        var host = Build(BindingFragments.Expression(BindingFragments.Identifier("value")));
+        var host = Build(Declaration());
         var property = Assert.Single(host.PropertiesList);
 
         BodyBinder.BindAccessors(property.Getter, property.Setter, new(property.Type), [], isStatic: false, property, host.Scope, fragments.Builder);
@@ -51,15 +52,14 @@ public sealed class ExpressionInitAccessorBindingTests
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
     }
 
-    private ClassType Build(ExpressionNode initBody)
+    private static BlockPropertyPropertyDeclarationNode Declaration()
     {
-        var initAccessor = BindingFragments.At<ExpressionInitAccessorAccessorDeclarationNode>(40);
-        initAccessor.Expression = initBody;
-        var declaration = BindingFragments.At<BlockPropertyPropertyDeclarationNode>();
-        declaration.Type = BindingFragments.TypeName("Int32");
-        declaration.Name = BindingFragments.Token("Count");
-        declaration.Accessors = [BindingFragments.At<AutoGetAccessorAccessorDeclarationNode>(35), initAccessor];
+        return (BlockPropertyPropertyDeclarationNode)ParsedSyntax.Parse(
+            "Int32 Count { get; init => value; }", MistParser.WithPositions.ParsePropertyDeclaration);
+    }
 
+    private ClassType Build(BlockPropertyPropertyDeclarationNode declaration)
+    {
         var host = new ClassType("Holder", "Probe", fragments.Types, null, null);
         new PropertyBuilder(fragments.Builder, fragments.Builder.Resolver, new AccessorBuilder(fragments.Builder)).Resolve(declaration, host);
         return host;

@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -285,13 +284,9 @@ public sealed class IndexabilityBindingTests
         public Expression Access(IMistType receiver, string argument, int count = 1)
         {
             _ = Fragments.Local("receiver", receiver);
-            var index = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-            index.Index = BindingFragments.Expression(BindingFragments.Identifier(argument));
-            index.More = [.. Enumerable.Range(1, count - 1).Select(_ => new IndexArgumentNode
-            {
-                Expression = BindingFragments.Expression(BindingFragments.Identifier(argument)),
-            })];
-            return Fragments.Bind(BindingFragments.Identifier("receiver"), index);
+            var indices = string.Join(", ", Enumerable.Repeat(argument, count));
+            var syntax = ParsedSyntax.Postfix($"receiver[{indices}]");
+            return Fragments.Bind(syntax.Target, [.. syntax.Suffix]);
         }
 
         public IEnumerable<Mist.Common.Diagnostics.Diagnostic> Errors()

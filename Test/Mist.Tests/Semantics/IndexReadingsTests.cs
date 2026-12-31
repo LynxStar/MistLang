@@ -11,8 +11,8 @@ public sealed class IndexReadingsTests
     {
         var readings = new IndexReadings();
         var target = HandBuiltModel.Class("Target");
-        var first = BindingFragments.Expression(BindingFragments.Identifier("first"));
-        var second = BindingFragments.Expression(BindingFragments.Identifier("second"));
+        var first = ParsedSyntax.Expression("first");
+        var second = ParsedSyntax.Expression("second");
         var trial = readings.Fork(replay: false);
         trial.Made(first, target, true);
         trial.Made(second, target, false);
@@ -30,8 +30,8 @@ public sealed class IndexReadingsTests
     {
         var readings = new IndexReadings();
         var target = HandBuiltModel.Class("Target");
-        var first = BindingFragments.Expression(BindingFragments.Identifier("first"));
-        var second = BindingFragments.Expression(BindingFragments.Identifier("second"));
+        var first = ParsedSyntax.Expression("first");
+        var second = ParsedSyntax.Expression("second");
         var trial = readings.Fork(replay: false);
         trial.Made(first, target, true);
         trial.Made(second, target, true);
@@ -39,7 +39,7 @@ public sealed class IndexReadingsTests
         var replay = readings.Replaying(trial);
         var taken = (
             asked == "another index"
-                ? replay.Known(BindingFragments.Expression(BindingFragments.Identifier("first")), target)
+                ? replay.Known(ParsedSyntax.Expression("first"), target)
                 : replay.Known(first, HandBuiltModel.Class("Target")),
             replay.Known(second, target));
 
@@ -51,9 +51,9 @@ public sealed class IndexReadingsTests
     {
         var readings = new IndexReadings();
         var target = HandBuiltModel.Class("Target");
-        var outer = BindingFragments.Expression(BindingFragments.Identifier("outer"));
-        var inner = BindingFragments.Expression(BindingFragments.Identifier("inner"));
-        var after = BindingFragments.Expression(BindingFragments.Identifier("after"));
+        var outer = ParsedSyntax.Expression("outer");
+        var inner = ParsedSyntax.Expression("inner");
+        var after = ParsedSyntax.Expression("after");
         var trial = readings.Fork(replay: false);
         trial.Made(outer, target, true);
         trial.Fork(replay: false).Made(inner, target, false);
@@ -73,8 +73,8 @@ public sealed class IndexReadingsTests
     {
         var readings = new IndexReadings();
         var target = HandBuiltModel.Class("Target");
-        var followed = BindingFragments.Expression(BindingFragments.Identifier("followed"));
-        var aside = BindingFragments.Expression(BindingFragments.Identifier("aside"));
+        var followed = ParsedSyntax.Expression("followed");
+        var aside = ParsedSyntax.Expression("aside");
         var trial = readings.Fork(replay: false);
         trial.Made(followed, target, true);
         readings.Fork(replay: false).Fork(replay: false).Made(aside, target, false);
@@ -87,7 +87,7 @@ public sealed class IndexReadingsTests
     {
         var readings = new IndexReadings();
         var target = HandBuiltModel.Class("Target");
-        var index = BindingFragments.Expression(BindingFragments.Identifier("index"));
+        var index = ParsedSyntax.Expression("index");
         var trial = readings.Fork(replay: false);
         trial.Made(index, target, true);
         var replay = readings.Replaying(trial);

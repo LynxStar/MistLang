@@ -9,7 +9,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: PatternBinder's tuple chain over hand-built syntax, with a scrutinee typed `(TArgs...)` as
+// Tier 2: PatternBinder's tuple chain over parsed syntax, with a scrutinee typed `(TArgs...)` as
 // `params TArgs args` and a `TArgs...` field are.
 [Trait("Tier", "2")]
 public sealed class PackTuplePatternBindingTests
@@ -20,7 +20,7 @@ public sealed class PackTuplePatternBindingTests
     [Fact]
     public void AnOpenPack_MatchesEachElementAgainstThePacksElementAtThatIndex()
     {
-        var bound = Bind(Spread(open), Typed("Int32", "a"), Typed("Int32", "b"));
+        var bound = Bind(Spread(open), "Int32 a", "Int32 b");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(open, bound.OpenPack);
@@ -33,7 +33,7 @@ public sealed class PackTuplePatternBindingTests
     [Fact]
     public void AnOpenPackAtWidthThree_BindsEachVarAtItsElementType()
     {
-        var bound = Bind(Spread(open), Var("a"), Var("b"), Var("c"));
+        var bound = Bind(Spread(open), "var a", "var b", "var c");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal(3, bound.Elements.Count);
@@ -44,7 +44,7 @@ public sealed class PackTuplePatternBindingTests
     [Fact]
     public void AnElementTypeNoInstantiationNeedHold_IsNoRefusal()
     {
-        var bound = Bind(Spread(open), Typed("Boolean", "b"), Typed("String", "s"));
+        var bound = Bind(Spread(open), "Boolean b", "String s");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.False(bound.IsFailed);
@@ -53,7 +53,7 @@ public sealed class PackTuplePatternBindingTests
     [Fact]
     public void DiscardsOverAnOpenPack_TestOnlyItsWidth()
     {
-        var bound = Bind(Spread(open), Discard(), Discard());
+        var bound = Bind(Spread(open), "_", "_");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(open, bound.OpenPack);
@@ -65,7 +65,7 @@ public sealed class PackTuplePatternBindingTests
     {
         var fixedPack = new TypeParameter("TPair", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed, PackLength = 2 };
 
-        var bound = Bind(Spread(fixedPack), Typed("Int32", "a"), Var("b"));
+        var bound = Bind(Spread(fixedPack), "Int32 a", "var b");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Null(bound.OpenPack);
@@ -83,7 +83,7 @@ public sealed class PackTuplePatternBindingTests
             ? f.Built.Interner.GetOrCreateTupleType([f.Built.Type("Int32"), f.Built.Type("String")])
             : Spread(fixedPack);
 
-        var bound = Bind(type, Var("a"), Var("b"), Var("c"));
+        var bound = Bind(type, "var a", "var b", "var c");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0351", diagnostic.Number.Value);
@@ -94,52 +94,21 @@ public sealed class PackTuplePatternBindingTests
     [Fact]
     public void APlainTuple_ReadsItsOwnElementsWithNoWidthToTest()
     {
-        var bound = Bind(f.Built.Interner.GetOrCreateTupleType([f.Built.Type("Int32"), f.Built.Type("String")]), Typed("Boolean", "b"), Typed("String", "s"));
+        var bound = Bind(f.Built.Interner.GetOrCreateTupleType([f.Built.Type("Int32"), f.Built.Type("String")]), "Boolean b", "String s");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Null(bound.OpenPack);
         Assert.Null(bound.TestedType);
     }
 
-    private TuplePattern Bind(IMistType scrutinee, params PrimaryPatternNode[] elements)
+    private TuplePattern Bind(IMistType scrutinee, params string[] elements)
     {
-        var tuple = BindingFragments.At<TuplePositionalPatternPrimaryPatternNode>();
-        tuple.First = Pattern(elements[0]);
-        tuple.Rest = Pattern(elements[1]);
-        tuple.Patterns = [.. elements.Skip(2).Select(Pattern)];
-        return Assert.IsType<TuplePattern>(PatternBinder.Bind(Pattern(tuple), scrutinee, f.Binding, f.Builder));
+        var tuple = ParsedSyntax.Parse($"({string.Join(", ", elements)})", MistParser.WithPositions.ParsePattern);
+        return Assert.IsType<TuplePattern>(PatternBinder.Bind(tuple, scrutinee, f.Binding, f.Builder));
     }
 
     private IMistType Spread(TypeParameter pack)
     {
         return f.Built.Interner.GetOrCreateTupleType([new SpreadType(pack)]);
-    }
-
-    private static PrimaryPatternNode Typed(string type, string name)
-    {
-        var primary = BindingFragments.At<TypePatternPrimaryPatternNode>();
-        primary.Type = BindingFragments.TypeName(type);
-        primary.Name = BindingFragments.Token(name);
-        return primary;
-    }
-
-    private static PrimaryPatternNode Var(string name)
-    {
-        var primary = BindingFragments.At<VarPatternPrimaryPatternNode>();
-        primary.Name = BindingFragments.Token(name);
-        return primary;
-    }
-
-    private static PrimaryPatternNode Discard()
-    {
-        return BindingFragments.At<DiscardPatternPrimaryPatternNode>();
-    }
-
-    private static PatternNode Pattern(PrimaryPatternNode primary)
-    {
-        return new()
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
     }
 }

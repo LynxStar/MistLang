@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -27,17 +26,9 @@ public sealed class ForExpressionInitializerBindingTests
     {
         var counter = Assert.IsType<LocalReferenceExpression>(fragments.Local("i", Int)).Local;
         var running = Assert.IsType<LocalReferenceExpression>(fragments.Local("running", Bool)).Local;
-        var initializer = new ForInitializerExpressionForInitializerNode { Expression = Assign("i", Integer("0")) };
+        var syntax = ParsedSyntax.Statement("for (i = 0; running;) { }");
 
-        var loop = Assert.IsType<ForStatement>(StatementBinder.BindStatement(new ForStatementStatementNode
-        {
-            ForStatement = new ForStatementNode
-            {
-                Initializer = initializer,
-                Condition = BindingFragments.Expression(BindingFragments.Identifier("running")),
-                Body = new BlockNode(),
-            },
-        }, fragments.Binding, fragments.Builder));
+        var loop = Assert.IsType<ForStatement>(StatementBinder.BindStatement(syntax, fragments.Binding, fragments.Builder));
 
         var statement = Assert.IsType<ExpressionStatement>(loop.Initializer);
         var assignment = Assert.IsType<AssignmentExpression>(statement.Expression);
@@ -51,33 +42,11 @@ public sealed class ForExpressionInitializerBindingTests
     public void AnExpressionInitializerDeclaresNoLoopLocal()
     {
         var counter = Assert.IsType<LocalReferenceExpression>(fragments.Local("i", Int)).Local;
-        var read = BindingFragments.Expression(BindingFragments.Identifier("i"));
-        var body = new BlockNode { Statements = [new ExpressionStatementStatementNode { ExpressionStatement = new ExpressionStatementNode { Expression = read } }] };
+        var syntax = ParsedSyntax.Statement("for (i = 3;;) { i; }");
 
-        var loop = Assert.IsType<ForStatement>(StatementBinder.BindStatement(new ForStatementStatementNode
-        {
-            ForStatement = new ForStatementNode
-            {
-                Initializer = new ForInitializerExpressionForInitializerNode { Expression = Assign("i", Integer("3")) },
-                Body = body,
-            },
-        }, fragments.Binding, fragments.Builder));
+        var loop = Assert.IsType<ForStatement>(StatementBinder.BindStatement(syntax, fragments.Binding, fragments.Builder));
 
         var inBody = Assert.IsType<ExpressionStatement>(Assert.Single(loop.Body.Statements));
         Assert.Same(counter, Assert.IsType<LocalReferenceExpression>(inBody.Expression).Local);
-    }
-
-    private static ExpressionNode Assign(string local, ExpressionNode value)
-    {
-        var assignment = BindingFragments.Expression(BindingFragments.Identifier(local)).AsAssignmentOrNull()!;
-        assignment.Group0 = new AssignmentNodeGroup0 { Operator = BindingFragments.Token("="), Value = value };
-        return new AssignmentFormExpressionNode { Assignment = assignment };
-    }
-
-    private static ExpressionNode Integer(string lexeme)
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token(lexeme);
-        return BindingFragments.Expression(literal);
     }
 }

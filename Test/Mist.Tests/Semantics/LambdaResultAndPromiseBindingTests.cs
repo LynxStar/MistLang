@@ -56,8 +56,9 @@ public sealed class LambdaResultAndPromiseBindingTests
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var syntax = BindingFragments.At<ReturnStatementNode>();
-        var bare = StatementBinder.BindStatement(new ReturnStatementStatementNode { ReturnStatement = syntax }, f.Binding, f.Builder);
+        var statement = (ReturnStatementStatementNode)ParsedSyntax.Statement("return;");
+        var syntax = statement.ReturnStatement;
+        var bare = StatementBinder.BindStatement(statement, f.Binding, f.Builder);
         var body = HandBuiltModel.Block(bare, new ReturnStatement(HandBuiltModel.Literal(integer), null));
 
         Assert.Same(integer, LambdaBinder.InferredReturnType(body, HandBuiltModel.Node(44), f.Builder));
@@ -99,9 +100,7 @@ public sealed class LambdaResultAndPromiseBindingTests
         var f = new BindingFragments();
         _ = f.Local("number", f.Built.Type("Int32"));
         _ = f.Local("text", f.Built.Type("String"));
-        var syntax = BindingFragments.At<BlockLambdaLambdaExpressionNode>();
-        syntax.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        syntax.Body = new BlockNode { Statements = [returned("number"), returned("text")] };
+        var syntax = ParsedSyntax.Parse("() => { return number; return text; }", MistParser.WithPositions.ParseLambdaExpression);
         var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", ErrorType.Instance) { TypeIsFailed = otherFailed });
 
         Expression[] arguments = [other, new UnboundLambdaExpression(syntax)];
@@ -110,10 +109,6 @@ public sealed class LambdaResultAndPromiseBindingTests
 
         Assert.Equal(otherFailed ? [] : [ProgramModelDiagnostics.LambdaReturnsNoCommonType], f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Descriptor));
 
-        static ReturnStatementStatementNode returned(string name)
-        {
-            return new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = BindingFragments.Expression(BindingFragments.Identifier(name)) } };
-        }
     }
 
     [Fact]
@@ -135,11 +130,7 @@ public sealed class LambdaResultAndPromiseBindingTests
         var result = results.Result(results.Integer, results.Text);
         _ = f.Local("read", result);
         _ = f.Local("wrap", new FunctionType([results.Integer], result));
-        var propagated = BindingFragments.Expression(BindingFragments.Identifier("read"), BindingFragments.At<PropagationSuffixPostfixSuffixNode>());
-        var invocation = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        invocation.Arguments = BindingFragments.Arguments(propagated);
-        var value = BindingFragments.Expression(BindingFragments.Identifier("wrap"), invocation);
-        var syntax = new LambdaFormExpressionNode { Lambda = Lambda(block, value, new ParenthesizedLambdaParamsLambdaParameterListNode()) };
+        var syntax = ParsedSyntax.Expression(block ? "() => { return wrap(read!); }" : "() => wrap(read!)");
 
         var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder));
 
@@ -163,11 +154,9 @@ public sealed class LambdaResultAndPromiseBindingTests
         var text = f.Built.Type("String");
         var plain = f.Built.Interner.GetOrCreateFunctionType([text], text);
         f.Binding.TargetType = plain;
-        var parameter = new SingleImplicitParamLambdaParameterListNode { Name = BindingFragments.Token("x") };
-        var lambdaSyntax = Lambda(block, BindingFragments.Expression(BindingFragments.Identifier("x")), parameter, new PureLambdaModifierLambdaModifierNode());
+        var syntax = ParsedSyntax.Expression(block ? "pure x => { return x; }" : "pure x => x");
 
-        var lambda = Assert.IsType<LambdaExpression>(
-            ExpressionBinder.BindExpression(new LambdaFormExpressionNode { Lambda = lambdaSyntax }, f.Binding, f.Builder));
+        var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.True(lambda.IsPure);
@@ -205,24 +194,5 @@ public sealed class LambdaResultAndPromiseBindingTests
             _ => Assert.IsType<WithBlockStatement>(enclosing).Body,
         };
         return Assert.Single(inner.Statements);
-    }
-
-    private static LambdaExpressionNode Lambda(bool block, ExpressionNode value, LambdaParameterListNode parameters, params LambdaModifierNode[] modifiers)
-    {
-        LambdaExpressionNode lambda = block
-            ? new BlockLambdaLambdaExpressionNode
-            {
-                Params = parameters,
-                Modifiers = [.. modifiers],
-                Body = new BlockNode
-                {
-                    Statements = [new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = value } }],
-                },
-            }
-            : new ExpressionLambdaLambdaExpressionNode { Params = parameters, Modifiers = [.. modifiers], Body = value };
-        var location = HandBuiltModel.Node(30);
-        lambda.Span = location.Span;
-        lambda.Origin = location.Origin;
-        return lambda;
     }
 }

@@ -17,7 +17,7 @@ public sealed class OwnedConstraintResolutionTests
         var subject = new TypeParameter("T", 0, fragments.Scope, null);
 
         new ConstraintResolver(fragments.Builder, fragments.Builder.Resolver).ResolveConstraintList(
-            new ConstraintListNode { Constraint = new OwnedConstraintConstraintNode(), Constraints = [] }, subject, fragments.Scope);
+            ParsedSyntax.Parse("owned", MistParser.WithPositions.ParseConstraintList), subject, fragments.Scope);
 
         var constraint = Assert.IsType<KeywordConstraint>(Assert.Single(subject.ConstraintsList));
         Assert.Equal(TypeParameterConstraintKind.Owned, constraint.Kind);

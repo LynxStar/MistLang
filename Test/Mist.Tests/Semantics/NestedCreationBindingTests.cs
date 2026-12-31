@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -26,28 +25,10 @@ public sealed class NestedCreationBindingTests
 
         outer.NestedTypes.Add(nested);
         f.Register(outer);
-        var suffix = new ObjectCreationNestedNode
-        {
-            Name = BindingFragments.Name("Inner"),
-            TypeArgs = genericNested ? BindingFragments.TypeArguments("String") : null,
-        };
-        PrimaryNode syntax = noArguments
-            ? new ObjectCreationExpressionNoArgsPrimaryNode
-            {
-                Type = BindingFragments.Name("Outer"),
-                TypeArgs = BindingFragments.TypeArguments("Int32"),
-                Nested = suffix,
-                Initializer = new PropertyInitializerBlockNode(),
-            }
-            : new ObjectCreationExpressionPrimaryNode
-            {
-                Type = BindingFragments.Name("Outer"),
-                TypeArgs = BindingFragments.TypeArguments("Int32"),
-                Nested = suffix,
-            };
-        syntax.Origin = HandBuiltModel.Node().Origin;
+        var type = genericNested ? "Outer<Int32>.Inner<String>" : "Outer<Int32>.Inner";
+        var syntax = ParsedSyntax.Expression(noArguments ? $"new {type} {{ }}" : $"new {type}()");
 
-        var creation = Assert.IsType<NewExpression>(ExpressionBinder.BindExpression(BindingFragments.Expression(syntax), f.Binding, f.Builder));
+        var creation = Assert.IsType<NewExpression>(ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder));
 
         var closed = Assert.IsType<ConstructedType>(creation.Type);
         Assert.Same(nested, closed.Definition);

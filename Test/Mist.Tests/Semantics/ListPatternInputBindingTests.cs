@@ -18,7 +18,7 @@ public sealed class ListPatternInputBindingTests
         var text = Sequence(f, "String", f.Built.Type("Char"));
 
         var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(
-            List(Element(BareType("Int32")), Slice(Var("rest"))), text, f.Binding, f.Builder));
+            ParsedSyntax.Parse("[Int32, ..var rest]", MistParser.WithPositions.ParsePattern), text, f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal(2, bound.Elements.Count);
@@ -34,7 +34,7 @@ public sealed class ListPatternInputBindingTests
         var shelf = Sequence(f, "Shelf", f.Built.Type("String"));
 
         var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(
-            List(Element(Var("first")), Slice(null), Element(Var("last"))), shelf, f.Binding, f.Builder));
+            ParsedSyntax.Parse("[var first, .., var last]", MistParser.WithPositions.ParsePattern), shelf, f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal([f.Built.Type("String"), null, f.Built.Type("String")], bound.Elements.Select(element => element.ScrutineeType));
@@ -49,7 +49,7 @@ public sealed class ListPatternInputBindingTests
         var f = new BindingFragments();
         var shelf = Sequence(f, "Shelf", f.Built.Type("String"), f.Built.Type(taken));
 
-        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(List(Element(Var("first"))), shelf, f.Binding, f.Builder));
+        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(ParsedSyntax.Parse("[var first]", MistParser.WithPositions.ParsePattern), shelf, f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(shelf.IndexersList[0], bound.Indexer);
@@ -63,7 +63,7 @@ public sealed class ListPatternInputBindingTests
         var f = new BindingFragments();
         var text = Sequence(f, "Shelf", f.Built.Type("Char"), f.Built.Type("Int32"), DeclarationFragments.Public with { IsIntrinsic = true });
 
-        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(List(Element(Var("first"))), text, f.Binding, f.Builder));
+        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(ParsedSyntax.Parse("[var first]", MistParser.WithPositions.ParsePattern), text, f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.False(bound.IsFailed);
@@ -87,44 +87,5 @@ public sealed class ListPatternInputBindingTests
             Getter = new PropertyAccessor { IsAuto = true },
         });
         return sequence;
-    }
-
-    private static PatternNode List(params ListPatternElementNode[] elements)
-    {
-        var list = BindingFragments.At<ListPatternPrimaryPatternNode>();
-        list.Elements = new ListPatternElementListNode { ListPatternElement = elements[0], ListPatternElements = [.. elements.Skip(1)] };
-        return Pattern(list);
-    }
-
-    private static ListPatternElementNode Element(PatternNode pattern)
-    {
-        return new PatternElementListPatternElementNode { Pattern = pattern };
-    }
-
-    private static ListPatternElementNode Slice(PatternNode? subpattern)
-    {
-        return new SliceElementListPatternElementNode { Subpattern = subpattern };
-    }
-
-    private static PatternNode BareType(string name)
-    {
-        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
-        primary.Type = BindingFragments.TypeName(name);
-        return Pattern(primary);
-    }
-
-    private static PatternNode Var(string name)
-    {
-        var primary = BindingFragments.At<VarPatternPrimaryPatternNode>();
-        primary.Name = BindingFragments.Token(name);
-        return Pattern(primary);
-    }
-
-    private static PatternNode Pattern(PrimaryPatternNode primary)
-    {
-        return new()
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
     }
 }

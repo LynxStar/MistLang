@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -158,8 +157,9 @@ public sealed class ExtensionRankingTests
     private void AssertChosen(ExtensionBlock expected, IMistType receiver)
     {
         Assert.Equal(expected.CarrierName, Called("Kind", receiver));
+        var access = ParsedSyntax.Postfix("receiver.Tag");
         Assert.Equal(expected.CarrierName, Assert.IsType<ExtensionPropertyAccessExpression>(
-            f.Binding.Bind(BindingFragments.Identifier("receiver"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Tag") })).CarrierName);
+            f.Binding.Bind(access.Target, [.. access.Suffix])).CarrierName);
 
         var methods = Assert.IsType<MethodGroupResult>(ExtensionLookup.Find(
             receiver, "Kind", MemberVisibility.InstanceOnly, f.Binding.Scope, allowProperties: true, f.Binding.Built.Model)).Methods;
@@ -174,15 +174,13 @@ public sealed class ExtensionRankingTests
         _ = f.Binding.Local("receiver", receiver);
         var values = arguments.Select((type, i) =>
         {
-            _ = f.Binding.Local($"argument{i}", type);
-            return BindingFragments.Expression(BindingFragments.Identifier($"argument{i}"));
+            var local = $"argument{i}";
+            _ = f.Binding.Local(local, type);
+            return local;
         }).ToArray();
 
-        var call = Assert.IsType<InvocationExpression>(f.Binding.Bind(BindingFragments.Identifier("receiver"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token(name),
-            Arguments = BindingFragments.Arguments(values),
-        }));
+        var syntax = ParsedSyntax.Postfix($"receiver.{name}({string.Join(", ", values)})");
+        var call = Assert.IsType<InvocationExpression>(f.Binding.Bind(syntax.Target, [.. syntax.Suffix]));
         return call.Method!.DeclaringBlock!.CarrierName;
     }
 }

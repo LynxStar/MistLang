@@ -1,6 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -10,7 +8,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.Tests.Helpers;
-using SourceSpan = Storm.Runtime.SourceSpan;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Semantics;
@@ -83,7 +80,7 @@ public sealed class ExtensionFallbackTests
     [InlineData("a.Put()", 4)]
     public void ALocalTheCallDoesNotNameLeavesItsAnswerStanding(string written, int expected)
     {
-        calls[0].Parent = new PostfixNode { Span = new SourceSpan(0, written.Length), Origin = new ParsedOrigin(new SourceText("call.mist", written)) };
+        calls[0].Parent = ParsedSyntax.Postfix(written);
 
         foreach(var type in new[] { "Int32", "String" })
         {

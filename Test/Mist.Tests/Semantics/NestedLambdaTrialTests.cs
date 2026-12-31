@@ -1,4 +1,3 @@
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -9,7 +8,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using SourceSpan = Storm.Runtime.SourceSpan;
 
 namespace Mist.Tests.Semantics;
 
@@ -17,7 +15,6 @@ namespace Mist.Tests.Semantics;
 public sealed class NestedLambdaTrialTests
 {
     private const int Depth = 10;
-    private const string Names = "x text missing";
 
     private readonly BindingFragments fragments = new();
     private readonly ClassType api = HandBuiltModel.Class("Api");
@@ -64,9 +61,9 @@ public sealed class NestedLambdaTrialTests
         _ = Overload("Run", [], "String");
         _ = Overload("Give", ["Boolean"], "String");
         var chosen = Overload("Give", ["String"], "String");
-        var body = BindingFragments.Lambda(Call("Run", Lambda(BindingFragments.Expression(BindingFragments.Identifier("x")))));
+        var syntax = ParsedSyntax.Expression("api.Give(x => api.Run(() => x))");
 
-        var call = Assert.IsType<InvocationExpression>(Bind(Call("Give", body)));
+        var call = Assert.IsType<InvocationExpression>(Bind(syntax));
 
         Assert.Same(chosen, call.Method);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
@@ -76,8 +73,8 @@ public sealed class NestedLambdaTrialTests
     public void AnAnswerTakenAgainStillSaysThatItWantedAFlagsValue()
     {
         var readings = fragments.Binding.LambdaReadings;
-        var outer = Lambda(BindingFragments.Expression(BindingFragments.Identifier("text")));
-        var inner = Lambda(BindingFragments.Expression(BindingFragments.Identifier("text")));
+        var outer = ParsedSyntax.Parse("() => text", MistParser.WithPositions.ParseLambdaExpression);
+        var inner = ParsedSyntax.Parse("() => text", MistParser.WithPositions.ParseLambdaExpression);
         var bindings = 0;
         var wanted = new List<bool>();
 
@@ -120,26 +117,8 @@ public sealed class NestedLambdaTrialTests
 
     private static ExpressionNode Nested(string innermost)
     {
-        return Enumerable.Range(0, Depth).Aggregate(
-            BindingFragments.Expression(BindingFragments.Identifier(innermost)), (body, _) => Call("Run", Lambda(body)));
-    }
-
-    private static ExpressionLambdaLambdaExpressionNode Lambda(ExpressionNode body)
-    {
-        var lambda = BindingFragments.Lambda(body);
-        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        lambda.Span = new SourceSpan(0, Names.Length);
-        lambda.Origin = new ParsedOrigin(new SourceText("lambda.mist", Names));
-        return lambda;
-    }
-
-    private static ExpressionNode Call(string name, LambdaExpressionNode argument)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier("api"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token(name),
-            Arguments = BindingFragments.Arguments(new LambdaFormExpressionNode { Lambda = argument }),
-        });
+        var text = Enumerable.Range(0, Depth).Aggregate(innermost, (body, _) => $"api.Run(() => {body})");
+        return ParsedSyntax.Expression(text);
     }
 
     private Expression Bind(ExpressionNode expression)

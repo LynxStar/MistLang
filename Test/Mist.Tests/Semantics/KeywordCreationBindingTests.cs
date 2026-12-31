@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -13,10 +12,9 @@ public sealed class KeywordCreationBindingTests
     public void AnIntConstructorNamesTheReservedType()
     {
         var f = new BindingFragments();
-        var syntax = BindingFragments.At<PrimitiveObjectCreationExpressionPrimaryNode>();
-        syntax.Type = new IntTypePrimitiveTypeNode();
+        var syntax = ParsedSyntax.Expression("new int()");
 
-        var creation = Assert.IsType<NewExpression>(ExpressionBinder.BindExpression(BindingFragments.Expression(syntax), f.Binding, f.Builder));
+        var creation = Assert.IsType<NewExpression>(ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder));
 
         Assert.Same(f.Built.Type("Int32"), creation.Type);
         Assert.Empty(creation.Arguments);
@@ -40,13 +38,9 @@ public sealed class KeywordCreationBindingTests
         text.ConstructorsList.Add(constructor);
         _ = f.Local("character", character);
         _ = f.Local("count", integer);
-        var syntax = BindingFragments.At<PrimitiveObjectCreationExpressionPrimaryNode>();
-        syntax.Type = new StringTypePrimitiveTypeNode();
-        syntax.Arguments = BindingFragments.Arguments(
-            BindingFragments.Expression(BindingFragments.Identifier("character")),
-            BindingFragments.Expression(BindingFragments.Identifier("count")));
+        var syntax = ParsedSyntax.Expression("new string(character, count)");
 
-        var creation = Assert.IsType<NewExpression>(ExpressionBinder.BindExpression(BindingFragments.Expression(syntax), f.Binding, f.Builder));
+        var creation = Assert.IsType<NewExpression>(ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder));
 
         Assert.Same(text, creation.Type);
         Assert.Same(constructor, creation.Constructor);

@@ -3,7 +3,6 @@ using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.Tests.Helpers;
-using SourceSpan = Storm.Runtime.SourceSpan;
 
 namespace Mist.Tests.Semantics;
 
@@ -13,56 +12,53 @@ public sealed class LocalFunctionModifierAttributionTests
     [Fact]
     public void IntrinsicIsReportedAtTheDeclaration()
     {
-        AssertForbidden<IntrinsicModifierModifierNode>("intrinsic");
+        AssertForbidden("intrinsic");
     }
 
     [Fact]
     public void BareReadonlyIsReportedAtTheDeclaration()
     {
-        AssertForbidden<ReadonlyModifierModifierNode>("readonly");
+        AssertForbidden("readonly");
     }
 
     [Fact]
     public void OwnedIsReportedAtTheDeclaration()
     {
-        AssertForbidden<OwnedModifierModifierNode>("owned");
+        AssertForbidden("owned");
     }
 
     [Fact]
     public void RefIsReportedAtTheDeclaration()
     {
-        AssertForbidden<RefModifierModifierNode>("ref");
+        AssertForbidden("ref");
     }
 
     [Fact]
     public void AffineIsReportedAtTheDeclaration()
     {
-        AssertForbidden<AffineModifierModifierNode>("affine");
+        AssertForbidden("affine");
     }
 
     [Fact]
     public void PureIsAdmittedWithImpliedReadonly()
     {
-        AssertAdmittedReadonly(new PureModifierModifierNode());
+        AssertAdmittedReadonly("pure");
     }
 
     [Fact]
     public void LocalReadonlyIsAdmitted()
     {
-        AssertAdmittedReadonly(new LocalModifierModifierNode(), new ReadonlyModifierModifierNode());
+        AssertAdmittedReadonly("local readonly");
     }
 
-    private static void AssertForbidden<TModifier>(string keyword) where TModifier : ModifierNode, new()
+    private static void AssertForbidden(string keyword)
     {
         var declarationText = $"{keyword} Void Probe() {{ }}";
         var source = new SourceText("local-function.mist", $"    {declarationText}\n");
-        var origin = new ParsedOrigin(source);
-        var modifier = new TModifier { Origin = origin, Span = new SourceSpan(4, keyword.Length) };
-        var declaration = Function(modifier);
-        declaration.Origin = origin;
-        declaration.Span = new SourceSpan(4, declarationText.Length);
+        var statement = (LocalFunctionDeclarationStatementStatementNode)ParsedSyntax.Parse(
+            source.Contents, MistParser.WithPositions.ParseStatement, source.Path);
 
-        var fragments = Declare(declaration);
+        var fragments = Declare(statement);
 
         var diagnostic = Assert.Single(fragments.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0369", diagnostic.Number.Value);
@@ -70,31 +66,20 @@ public sealed class LocalFunctionModifierAttributionTests
         Assert.Equal(new SourceRange(new SourceIdentity(source), 4, declarationText.Length), diagnostic.Location);
     }
 
-    private static void AssertAdmittedReadonly(params ModifierNode[] modifiers)
+    private static void AssertAdmittedReadonly(string modifiers)
     {
-        var declaration = Function(modifiers);
+        var statement = (LocalFunctionDeclarationStatementStatementNode)ParsedSyntax.Statement($"{modifiers} Void Probe() {{ }}");
 
-        var fragments = Declare(declaration);
+        var fragments = Declare(statement);
 
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
-        Assert.True(fragments.Scope.LocalFunctions[declaration].Modifiers.IsReadonly);
+        Assert.True(fragments.Scope.LocalFunctions[statement.LocalFunction].Modifiers.IsReadonly);
     }
 
-    private static LocalFunctionDeclarationNode Function(params ModifierNode[] modifiers)
-    {
-        return new()
-        {
-            Name = BindingFragments.Token("Probe"),
-            ReturnType = BindingFragments.TypeName("Void"),
-            Body = new BlockNode { Statements = [] },
-            Modifiers = [.. modifiers],
-        };
-    }
-
-    private static BindingFragments Declare(LocalFunctionDeclarationNode declaration)
+    private static BindingFragments Declare(LocalFunctionDeclarationStatementStatementNode statement)
     {
         var fragments = new BindingFragments();
-        LocalFunctionBinder.Declare([new LocalFunctionDeclarationStatementStatementNode { LocalFunction = declaration }],
+        LocalFunctionBinder.Declare([statement],
             fragments.Binding, fragments.Builder);
         return fragments;
     }

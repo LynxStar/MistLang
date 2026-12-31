@@ -19,9 +19,7 @@ public sealed class LambdaBinderDecisionTests
             new FunctionType([f.Built.Type("Int32")], f.Built.Type("Int32")),
         ]);
         f.Binding.TargetType = target;
-        var syntax = BindingFragments.At<BlockLambdaLambdaExpressionNode>();
-        syntax.Params = BindingFragments.Lambda(Read("x"), "String").Params;
-        syntax.Body = new BlockNode { Statements = [Return(Read("x"))] };
+        var syntax = ParsedSyntax.Parse("(String x) => { return x; }", MistParser.WithPositions.ParseLambdaExpression);
 
         var lambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
 
@@ -45,19 +43,8 @@ public sealed class LambdaBinderDecisionTests
         _ = f.Local("small", narrow);
         var target = f.Built.Interner.GetOrCreateFunctionType([], f.Built.Interner.GetOrCreateConstructedType(task, [wide]));
         f.Binding.TargetType = target;
-        var parameters = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        LambdaModifierNode[] modifiers = [new AsyncLambdaModifierLambdaModifierNode()];
-        LambdaExpressionNode syntax = block
-            ? new BlockLambdaLambdaExpressionNode
-            {
-                Params = parameters,
-                Modifiers = [.. modifiers],
-                Body = new BlockNode { Statements = [Return(Read("small"))] },
-            }
-            : new ExpressionLambdaLambdaExpressionNode { Params = parameters, Modifiers = [.. modifiers], Body = Read("small") };
-        var location = HandBuiltModel.Node(30);
-        syntax.Span = location.Span;
-        syntax.Origin = location.Origin;
+        var syntax = ParsedSyntax.Parse(block ? "async () => { return small; }" : "async () => small",
+            MistParser.WithPositions.ParseLambdaExpression);
 
         var lambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
 
@@ -74,15 +61,5 @@ public sealed class LambdaBinderDecisionTests
         var converted = Assert.IsType<ImplicitConversionExpression>(value);
         Assert.Same(conversion, converted.Operator);
         Assert.Same(wide, converted.Type);
-    }
-
-    private static ExpressionNode Read(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static ReturnStatementStatementNode Return(ExpressionNode value)
-    {
-        return new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = value } };
     }
 }

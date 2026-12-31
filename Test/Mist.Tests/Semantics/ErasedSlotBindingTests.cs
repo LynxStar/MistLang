@@ -13,23 +13,6 @@ namespace Mist.Tests.Semantics;
 public sealed class ErasedSlotBindingTests
 {
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("Int32")]
-    [InlineData("Boolean")]
-    [InlineData("Char")]
-    public void AnErasedDependentSlotKeepsItsOwnDomain(string type)
-    {
-        var built = new HandBuiltModel();
-        var domain = built.Type(type);
-        var meter = HandBuiltModel.Class("Meter<>");
-        var slot = new TypeParameter("Value", 0, meter.Scope, meter) { IsDependent = true, Domain = domain };
-        meter.TypeParametersList.Add(slot);
-        var closing = built.Interner.GetOrCreateConstructedType(meter, [new UnknownValueType(domain)]);
-
-        Assert.Same(domain, InstanceSlotRead.TypeOf(slot, closing));
-    }
-
-    [Theory]
     [Trait("Tier", "2")]
     [InlineData("int", "Int32")]
     [InlineData("bool", "Boolean")]

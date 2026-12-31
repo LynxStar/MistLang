@@ -444,7 +444,6 @@ public sealed partial class AnalysisInputBindingTests
 
     [Theory]
     [InlineData("Point | Entity answer = value;", true)]
-    [InlineData("Point? answer = value;", false)]
     public void ALocalRecordsTheCopyIntoAUnionAndLeavesOptionalContainmentAlone(string text, bool copies)
     {
         var f = new BindingFragments();

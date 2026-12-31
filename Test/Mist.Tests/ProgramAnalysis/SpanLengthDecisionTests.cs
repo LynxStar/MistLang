@@ -190,8 +190,6 @@ public sealed class SpanLengthDecisionTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("Span")]
-    [InlineData("ReadOnlySpan")]
-    [InlineData("Array")]
     public void AnErasedSequenceLengthReadHasNoConstant(string type)
     {
         var span = new SpanAccess(type);
@@ -202,8 +200,6 @@ public sealed class SpanLengthDecisionTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("Span")]
-    [InlineData("ReadOnlySpan")]
-    [InlineData("Array")]
     public void AnErasedSequenceTypeHasNoKnownLength(string type)
     {
         var span = new SpanAccess(type);

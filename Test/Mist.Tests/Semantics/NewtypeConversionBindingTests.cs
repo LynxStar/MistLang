@@ -152,11 +152,8 @@ public sealed class NewtypeConversionBindingTests
     [InlineData("Kept<int> entersAGenericCloneWithoutACast = new Held<int>(4);", "Held<int>", "Kept<int>", null, "plain")]
     [InlineData("Kept<int> entersFromAnotherInstance = (Kept<int>)new Held<string>(\"s\");", "Held<string>", "Kept<int>", "Held<int>", "copy")]
     [InlineData("Chain<int> aSelfTypedSlotCopiesNothing = (Chain<int>)new Node<int>(1);", "Node<int>", "Chain<int>", null, "uncopyable")]
-    [InlineData("Chain<int> intoTheNewtype = (Chain<int>)new Node<int>(1);", "Node<int>", "Chain<int>", null, "uncopyable")]
     [InlineData("IntChain aSelfTypedSlotCopiesNothingWhenClosed = (IntChain)new Node<int>(1);", "Node<int>", "IntChain", null, "uncopyable")]
-    [InlineData("IntChain intoAClosedNewtype = (IntChain)new Node<int>(1);", "Node<int>", "IntChain", null, "uncopyable")]
     [InlineData("Node<int> aSelfTypedSlotLeavesNothingEither = new Chain<int>(1);", "Chain<int>", "Node<int>", null, "plain")]
-    [InlineData("Node<int> outOfTheNewtype = new Chain<int>(1);", "Chain<int>", "Node<int>", null, "plain")]
     [InlineData("Packed<int, string> aPackConvertsNothing = (Packed<int, string>)new Tagged<int, string>(1);", "Tagged<int,string>", "Packed<int,string>", null, "uncopyable")]
     public void AConstructorOperandKeepsItsTypeThroughCopyBinding(string text, string from, string to, string? parameter, string form)
     {

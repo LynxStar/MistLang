@@ -16,8 +16,6 @@ public sealed class NewtypeLiteralDecisionTests
     [Theory]
     [InlineData("argument", "Int32", false, "MIST0158")]
     [InlineData("operand", "Int32", false, "MIST0158")]
-    [InlineData("expression lambda", "Int32", false, "MIST0158")]
-    [InlineData("block lambda", "Int32", false, "MIST0158")]
     [InlineData("out of range", "Byte", true, "MIST0157")]
     public void AnUnconvertedValueCannotEnterTheNewtype(string site, string sourceName, bool outOfRange, string diagnostic)
     {

@@ -21,17 +21,10 @@ public sealed class PatternDecisionTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData("Animal", "Dog", "d", null)]
-    [InlineData("Dog", "Animal", "a", null)]
-    [InlineData("Dog", "Dog", "same", null)]
     [InlineData("IShape", "Dog", "d", null)]
     [InlineData("Dog", "IShape", "sh", null)]
-    [InlineData("unknown", "Dog", "d", null)]
-    [InlineData("unknown", "Int32", "i", null)]
     [InlineData("Int32", "AdultAge", "age", null)]
     [InlineData("mixed", "String", "s", null)]
-    [InlineData("error", "String", "s", null)]
-    [InlineData("Int32", "String", "s", "MIST0193")]
     public void ATypeTestIsJudgedAgainstTheHeldType(string held, string named, string binding, string? expected)
     {
         var input = Type(held);

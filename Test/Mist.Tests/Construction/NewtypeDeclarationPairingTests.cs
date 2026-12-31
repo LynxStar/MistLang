@@ -105,7 +105,6 @@ public sealed class NewtypeDeclarationPairingTests
 
     [Theory]
     [InlineData("Point", "Position", "type Position = new Point;", true, null)]
-    [InlineData("Point", "Coord", "type Coord = new Point;", true, null)]
     [InlineData("Money", "Cash", "type Cash = new Money;", true, null)]
     [InlineData("Entity", "Actor", "type Actor = new Entity;", false, null)]
     [InlineData("Held<>", "Kept<>", "type Kept<K> = new Held<K>;", true, "0")]

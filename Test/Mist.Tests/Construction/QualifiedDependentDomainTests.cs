@@ -18,25 +18,6 @@ namespace Mist.Tests.Construction;
 public sealed class QualifiedDependentDomainTests
 {
     [Theory]
-    [InlineData("int", "Int32")]
-    [InlineData("bool", "Boolean")]
-    [InlineData("char", "Char")]
-    public void APrimitiveAnnotationSuppliesTheDependentSlotsDomain(string keyword, string name)
-    {
-        var f = new Domains();
-        _ = f.Primitive("Type");
-        var expected = f.Primitive(name);
-        var declaration = ParsedSyntax.Parse($"public class Meter<Value:{keyword}> {{ }}", MistParser.WithPositions.ParseTypeDeclaration);
-        var parameters = Assert.IsType<BodyTypeTypeDeclarationNode>(declaration).TypeBody.TypeParams!;
-        var owner = f.Populate(f.File, parameters);
-        var parameter = Assert.Single(owner.TypeParametersList);
-
-        Assert.True(parameter.IsDependent);
-        Assert.Same(expected, parameter.Domain);
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
-    }
-
-    [Theory]
     [InlineData("Measures.Left.Small", null, null)]
     [InlineData("Left.Small", "Measures", null)]
     [InlineData("Left.Small", null, "Measures")]

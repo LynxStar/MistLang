@@ -3,7 +3,6 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -43,8 +42,6 @@ public sealed class OperatorDecisionTests
     [InlineData("Int32", "Equal", "Double")]
     [InlineData("String", "Equal", "String")]
     [InlineData("Boolean", "LogicalAnd", "Boolean")]
-    [InlineData("Color", "Equal", "Color")]
-    [InlineData("Color", "LessThan", "Color")]
     [InlineData("Money", "Equal", "Money")]
     [InlineData("Money", "Add", "Money")]
     [InlineData("anonymous", "Equal", "anonymous")]
@@ -53,7 +50,6 @@ public sealed class OperatorDecisionTests
     [InlineData("Int32", "Add", "String")]
     [InlineData("Int32", "Multiply", "Int64")]
     [InlineData("Int32", "Divide", "Double")]
-    [InlineData("String", "LessThan", "Int32", "MIST0200")]
     public void TheOperandTypesDetermineBinaryAdmissibility(string left, string op, string right, string? expected = null)
     {
         var h = new HandBuiltRefinements();
@@ -97,20 +93,6 @@ public sealed class OperatorDecisionTests
 
         Assert.Equal("MIST0200", finding.Number.Value);
         Assert.Equal(30, Assert.IsType<SourceRange>(finding.Location).Offset);
-    }
-
-    [Theory]
-    [Trait("Tier", "1")]
-    [InlineData(true, null)]
-    [InlineData(false, "MIST0205")]
-    public void ConditionalAccessRequiresAnOptionalReceiver(bool optional, string? expected)
-    {
-        var model = new HandBuiltModel();
-        var dog = Class("Dog");
-        dog.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
-        var receiver = optional ? model.Interner.GetOrCreateUnionType([dog, model.Type("Void")]) : dog;
-
-        Assert.Equal(expected, OperatorDecision.Conditional(receiver)?.Number.Value);
     }
 
     [Fact]

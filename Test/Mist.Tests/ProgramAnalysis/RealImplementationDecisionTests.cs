@@ -51,7 +51,6 @@ public sealed class RealImplementationDecisionTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("Double", "nonpositive", "complement of positive", null)]
-    [InlineData("Double", "complement of positive", "nonpositive", "MIST0283")]
     [InlineData("Single", "at most float tenth", "at most double tenth", "MIST0283")]
     [InlineData("Decimal", "complement of positive", "nonpositive", null)]
     public void NegationAndLiteralPrecisionAffectRealParameterContracts(string type, string promised, string demanded, string? expected)

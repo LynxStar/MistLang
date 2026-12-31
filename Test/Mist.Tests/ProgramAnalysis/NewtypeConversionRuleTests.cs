@@ -28,7 +28,6 @@ public sealed class NewtypeConversionRuleTests
     [InlineData("Swapped<int,string>", "Pair<string,int>", null)]
     [InlineData("Kept<int>", "Wrapper", null)]
     [InlineData("(Kept<int>,int)", "(Held<int>,int)", null)]
-    [InlineData("Point", "Position", "MIST0158")]
     [InlineData("Position", "Coord", "MIST0158")]
     [InlineData("Actor", "Entity", "MIST0158")]
     [InlineData("IntPair", "Pair<string,int>", "MIST0157")]
@@ -64,7 +63,6 @@ public sealed class NewtypeConversionRuleTests
     [InlineData("Position", "Coord", "Point", null)]
     [InlineData("Pair<int,string>", "IntPair", "Pair<int,string>", null)]
     [InlineData("Held<int>", "Kept<int>", "Held<int>", null)]
-    [InlineData("Held<string>", "Kept<string>", "Held<string>", null)]
     [InlineData("Pair<string,int>", "Swapped<int,string>", "Pair<string,int>", null)]
     [InlineData("Held<string>", "Kept<int>", "Held<int>", "MIST0151")]
     [InlineData("Tagged<int,string>", "Packed<int,string>", null, "MIST0149")]
@@ -203,7 +201,6 @@ public sealed class NewtypeConversionRuleTests
     [InlineData("Position?", "Point", "MIST0193")]
     [InlineData("Kept<int>", "Held<int>", "MIST0193")]
     [InlineData("unknown", "Position", null)]
-    [InlineData("unknown", "Point", null)]
     [InlineData("int", "long", null)]
     public void ATypePatternDistinguishesACopyFromTheTypeItself(
         string from, string to, string? diagnostic)

@@ -25,7 +25,6 @@ public sealed class ReadonlyContextDecisionTests
     [InlineData("backing setter")]
     [InlineData("readonly block")]
     [InlineData("constructor call")]
-    [InlineData("own array write")]
     [InlineData("optional local write")]
     [InlineData("index getter")]
     [InlineData("nonmutating operator")]

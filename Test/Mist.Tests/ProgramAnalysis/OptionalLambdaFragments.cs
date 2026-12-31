@@ -19,7 +19,7 @@ internal sealed class OptionalLambdaFragments
 
     public IMistType Target { get; }
 
-    public TypeReferenceNode TargetSyntax { get; }
+    private string TargetText { get; }
 
     public OptionalLambdaFragments(string spelling = "suffix", bool pure = false)
     {
@@ -33,27 +33,16 @@ internal sealed class OptionalLambdaFragments
         alias.AliasedType = new UnionType([parameter, Binding.Built.Type("Void")]);
         Binding.Register(alias);
 
-        var function = new FuncSingleTypeRefSingleTypeRefNode
+        var function = pure ? "pure func<String, String>" : "func<String, String>";
+        TargetText = spelling switch
         {
-            TypeArgs = BindingFragments.TypeArguments("String", "String"),
-            Pure = pure ? BindingFragments.Token("pure") : null,
-            Optional = spelling == "suffix" ? BindingFragments.Token("?") : null,
+            "union" => $"{function} | void",
+            "alias" => "MaybeTransform",
+            "optional-alias" => "Optional<Transform>",
+            "suffix" => $"{function}?",
+            _ => function,
         };
-        TargetSyntax = spelling switch
-        {
-            "union" => new TypeReferenceNode { First = function, SingleTypeRefs = [new VoidSingleTypeRefSingleTypeRefNode()] },
-            "alias" => BindingFragments.TypeName("MaybeTransform"),
-            "optional-alias" => new TypeReferenceNode
-            {
-                First = new NamedSingleTypeRefSingleTypeRefNode
-                {
-                    Name = BindingFragments.Name("Optional"),
-                    TypeArgs = BindingFragments.TypeArguments("Transform"),
-                },
-            },
-            _ => new TypeReferenceNode { First = function },
-        };
-        Target = Binding.Builder.Resolver.Resolve(TargetSyntax, Binding.Scope);
+        Target = Binding.Builder.Resolver.Resolve(ParsedSyntax.Parse(TargetText, MistParser.WithPositions.ParseTypeReference), Binding.Scope);
     }
 
     private void RegisterAlias(string name, IMistType type)
@@ -61,52 +50,39 @@ internal sealed class OptionalLambdaFragments
         Binding.Register(new TypeAlias(name, "Probe", Binding.Types, null, new TypeAliasDeclarationNode()) { AliasedType = type });
     }
 
+    public static string LambdaText(bool block, string result = "x", string head = "x")
+    {
+        return block ? $"{head} => {{ return {result}; }}" : $"{head} => {result}";
+    }
+
     public static LambdaFormExpressionNode Lambda(bool block, ExpressionNode? result = null, bool local = false)
     {
-        result ??= BindingFragments.Expression(BindingFragments.Identifier("x"));
-        var parameters = new SingleImplicitParamLambdaParameterListNode { Name = BindingFragments.Token("x") };
-        var modifiers = local ? new LambdaModifierNode[] { new LocalLambdaModifierLambdaModifierNode() } : [];
-        LambdaExpressionNode lambda = block
-            ? new BlockLambdaLambdaExpressionNode
-            {
-                Params = parameters,
-                Modifiers = [.. modifiers],
-                Body = new BlockNode { Statements = [Return(result)] },
-            }
-            : new ExpressionLambdaLambdaExpressionNode { Params = parameters, Modifiers = [.. modifiers], Body = result };
-        var location = HandBuiltModel.Node(30);
-        lambda.Span = location.Span;
-        lambda.Origin = location.Origin;
-        return new LambdaFormExpressionNode { Lambda = lambda };
+        var syntax = (LambdaFormExpressionNode)ParsedSyntax.Expression(LambdaText(block, head: local ? "local x" : "x"));
+        if(result is not null && syntax.Lambda is BlockLambdaLambdaExpressionNode body)
+        {
+            ((ReturnStatementStatementNode)body.Body.Statements[0]).ReturnStatement.Value = result;
+        }
+        else if(result is not null)
+        {
+            ((ExpressionLambdaLambdaExpressionNode)syntax.Lambda).Body = result;
+        }
+
+        return syntax;
     }
 
-    public static ReturnStatementStatementNode Return(ExpressionNode result)
-    {
-        return new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = result } };
-    }
-
-    public Expression BindAt(string site, LambdaFormExpressionNode lambda)
+    public Expression BindAt(string site, string lambda)
     {
         var f = Binding;
         switch(site)
         {
             case "local":
-                var statement = StatementBinder.BindStatement(new VariableDeclarationStatementStatementNode
-                {
-                    VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-                    {
-                        Type = TargetSyntax,
-                        Name = BindingFragments.Token("transform"),
-                        Initializer = lambda,
-                    },
-                }, f.Binding, f.Builder);
+                var statement = StatementBinder.BindStatement(ParsedSyntax.Statement($"{TargetText} transform = {lambda};"), f.Binding, f.Builder);
                 var declaration = (LocalDeclarationStatement)statement;
                 return declaration.Initializer!;
 
             case "assignment":
                 _ = f.Local("transform", Target);
-                var assignment = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier("transform"));
-                assignment.Assignment.Group0 = new() { Operator = BindingFragments.Token("="), Value = lambda };
+                var assignment = ParsedSyntax.Expression($"transform = {lambda}");
                 return ((AssignmentExpression)ExpressionBinder.BindExpression(assignment, f.Binding, f.Builder)).Value;
 
             case "field":
@@ -114,13 +90,13 @@ internal sealed class OptionalLambdaFragments
                 var field = new Field("transform", Target, OwnershipKind.Unrestricted, new MemberModifiers())
                 {
                     DeclaringType = owner,
-                    Initializer = new UnresolvedExpression(lambda),
+                    Initializer = new UnresolvedExpression(ParsedSyntax.Expression(lambda)),
                 };
                 field.Initializer = BodyBinder.BindInitializer(field.Initializer, field.Type, owner.Scope, f.Builder);
                 return field.Initializer!;
 
             case "return":
-                var body = new Block(new BlockNode { Statements = [Return(lambda)] });
+                var body = new Block(ParsedSyntax.Block($"{{ return {lambda}; }}"));
                 var method = new Method("MakeTransform", Target, [], new MemberModifiers()) { Scope = f.Scope, Body = body };
                 BodyBinder.BindDelegate(method, f.Builder);
                 return ((ReturnStatement)body.Statements[0]).Value!;
@@ -129,11 +105,7 @@ internal sealed class OptionalLambdaFragments
                 var api = HandBuiltModel.Class("Api");
                 _ = BindingFragments.Member(api, "Apply", f.Built.Type("String"), Target);
                 _ = f.Local("api", api);
-                var call = f.Bind(BindingFragments.Identifier("api"), new MethodCallSuffixPostfixSuffixNode
-                {
-                    Name = BindingFragments.Token("Apply"),
-                    Arguments = BindingFragments.Arguments(lambda),
-                });
+                var call = PostfixBinder.BindPostfix(ParsedSyntax.Postfix($"api.Apply({lambda})"), f.Binding, f.Builder);
                 return ((InvocationExpression)call).Arguments[0];
 
             default:

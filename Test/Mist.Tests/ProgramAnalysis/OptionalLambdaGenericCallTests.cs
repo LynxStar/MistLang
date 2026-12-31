@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -24,11 +25,11 @@ public sealed class OptionalLambdaGenericCallTests
         var api = HandBuiltModel.Class("Api");
         _ = f.Local("api", api);
         var method = Apply(f, api, seed: true, alias, pure);
-        var syntax = OptionalLambdaFragments.Lambda(block, BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode()));
-        var seed = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"seed\"") });
+        var syntax = OptionalLambdaFragments.LambdaText(block, "true");
+        var seed = "\"seed\"";
 
         var inferred = Assert.IsType<InvocationExpression>(Call(f, null, seed, syntax));
-        var explicitCall = Assert.IsType<InvocationExpression>(Call(f, BindingFragments.TypeArguments("String", "Boolean"), seed, syntax));
+        var explicitCall = Assert.IsType<InvocationExpression>(Call(f, "<String, Boolean>", seed, syntax));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(method, inferred.Method);
@@ -58,8 +59,8 @@ public sealed class OptionalLambdaGenericCallTests
         _ = Apply(f, api, seed: true);
 
         var call = Assert.IsType<InvocationExpression>(Call(f, null,
-            BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"seed\"") }),
-            OptionalLambdaFragments.Lambda(block)));
+            "\"seed\"",
+            OptionalLambdaFragments.LambdaText(block)));
 
         Assert.Same(f.Built.Type("String"), call.Type);
         Assert.Equal([f.Built.Type("String"), f.Built.Type("String")], Assert.Single(f.Built.Model.GenericCalls.All()).TypeArguments);
@@ -79,8 +80,8 @@ public sealed class OptionalLambdaGenericCallTests
         other.TypeParametersList.Add(t);
 
         var call = Assert.IsType<InvocationExpression>(Call(f, null,
-            BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"seed\"") }),
-            OptionalLambdaFragments.Lambda(false, BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode()))));
+            "\"seed\"",
+            "x => true"));
 
         Assert.Same(chosen, call.Method);
         var recorded = Assert.Single(f.Built.Model.GenericCalls.All());
@@ -98,17 +99,7 @@ public sealed class OptionalLambdaGenericCallTests
         var api = HandBuiltModel.Class("Api");
         _ = f.Local("api", api);
         var method = Apply(f, api, seed: false);
-        var body = BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode());
-        var syntax = OptionalLambdaFragments.Lambda(block, body);
-        var parameters = BindingFragments.Lambda(body, "String").Params;
-        if(block)
-        {
-            ((BlockLambdaLambdaExpressionNode)syntax.Lambda).Params = parameters;
-        }
-        else
-        {
-            ((ExpressionLambdaLambdaExpressionNode)syntax.Lambda).Params = parameters;
-        }
+        var syntax = OptionalLambdaFragments.LambdaText(block, "true", "(String x)");
 
         var call = Assert.IsType<InvocationExpression>(Call(f, null, syntax));
 
@@ -130,20 +121,22 @@ public sealed class OptionalLambdaGenericCallTests
         var api = HandBuiltModel.Class("Api");
         _ = f.Local("api", api);
         var method = Apply(f, api, seed: refusal != "no-input");
-        var body = refusal == "body-error"
-            ? BindingFragments.Expression(BindingFragments.Identifier("x"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Missing") })
-            : BindingFragments.Expression(BindingFragments.Identifier("x"));
-        var syntax = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(body, refusal == "stated-conflict" ? "Boolean" : null) };
-        var arguments = new List<ExpressionNode>();
+        var syntax = refusal switch
+        {
+            "body-error" => "x => x.Missing",
+            "stated-conflict" => "(Boolean x) => x",
+            _ => "x => x",
+        };
+        var arguments = new List<string>();
         if(refusal != "no-input")
         {
-            arguments.Add(BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"seed\"") }));
+            arguments.Add("\"seed\"");
         }
 
         if(refusal == "conflicting-input")
         {
             method.ParametersList.Insert(1, new Parameter("other", method.TypeParametersList[0]));
-            arguments.Add(BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode()));
+            arguments.Add("true");
         }
 
         arguments.Add(syntax);
@@ -168,18 +161,10 @@ public sealed class OptionalLambdaGenericCallTests
         var api = HandBuiltModel.Class("Api");
         _ = f.Local("api", api);
         _ = Apply(f, api, seed: true);
-        var syntax = OptionalLambdaFragments.Lambda(block, BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode()));
-        if(block)
-        {
-            ((BlockLambdaLambdaExpressionNode)syntax.Lambda).Modifiers = [new AsyncLambdaModifierLambdaModifierNode()];
-        }
-        else
-        {
-            ((ExpressionLambdaLambdaExpressionNode)syntax.Lambda).Modifiers = [new AsyncLambdaModifierLambdaModifierNode()];
-        }
+        var syntax = OptionalLambdaFragments.LambdaText(block, "true", "async x");
 
         var call = Assert.IsType<InvocationExpression>(Call(f, null,
-            BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"seed\"") }), syntax));
+            "\"seed\"", syntax));
 
         var lambda = Assert.IsType<LambdaExpression>(call.Arguments[1]);
         Assert.True(lambda.IsAsync);
@@ -220,13 +205,9 @@ public sealed class OptionalLambdaGenericCallTests
         return method;
     }
 
-    private static Expression Call(BindingFragments f, TypeArgumentListNode? typeArguments, params ExpressionNode[] arguments)
+    private static Expression Call(BindingFragments f, string? typeArguments, params string[] arguments)
     {
-        return f.Bind(BindingFragments.Identifier("api"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token("Apply"),
-            TypeArgs = typeArguments,
-            Arguments = BindingFragments.Arguments(arguments),
-        });
+        var syntax = ParsedSyntax.Postfix($"api.Apply{typeArguments}({string.Join(", ", arguments)})");
+        return PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder);
     }
 }

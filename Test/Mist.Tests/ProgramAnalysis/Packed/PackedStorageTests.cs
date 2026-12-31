@@ -107,10 +107,8 @@ public sealed class PackedStorageTests
     [Fact]
     public void AClosingDiagnosticAnchorsTheWrittenTypeArgument()
     {
-        var first = new IntegerLiteralTypeArgumentTypeArgumentNode();
-        var second = new IntegerLiteralTypeArgumentTypeArgumentNode();
-        var arguments = new TypeArgumentListNode { TypeArgument = first, TypeArguments = [second] };
-        var type = new NamedSingleTypeRefSingleTypeRefNode { TypeArgs = arguments };
+        var type = (NamedSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse("Packed<1, 2>", MistParser.WithPositions.ParseSingleTypeRef);
+        var second = type.TypeArgs!.TypeArguments[0];
         Assert.Same(second, PackedStorageAnalyzer.TypeArgumentAt(type, 1));
     }
 

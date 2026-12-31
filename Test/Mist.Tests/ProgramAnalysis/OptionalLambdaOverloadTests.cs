@@ -32,7 +32,7 @@ public sealed class OptionalLambdaOverloadTests
         var chosen = BindingFragments.Member(api, "Apply", f.Built.Type("String"), target);
         _ = BindingFragments.Member(api, "Apply", f.Built.Type("Boolean"), Optional(f, new FunctionType([f.Built.Type("String")], f.Built.Type("Boolean"))));
 
-        var call = Assert.IsType<InvocationExpression>(Call(f, OptionalLambdaFragments.Lambda(block)));
+        var call = Assert.IsType<InvocationExpression>(Call(f, OptionalLambdaFragments.LambdaText(block)));
 
         Assert.Same(chosen, call.Method);
         Assert.Same(signature, Assert.IsType<LambdaExpression>(Assert.Single(call.Arguments)).Type);
@@ -49,18 +49,16 @@ public sealed class OptionalLambdaOverloadTests
     public void TrialRefusalsAreWithheld(string refusal, bool block)
     {
         var f = new OptionalLambdaFragments(pure: refusal == "local-pure");
-        var body = refusal == "result"
-            ? BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode())
-            : BindingFragments.Expression(BindingFragments.Identifier(refusal == "body-error" ? "missing" : "x"));
-        var syntax = OptionalLambdaFragments.Lambda(block, body, local: refusal == "local-pure");
-        if(refusal == "stated-parameter")
+        var text = refusal switch
         {
-            syntax.Lambda = BindingFragments.Lambda(body, "Boolean");
-        }
-        else if(refusal == "arity")
-        {
-            ((ExpressionLambdaLambdaExpressionNode)syntax.Lambda).Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        }
+            "result" => OptionalLambdaFragments.LambdaText(block, "true"),
+            "stated-parameter" => "(Boolean x) => x",
+            "arity" => "() => x",
+            "local-pure" => "local x => x",
+            "body-error" => "x => missing",
+            _ => "x => x",
+        };
+        var syntax = (LambdaFormExpressionNode)ParsedSyntax.Expression(text);
 
         var trials = new LambdaTrials(f.Binding.Binding, f.Binding.Builder);
         var lambda = new UnboundLambdaExpression(syntax.Lambda);
@@ -89,7 +87,7 @@ public sealed class OptionalLambdaOverloadTests
         }
 
         var trials = new LambdaTrials(f.Binding, f.Builder);
-        var lambda = new UnboundLambdaExpression(BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))));
+        var lambda = new UnboundLambdaExpression(ParsedSyntax.Parse("x => x", MistParser.WithPositions.ParseLambdaExpression));
 
         var compared = Assert.IsType<FunctionType>(trials.ComparisonSource(lambda, left, right).Source);
 
@@ -109,7 +107,7 @@ public sealed class OptionalLambdaOverloadTests
         _ = BindingFragments.Member(api, "Apply", f.Built.Type("String"), Optional(f, signature));
         var chosen = BindingFragments.Member(api, "Apply", f.Built.Type("String"), signature);
 
-        var call = Assert.IsType<InvocationExpression>(Call(f, OptionalLambdaFragments.Lambda(false)));
+        var call = Assert.IsType<InvocationExpression>(Call(f, "x => x"));
 
         Assert.Same(chosen, call.Method);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -124,7 +122,7 @@ public sealed class OptionalLambdaOverloadTests
         _ = BindingFragments.Member(api, "Apply", f.Built.Type("Boolean"), Optional(f, new FunctionType([f.Built.Type("String")], f.Built.Type("Boolean"))));
         _ = BindingFragments.Member(api, "Apply", f.Built.Type("Boolean"), Optional(f, new FunctionType([f.Built.Type("Int32")], f.Built.Type("Boolean"))));
 
-        _ = Call(f, OptionalLambdaFragments.Lambda(false, BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode())));
+        _ = Call(f, "x => true");
 
         Assert.Equal("MIST0386", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -140,8 +138,8 @@ public sealed class OptionalLambdaOverloadTests
         _ = BindingFragments.Member(api, "Apply", f.Built.Type("String"), f.Built.Type("Boolean"), target);
 
         var call = Assert.IsType<InvocationExpression>(Call(f,
-            BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"text\"") }),
-            OptionalLambdaFragments.Lambda(false, BindingFragments.Expression(BindingFragments.Identifier("missing")))));
+            "\"text\"",
+            "x => missing"));
 
         Assert.Same(chosen, call.Method);
         Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -160,21 +158,16 @@ public sealed class OptionalLambdaOverloadTests
         var target = Optional(f, new FunctionType([f.Built.Type("String")], f.Built.Type("String")));
         var chosen = BindingFragments.Member(api, "Apply", f.Built.Type("String"), target);
         _ = BindingFragments.Member(api, "Apply", f.Built.Type("Boolean"), Optional(f, new FunctionType([f.Built.Type("String")], f.Built.Type("Boolean"))));
-        var body = BindingFragments.Expression(BindingFragments.Identifier("api"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token("Echo"),
-            TypeArgs = BindingFragments.TypeArguments("String"),
-            Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("x"))),
-        });
-        var syntax = OptionalLambdaFragments.Lambda(false, body);
+        const string text = "x => api.Echo<String>(x)";
+        var syntax = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseLambdaExpression);
         var trials = new LambdaTrials(f.Binding, f.Builder);
-        var lambda = new UnboundLambdaExpression(syntax.Lambda);
+        var lambda = new UnboundLambdaExpression(syntax);
 
         Assert.True(trials.Fits(lambda, target));
         Assert.Same(f.Built.Type("String"), trials.ResultType(lambda, [f.Built.Type("String")]));
         Assert.Empty(f.Built.Model.GenericCalls.All());
 
-        var call = Assert.IsType<InvocationExpression>(Call(f, syntax));
+        var call = Assert.IsType<InvocationExpression>(Call(f, text));
 
         Assert.Same(chosen, call.Method);
         var recorded = Assert.Single(f.Built.Model.GenericCalls.All());
@@ -188,12 +181,9 @@ public sealed class OptionalLambdaOverloadTests
         return f.Built.Interner.GetOrCreateUnionType([signature, f.Built.Type("Void")]);
     }
 
-    private static Expression Call(BindingFragments f, params ExpressionNode[] arguments)
+    private static Expression Call(BindingFragments f, params string[] arguments)
     {
-        return f.Bind(BindingFragments.Identifier("api"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token("Apply"),
-            Arguments = BindingFragments.Arguments(arguments),
-        });
+        var syntax = ParsedSyntax.Postfix($"api.Apply({string.Join(", ", arguments)})");
+        return PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder);
     }
 }

@@ -1,6 +1,3 @@
-// Tier 2: numeric literals read through LiteralBinder where they are bound, the unary operator binder over
-// hand-built negation syntax and the scope resolver over hand-built type argument lists.
-
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
@@ -25,7 +22,7 @@ public sealed class NumericLiteralBindingTests
     public void TheMagnitudeOfLongsMinimumUnderAMinus_BindsAsThatConstant(string lexeme)
     {
         var f = new BindingFragments();
-        var bound = ExpressionBinder.BindExpression(BindingFragments.Expression(Negated(Literal(lexeme))), f.Binding, f.Builder);
+        var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression($"-{lexeme}"), f.Binding, f.Builder);
 
         var literal = Assert.IsType<LiteralExpression>(bound);
         Assert.Equal(long.MinValue, literal.Value);
@@ -40,7 +37,7 @@ public sealed class NumericLiteralBindingTests
         f.Register(f.Built.Type("UInt64"));
 
         var literal = Assert.IsType<LiteralExpression>(
-            ExpressionBinder.BindExpression(BindingFragments.Expression(Literal("9223372036854775808L")), f.Binding, f.Builder));
+            ExpressionBinder.BindExpression(ParsedSyntax.Expression("9223372036854775808L"), f.Binding, f.Builder));
 
         Assert.Equal(9223372036854775808UL, literal.Value);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -54,10 +51,10 @@ public sealed class NumericLiteralBindingTests
     {
         var f = new BindingFragments();
         f.Register(f.Built.Type("UInt64"));
-        var operand = form == "negated-in-parentheses" ? Parenthesized(Literal(lexeme)) : Literal(lexeme);
+        var text = form == "negated-in-parentheses" ? $"-({lexeme})" : $"-{lexeme}";
 
         var negation = Assert.IsType<UnaryExpression>(
-            ExpressionBinder.BindExpression(BindingFragments.Expression(Negated(operand)), f.Binding, f.Builder));
+            ExpressionBinder.BindExpression(ParsedSyntax.Expression(text), f.Binding, f.Builder));
 
         _ = Assert.IsType<ulong>(Assert.IsType<LiteralExpression>(negation.Operand).Value);
         _ = Assert.IsType<ErrorType>(negation.Type);
@@ -152,7 +149,7 @@ public sealed class NumericLiteralBindingTests
     public void TheMagnitudeOfIntsMinimumUnderAMinus_BindsAsThatConstant(string lexeme)
     {
         var f = new BindingFragments();
-        var bound = ExpressionBinder.BindExpression(BindingFragments.Expression(Negated(Literal(lexeme))), f.Binding, f.Builder);
+        var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression($"-{lexeme}"), f.Binding, f.Builder);
 
         var literal = Assert.IsType<LiteralExpression>(bound);
         Assert.Equal(int.MinValue, literal.Value);
@@ -166,7 +163,7 @@ public sealed class NumericLiteralBindingTests
     public void AnUnsuffixedMagnitudeBetweenIntAndUIntMax_NegatesToLong(string lexeme)
     {
         var f = new BindingFragments();
-        var bound = ExpressionBinder.BindExpression(BindingFragments.Expression(Negated(Literal(lexeme))), f.Binding, f.Builder);
+        var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression($"-{lexeme}"), f.Binding, f.Builder);
 
         var negation = Assert.IsType<UnaryExpression>(bound);
         _ = Assert.IsType<uint>(Assert.IsType<LiteralExpression>(negation.Operand).Value);
@@ -197,7 +194,7 @@ public sealed class NumericLiteralBindingTests
         };
         _ = f.Local("value", operandType);
         var bound = ExpressionBinder.BindExpression(
-            BindingFragments.Expression(Unary(negate, Postfix(BindingFragments.Identifier("value")))), f.Binding, f.Builder);
+            ParsedSyntax.Expression(negate ? "-value" : "!value"), f.Binding, f.Builder);
 
         var unary = Assert.IsType<UnaryExpression>(bound);
         Assert.Same(operandType, unary.Operand.Type);
@@ -228,7 +225,7 @@ public sealed class NumericLiteralBindingTests
         };
         _ = f.Local("value", operandType);
         var bound = ExpressionBinder.BindExpression(
-            BindingFragments.Expression(Unary(negate, Postfix(BindingFragments.Identifier("value")))), f.Binding, f.Builder);
+            ParsedSyntax.Expression(negate ? "-value" : "!value"), f.Binding, f.Builder);
 
         var unary = Assert.IsType<UnaryExpression>(bound);
         Assert.Same(operandType, unary.Operand.Type);
@@ -252,7 +249,7 @@ public sealed class NumericLiteralBindingTests
         operandType.OperatorsList.Add(declared);
         _ = f.Local("value", operandType);
         var bound = ExpressionBinder.BindExpression(
-            BindingFragments.Expression(Unary(negate, Postfix(BindingFragments.Identifier("value")))), f.Binding, f.Builder);
+            ParsedSyntax.Expression(negate ? "-value" : "!value"), f.Binding, f.Builder);
 
         var unary = Assert.IsType<UnaryExpression>(bound);
         Assert.Same(declared, unary.Operator);
@@ -260,63 +257,9 @@ public sealed class NumericLiteralBindingTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    private static UnaryNode Unary(bool negate, UnaryNode operand)
-    {
-        if(negate)
-        {
-            return Negated(operand);
-        }
-
-        var logicalNot = BindingFragments.At<LogicalNotUnaryNode>();
-        logicalNot.Operand = operand;
-        return logicalNot;
-    }
-
-    private static PostfixExpressionUnaryNode Literal(string lexeme)
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token(lexeme);
-        return Postfix(literal);
-    }
-
-    private static PostfixExpressionUnaryNode Parenthesized(UnaryNode inner)
-    {
-        var parenthesized = BindingFragments.At<ParenthesizedExpressionPrimaryNode>();
-        parenthesized.Inner = BindingFragments.Expression(inner);
-        return Postfix(parenthesized);
-    }
-
-    private static PostfixExpressionUnaryNode Postfix(PrimaryNode primary)
-    {
-        var postfix = BindingFragments.At<PostfixExpressionUnaryNode>();
-        postfix.Primary = new PostfixNode { Target = primary, Suffix = [] };
-        return postfix;
-    }
-
-    private static NegateUnaryNode Negated(UnaryNode operand)
-    {
-        var negated = BindingFragments.At<NegateUnaryNode>();
-        negated.Operand = operand;
-        return negated;
-    }
-
     private static TypeArgumentListNode Arguments(string form, string lexeme)
     {
-        var literal = BindingFragments.Token(lexeme);
-        TypeArgumentNode argument = form switch
-        {
-            "integer" => With(BindingFragments.At<IntegerLiteralTypeArgumentTypeArgumentNode>(), node => node.Literal = literal),
-            "negated" => With(BindingFragments.At<NegatedIntegerTypeArgumentTypeArgumentNode>(), node => node.Literal = literal),
-            "hex" => With(BindingFragments.At<HexLiteralTypeArgumentTypeArgumentNode>(), node => node.Literal = literal),
-            _ => With(BindingFragments.At<BinaryLiteralTypeArgumentTypeArgumentNode>(), node => node.Literal = literal),
-        };
-
-        return new TypeArgumentListNode { TypeArgument = argument, TypeArguments = [] };
-    }
-
-    private static T With<T>(T node, Action<T> set)
-    {
-        set(node);
-        return node;
+        var text = form == "negated" ? $"<-{lexeme}>" : $"<{lexeme}>";
+        return ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeArgumentList);
     }
 }

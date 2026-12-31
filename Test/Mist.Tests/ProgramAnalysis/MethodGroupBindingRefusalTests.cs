@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -7,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -55,10 +57,9 @@ public sealed class MethodGroupBindingRefusalTests
             var owner = HandBuiltModel.Class("Api");
             owner.FieldsList.Add(new Field("Count", intType, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = owner });
             _ = f.Local("api", owner);
-            var nonMethod = BindingFragments.At<GenericMethodGroupSuffixPostfixSuffixNode>();
-            nonMethod.Name = BindingFragments.Token("Count");
-            nonMethod.TypeArgs = BindingFragments.TypeArguments("Int32");
-            _ = f.Bind(BindingFragments.Identifier("api"), nonMethod);
+            var statement = ParsedSyntax.Parse("api.Count<Int32>;", MistParser.WithPositions.ParseExpressionStatement);
+            var postfix = ((PostfixExpressionUnaryNode)MistAstGenerator.ExtractUnary(statement.Expression)).Primary;
+            _ = PostfixBinder.BindPostfix(postfix, f.Binding, f.Builder);
         }
 
         var diagnostics = f.Diagnostics.ToImmutableArray();

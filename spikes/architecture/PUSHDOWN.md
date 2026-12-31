@@ -36,8 +36,8 @@ says what the class proves, how it builds its input today, and which bucket it i
 
 - **Module.** Change the tier trait to 2. Nothing else.
 - **Function exists.** The entry names the function and says what the direct input and the
-  expected result are. Make that input as "Building the input" says and assert the same
-  decision. Where an entry says "hand-built syntax", read "parsed text".
+  expected result are. Port each test as "How to port a test" says, making input as
+  "Building the input" says. Where an entry says "hand-built syntax", read "parsed text".
 - **Seam.** The report's "Boundaries and cases to keep" table says which cases stay as
   Tier 4 and how many. Keep those, stopping each at the boundary it names. The rest of the
   class's seam cases are retargeted like "Function exists", or removed where the table says
@@ -76,25 +76,12 @@ fragment: a test of an analysis rule builds the bound switch, pattern, statement
 declaration it judges by hand, and runs the rule only. Where the rule's answer depends on a
 shape or a fact the binder records, a binder test on parsed text shows that the binder
 produces what the rule test builds by hand. Use the one that exists, or add it beside the
-binder's tests, and name it in the replacement table next to the rows that lean on it.
+binder's tests, and name it in the purpose table next to the tests that lean on it.
 
-Do that pairing for every distinct Mist text among your classes' old cases, before the
-first review and not only where a review points. Reviews of these tasks kept finding one
-more binder fact that only the old whole-program case had checked. For each such text:
-parse it, bind it with the binder function, and assert what the rule test builds by hand
-(node kinds, types including refined and alias-backed ones, constants and literals with
-their types, operand order, the selected member or operator). A fact that comes from the
-real Standard declarations and cannot be shown on hand-built types keeps a Tier 4 case,
-as "What must not be lost" says.
-
-The pairing covers the old class's fixture declarations as well as its statements. A
-hand-built type, alias, method, parameter, property or accessor repeats facts that a
-declaration builder used to produce from the fixture text: a refinement on a parameter or
-an alias, an accessor being `init`, a modifier, a base type. For each such fact, parse the
-fixture declaration and run it through the builder step that owns it (the alias, method,
-property or accessor builder), and assert the fact the hand-built value carries. And the
-hand-built input has the node kinds the bound text has: an operand written as a
-construction is a construction in the rule's input, not a local that stands in for it.
+That binder test is one of the parts in "How to port a test": write it only where the
+test's purpose depends on that fact and no existing binder test covers it. The hand-built
+input has the node kinds the bound text has: an operand written as a construction is a
+construction in the rule's input, not a local that stands in for it.
 
 A binder step that turns a declaration's syntax into model is a function with syntax
 input like any other: its tests parse the declaration text and call that step. A test that
@@ -109,61 +96,44 @@ by hand.
 decision function on plain values or one node is Tier 1. A binder's dispatch chain over a
 statement or an expression, or a rule over a small model fragment, is Tier 2.
 
-## What must not be lost
+## How to port a test
 
-**Every decision a removed case proved is still proved.** A table row replaces a
-source-driven case only if it asserts the same outcome for the same situation: the same
-diagnostic at the same place, or its absence; the same chosen member; the same resulting
-type or fact. A row that only checks "no error" where the old case checked which rule
-spoke is not a replacement.
+Take the old tests of your classes one at a time.
 
-Your report carries a replacement table, one line per old case or theory row: the old test
-and case, and what now proves it (the new test and row), or "removed: repeats <test>", or
-"kept as Tier 4: <boundary>". A reader must be able to pick any old case and find its line.
+1. **Say what the test is for.** One sentence: the compiler behaviour it exists to
+   protect, for example "a cast from a refined alias to its base type is refused when the
+   value is not proven". Take it from the test's name, its assertion and the audit entry.
+   If you cannot say what a test is for, say so in the report and leave it; do not port
+   it blindly.
+2. **Break that purpose into the parts that produce it**, each owned by one stage: the
+   rule's decision on its input; a binder or declaration-builder step that produces a
+   fact the purpose depends on (the alias carries its refinement, the argument binds to
+   the alias type); a fact that only the real Standard declarations supply. List only
+   the parts the purpose depends on. What the old test merely ran through on its way is
+   not a part.
+3. **For each part, look first for a test that already covers it**, anywhere in the
+   solution. If one exists, name it and write nothing. If none exists, write the test
+   where that stage's tests live, at that stage's tier, with its input made as "Building
+   the input" says. A part only the real Standard declarations can show keeps a Tier 4
+   case; the audit's keep count is not a ceiling for that.
+4. **Remove the old test.**
 
-This section wins over any count. When a decision can be protected only by a
-source-driven case the keep table does not name, keep that case as Tier 4 and give the
-reason in the report. Do not stop for it.
+The report has one line per old test: its purpose, its parts, and for each part the test
+that covers it, marked "existing" or "new". A reader can pick any old test and see why
+it existed and where each piece of it now lives.
+
+**What this is not.** It is not a search for everything the old test could have caught.
+An old test that bound a whole program ran about a third of the compiler; it was the
+test for one behaviour, not for all of that. Do not change compiler conditions to find
+out what else the old test would have noticed, and do not add tests to keep that
+accidental reach. "Nothing at all was lost" cannot be proved and is not the goal. The
+goal is that each test's purpose is covered, part by part, by the smallest tests at the
+right tier, without repeating what another test already covers.
 
 If the audit's entry is wrong (the function it names cannot take the input, or the
 decision really is made only inside a walk over a whole program), do not force it: leave
 that class's cases as they are, and say so in the report with what you found. That is a
 design finding, not a failure.
-
-## The sweep, before you hand to review
-
-The old cases bound whole programs, so on the way to the decision they were written for
-they also checked binder and analysis decisions that have no test of their own. Reviews
-found those a few per round, by changing a condition and seeing only the old cases fail,
-and on the analysis tasks fifteen rounds of that did not reach the end. Sampling finds
-some; it cannot say how many are left. So the implementer measures the whole set once,
-and the scope comes from a measurement, not from judgment about which functions matter:
-
-1. **Scope.** Run your classes' old cases, as they were at the parent commit, under the
-   coverage collector the test projects already reference (`coverlet.collector`). Every
-   line they execute under `Source/Mist/ProgramModel` and `Source/Mist/ProgramAnalysis` is
-   in scope. Put the size at the top of your report: files, lines, and conditions (each
-   `if`, each `switch` arm, each guard, each comparison that picks an answer).
-2. **Change each condition once**, in a scratch copy of the repository (never the
-   worktree you commit from): negate it, or make the arm unreachable. Build. Run the old
-   cases.
-3. **Where the old cases fail, ask the whole suite.** Run every current test except the
-   old cases: your new tests and everything else in the solution. If any of them fails,
-   that decision is protected; record one test that fails. If none fails, it is a lost
-   decision.
-4. **Give each lost decision a test where its owner's tests live.** A binder or
-   declaration-builder decision gets a binder test on parsed text; a rule's decision gets
-   a rule test on hand-built model; a fact only the real Standard declarations supply
-   keeps a Tier 4 case. Then run that change again.
-5. **Report the whole table**: every condition in scope, by file and line, what you
-   changed, and the result on each side. At handoff the list of conditions that only the
-   old cases catch is empty. A condition neither side catches is listed and left; it is
-   not yours to fix.
-
-Restore the scratch copy from a saved copy of the file, never with `git checkout`. Script
-the loop and run it across cores: it is one build and one short test run per condition,
-and a suite run only where the old cases fail. This is a few thousand conditions for a
-large set of classes; that is the size of the job, and it is done once.
 
 ## Limits
 
@@ -186,52 +156,38 @@ large set of classes; that is the size of the job, and it is done once.
 - `dotnet build Mist.slnx` with zero warnings.
 - The full test suite passes: `tools/test-ledger/run.sh` with no filter, in the foreground.
 - `dotnet format Mist.slnx --verify-no-changes` passes.
-- The report gives, for your classes: Tier 4 cases before and after against the audit's
-  keep count, cases by tier after, and the replacement table.
-- Every handoff to review carries the complete report, after rework too: the whole
-  replacement table and the whole sweep table, not only what the last round changed. A
-  reviewer sees only your latest report. The tables go in the report's evidence list,
-  not in the handoff output, which has a small size limit and accepts only the keys the
-  workflow defines: one evidence entry per old test class for the replacement table and
-  one per source file for the sweep, each under about 4,000 characters. Keep the handoff
-  output to a few sentences: the commit range, the totals, and "use the report's
-  replacement table and sweep for sampling". Keep the full tables as files under
-  `TestResults/` too, listed as artifacts.
+- The report gives, for your classes: Tier 4 cases before and after, cases by tier
+  after, and the purpose table from "How to port a test".
+- Every handoff to review carries that whole table, after rework too; a reviewer sees
+  only your latest report. Put it in the report's evidence list, one entry per old test
+  class, each under about 4,000 characters, not in the handoff output, which has a small
+  size limit and accepts only the keys the workflow defines. Keep the handoff output to a
+  few sentences: the commit range, the totals, and where the table is.
 
 ## For the reviewer
 
-Try to show that something was lost, and pass the change only if you cannot.
+Check that each test's purpose is covered, not that nothing at all changed.
 
-- Pick old cases at random from every class, at least one in five, and follow each through
-  the replacement table to the row that now proves it. Check the row asserts the same
-  outcome, not a weaker one.
-- Check the implementer's sweep. Its scope is measured, so check the measurement: run
-  the old cases under coverage yourself, pick twenty conditions on lines they execute,
-  and confirm each is in the table. Then repeat at least one row in ten in a scratch copy
-  of the production code and compare results. Restore from your copy, never with
-  `git checkout`. A report with no measured sweep is one finding: return ChangesRequested
-  for it at once, without probing by hand.
-- If a condition in scope is missing from the table, or a row's result is wrong, say
-  which; that makes the sweep incomplete, and the finding is "complete the sweep", not
-  the single condition. Do not hunt for further gaps by hand outside the table: a gap
-  the old cases could catch is on a line they execute, so it is in the table or the
-  table is wrong.
-- For a task whose classes test analysis rules: check that the replacement table pairs
-  every hand-built rule input with a binder test, for every distinct Mist text among the
-  old cases, as "A rule's input is model" says. If it does not, return ChangesRequested
-  with that as one finding ("pair every old case's text, not only the ones named so
-  far"), alongside any lost decision you found. Naming gaps a few at a time did not
-  converge on these tasks.
-- A handoff that lacks the complete replacement table or sweep is a finding: return
-  ChangesRequested asking for the complete report. Do not stop the run for it. The
-  tables are in the report's evidence list, as "Done means" says, not in the handoff
-  output; read them there.
+- Pick old tests at random from every class, at least one in five, and read each at the
+  parent commit. For each: is the stated purpose what the test was for? Are the parts
+  the ones that purpose depends on, with none missing? Does each named test really cover
+  its part? Read it; where you doubt it, change the one condition that part is about in
+  a scratch copy and see the named test fail.
+- Check "existing" claims: the named test exists, is not one of the old tests being
+  removed, and asserts the part, not merely runs through it.
+- Check "new" tests: each asserts a part of some old test's purpose, sits with its
+  owner's tests at the owner's tier, and does not repeat an existing test. A new test
+  that repeats existing cover, or that exists only to keep something the old test ran
+  through by accident, is a finding: it should go.
+- Do not look for other compiler changes the old tests would have noticed. That search
+  has no end and is not the standard.
 - Run the full test suite, the build and the format check on the checkpoint yourself.
 - The workflow's handoff shows you the implementer's report first. That cannot be helped;
-  say so, and do your own tracing from the old test files at the parent commit.
-- Return ChangesRequested for a lost or weakened decision, a missing line in the
-  replacement table, a Tier 4 count above the audit's keep count with no reason given, or a
-  failing gate.
+  say so, and read the old tests at the parent commit yourself.
+- Return ChangesRequested for a wrong purpose, a missing part, a part whose named test
+  does not cover it, a new test that repeats existing cover, a Tier 4 case kept without a
+  reason, or a failing gate. A report without the purpose table is one finding; return
+  it at once.
 
 ## Delivery
 
@@ -248,7 +204,7 @@ When two instructions seem to pull against each other, this is how to go on with
 stopping. A repository rule about what the code must be (zero warnings, the tier rules,
 `Test/AGENTS.md` rules such as the wall-clock collection) always holds: meet it by
 changing your own change, even where your brief says "nothing else". Between your brief
-and this file, the brief wins on which classes and cases are yours, and "What must not be
-lost" wins on everything else. A reviewer who finds such a gap returns ChangesRequested
+and this file, the brief wins on which classes and cases are yours, and "How to port a
+test" wins on everything else. A reviewer who finds such a gap returns ChangesRequested
 with the one thing to change. Stop only when a repository rule cannot be met without
 changing code outside your task; then say exactly which rule and which code.

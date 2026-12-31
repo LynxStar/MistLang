@@ -81,7 +81,8 @@ public sealed class OverloadedSlotArgumentBindingTests
         }
 
         _ = f.Local("n", integer);
-        _ = f.Local("p", integer);
+        var p = BodyBinder.ParameterLocal(new Parameter("p", integer));
+        f.Scope.DeclareLocal(p, HandBuiltModel.Node(), f.Diagnostics);
         _ = f.Local("s", text);
         _ = f.Local("m", meter);
         if(hasBoxInput)
@@ -119,8 +120,12 @@ public sealed class OverloadedSlotArgumentBindingTests
         Assert.All(calls, call => Assert.Single(call.Method!.TypeParametersList));
         Assert.Equal("n", Assert.IsType<LocalReferenceExpression>(CaptureOf(calls[0]).Initializer).Local.Name);
         Assert.Equal("n", Assert.IsType<LocalReferenceExpression>(CaptureOf(calls[1]).Initializer).Local.Name);
-        Assert.Equal("p", Assert.IsType<LocalReferenceExpression>(CaptureOf(calls[2]).Initializer).Local.Name);
-        Assert.Equal("p", Assert.IsType<LocalReferenceExpression>(CaptureOf(calls[3]).Initializer).Local.Name);
+        var instanceParameter = Assert.IsType<LocalReferenceExpression>(CaptureOf(calls[2]).Initializer).Local;
+        var staticParameter = Assert.IsType<LocalReferenceExpression>(CaptureOf(calls[3]).Initializer).Local;
+        Assert.Equal("p", instanceParameter.Name);
+        Assert.Equal("p", staticParameter.Name);
+        Assert.NotNull(instanceParameter.Parameter);
+        Assert.NotNull(staticParameter.Parameter);
     }
 
     [Fact]

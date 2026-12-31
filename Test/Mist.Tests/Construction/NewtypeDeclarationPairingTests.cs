@@ -14,6 +14,56 @@ namespace Mist.Tests.Construction;
 [Trait("Tier", "2")]
 public sealed class NewtypeDeclarationPairingTests
 {
+    [Fact]
+    public void AnInferredTuplePreservesItsOrderedNewtypeAndIntegerElements()
+    {
+        var f = new BindingFragments();
+        var held = BuildSource(f, "Held<>");
+        var kept = BuildClone(f, "Kept<>", "type Kept<K> = new Held<K>;");
+        var integer = f.Built.Type("Int32");
+        var keptInt = f.Built.Interner.GetOrCreateConstructedType(kept, [integer]);
+        var heldInt = f.Built.Interner.GetOrCreateConstructedType(held, [integer]);
+
+        var keptLocal = bindLocal("var kept = new Kept<int>(9);");
+        var construction = Assert.IsType<NewExpression>(keptLocal.Initializer);
+        Assert.Same(keptInt, keptLocal.Local.Type);
+        Assert.Same(keptInt, construction.Type);
+        Assert.Same(Assert.Single(kept.ConstructorsList), construction.Constructor);
+        assertInteger(Assert.Single(construction.Arguments), 9);
+
+        var tupleLocal = bindLocal("var keptInATuple = (kept, 1);");
+        var tuple = Assert.IsType<TupleLiteralExpression>(tupleLocal.Initializer);
+        Assert.Collection(tuple.Elements, first =>
+        {
+            var reference = Assert.IsType<LocalReferenceExpression>(first);
+            Assert.Same(keptLocal.Local, reference.Local);
+            Assert.Same(keptInt, reference.Type);
+        }, second => assertInteger(second, 1));
+        var inferred = Assert.IsType<TupleType>(tuple.Type);
+        Assert.False(tuple.IsTargetTyped);
+        Assert.Equal([keptInt, integer], inferred.ElementTypes);
+        Assert.Same(inferred, tupleLocal.Local.Type);
+
+        var destination = bindLocal("(Held<int>, int) leavesAGenericCloneElementwise = keptInATuple;");
+        Assert.Same(tupleLocal.Local, Assert.IsType<LocalReferenceExpression>(destination.Initializer).Local);
+        Assert.True(ConversionRelation.IsIdentity(
+            f.Built.Interner.GetOrCreateTupleType([heldInt, integer]), destination.Local.Type));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+
+        LocalDeclarationStatement bindLocal(string text)
+        {
+            return Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+                ParsedSyntax.Statement(text), f.Binding, f.Builder));
+        }
+
+        void assertInteger(Expression expression, int expected)
+        {
+            var literal = Assert.IsType<LiteralExpression>(expression);
+            Assert.Same(integer, literal.Type);
+            Assert.Equal(expected, Assert.IsType<int>(literal.Value));
+        }
+    }
+
     [Theory]
     [InlineData("Int32", "Age", "public type Age = new int;")]
     [InlineData("Int32", "Id<>", "public type Id<T> = new int;")]

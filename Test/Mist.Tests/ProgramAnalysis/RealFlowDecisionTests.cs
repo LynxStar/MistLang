@@ -308,7 +308,8 @@ public sealed class RealFlowDecisionTests
     {
         var r = new RealFlowBody();
         var h = r.Values;
-        var single = Local(r.Type("float"), "single");
+        var parameter = new Parameter("single", r.Type("float"));
+        var single = Read(new LocalVariable(parameter.Name, parameter.Type) { Parameter = parameter });
         var target = h.Refine(single.Type, ComparisonKind.LessThanOrEqual, 0.1, "FloatTenth");
 
         r.Check(null, If(r.Guard("float", single, "<= double tenth"), Need(single, target)));
@@ -316,13 +317,15 @@ public sealed class RealFlowDecisionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("double", "float", "FloatUnit")]
-    [InlineData("decimal", "double", "Unit")]
-    public void ARefusedRealConversionDoesNotSupplyTheGuardedProof(string source, string target, string refined)
+    [InlineData("double", "input", "float", "narrowed", "FloatUnit")]
+    [InlineData("decimal", "amount", "double", "converted", "Unit")]
+    public void ARefusedRealConversionDoesNotSupplyTheGuardedProof(
+        string source, string subject, string target, string local, string refined)
     {
         var r = new RealFlowBody();
-        var input = Local(r.Type(source), "input");
-        var converted = Local(r.Type(target), "converted");
+        var parameter = new Parameter(subject, r.Type(source));
+        var input = Read(new LocalVariable(subject, parameter.Type) { Parameter = parameter });
+        var converted = Local(r.Type(target), local);
         var cast = Cast(input, converted.Type);
         var guard = r.Guard(source, input, "between");
 

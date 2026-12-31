@@ -18,7 +18,6 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ReadonlyContextDecisionTests
 {
     private readonly HandBuiltRefinements h = new();
-    private readonly ClassType box = Class("Box");
 
     [Theory]
     [InlineData("readonly type")]
@@ -34,101 +33,128 @@ public sealed class ReadonlyContextDecisionTests
     [InlineData("readonly parameter array write")]
     public void APrivilegedOrReadonlyUseIsAdmitted(string use)
     {
-        if(use == "own array write")
-        {
-            Assert.Empty(new ReadonlyContextFragments().Analyze("readonly-method-fills-an-array-it-allocated"));
-            return;
-        }
-
         var plain = new MemberModifiers();
         var readOnly = new MemberModifiers { IsReadonly = true };
-        var field = Field("n");
+        var owner = Class(use switch
+        {
+            "readonly type" => "Frozen",
+            "index getter" => "Ledger",
+            "readonly parameter reads" or "readonly parameter array write" => "Gauge",
+            _ => "Box",
+        });
+        var field = Field(owner, use switch
+        {
+            "index getter" => "cell",
+            "readonly parameter reads" => "n",
+            _ => "v",
+        });
         var value = new FieldReferenceExpression(Node(), field);
-        var one = h.Literal(1L);
-        var current = new ThisExpression(Node(), box);
+        var zero = h.Literal(0);
+        var one = h.Literal(1);
+        var current = new ThisExpression(Node(), owner);
         var indexer = new Indexer(h.Int, [new Parameter("i", h.Int)], plain)
         {
-            DeclaringType = box,
+            DeclaringType = owner,
             Getter = new PropertyAccessor { Body = Block(Return(value)) },
             Setter = new PropertyAccessor { Body = Block(Evaluate(Assign(value, Local(h.Int, "value")))) },
         };
         var property = new Property("Total", h.Int, plain)
         {
-            DeclaringType = box,
+            DeclaringType = owner,
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
         };
         var argument = new Parameter("x", h.Int);
         var pureInput = Read(new LocalVariable("x", h.Int) { Parameter = argument });
-        var inferred = Method("Pure", Block(Return(h.Binary(pureInput, BinaryOperatorKind.Add, one, h.Int))), plain, parameters: [argument]);
-        var peek = Method("Peek", Block(Return(value)), readOnly);
-        var ctor = new Constructor("Box", box, [new Parameter("x", h.Int)], readOnly)
+        var inferred = Method(owner, "Pure", Block(Return(h.Binary(pureInput, BinaryOperatorKind.Add, one, h.Int))), plain, parameters: [argument]);
+        var peek = Method(owner, "Peek", Block(Return(value)), readOnly);
+        var xParameter = new Parameter("x", h.Int);
+        var xReference = Read(new LocalVariable("x", h.Int) { Parameter = xParameter });
+        var ctor = new Constructor(owner.Name, owner, [xParameter], readOnly)
         {
-            DeclaringType = box,
-            Body = Block(Evaluate(Assign(value, one))),
+            DeclaringType = owner,
+            Body = Block(Evaluate(Assign(value, xReference))),
         };
         switch(use)
         {
             case "readonly type":
-                box.Modifiers = readOnly;
-                var frozenConstructor = new Constructor("Box", box, ctor.ParametersList, readOnly)
-                {
-                    DeclaringType = box,
-                    Body = ctor.Body,
-                };
-                Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), frozenConstructor.Body, owner: box, member: frozenConstructor));
+                owner.Modifiers = readOnly;
+                Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), ctor.Body, owner: owner, member: ctor));
                 var incremented = h.Binary(value, BinaryOperatorKind.Add, one, h.Int);
-                Check(Method("Next", Block(Return(new NewExpression(Node(), box, [incremented], frozenConstructor, [], [h.Int]))), readOnly, box));
+                Check(Method(owner, "Next", Block(Return(new NewExpression(Node(), owner, [incremented], ctor, [], [h.Int]))), readOnly, owner));
                 break;
             case "inferred readonly":
                 var invocation = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), inferred), [value], h.Int, inferred, [h.Int]);
-                Check(Method("Uses", Block(Return(invocation)), readOnly));
+                Check(Method(owner, "Uses", Block(Return(invocation)), readOnly));
                 break;
             case "backing setter":
                 var setter = Block();
                 var getter = Block();
                 var score = new Property("Score", h.Int, readOnly)
                 {
-                    DeclaringType = box,
+                    DeclaringType = owner,
                     Getter = new PropertyAccessor { Body = getter },
                     Setter = new PropertyAccessor { Body = setter },
                 };
                 var backing = new BackingFieldReferenceExpression(Node(), score);
-                setter.Statements = [Evaluate(Assign(backing, one))];
+                setter.Statements = [Evaluate(Assign(backing, Local(h.Int, "value")))];
                 getter.Statements = [Return(backing)];
 
-                Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), setter, owner: box, member: score));
+                Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), setter, owner: owner, member: score));
                 break;
             case "readonly block":
-                var result = Local(h.Int, "result");
+                var result = Local(h.Int, "r");
                 var read = Block(Evaluate(Assign(result, value)));
                 read.IsReadonly = true;
-                Check(Method("Reader", Block(Give(result, h.Literal(0L)), read, Return(result)), plain));
+                Check(Method(owner, "Reader", Block(Give(result, zero), read, Return(result)), plain));
                 break;
             case "constructor call":
-                Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), ctor.Body, owner: box, member: ctor));
-                Check(Method("Copy", Block(Return(new NewExpression(Node(), box, [value], ctor, [], [h.Int]))), readOnly, box));
+                Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), ctor.Body, owner: owner, member: ctor));
+                Check(Method(owner, "Copy", Block(Return(new NewExpression(Node(), owner, [value], ctor, [], [h.Int]))), readOnly, owner));
+                break;
+            case "own array write":
+                var temporary = Local(h.Sequence(), "tmp");
+                var array = new ArrayLiteralExpression(Node(), h.Int, [zero, zero], h.Sequence(length: 2));
+                Check(Method(owner, "Scratch", Block(Give(temporary, array),
+                    Evaluate(Assign(h.At(temporary, zero), one)), Return(h.At(temporary, zero))), readOnly));
                 break;
             case "optional local write":
                 var optional = h.Built.Interner.GetOrCreateUnionType([h.Int, h.Built.Type("Void")]);
                 var spare = Local(optional, "spare");
-                Check(Method("Fallback", Block(Give(spare, Literal(h.Built.Type("Void"))),
+                Check(Method(owner, "Fallback", Block(Give(spare, Literal(h.Built.Type("Void"))),
                     Evaluate(new AssignmentExpression(Node(), spare, value, h.Int, isCoalescing: true)),
-                    Return(new CoalesceExpression(Node(), spare, h.Literal(0L), h.Int))), readOnly));
+                    Return(new CoalesceExpression(Node(), spare, zero, h.Int))), readOnly));
                 break;
             case "index getter":
-                Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), indexer.Setter.Body, owner: box, member: indexer));
-                var index = new IndexExpression(Node(), current, h.Literal(0L), h.Int) { Indexer = indexer, ParameterType = h.Int };
-                Check(Method("First", Block(Return(index)), readOnly));
+                Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), indexer.Setter.Body, owner: owner, member: indexer));
+                var index = new IndexExpression(Node(), current, zero, h.Int) { Indexer = indexer, ParameterType = h.Int };
+                Check(Method(owner, "First", Block(Return(index)), readOnly));
                 break;
             case "nonmutating operator":
                 var vec = Struct("Vec");
-                var plus = new Operator(OperatorKind.Plus, vec, [new Parameter("a", vec), new Parameter("b", vec)],
-                    new MemberModifiers { IsStatic = true })
-                { Body = Block(Return(Literal(vec))), DeclaringType = vec };
-                var operands = new ThisExpression(Node(), vec);
-                var sum = new BinaryExpression(Node(), operands, BinaryOperatorKind.Add, operands, vec) { Operator = plus };
                 var x = new Field("x", h.Int, OwnershipKind.Unrestricted, plain) { DeclaringType = vec };
+                var vecConstructor = new Constructor("Vec", vec, [xParameter], plain)
+                {
+                    DeclaringType = vec,
+                    Body = Block(Evaluate(Assign(new MemberAccessExpression(Node(), new ThisExpression(Node(), vec),
+                        "x", h.Int, member: new FieldResult(x, vec, [])), xReference))),
+                };
+                var a = new Parameter("a", vec);
+                var b = new Parameter("b", vec);
+                var left = projectX(a);
+                var right = projectX(b);
+                var plus = new Operator(OperatorKind.Plus, vec, [a, b], new MemberModifiers { IsStatic = true })
+                {
+                    Body = Block(Return(new NewExpression(Node(), vec, [h.Binary(left, BinaryOperatorKind.Add, right, h.Int)],
+                        vecConstructor, [], [h.Int]))),
+                    DeclaringType = vec,
+                };
+                var operands = new ThisExpression(Node(), vec);
+                var sum = new BinaryExpression(Node(), operands, BinaryOperatorKind.Add, operands, vec)
+                {
+                    Operator = plus,
+                    ParameterTypes = [vec, vec],
+                };
                 var doubled = new Method("Doubled", h.Int, [], readOnly)
                 {
                     Body = Block(Return(new MemberAccessExpression(Node(), sum, "x", h.Int, member: new FieldResult(x, vec, [])))),
@@ -136,17 +162,23 @@ public sealed class ReadonlyContextDecisionTests
                 };
                 Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), doubled.Body, owner: vec, member: doubled));
                 break;
+
+                MemberAccessExpression projectX(Parameter parameter)
+                {
+                    var receiver = Read(new LocalVariable(parameter.Name, vec) { Parameter = parameter });
+                    return new MemberAccessExpression(Node(), receiver, "x", h.Int, member: new FieldResult(x, vec, []));
+                }
             case "readonly parameter reads":
-                var gauge = ReadonlyParameter("gauge", box);
-                var total = new MemberAccessExpression(Node(), gauge, "Total", h.Int, member: new PropertyResult(property, box, []));
-                var n = new MemberAccessExpression(Node(), gauge, "n", h.Int, member: new FieldResult(field, box, []));
-                Check(Method("Through", Block(Return(h.Binary(h.Binary(Call(gauge, peek), BinaryOperatorKind.Add, total, h.Int),
+                var gauge = ReadonlyParameter("gauge", owner);
+                var total = new MemberAccessExpression(Node(), gauge, "Total", h.Int, member: new PropertyResult(property, owner, []));
+                var n = new MemberAccessExpression(Node(), gauge, "n", h.Int, member: new FieldResult(field, owner, []));
+                Check(Method(owner, "Through", Block(Return(h.Binary(h.Binary(Call(gauge, peek), BinaryOperatorKind.Add, total, h.Int),
                     BinaryOperatorKind.Add, n, h.Int))), new MemberModifiers { IsStatic = true }, parameters: [gauge.Local.Parameter!]));
                 break;
             case "readonly parameter array write":
                 var slots = ReadonlyParameter("slots", h.Sequence());
-                var fill = Method("Fill", Block(Evaluate(Assign(h.At(slots, h.Literal(0L)), one))),
-                    new MemberModifiers { IsStatic = true }, parameters: [slots.Local.Parameter!]);
+                var fill = Method(owner, "Fill", Block(Evaluate(Assign(h.At(slots, zero), one))),
+                    new MemberModifiers { IsStatic = true }, h.Built.Type("Void"), slots.Local.Parameter!);
                 Assert.Equal("MIST0252", Assert.Single(Analyze(fill)).Number.Value);
                 break;
             default:
@@ -163,7 +195,8 @@ public sealed class ReadonlyContextDecisionTests
             IsRef = true,
             Parameter = parameter,
         });
-        var fill = Method("Fill", Block(Evaluate(Assign(reference, h.Literal(1L)))), default, parameters: [parameter]);
+        var fill = Method(Class("Writer"), "Fill", Block(Evaluate(Assign(reference, h.Literal(1)))), default,
+            h.Built.Type("Void"), parameter);
 
         Assert.Empty(Analyze(fill));
     }
@@ -171,12 +204,14 @@ public sealed class ReadonlyContextDecisionTests
     [Fact]
     public void AMutableCallIsReportedOnceAtEachCall()
     {
-        var field = Field("n");
+        var counter = Class("Counter");
+        var field = Field(counter, "n");
         var value = new FieldReferenceExpression(Node(), field);
-        var bump = Method("Bump", Block(Evaluate(Assign(value, h.Binary(value, BinaryOperatorKind.Add, h.Literal(1L), h.Int)))), default);
+        var bump = Method(counter, "Bump", Block(Evaluate(Assign(value, h.Binary(value, BinaryOperatorKind.Add, h.Literal(1), h.Int)))),
+            default, h.Built.Type("Void"));
         var first = new InvocationExpression(Node(20), new MethodReferenceExpression(Node(20), bump), [], bump.ReturnType, bump, []);
         var second = new InvocationExpression(Node(40), new MethodReferenceExpression(Node(40), bump), [], bump.ReturnType, bump, []);
-        var peek = Method("Peek", Block(Evaluate(first), Evaluate(second), Return(value)),
+        var peek = Method(counter, "Peek", Block(Evaluate(first), Evaluate(second), Return(value)),
             new MemberModifiers { IsReadonly = true });
 
         Assert.Empty(Analyze(bump));
@@ -189,36 +224,38 @@ public sealed class ReadonlyContextDecisionTests
     [Fact]
     public void AWriteIsJudgedAsASetterOnlyEvenWhereTheGetterMutates()
     {
-        var stored = new FieldReferenceExpression(Node(), Field("stored"));
-        var reads = new FieldReferenceExpression(Node(), Field("reads"));
-        var one = h.Literal(1L);
+        var meter = Class("Meter");
+        var stored = new FieldReferenceExpression(Node(), Field(meter, "stored"));
+        var reads = new FieldReferenceExpression(Node(), Field(meter, "reads"));
+        var zero = h.Literal(0);
+        var one = h.Literal(1);
         var getter = new PropertyAccessor { Body = Block(Evaluate(Assign(reads, h.Binary(reads, BinaryOperatorKind.Add, one, h.Int))), Return(stored)) };
-        var setter = new PropertyAccessor { Body = Block(Evaluate(Assign(stored, one))) };
-        var property = new Property("Level", h.Int, default) { DeclaringType = box, Getter = getter, Setter = setter };
-        var indexer = new Indexer(h.Int, [new Parameter("slot", h.Int)], default) { DeclaringType = box, Getter = getter, Setter = setter };
+        var setter = new PropertyAccessor { Body = Block(Evaluate(Assign(stored, Local(h.Int, "value")))) };
+        var property = new Property("Level", h.Int, default) { DeclaringType = meter, Getter = getter, Setter = setter };
+        var indexer = new Indexer(h.Int, [new Parameter("slot", h.Int)], default) { DeclaringType = meter, Getter = getter, Setter = setter };
         var bare = new PropertyReferenceExpression(Node(20), property);
-        var current = new ThisExpression(Node(), box);
-        var qualified = new MemberAccessExpression(Node(40), current, "Level", h.Int, member: new PropertyResult(property, box, []));
-        var index = new IndexExpression(Node(60), current, h.Literal(0L), h.Int) { Indexer = indexer, ParameterType = h.Int };
-        var reset = Method("Reset", Block(Evaluate(Assign(bare, one)), Evaluate(Assign(qualified, one)), Evaluate(Assign(index, one))),
-            new MemberModifiers { IsReadonly = true });
+        var current = new ThisExpression(Node(), meter);
+        var qualified = new MemberAccessExpression(Node(40), current, "Level", h.Int, member: new PropertyResult(property, meter, []));
+        var index = new IndexExpression(Node(60), current, zero, h.Int) { Indexer = indexer, ParameterType = h.Int };
+        var reset = Method(meter, "Reset", Block(Evaluate(Assign(bare, zero)), Evaluate(Assign(qualified, zero)), Evaluate(Assign(index, one))),
+            new MemberModifiers { IsReadonly = true }, h.Built.Type("Void"));
 
         var findings = Analyze(reset);
 
         Assert.Equal(new[] { "MIST0256", "MIST0259", "MIST0259" }, findings.Select(finding => finding.Number.Value).Order());
     }
 
-    private Field Field(string name)
+    private Field Field(ConcreteType owner, string name)
     {
-        var field = new Field(name, h.Int, OwnershipKind.Unrestricted, default) { DeclaringType = box };
-        box.FieldsList.Add(field);
+        var field = new Field(name, h.Int, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
         return field;
     }
 
-    private Method Method(string name, Block body, MemberModifiers modifiers, IMistType? type = null, params Parameter[] parameters)
+    private Method Method(ConcreteType owner, string name, Block body, MemberModifiers modifiers, IMistType? type = null, params Parameter[] parameters)
     {
-        var method = new Method(name, type ?? h.Int, [.. parameters], modifiers) { DeclaringType = box, Body = body };
-        box.MethodsList.Add(method);
+        var method = new Method(name, type ?? h.Int, [.. parameters], modifiers) { DeclaringType = owner, Body = body };
+        owner.MethodsList.Add(method);
         return method;
     }
 
@@ -241,7 +278,7 @@ public sealed class ReadonlyContextDecisionTests
 
     private IReadOnlyList<Diagnostic> Analyze(Method method)
     {
-        return h.Built.Analyze(new ReadonlyAnalyzer(), method.Body, owner: box, member: method);
+        return h.Built.Analyze(new ReadonlyAnalyzer(), method.Body, owner: method.DeclaringType, member: method);
     }
 
     private void Check(Method method)

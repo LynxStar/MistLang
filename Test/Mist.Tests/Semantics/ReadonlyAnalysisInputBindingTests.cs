@@ -51,6 +51,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
             Assert.Same(integer, returned.TargetType);
             Assert.Same(field, Assert.IsType<FieldReferenceExpression>(returned.Value).Field);
         });
+        AssertConstruction(BindLocal(f, "var c = new Counter();").Initializer, counter, f);
 
         void checkCall(Statement statement)
         {
@@ -68,6 +69,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
             public class Box
             {
                 public int v;
+                public readonly Box(int x) { v = x; }
                 public int Pure(int x) { return x + 1; }
                 public readonly int Uses() { return Pure(v); }
             }
@@ -89,6 +91,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
         Assert.Same(pure, call.Method);
         Assert.Same(integer, Assert.Single(call.ParameterTypes!));
         Assert.Same(field, Assert.IsType<FieldReferenceExpression>(Assert.Single(call.Arguments)).Field);
+        AssertInstanceCall(f, "var u = new Box(1).Uses();", box, uses, 1);
     }
 
     [Theory]
@@ -130,15 +133,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
         }
 
         Assert.Same(field, Assert.IsType<FieldReferenceExpression>(supplied).Field);
-
-        var caller = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
-            ParsedSyntax.Statement(frozen ? "var f = new Frozen(1).Next();" : "var c = new Box(1).Copy();"), f.Binding, f.Builder));
-        var call = Assert.IsType<InvocationExpression>(caller.Initializer);
-        Assert.Same(method, call.Method);
-        var receiver = Assert.IsType<NewExpression>(Assert.IsType<MemberAccessExpression>(call.Receiver).Receiver);
-        Assert.Same(constructor, receiver.Constructor);
-        AssertInteger(Assert.Single(receiver.Arguments), integer, 1);
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        AssertInstanceCall(f, frozen ? "var f = new Frozen(1).Next();" : "var c = new Box(1).Copy();", box, method, 1);
     }
 
     [Fact]
@@ -199,6 +194,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
         });
         checkAccessors(property.Getter!, property.Setter!);
         checkAccessors(indexer.Getter!, indexer.Setter!);
+        AssertConstruction(BindLocal(f, "var m = new Meter();").Initializer, meter, f);
 
         void checkAccessors(PropertyAccessor getter, PropertyAccessor setter)
         {
@@ -257,6 +253,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
         var put = Assignment(Assert.Single(indexer.Setter!.Body!.Statements));
         Assert.Same(cell, Assert.IsType<FieldReferenceExpression>(put.Target).Field);
         Assert.Equal("value", Assert.IsType<LocalReferenceExpression>(put.Value).Local.Name);
+        AssertInstanceCall(f, "var l = new Ledger().First();", ledger, first);
     }
 
     [Fact]
@@ -267,7 +264,12 @@ public sealed class ReadonlyAnalysisInputBindingTests
         f.Register(array);
         var integer = f.Built.Type("Int32");
         var box = f.BuildClass("Box", """
-            public class Box { public readonly int Scratch() { int[] tmp = [0, 0]; tmp[0] = 1; return tmp[0]; } }
+            public class Box
+            {
+                public int v;
+                public readonly Box(int x) { v = x; }
+                public readonly int Scratch() { int[] tmp = [0, 0]; tmp[0] = 1; return tmp[0]; }
+            }
             """);
         var scratch = Assert.Single(box.MethodsList);
 
@@ -291,6 +293,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
         var read = Assert.IsType<IndexExpression>(Assert.IsType<ReturnStatement>(block.Statements[2]).Value);
         Assert.Same(own.Local, Assert.IsType<LocalReferenceExpression>(read.Receiver).Local);
         Assert.Null(read.Indexer);
+        AssertInstanceCall(f, "var s2 = new Box(1).Scratch();", box, scratch, 1);
     }
 
     [Fact]
@@ -333,6 +336,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
         Assert.Same(plus, sum.Operator);
         Assert.Same(vec, Assert.IsType<ThisExpression>(sum.Left).Type);
         Assert.Same(vec, Assert.IsType<ThisExpression>(sum.Right).Type);
+        AssertInstanceCall(f, "var d = new Vec(1).Doubled();", vec, doubled, 1);
 
         void checkProjection(Expression operand, Parameter parameter)
         {
@@ -384,6 +388,12 @@ public sealed class ReadonlyAnalysisInputBindingTests
         Assert.Same(parameter, local.Parameter);
         Assert.Same(local, Assert.IsType<LocalReferenceExpression>(property.Receiver).Local);
         Assert.Same(local, Assert.IsType<LocalReferenceExpression>(read.Receiver).Local);
+        var caller = BindLocal(f, "var t = Gauge.Through(new Gauge());");
+        var invocation = Assert.IsType<InvocationExpression>(caller.Initializer);
+        Assert.Same(through, invocation.Method);
+        Assert.Same(through.ReturnType, caller.Local.Type);
+        Assert.Same(gauge, Assert.Single(invocation.ParameterTypes!));
+        AssertConstruction(Assert.Single(invocation.Arguments), gauge, f);
     }
 
     [Fact]
@@ -391,7 +401,14 @@ public sealed class ReadonlyAnalysisInputBindingTests
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var owner = f.BuildClass("Box", "public class Box { public int v; public int Reader() { var r = 0; readonly { r = v; } return r; } }");
+        var owner = f.BuildClass("Box", """
+            public class Box
+            {
+                public int v;
+                public readonly Box(int x) { v = x; }
+                public int Reader() { var r = 0; readonly { r = v; } return r; }
+            }
+            """);
         var field = Assert.Single(owner.FieldsList);
         var reader = Assert.Single(owner.MethodsList);
         BodyBinder.BindDelegate(reader, f.Builder);
@@ -407,6 +424,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
         Assert.Same(field, Assert.IsType<FieldReferenceExpression>(write.Value).Field);
         var returned = Assert.IsType<ReturnStatement>(reader.Body.Statements[2]);
         Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(returned.Value).Local);
+        AssertInstanceCall(f, "var r = new Box(1).Reader();", owner, reader, 1);
     }
 
     [Fact]
@@ -418,6 +436,7 @@ public sealed class ReadonlyAnalysisInputBindingTests
             public class Box
             {
                 public int v;
+                public readonly Box(int x) { v = x; }
                 public readonly int Fallback() { int? spare = void; spare ??= v; return spare ?? 0; }
             }
             """);
@@ -438,13 +457,21 @@ public sealed class ReadonlyAnalysisInputBindingTests
         var choice = Assert.IsType<CoalesceExpression>(returned.Value);
         Assert.Same(declaration.Local, Assert.IsType<LocalReferenceExpression>(choice.Left).Local);
         AssertInteger(choice.Right, integer, 0);
+        AssertInstanceCall(f, "var fb = new Box(1).Fallback();", owner, fallback, 1);
     }
 
     [Fact]
     public void ABackingFieldWriteCarriesItsEnclosingProperty()
     {
         var f = new BindingFragments();
-        var box = f.BuildClass("Box", "public class Box { public readonly int Score { get { return field; } set { field = value; } } }");
+        var box = f.BuildClass("Box", """
+            public class Box
+            {
+                public int v;
+                public readonly Box(int x) { v = x; }
+                public readonly int Score { get { return field; } set { field = value; } }
+            }
+            """);
         MemberBinder.BindAll([box], f.Builder);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -458,6 +485,11 @@ public sealed class ReadonlyAnalysisInputBindingTests
         Assert.Same(property.Type, input.Type);
         var returned = Assert.IsType<ReturnStatement>(Assert.Single(property.Getter!.Body!.Statements));
         Assert.Same(property, Assert.IsType<BackingFieldReferenceExpression>(returned.Value).Property);
+        var caller = BindLocal(f, "var s = new Box(1).Score;");
+        var access = Assert.IsType<MemberAccessExpression>(caller.Initializer);
+        Assert.Same(property, Assert.IsType<PropertyResult>(access.Member).Property);
+        Assert.Same(property.Type, caller.Local.Type);
+        AssertConstruction(access.Receiver, box, f, 1);
     }
 
     [Theory]
@@ -505,10 +537,49 @@ public sealed class ReadonlyAnalysisInputBindingTests
             var parameterType = Assert.IsType<RefinedType>(index.ParameterType);
             Assert.Same(bounds, parameterType.Declaration);
             Assert.Same(erased, parameterType.Closing[length]);
+            var caller = Assert.IsType<ExpressionStatement>(StatementBinder.BindStatement(
+                ParsedSyntax.Statement("Gauge.Fill([0]);"), f.Binding, f.Builder));
+            var call = Assert.IsType<InvocationExpression>(caller.Expression);
+            Assert.Same(fill, call.Method);
+            Assert.True(ConversionRelation.IsIdentity(storage, Assert.Single(call.ParameterTypes!)));
+            var argument = Assert.IsType<ArrayLiteralExpression>(Assert.Single(call.Arguments));
+            Assert.Same(integer, argument.ElementType);
+            AssertInteger(Assert.Single(argument.Elements), integer, 0);
+            Assert.Empty(f.Diagnostics.ToImmutableArray());
         }
         else
         {
             Assert.Same(integer, index.ParameterType);
+        }
+    }
+
+    private static LocalDeclarationStatement BindLocal(BindingFragments f, string text)
+    {
+        var statement = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), f.Binding, f.Builder));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        return statement;
+    }
+
+    private static void AssertInstanceCall(BindingFragments f, string text, ConcreteType owner, Method method, params int[] arguments)
+    {
+        var caller = BindLocal(f, text);
+        var call = Assert.IsType<InvocationExpression>(caller.Initializer);
+        Assert.Same(method, call.Method);
+        Assert.Same(method.ReturnType, caller.Local.Type);
+        Assert.Empty(call.Arguments);
+        AssertConstruction(Assert.IsType<MemberAccessExpression>(call.Receiver).Receiver, owner, f, arguments);
+    }
+
+    private static void AssertConstruction(Expression? expression, ConcreteType owner, BindingFragments f, params int[] arguments)
+    {
+        var creation = Assert.IsType<NewExpression>(expression);
+        Assert.Same(owner, creation.Type);
+        Assert.Same(owner.ConstructorsList.SingleOrDefault(), creation.Constructor);
+        Assert.Equal(arguments.Length, creation.Arguments.Count);
+        for(var index = 0; index < arguments.Length; index++)
+        {
+            AssertInteger(creation.Arguments[index], f.Built.Type("Int32"), arguments[index]);
         }
     }
 

@@ -21,22 +21,22 @@ public sealed class PatternDecisionTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData("Animal", "Dog", null)]
-    [InlineData("Dog", "Animal", null)]
-    [InlineData("Dog", "Dog", null)]
-    [InlineData("IShape", "Dog", null)]
-    [InlineData("Dog", "IShape", null)]
-    [InlineData("unknown", "Dog", null)]
-    [InlineData("unknown", "Int32", null)]
-    [InlineData("Int32", "AdultAge", null)]
-    [InlineData("mixed", "String", null)]
-    [InlineData("error", "String", null)]
-    [InlineData("Int32", "String", "MIST0193")]
-    public void ATypeTestIsJudgedAgainstTheHeldType(string held, string named, string? expected)
+    [InlineData("Animal", "Dog", "d", null)]
+    [InlineData("Dog", "Animal", "a", null)]
+    [InlineData("Dog", "Dog", "same", null)]
+    [InlineData("IShape", "Dog", "d", null)]
+    [InlineData("Dog", "IShape", "sh", null)]
+    [InlineData("unknown", "Dog", "d", null)]
+    [InlineData("unknown", "Int32", "i", null)]
+    [InlineData("Int32", "AdultAge", "age", null)]
+    [InlineData("mixed", "String", "s", null)]
+    [InlineData("error", "String", "s", null)]
+    [InlineData("Int32", "String", "s", "MIST0193")]
+    public void ATypeTestIsJudgedAgainstTheHeldType(string held, string named, string binding, string? expected)
     {
         var input = Type(held);
         var tested = held == named ? input : Type(named);
-        var pattern = new TypeTestPattern(Node(), tested, new LocalVariable("binding", tested),
+        var pattern = new TypeTestPattern(Node(), tested, new LocalVariable(binding, tested),
             input is UnionType ? tested : null, (tested as RefinedType)?.Predicate);
 
         Assert.Equal(expected, PatternAnalyzer.TypeFinding(pattern, input, values.Built.Interner)?.Number.Value);
@@ -52,7 +52,7 @@ public sealed class PatternDecisionTests
     public void AComparisonUsesTheHeldTypeAndBound(string held, string relation)
     {
         var input = Type(held);
-        Expression bound = held == "error bound" ? new ErrorExpression(Node()) : values.Literal(3L);
+        Expression bound = held == "error bound" ? new ErrorExpression(Node()) : values.Literal(3);
         var kind = relation == "equal" ? ComparisonKind.Equal : relation == "greater" ? ComparisonKind.GreaterThan : ComparisonKind.LessThan;
         var pattern = new ComparisonPattern(Node(), input, kind, bound);
 
@@ -107,14 +107,14 @@ public sealed class PatternDecisionTests
             "string property" => new PropertyPattern(Node(), person,
                 [PropertyPart((MemberType)person, "Name", values.String, new TypeTestPattern(Node(), values.String, new LocalVariable("name", values.String)))]),
             "ordered property" => new PropertyPattern(Node(), person,
-                [PropertyPart((MemberType)person, "Age", values.Int, values.Compare(values.Int, ComparisonKind.GreaterThan, 2L))]),
+                [PropertyPart((MemberType)person, "Age", values.Int, values.Compare(values.Int, ComparisonKind.GreaterThan, 2))]),
             "tuple" => new TuplePattern(Node(),
                 [new TypeTestPattern(Node(), values.Int, new LocalVariable("a", values.Int)), new TypeTestPattern(Node(), values.Int, new LocalVariable("b", values.Int))], pair, null, null),
             "anonymous property" => new PropertyPattern(Node(), anonymous,
-                [new PropertySubpattern(Node(), "X", values.Compare(values.Int, ComparisonKind.GreaterThan, 3L),
+                [new PropertySubpattern(Node(), "X", values.Compare(values.Int, ComparisonKind.GreaterThan, 3),
                     values.Int, new FieldResult(anonymous.Fields[0], anonymous, []))]),
             "conjunction" => new ConjunctionPattern(Node(), values.Int,
-                [values.Compare(values.Int, ComparisonKind.GreaterThan, 3L), values.Compare(values.Int, ComparisonKind.LessThan, 10L)]),
+                [values.Compare(values.Int, ComparisonKind.GreaterThan, 3), values.Compare(values.Int, ComparisonKind.LessThan, 10)]),
             _ => throw new ArgumentOutOfRangeException(nameof(form)),
         };
         var test = new IsPatternExpression(Node(), HandBuiltRefinements.Local(input), pattern, values.Bool);
@@ -134,30 +134,34 @@ public sealed class PatternDecisionTests
     {
         var input = Type(form == "distinct constants" ? "Int32" : form == "union alternatives" ? "mixed" : "Animal");
         var dog = Type("Dog");
+        var cat = Type("Cat");
         var first = form switch
         {
             "narrower later" => new TypeTestPattern(Node(), animal, new LocalVariable("x", animal)),
-            "distinct constants" => values.Compare(input, ComparisonKind.Equal, 1L),
+            "distinct constants" => values.Compare(input, ComparisonKind.Equal, 1),
             "union alternatives" => new TypeTestPattern(Node(), values.Int, new LocalVariable("i", values.Int)),
             _ => (Pattern)new TypeTestPattern(Node(), dog, new LocalVariable("d", dog)),
         };
         var second = form switch
         {
-            "siblings" => new TypeTestPattern(Node(), Type("Cat"), new LocalVariable("c", Type("Cat"))),
+            "siblings" => new TypeTestPattern(Node(), cat, new LocalVariable("c", cat)),
             "broader later" => new TypeTestPattern(Node(), animal, new LocalVariable("x", animal)),
-            "distinct constants" => values.Compare(input, ComparisonKind.Equal, 2L),
+            "distinct constants" => values.Compare(input, ComparisonKind.Equal, 2),
             "union alternatives" => new TypeTestPattern(Node(), values.String, new LocalVariable("s", values.String)),
-            _ => (Pattern)new TypeTestPattern(Node(), dog, new LocalVariable("e", dog)),
+            _ => (Pattern)new TypeTestPattern(Node(), dog, new LocalVariable(form == "guarded first" ? "e" : "d", dog)),
         };
-        var guard = form == "guarded first" ? HandBuiltRefinements.Local(values.Bool, "guard") : null;
-        var later = new SwitchArm(Node(20), second, null, values.Literal(2L));
-        var arms = new List<SwitchArm> { new(Node(), first, guard, values.Literal(1L)), later };
+        var guard = form == "guarded first"
+            ? new BinaryExpression(Node(), HandBuiltRefinements.Local(values.Int, "n"), BinaryOperatorKind.GreaterThan, values.Literal(1), values.Bool)
+            : null;
+        var later = new SwitchArm(Node(20), second, null, values.Literal(2));
+        var arms = new List<SwitchArm> { new(Node(), first, guard, values.Literal(1)), later };
         if(form is "siblings" or "distinct constants" or "guarded first")
         {
-            arms.Add(new SwitchArm(Node(), new CatchAllPattern(Node(), input, null), null, values.Literal(3L)));
+            arms.Add(new SwitchArm(Node(), new CatchAllPattern(Node(), input, null), null, values.Literal(3)));
         }
 
-        var expression = new SwitchExpression(Node(), HandBuiltRefinements.Local(input), arms, values.Int);
+        var scrutinee = HandBuiltRefinements.Local(input, form == "distinct constants" ? "n" : form == "union alternatives" ? "mixed" : "animal");
+        var expression = new SwitchExpression(Node(), scrutinee, arms, values.Int);
         var diagnostics = values.Built.Analyze(new PatternAnalyzer(), expression);
 
         if(expected is null)
@@ -188,7 +192,7 @@ public sealed class PatternDecisionTests
             "unknown" => UnknownType.Instance,
             "error" => ErrorType.Instance,
             "error bound" => values.Int,
-            "AdultAge" => values.Refine(values.Int, ComparisonKind.GreaterThanOrEqual, 18L, "AdultAge"),
+            "AdultAge" => values.Refine(values.Int, ComparisonKind.GreaterThanOrEqual, 18, "AdultAge"),
             "mixed" => values.Built.Interner.GetOrCreateUnionType([values.Int, values.String]),
             _ => values.Built.Type(name),
         };

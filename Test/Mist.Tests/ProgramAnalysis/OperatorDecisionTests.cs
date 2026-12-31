@@ -74,7 +74,7 @@ public sealed class OperatorDecisionTests
                 "Color" => color,
                 "Money" => money,
                 "anonymous" => box,
-                "AdultAge" => h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 18L, "AdultAge"),
+                "AdultAge" => h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 18, "AdultAge"),
                 _ => h.Built.Type(name),
             };
         }
@@ -90,8 +90,8 @@ public sealed class OperatorDecisionTests
     public void AnInvalidComparisonReportsAtTheBinaryExpression()
     {
         var model = new HandBuiltModel();
-        var comparison = new BinaryExpression(Node(30), Literal(model.Type("String"), "a"),
-            BinaryOperatorKind.LessThan, Literal(model.Type("Int32"), 1L), ErrorType.Instance);
+        var comparison = new BinaryExpression(Node(30), Local(model.Type("String"), "s"),
+            BinaryOperatorKind.LessThan, Literal(model.Type("Int32"), 1), ErrorType.Instance);
 
         var finding = Assert.Single(model.Analyze(new OperatorAnalyzer(), comparison));
 
@@ -136,26 +136,27 @@ public sealed class OperatorDecisionTests
     {
         var h = new HandBuiltRefinements();
         var optional = h.Built.Interner.GetOrCreateUnionType([h.Int, h.Built.Type("Void")]);
-        var one = h.Literal(1L);
+        var one = h.Literal(1);
         var captured = Local(h.Int, "captured", 37);
         var x = Local(h.Int, "x");
         var y = Local(h.Int, "y");
         var functionType = h.Built.Interner.GetOrCreateFunctionType([h.Int], h.Int);
         var inner = new LambdaExpression(Node(), [y.Local], h.Binary(y, BinaryOperatorKind.Add, x, h.Int), null, false, functionType);
-        var innerLocal = Local(functionType, "inner");
+        var innerLocal = Local(functionType, "h");
         var invoke = new InvocationExpression(Node(), innerLocal, [one], h.Int, null, [h.Int]);
         var sum = h.Binary(x, BinaryOperatorKind.Add, one, h.Int);
         var own = Local(h.Int, "y");
+        var k = Local(h.Int, "k");
         Statement root = form switch
         {
             "coalescing assignment" => Evaluate(new AssignmentExpression(Node(), Local(optional, "opt"), one, h.Int, isCoalescing: true)),
-            "local assignment" => Block(Give(own, one), Evaluate(Assign(own, h.Literal(2L)))),
-            "static own parameter" => Evaluate(new LambdaExpression(Node(), [x.Local], null,
+            "local assignment" => Block(Give(k, one), Evaluate(Assign(k, h.Literal(2)))),
+            "static own parameter" => Give(Local(functionType, "f"), new LambdaExpression(Node(), [x.Local], null,
                 Block(Give(own, sum), new ReturnStatement(own, h.Int)), true, functionType)),
-            "nested reads outer parameter" => Evaluate(new LambdaExpression(Node(), [x.Local], null,
+            "nested reads outer parameter" => Give(Local(functionType, "g"), new LambdaExpression(Node(), [x.Local], null,
                 Block(Give(innerLocal, inner), new ReturnStatement(invoke, h.Int)), true, functionType)),
             "nonstatic capture" or "static capture" => Block(Give(captured, one),
-                Evaluate(new LambdaExpression(Node(), [x.Local], h.Binary(x, BinaryOperatorKind.Add, captured, h.Int),
+                Give(Local(functionType, "f"), new LambdaExpression(Node(), [x.Local], h.Binary(x, BinaryOperatorKind.Add, captured, h.Int),
                     null, form == "static capture", functionType))),
             "optional value" => Give(Local(optional, "o"), one),
             _ => throw new ArgumentOutOfRangeException(nameof(form)),

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -112,36 +113,57 @@ public sealed class RefinedReferenceBindingTests
     }
 
     [Theory]
-    [InlineData("IFactory", "Factory", "ref Positive Make();", "public ref Positive Make() { return ref held; }", true)]
-    [InlineData("IWriter", "Writer", "void Fill(ref Positive value);", "public void Fill(ref Positive value) { value = 1; }", false)]
+    [InlineData(true, "Positive", 1)]
+    [InlineData(true, "Strong", 2)]
+    [InlineData(true, "NonNegative", 0)]
+    [InlineData(true, "int", 1)]
+    [InlineData(false, "Positive", 1)]
+    [InlineData(false, "Strong", 2)]
+    [InlineData(false, "NonNegative", 0)]
+    [InlineData(false, "int", -1)]
     public void TheWrittenReferenceContractUsesTheDeclaredRefinement(
-        string contractName, string implementation, string signature, string member, bool returns)
+        bool returns, string written, int value)
     {
         var f = new BindingFragments();
         var positive = BuildAlias(f, "Positive");
+        var actual = written switch
+        {
+            "Positive" => (IMistType)positive,
+            "int" => f.Built.Type("Int32"),
+            _ => BuildAlias(f, written),
+        };
+        var contractName = returns ? "IFactory" : "IWriter";
+        var implementation = returns ? "Factory" : "Writer";
+        var signature = returns ? "ref Positive Make();" : "void Fill(ref Positive value);";
         var node = ParsedSyntax.Parse($"public abstract {contractName} {{ {signature} }}", MistParser.WithPositions.ParseTypeDeclaration);
         var contract = new AbstractType(contractName, "Probe", f.Types, null, node);
         f.Register(contract);
         new AbstractTypeBuilder(f.Builder, f.Builder.Resolver).Build(contract);
-        var storage = returns ? "private Positive held = 1;" : "";
-        var child = f.BuildClass(implementation, $"public class {implementation} : {contractName} {{ {storage} {member} }}");
+        var member = returns
+            ? FormattableString.Invariant($"private {written} held = {value}; public ref {written} Make() {{ return ref held; }}")
+            : FormattableString.Invariant($"public void Fill(ref {written} value) {{ value = {value}; }}");
+        var child = f.BuildClass(implementation, $"public class {implementation} : {contractName} {{ {member} }}");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(contract, Assert.Single(child.BaseAbstractTypes));
-        Assert.All(new[] { Assert.Single(contract.MethodsList), Assert.Single(child.MethodsList) }, method =>
+        assertSignature(Assert.Single(contract.MethodsList), positive);
+        assertSignature(Assert.Single(child.MethodsList), actual);
+
+        void assertSignature(Method method, IMistType storage)
         {
             if(returns)
             {
                 Assert.True(method.Modifiers.IsRef);
-                Assert.Same(positive, method.ReturnType);
+                Assert.Same(storage, method.ReturnType);
             }
             else
             {
                 var input = Assert.Single(method.ParametersList);
+                Assert.True(input.Modifier.IsRef);
                 Assert.Equal(ByRefDirection.Ref, input.Modifier.Direction);
-                Assert.Same(positive, input.Type);
+                Assert.Same(storage, input.Type);
             }
-        });
+        }
     }
 
     [Theory]

@@ -51,7 +51,6 @@ public sealed class NewtypeConversionBindingTests
     [InlineData("Held<int> leavesAGenericClone = kept;", "kept", "Kept<int>", "Held<int>")]
     [InlineData("Pair<string, int> leavesAPermutedStruct = swapped;", "swapped", "Swapped<int,string>", "Pair<string,int>")]
     [InlineData("Wrapper leavesAGenericCloneFreeBeforeADeclaredImplicit = kept;", "kept", "Kept<int>", "Wrapper")]
-    [InlineData("(Held<int>, int) leavesAGenericCloneElementwise = keptInATuple;", "keptInATuple", "(Kept<int>,int)", "(Held<int>,int)")]
     [InlineData("Position entersWithoutACast = point;", "point", "Point", "Position")]
     [InlineData("Coord crossesWithoutACast = position;", "position", "Position", "Coord")]
     [InlineData("Entity leavesAMutableClassOnlyByCast = actor;", "actor", "Actor", "Entity")]
@@ -71,7 +70,7 @@ public sealed class NewtypeConversionBindingTests
             binding.Register(f[key] is ConstructedType closing ? closing.Definition : f[key]);
         }
 
-        var input = Assert.IsType<LocalReferenceExpression>(binding.Local(name, f[from]));
+        var input = BindOriginalLocal(binding, name, from);
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
             ParsedSyntax.Statement(text), binding.Binding, binding.Builder));
 
@@ -96,7 +95,7 @@ public sealed class NewtypeConversionBindingTests
             source = conversion.Operand;
         }
 
-        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(source).Local);
+        Assert.Same(input, Assert.IsType<LocalReferenceExpression>(source).Local);
     }
 
     [Theory]
@@ -111,8 +110,12 @@ public sealed class NewtypeConversionBindingTests
         string text, string name, string from, string to, string parameter)
     {
         var binding = new BindingFragments();
-        binding.Register(f[to]);
-        var input = Assert.IsType<LocalReferenceExpression>(binding.Local(name, f[from]));
+        var target = Definition(f[to]);
+        var input = BindOriginalLocal(binding, name, from);
+        if(!ReferenceEquals(target, Definition(f[from])))
+        {
+            binding.Register(target);
+        }
 
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
             ParsedSyntax.Statement(text), binding.Binding, binding.Builder));
@@ -130,7 +133,7 @@ public sealed class NewtypeConversionBindingTests
             operand = conversion.Operand;
         }
 
-        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(operand).Local);
+        Assert.Same(input, Assert.IsType<LocalReferenceExpression>(operand).Local);
         Assert.Same(f[to], cast.Type);
         Assert.Same(f[to], declaration.Local.Type);
         Assert.NotNull(cast.ParameterType);
@@ -294,7 +297,12 @@ public sealed class NewtypeConversionBindingTests
     {
         var bind = new BindingFragments();
         var type = f[source];
-        bind.Register(Definition(type));
+        var local = BindOriginalLocal(bind, name, receiver);
+        if(!ReferenceEquals(Definition(type), Definition(f[receiver])))
+        {
+            bind.Register(Definition(type));
+        }
+
         var member = source == "Point" ? "X" : "Item";
         var extension = ParsedSyntax.Parse(
             $"extension({source} self) {{ public int Doubled() {{ return self.{member} + self.{member}; }} }}",
@@ -308,13 +316,11 @@ public sealed class NewtypeConversionBindingTests
         Assert.Equal("Doubled", method.Name);
         Assert.Same(bind.Built.Type("Int32"), method.ReturnType);
         Assert.Empty(method.ParametersList);
-        var local = Assert.IsType<LocalReferenceExpression>(bind.Local(name, f[receiver]));
-
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
             ParsedSyntax.Statement(text), bind.Binding, bind.Builder));
         var actual = Assert.IsType<InvocationExpression>(declaration.Initializer);
         var memberAccess = Assert.IsType<MemberAccessExpression>(actual.Receiver);
-        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(memberAccess.Receiver).Local);
+        Assert.Same(local, Assert.IsType<LocalReferenceExpression>(memberAccess.Receiver).Local);
 
         if(expected)
         {
@@ -330,26 +336,99 @@ public sealed class NewtypeConversionBindingTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("position is Point", "position", "Position", "Point")]
-    [InlineData("cash is Money", "cash", "Cash", "Money")]
-    [InlineData("money is Cash", "money", "Money", "Cash")]
-    [InlineData("maybePosition is Point", "maybePosition", "Position?", "Point")]
-    [InlineData("kept is Held<int>", "kept", "Kept<int>", "Held<int>")]
-    [InlineData("boxedPosition is Position", "boxedPosition", "unknown", "Position")]
-    [InlineData("boxedPosition is Point", "boxedPosition", "unknown", "Point")]
+    [InlineData("var aStructCloneTested = position is Point;", "position", "Position", "Point")]
+    [InlineData("var aReadonlyCloneTested = cash is Money;", "cash", "Cash", "Money")]
+    [InlineData("var aSourceTestedAgainstItsClone = money is Cash;", "money", "Money", "Cash")]
+    [InlineData("var anOptionalCloneTested = maybePosition is Point;", "maybePosition", "Position?", "Point")]
+    [InlineData("var aGenericCloneTested = kept is Held<int>;", "kept", "Kept<int>", "Held<int>")]
+    [InlineData("var atRuntimeTheCloneAnswersItself = boxedPosition is Position;", "boxedPosition", "unknown", "Position")]
+    [InlineData("var atRuntimeTheSourceAnswersFalse = boxedPosition is Point;", "boxedPosition", "unknown", "Point")]
     public void AParsedTypeTestKeepsTheCloneAndSourceNominallyDistinct(string text, string name, string from, string to)
     {
         var bind = new BindingFragments();
-        bind.Register(Definition(f[to]));
-        var value = Assert.IsType<LocalReferenceExpression>(bind.Local(name, f[from]));
+        var value = BindOriginalLocal(bind, name, from);
+        if(name is "maybePosition" or "boxedPosition" || !ReferenceEquals(Definition(f[from]), Definition(f[to])))
+        {
+            bind.Register(Definition(f[to]));
+        }
 
-        var bound = Assert.IsType<IsPatternExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression(text), bind.Binding, bind.Builder));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), bind.Binding, bind.Builder));
+        var bound = Assert.IsType<IsPatternExpression>(declaration.Initializer);
 
         Assert.Empty(bind.Diagnostics.ToImmutableArray());
-        Assert.Same(value.Local, Assert.IsType<LocalReferenceExpression>(bound.Scrutinee).Local);
+        Assert.Same(value, Assert.IsType<LocalReferenceExpression>(bound.Scrutinee).Local);
+        Assert.Same(bind.Built.Type("Boolean"), declaration.Local.Type);
         var pattern = Assert.IsType<TypeTestPattern>(bound.Pattern);
+        Assert.Null(pattern.Binding);
         Assert.True(ConversionRelation.IsIdentity(f[to], pattern.NarrowedType));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("var aCloneTestedUnderNegation = position is not Point;", false)]
+    [InlineData("var aCloneTestedInAnArm = position switch { Point p => 1, _ => 0 };", true)]
+    public void TheOriginalCloneTestRetainsItsOperandUnderNegationOrInAnArm(string text, bool arm)
+    {
+        var bind = new BindingFragments();
+        bind.Register(f["Point"]);
+        var position = BindOriginalLocal(bind, "position", "Position");
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), bind.Binding, bind.Builder));
+
+        Assert.Empty(bind.Diagnostics.ToImmutableArray());
+        if(arm)
+        {
+            var selection = Assert.IsType<SwitchExpression>(declaration.Initializer);
+            Assert.Same(position, Assert.IsType<LocalReferenceExpression>(selection.Scrutinee).Local);
+            var integer = bind.Built.Type("Int32");
+            Assert.Same(integer, declaration.Local.Type);
+            Assert.Collection(selection.Arms, first =>
+            {
+                var test = Assert.IsType<TypeTestPattern>(first.Pattern);
+                Assert.Same(f["Point"], test.NarrowedType);
+                Assert.Equal("p", test.Binding?.Name);
+                Assert.Same(f["Point"], test.Binding?.Type);
+                Assert.Null(first.Guard);
+                Assert.Same(integer, first.Result.Type);
+                Assert.Equal(1, Assert.IsType<int>(Assert.IsType<LiteralExpression>(first.Result).Value));
+            }, fallback =>
+            {
+                var any = Assert.IsType<CatchAllPattern>(fallback.Pattern);
+                Assert.Same(position.Type, any.NarrowedType);
+                Assert.Null(any.Binding);
+                Assert.Null(fallback.Guard);
+                Assert.Same(integer, fallback.Result.Type);
+                Assert.Equal(0, Assert.IsType<int>(Assert.IsType<LiteralExpression>(fallback.Result).Value));
+            });
+        }
+        else
+        {
+            var test = Assert.IsType<IsPatternExpression>(declaration.Initializer);
+            Assert.Same(position, Assert.IsType<LocalReferenceExpression>(test.Scrutinee).Local);
+            Assert.Same(bind.Built.Type("Boolean"), declaration.Local.Type);
+            var negation = Assert.IsType<NegatedPattern>(test.Pattern);
+            Assert.Same(position.Type, negation.NarrowedType);
+            var operand = Assert.IsType<TypeTestPattern>(negation.Operand);
+            Assert.Same(f["Point"], operand.NarrowedType);
+            Assert.Null(operand.Binding);
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("var aCloneTestedPastItsSource = position as Point;", "position", "Position", "Point")]
+    [InlineData("var aSourceTestedAgainstItsCloneByAs = point as Position;", "point", "Point", "Position")]
+    public void TheOriginalAsTestRetainsItsRefusal(string text, string name, string from, string to)
+    {
+        var bind = new BindingFragments();
+        bind.Register(f[to]);
+        _ = BindOriginalLocal(bind, name, from);
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), bind.Binding, bind.Builder));
+
+        _ = Assert.IsType<ErrorExpression>(declaration.Initializer);
+        Assert.Equal("MIST0403", Assert.Single(bind.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]
@@ -360,13 +439,15 @@ public sealed class NewtypeConversionBindingTests
         var point = Definition(f["Point"]);
         var field = new Field("X", bind.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = point };
         point.FieldsList.Add(field);
-        _ = bind.Local("point", point);
+        var local = BindOriginalLocal(bind, "point", "Point");
 
-        var bound = Assert.IsType<IsPatternExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression("point.X is long"), bind.Binding, bind.Builder));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement("var aWideningIsStillContainment = point.X is long;"), bind.Binding, bind.Builder));
+        var bound = Assert.IsType<IsPatternExpression>(declaration.Initializer);
 
         Assert.Empty(bind.Diagnostics.ToImmutableArray());
         var access = Assert.IsType<MemberAccessExpression>(bound.Scrutinee);
+        Assert.Same(local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
         Assert.Same(field, Assert.IsType<FieldResult>(access.Member).Field);
         Assert.Same(field.Type, access.Type);
         Assert.Same(bind.Built.Type("Int64"), Assert.IsType<TypeTestPattern>(bound.Pattern).NarrowedType);
@@ -412,28 +493,29 @@ public sealed class NewtypeConversionBindingTests
     public void ANestedNewtypeDeclarationResolvesItsProtectedSourceThroughTheEnclosingBase(bool generic)
     {
         var bind = new BindingFragments();
-        var vault = new ClassType("Vault", "Probe", bind.Types, null, null) { Modifiers = DeclarationFragments.Public };
-        var encloser = new ClassType(generic ? "Open<>" : "Plain", "Probe", bind.Types, null, null)
-        {
-            Modifiers = DeclarationFragments.Public,
-            BaseType = vault,
-        };
-        if(generic)
-        {
-            _ = DeclarationFragments.Parameter(encloser, encloser.Scope, "U");
-        }
-
-        var parsedSource = ParsedSyntax.Parse("protected readonly class Src<T> { }", MistParser.WithPositions.ParseTypeDeclaration);
-        var source = new ClassType("Src<>", "Probe", vault.Scope, vault, parsedSource)
-        {
-            Modifiers = DeclarationFragments.Public with { Accessibility = Accessibility.Protected, IsReadonly = true },
-        };
-        _ = DeclarationFragments.Parameter(source, source.Scope, "T");
+        var vault = bind.BuildClass("Vault", "public class Vault { }");
+        var encloser = generic
+            ? bind.BuildClass("Open<>", "public class Open<U> : Vault { }")
+            : bind.BuildClass("Plain", "public class Plain : Vault { }");
+        Assert.Same(vault, encloser.BaseType);
+        Assert.Equal(generic ? 1 : 0, encloser.TypeParametersList.Count);
+        Assert.Equal(Accessibility.Public, encloser.Modifiers.Accessibility);
+        var parsedSource = ParsedSyntax.Parse(
+            "protected readonly class Src<T> { public T Item { get; } public Src(T item) { this.Item = item; } }",
+            MistParser.WithPositions.ParseTypeDeclaration);
+        var source = new ClassType("Src<>", "Probe", vault.Scope, vault, parsedSource);
         vault.NestedTypes.Add(source);
-        bind.Register(vault);
+        var parameters = Assert.IsType<BodyTypeTypeDeclarationNode>(parsedSource).TypeBody.TypeParams;
+        TypeParameterPopulator.Populate(source, source.Scope, source, parameters, bind.Diagnostics, bind.Builder.Domains);
+        new ConcreteTypeBuilder(bind.Builder, bind.Builder.Resolver).Build(source);
+        var element = Assert.Single(source.TypeParametersList);
+        Assert.True(source.Modifiers.IsReadonly);
+        Assert.Equal(Accessibility.Protected, source.Modifiers.Accessibility);
+        Assert.Same(element, Assert.Single(source.PropertiesList).Type);
+        Assert.Same(element, Assert.Single(Assert.Single(source.ConstructorsList).ParametersList).Type);
         var declaration = ParsedSyntax.Parse("private type W<V> = new Vault.Src<V>;", MistParser.WithPositions.ParseNewtypeDeclaration);
         var clone = new Newtype("W<>", "Probe", encloser.Scope, encloser, declaration);
-        var argument = DeclarationFragments.Parameter(clone, clone.Scope, "V");
+        TypeParameterPopulator.Populate(clone, clone.Scope, clone, declaration.TypeParams, bind.Diagnostics, bind.Builder.Domains);
 
         new NewtypeBuilder(bind.Builder, bind.Builder.Resolver).Build(clone);
 
@@ -441,7 +523,7 @@ public sealed class NewtypeConversionBindingTests
         Assert.Equal(Accessibility.Private, clone.Modifiers.Accessibility);
         var closed = Assert.IsType<ConstructedType>(clone.SourceType);
         Assert.Same(source, closed.Definition);
-        Assert.Same(argument, Assert.Single(closed.TypeArguments));
+        Assert.Same(Assert.Single(clone.TypeParametersList), Assert.Single(closed.TypeArguments));
     }
 
     [Fact]
@@ -504,7 +586,7 @@ public sealed class NewtypeConversionBindingTests
         var narrow = Assert.Single(sink.MethodsList, method => ReferenceEquals(f["Point"], Assert.Single(method.ParametersList).Type));
         _ = Assert.Single(sink.MethodsList, method => ReferenceEquals(UnknownType.Instance, Assert.Single(method.ParametersList).Type));
         Assert.All(sink.MethodsList, method => Assert.True(method.Modifiers.IsStatic));
-        var position = Assert.IsType<LocalReferenceExpression>(bind.Local("position", f["Position"]));
+        var position = BindOriginalLocal(bind, "position", "Position");
 
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
             ParsedSyntax.Statement("var chosen = Sink.Take(position);"), bind.Binding, bind.Builder));
@@ -513,7 +595,7 @@ public sealed class NewtypeConversionBindingTests
         Assert.Empty(bind.Diagnostics.ToImmutableArray());
         Assert.Same(narrow, bound.Method);
         Assert.Same(f["Point"], Assert.Single(bound.ParameterTypes!));
-        Assert.Same(position.Local, Assert.IsType<LocalReferenceExpression>(Assert.Single(bound.Arguments)).Local);
+        Assert.Same(position, Assert.IsType<LocalReferenceExpression>(Assert.Single(bound.Arguments)).Local);
     }
 
     [Theory]
@@ -528,5 +610,78 @@ public sealed class NewtypeConversionBindingTests
     private static ConcreteType Definition(IMistType type)
     {
         return (ConcreteType)(type is ConstructedType closing ? closing.Definition : type);
+    }
+
+    private LocalVariable BindOriginalLocal(BindingFragments binding, string name, string type)
+    {
+        if(name is "maybePosition" or "boxedPosition" or "keptOrEntity")
+        {
+            var source = name == "keptOrEntity" ? BindOriginalLocal(binding, "kept", "Kept<int>") : BindOriginalLocal(binding, "position", "Position");
+            var text = name switch
+            {
+                "maybePosition" => "Position? maybePosition = position;",
+                "boxedPosition" => "unknown boxedPosition = position;",
+                _ => "Kept<int> | Entity keptOrEntity = kept;",
+            };
+            var local = bindLocal(text);
+            Assert.Same(source, Assert.IsType<LocalReferenceExpression>(local.Initializer).Local);
+            Assert.True(ReferenceEquals(f[type], local.Local.Type) || ConversionRelation.IsIdentity(f[type], local.Local.Type));
+            return local.Local;
+        }
+
+        var (construction, constants) = name switch
+        {
+            "point" => ("Point(3)", new object[] { 3 }),
+            "position" => ("Position(4)", [4]),
+            "money" => ("Money(5)", [5]),
+            "cash" => ("Cash(6)", [6]),
+            "actor" => ("Actor(8)", [8]),
+            "reading" => ("Reading()", []),
+            "pair" => ("Pair<int, string>(1, \"a\")", [1, "a"]),
+            "intPair" => ("IntPair(2, \"b\")", [2, "b"]),
+            "kept" => ("Kept<int>(9)", [9]),
+            "swapped" => ("Swapped<int, string>(\"c\", 3)", ["c", 3]),
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
+        var definition = Definition(f[type]);
+        var integer = binding.Built.Type("Int32");
+        var @string = binding.Built.Type("String");
+        IReadOnlyList<IMistType> slots = name switch
+        {
+            "pair" or "kept" => definition.TypeParametersList,
+            "swapped" => [definition.TypeParametersList[1], definition.TypeParametersList[0]],
+            "intPair" => [integer, @string],
+            "reading" => [],
+            _ => [integer],
+        };
+        var constructor = new Constructor(definition.Name, definition,
+            slots.Select((slot, index) => new Parameter($"p{index}", slot)).ToList(), DeclarationFragments.Public)
+        {
+            DeclaringType = definition,
+        };
+        definition.ConstructorsList.Add(constructor);
+        binding.Register(definition);
+        var statement = bindLocal($"var {name} = new {construction};");
+        var initializer = Assert.IsType<NewExpression>(statement.Initializer);
+        Assert.Same(constructor, initializer.Constructor);
+        Assert.True(ConversionRelation.IsIdentity(f[type], initializer.Type));
+        Assert.Same(initializer.Type, statement.Local.Type);
+        Assert.Equal(constants.Length, initializer.Arguments.Count);
+        for(var index = 0; index < constants.Length; index++)
+        {
+            var argument = Assert.IsType<LiteralExpression>(initializer.Arguments[index]);
+            Assert.Equal(constants[index], argument.Value);
+            Assert.Same(constants[index] is string ? @string : integer, argument.Type);
+        }
+
+        return statement.Local;
+
+        LocalDeclarationStatement bindLocal(string text)
+        {
+            var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+                ParsedSyntax.Statement(text), binding.Binding, binding.Builder));
+            Assert.Empty(binding.Diagnostics.ToImmutableArray());
+            return declaration;
+        }
     }
 }

@@ -1,6 +1,5 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -129,19 +128,22 @@ public sealed class ErasedSlotBindingTests
             Assert.True(length is UnknownValueType or UnknownType);
         }
 
-        _ = f.Local("span", closing);
-        var read = Read(f, "span.Length");
+        var reader = f.BuildClass("Reader", $"public class Reader {{ public static int Read({text} span) {{ int n = span.Length; return n; }} }}");
+        var method = Assert.Single(reader.MethodsList);
+        BodyBinder.BindDelegate(method, f.Builder);
 
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var parameter = Assert.Single(method.ParametersList);
+        Assert.Same(closing, parameter.Type);
+        var integerLocal = Assert.IsType<LocalDeclarationStatement>(method.Body!.Statements[0]);
+        Assert.Same(integer, integerLocal.Local.Type);
+        var read = Assert.IsType<MemberAccessExpression>(integerLocal.Initializer);
+        Assert.Same(parameter, Assert.IsType<LocalReferenceExpression>(read.Receiver).Local.Parameter);
         Assert.Same(lengthSlot, Assert.IsType<TypeResult>(read.Member).Type);
         Assert.Same(domain, read.Type);
-    }
-
-    private static MemberAccessExpression Read(BindingFragments f, string text)
-    {
-        var value = Assert.IsType<MemberAccessExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression(text), f.Binding, f.Builder));
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
-        return value;
+        var returned = Assert.IsType<ReturnStatement>(method.Body.Statements[1]);
+        Assert.Same(integer, returned.TargetType);
+        Assert.Same(integerLocal.Local, Assert.IsType<LocalReferenceExpression>(returned.Value).Local);
     }
 
     private static (MemberAccessExpression Read, Parameter Receiver) ReadFrom(BindingFragments f, string declaration)

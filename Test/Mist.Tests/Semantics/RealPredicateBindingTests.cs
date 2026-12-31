@@ -15,11 +15,11 @@ namespace Mist.Tests.Semantics;
 public sealed class RealPredicateBindingTests
 {
     [Theory]
-    [InlineData("if(single <= 0.1) { FloatTenth value = single; }", "single", "Single", "FloatTenth", "Single", "Double")]
-    [InlineData("if(input >= 0.0 && input <= 1.0) { float narrowed = (float)input; FloatUnit value = narrowed; }", "input", "Double", "FloatUnit", "Single", "Double")]
-    [InlineData("if(amount >= 0.0m && amount <= 1.0m) { double converted = (double)amount; Unit value = converted; }", "amount", "Decimal", "Unit", "Double", "Decimal")]
+    [InlineData("if(single <= 0.1) { FloatTenth value = single; }", "float single", "Single", "FloatTenth", "Single", "Double")]
+    [InlineData("if(input >= 0.0 && input <= 1.0) { float narrowed = (float)input; FloatUnit value = narrowed; }", "double input", "Double", "FloatUnit", "Single", "Double")]
+    [InlineData("if(amount >= 0.0m && amount <= 1.0m) { double converted = (double)amount; Unit value = converted; }", "decimal amount", "Decimal", "Unit", "Double", "Decimal")]
     public void AGuardedRealAssignmentRetainsItsBoundAndWrittenConversion(
-        string text, string subjectName, string subjectType, string refinedName, string targetType, string boundType)
+        string text, string parameter, string subjectType, string refinedName, string targetType, string boundType)
     {
         var f = new BindingFragments();
         var target = f.Built.Type(targetType);
@@ -28,19 +28,23 @@ public sealed class RealPredicateBindingTests
         f.Register(f.Built.Type("Single"));
         f.Register(f.Built.Type("Decimal"));
         f.Types.DeclareTopLevelType(refinedName, refined);
-        var subject = Assert.IsType<LocalReferenceExpression>(f.Local(subjectName, f.Built.Type(subjectType)));
+        var owner = f.BuildClass("RealCases", $"public class RealCases {{ public static void Check({parameter}) {{ {text} }} }}");
+        var method = Assert.Single(owner.MethodsList);
+        var subject = Assert.Single(method.ParametersList);
+        Assert.True(method.Modifiers.IsStatic);
+        Assert.Same(f.Built.Type(subjectType), subject.Type);
 
-        var conditional = Assert.IsType<IfStatement>(StatementBinder.BindStatement(
-            ParsedSyntax.Statement(text), f.Binding, f.Builder));
+        BodyBinder.BindDelegate(method, f.Builder);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var conditional = Assert.IsType<IfStatement>(Assert.Single(method.Body!.Statements));
         var condition = Assert.IsType<BinaryExpression>(conditional.Condition);
         var assignment = Assert.IsType<LocalDeclarationStatement>(conditional.ThenBranch.Statements[^1]);
         Assert.Same(refined, assignment.Local.Type);
         var initializer = Assert.IsType<LocalReferenceExpression>(assignment.Initializer);
         if(conditional.ThenBranch.Statements.Count == 1)
         {
-            Assert.Same(subject.Local, initializer.Local);
+            Assert.Same(subject, initializer.Local.Parameter);
             checkBound(condition, BinaryOperatorKind.LessThanOrEqual, 0.1);
         }
         else
@@ -54,13 +58,13 @@ public sealed class RealPredicateBindingTests
             Assert.Same(target, cast.Type);
             Assert.Same(target, cast.TargetType);
             Assert.Null(cast.Operator);
-            Assert.Same(subject.Local, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
+            Assert.Same(subject, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local.Parameter);
         }
 
         void checkBound(BinaryExpression comparison, BinaryOperatorKind kind, object value)
         {
             Assert.Equal(kind, comparison.OperatorKind);
-            Assert.Same(subject.Local, Assert.IsType<LocalReferenceExpression>(comparison.Left).Local);
+            Assert.Same(subject, Assert.IsType<LocalReferenceExpression>(comparison.Left).Local.Parameter);
             var bound = Assert.IsType<LiteralExpression>(comparison.Right);
             Assert.Same(numerical, bound.Type);
             Assert.Equal(value, bound.Value);

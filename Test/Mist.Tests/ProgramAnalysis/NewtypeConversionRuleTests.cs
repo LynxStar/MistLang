@@ -176,8 +176,8 @@ public sealed class NewtypeConversionRuleTests
         Expression expression = position == "negation"
             ? new IsPatternExpression(Node(), held, new NegatedPattern(Node(), held.Type, typeTest), f.Built.Type("Boolean"))
             : new SwitchExpression(Node(), held,
-                [new SwitchArm(Node(20), typeTest, null, Literal(f["int"], 1L)),
-                    new SwitchArm(Node(40), new CatchAllPattern(Node(40), held.Type, null), null, Literal(f["int"], 0L))],
+                [new SwitchArm(Node(20), typeTest, null, Literal(f["int"], 1)),
+                    new SwitchArm(Node(40), new CatchAllPattern(Node(40), held.Type, null), null, Literal(f["int"], 0))],
                 f["int"]);
 
         var diagnostic = Assert.Single(f.Built.Analyze(new PatternAnalyzer(), expression));

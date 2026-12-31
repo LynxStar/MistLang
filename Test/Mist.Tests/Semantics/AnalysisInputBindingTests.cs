@@ -115,10 +115,18 @@ public sealed partial class AnalysisInputBindingTests
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
         var input = held == "mixed" ? f.Built.Interner.GetOrCreateUnionType([integer, f.Built.Type("String")]) : f.Built.Type(held);
-        _ = f.Local(text[..text.IndexOf(' ')], input);
+        var name = text[..text.IndexOf(' ')];
+        var local = BindLocal(f, name switch
+        {
+            "n" => "int n = 5;",
+            "l" => "long l = 5;",
+            _ => "int | string mixed = 1;",
+        });
+        AssertInteger(local.Initializer, integer, name == "mixed" ? 1 : 5);
 
         var bound = BindPatternCondition(f, text);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(bound.Scrutinee).Local);
         Assert.Same(input, bound.Scrutinee.Type);
         var pattern = Assert.IsType<ComparisonPattern>(bound.Pattern);
         Assert.Equal(Enum.Parse<ComparisonKind>(kind), pattern.Kind);
@@ -154,13 +162,13 @@ public sealed partial class AnalysisInputBindingTests
     }
 
     [Theory]
-    [InlineData("animal switch { Dog d => 1, Cat c => 2, _ => 3 }", "Animal", "Dog", "Cat")]
-    [InlineData("animal switch { Dog d => 1, Animal x => 2 }", "Animal", "Dog", "Animal")]
-    [InlineData("n switch { 1 => 1, 2 => 2, _ => 3 }", "Int32", "1", "2")]
-    [InlineData("animal switch { Dog d when n > 1 => 1, Dog e => 2, _ => 3 }", "Animal", "Dog", "Dog")]
-    [InlineData("mixed switch { int i => 1, string s => 2 }", "mixed", "Int32", "String")]
-    [InlineData("animal switch { Animal x => 1, Dog d => 2 }", "Animal", "Animal", "Dog")]
-    public void SwitchArmsPreserveTheirOrderAndGuard(string text, string held, string first, string second)
+    [InlineData("animal switch { Dog d => 1, Cat c => 2, _ => 3 }", "Animal", "Dog", "d", "Cat", "c")]
+    [InlineData("animal switch { Dog d => 1, Animal x => 2 }", "Animal", "Dog", "d", "Animal", "x")]
+    [InlineData("n switch { 1 => 1, 2 => 2, _ => 3 }", "Int32", "1", null, "2", null)]
+    [InlineData("animal switch { Dog d when n > 1 => 1, Dog e => 2, _ => 3 }", "Animal", "Dog", "d", "Dog", "e")]
+    [InlineData("mixed switch { int i => 1, string s => 2 }", "mixed", "Int32", "i", "String", "s")]
+    [InlineData("animal switch { Animal x => 1, Dog d => 2 }", "Animal", "Animal", "x", "Dog", "d")]
+    public void SwitchArmsPreserveTheirOrderAndGuard(string text, string held, string first, string? firstName, string second, string? secondName)
     {
         var f = new BindingFragments();
         var animal = f.BuildClass("Animal", "public class Animal { }");
@@ -180,12 +188,17 @@ public sealed partial class AnalysisInputBindingTests
             ["String"] = @string,
             ["mixed"] = mixed,
         };
-        _ = f.Local("animal", animal);
-        _ = f.Local("mixed", mixed);
-        var n = Assert.IsType<LocalReferenceExpression>(f.Local("n", integer));
+        var animalLocal = BindLocal(f, "Animal animal = new Dog();");
+        var mixedLocal = BindLocal(f, "int | string mixed = 1;");
+        var n = BindLocal(f, "int n = 5;");
+        Assert.Same(dog, Assert.IsType<NewExpression>(animalLocal.Initializer).Type);
+        AssertInteger(mixedLocal.Initializer, integer, 1);
+        AssertInteger(n.Initializer, integer, 5);
 
         var selection = Assert.IsType<SwitchExpression>(BindLocal(f, $"var r = {text};").Initializer);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var scrutinee = Assert.IsType<LocalReferenceExpression>(selection.Scrutinee);
+        Assert.Same(held == "Int32" ? n.Local : held == "mixed" ? mixedLocal.Local : animalLocal.Local, scrutinee.Local);
         Assert.Same(types[held], selection.Scrutinee.Type);
         Assert.Equal(text.Contains("_ =>", StringComparison.Ordinal) ? 3 : 2, selection.Arms.Count);
         for(var index = 0; index < selection.Arms.Count; index++)
@@ -193,12 +206,15 @@ public sealed partial class AnalysisInputBindingTests
             AssertInteger(selection.Arms[index].Result, integer, index + 1);
         }
 
-        checkArm(selection.Arms[0].Pattern, first);
-        checkArm(selection.Arms[1].Pattern, second);
+        checkArm(selection.Arms[0].Pattern, first, firstName);
+        checkArm(selection.Arms[1].Pattern, second, secondName);
         Assert.Null(selection.Arms[1].Guard);
         if(selection.Arms.Count == 3)
         {
-            _ = Assert.IsType<CatchAllPattern>(selection.Arms[2].Pattern);
+            var fallback = Assert.IsType<CatchAllPattern>(selection.Arms[2].Pattern);
+            Assert.Same(types[held], fallback.NarrowedType);
+            Assert.Null(fallback.Binding);
+            Assert.Null(selection.Arms[2].Guard);
         }
 
         if(text.Contains("when", StringComparison.Ordinal))
@@ -206,18 +222,22 @@ public sealed partial class AnalysisInputBindingTests
             var guard = Assert.IsType<BinaryExpression>(selection.Arms[0].Guard);
             Assert.Equal(BinaryOperatorKind.GreaterThan, guard.OperatorKind);
             Assert.Same(n.Local, Assert.IsType<LocalReferenceExpression>(guard.Left).Local);
-            Assert.Equal(1, Assert.IsType<int>(Assert.IsType<LiteralExpression>(guard.Right).Value));
+            Assert.Same(f.Built.Type("Boolean"), guard.Type);
+            AssertInteger(guard.Right, integer, 1);
         }
         else
         {
             Assert.Null(selection.Arms[0].Guard);
         }
 
-        void checkArm(Pattern pattern, string expected)
+        void checkArm(Pattern pattern, string expected, string? name)
         {
             if(types.TryGetValue(expected, out var type))
             {
-                Assert.Same(type, Assert.IsType<TypeTestPattern>(pattern).NarrowedType);
+                var test = Assert.IsType<TypeTestPattern>(pattern);
+                Assert.Same(type, test.NarrowedType);
+                Assert.Equal(name, test.Binding?.Name);
+                Assert.Same(type, test.Binding?.Type);
             }
             else
             {
@@ -232,8 +252,6 @@ public sealed partial class AnalysisInputBindingTests
 
     [Theory]
     [InlineData("value is Point", "bare")]
-    [InlineData("position is not Point", "negation")]
-    [InlineData("position switch { Point p => 1, _ => 0 }", "arm")]
     [InlineData("maybe is Point", "optional")]
     [InlineData("value is Wrapped<int>", "generic")]
     public void ATypeTestRetainsItsInputAndNamedType(string text, string shape)
@@ -246,46 +264,12 @@ public sealed partial class AnalysisInputBindingTests
         f.Register(point);
         f.Register(wrapped);
         var optional = f.Built.Interner.GetOrCreateUnionType([position, f.Built.Type("Void")]);
-        var name = shape is "negation" or "arm" ? "position" : "value";
-        var held = Assert.IsType<LocalReferenceExpression>(f.Local(name, position));
+        var held = Assert.IsType<LocalReferenceExpression>(f.Local("value", position));
         var maybe = Assert.IsType<LocalReferenceExpression>(f.Local("maybe", optional));
 
-        var bound = Bind(f, text);
-
-        Pattern pattern;
-        if(shape == "arm")
-        {
-            var selection = Assert.IsType<SwitchExpression>(bound);
-            Assert.Same(held.Local, Assert.IsType<LocalReferenceExpression>(selection.Scrutinee).Local);
-            Assert.Same(position, selection.Scrutinee.Type);
-            Assert.Equal(2, selection.Arms.Count);
-            pattern = selection.Arms[0].Pattern;
-            var binding = Assert.IsType<TypeTestPattern>(pattern).Binding;
-            Assert.Equal("p", binding?.Name);
-            Assert.Same(point, binding?.Type);
-            Assert.Null(selection.Arms[0].Guard);
-            _ = Assert.IsType<CatchAllPattern>(selection.Arms[1].Pattern);
-            Assert.Null(selection.Arms[1].Guard);
-            AssertInteger(selection.Arms[0].Result, f.Built.Type("Int32"), 1);
-            AssertInteger(selection.Arms[1].Result, f.Built.Type("Int32"), 0);
-        }
-        else
-        {
-            var test = Assert.IsType<IsPatternExpression>(bound);
-            Assert.Same(shape == "optional" ? maybe.Local : held.Local, Assert.IsType<LocalReferenceExpression>(test.Scrutinee).Local);
-            if(shape == "negation")
-            {
-                var negated = Assert.IsType<NegatedPattern>(test.Pattern);
-                Assert.Same(position, negated.NarrowedType);
-                pattern = negated.Operand;
-            }
-            else
-            {
-                pattern = test.Pattern;
-            }
-        }
-
-        var typed = Assert.IsType<TypeTestPattern>(pattern);
+        var test = Assert.IsType<IsPatternExpression>(Bind(f, text));
+        Assert.Same(shape == "optional" ? maybe.Local : held.Local, Assert.IsType<LocalReferenceExpression>(test.Scrutinee).Local);
+        var typed = Assert.IsType<TypeTestPattern>(test.Pattern);
         if(shape == "generic")
         {
             var closing = Assert.IsType<ConstructedType>(typed.NarrowedType);
@@ -327,12 +311,15 @@ public sealed partial class AnalysisInputBindingTests
         var red = Assert.Single(color.MembersList, member => member.Name == "Red");
         Assert.Same(underlying, color.UnderlyingType);
         Assert.Same(underlying, Assert.IsType<LiteralExpression>(red.Value).Type);
-        _ = f.Local("color", color);
+        var declaration = BindLocal(f, "Color color = Color.Red;");
+        var initializer = Assert.IsType<MemberAccessExpression>(declaration.Initializer);
+        Assert.Same(red, Assert.IsType<EnumMemberResult>(initializer.Member).Member);
 
         var test = BindPatternCondition(f, "color is Color.Red");
         Assert.Empty(f.Diagnostics.ToImmutableArray());
 
         Assert.Same(color, test.Scrutinee.Type);
+        Assert.Same(declaration.Local, Assert.IsType<LocalReferenceExpression>(test.Scrutinee).Local);
         var comparison = Assert.IsType<ComparisonPattern>(test.Pattern);
         Assert.Equal(ComparisonKind.Equal, comparison.Kind);
         Assert.Same(color, comparison.NarrowedType);
@@ -357,7 +344,16 @@ public sealed partial class AnalysisInputBindingTests
         var field = Assert.Single(person.FieldsList, candidate => candidate.Name == member);
         Assert.Same(memberType, field.Type);
         var typed = text.StartsWith("any", StringComparison.Ordinal);
-        var input = Assert.IsType<LocalReferenceExpression>(f.Local(typed ? "any" : "person", typed ? UnknownType.Instance : person));
+        var input = BindLocal(f, typed ? "unknown any = 1;" : "Person person = new Person();");
+        if(typed)
+        {
+            Assert.Same(UnknownType.Instance, input.Local.Type);
+            AssertInteger(input.Initializer, f.Built.Type("Int32"), 1);
+        }
+        else
+        {
+            Assert.Same(person, Assert.IsType<NewExpression>(input.Initializer).Type);
+        }
 
         var test = BindPatternCondition(f, text);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -485,12 +481,16 @@ public sealed partial class AnalysisInputBindingTests
         var animal = f.BuildClass("Animal", "public class Animal { }");
         var dog = f.BuildClass("Dog", "public class Dog : Animal { }");
         Assert.Same(animal, dog.BaseType);
-        _ = f.Local("animal", animal);
-        _ = f.Local("n", integer);
-        var pair = f.Built.Interner.GetOrCreateTupleType([integer, integer]);
-        _ = f.Local("pair", pair);
-        var anonymous = new AnonymousType(["X"], [integer]);
-        _ = f.Local("box", anonymous);
+        var animalLocal = BindLocal(f, "Animal animal = new Dog();");
+        var pairLocal = BindLocal(f, "(int, int) pair = (1, 2);");
+        var box = BindLocal(f, "var box = new { X = 1 };");
+        Assert.Same(dog, Assert.IsType<NewExpression>(animalLocal.Initializer).Type);
+        var tupleInput = Assert.IsType<TupleLiteralExpression>(pairLocal.Initializer);
+        Assert.Collection(tupleInput.Elements, first => AssertInteger(first, integer, 1), second => AssertInteger(second, integer, 2));
+        var anonymousInput = Assert.IsType<AnonymousObjectExpression>(box.Initializer);
+        AssertInteger(Assert.Single(anonymousInput.Values), integer, 1);
+        var anonymous = anonymousInput.AnonymousType;
+        Assert.Equal("X", Assert.Single(anonymous.Fields).Name);
 
         var bound = BindPatternCondition(f, text);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -498,7 +498,8 @@ public sealed partial class AnalysisInputBindingTests
         {
             case "tuple":
                 var tuple = Assert.IsType<TuplePattern>(bound.Pattern);
-                Assert.Same(pair, bound.Scrutinee.Type);
+                Assert.Same(pairLocal.Local, Assert.IsType<LocalReferenceExpression>(bound.Scrutinee).Local);
+                Assert.Same(pairLocal.Local.Type, tuple.NarrowedType);
                 Assert.Collection(tuple.Elements, left => checkTupleElement(left, "a"), right => checkTupleElement(right, "b"));
                 break;
             case "anonymous property":
@@ -507,10 +508,12 @@ public sealed partial class AnalysisInputBindingTests
                 Assert.Same(anonymous.Fields[0], Assert.IsType<FieldResult>(part.Member).Field);
                 Assert.Same(integer, part.MemberType);
                 Assert.Same(anonymous, bound.Scrutinee.Type);
+                Assert.Same(box.Local, Assert.IsType<LocalReferenceExpression>(bound.Scrutinee).Local);
                 AssertComparison(part.Pattern, integer, ComparisonKind.GreaterThan, 3);
                 break;
             case "conjunction":
                 var conjunction = Assert.IsType<ConjunctionPattern>(bound.Pattern);
+                Assert.Same(f.Scope.Locals["n"], Assert.IsType<LocalReferenceExpression>(bound.Scrutinee).Local);
                 Assert.Collection(conjunction.Operands,
                     lower => AssertComparison(lower, integer, ComparisonKind.GreaterThan, 3),
                     upper => AssertComparison(upper, integer, ComparisonKind.LessThan, 10));
@@ -518,6 +521,7 @@ public sealed partial class AnalysisInputBindingTests
             case "empty typed properties":
                 var empty = Assert.IsType<PropertyPattern>(bound.Pattern);
                 Assert.Same(animal, bound.Scrutinee.Type);
+                Assert.Same(animalLocal.Local, Assert.IsType<LocalReferenceExpression>(bound.Scrutinee).Local);
                 Assert.Empty(empty.Subpatterns);
                 Assert.Same(dog, empty.TypeTest?.NarrowedType);
                 Assert.Equal("d", empty.Binding?.Name);
@@ -534,22 +538,6 @@ public sealed partial class AnalysisInputBindingTests
             Assert.Equal(name, test.Binding?.Name);
             Assert.Same(integer, test.Binding?.Type);
         }
-    }
-
-    [Theory]
-    [InlineData("position as Point", "position", "Position", "Point")]
-    [InlineData("point as Position", "point", "Point", "Position")]
-    public void AnAsTestOfTheCloneAndSourceRetainsItsRefusal(string text, string receiver, string from, string to)
-    {
-        var f = new BindingFragments();
-        var types = new NewtypeConversionFragments();
-        f.Register(types[to]);
-        _ = f.Local(receiver, types[from]);
-
-        var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression(text), f.Binding, f.Builder);
-
-        _ = Assert.IsType<ErrorExpression>(bound);
-        Assert.Equal("MIST0403", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     private static void AssertComparison(Pattern pattern, IMistType type, ComparisonKind kind, int value)

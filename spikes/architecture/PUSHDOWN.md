@@ -76,7 +76,7 @@ fragment: a test of an analysis rule builds the bound switch, pattern, statement
 declaration it judges by hand, and runs the rule only. Where the rule's answer depends on a
 shape or a fact the binder records, a binder test on parsed text shows that the binder
 produces what the rule test builds by hand. Use the one that exists, or add it beside the
-binder's tests, and name it in the purpose table next to the tests that lean on it.
+binder's tests, and name it in the replacement table next to the tests that lean on it.
 
 Write that binder test where no existing binder test already shows the fact. The hand-built
 input has the node kinds the bound text has: an operand written as a construction is a
@@ -180,6 +180,6 @@ stopping. A repository rule about what the code must be (zero warnings, the tier
 `Test/AGENTS.md` rules such as the wall-clock collection) always holds: meet it by
 changing your own change, even where your brief says "nothing else". Between your brief
 and this file, the brief wins on which classes and cases are yours, and "What a
-replacement is" wins on everything else. A reviewer who finds such a gap returns ChangesRequested
-with the one thing to change. Stop only when a repository rule cannot be met without
-changing code outside your task; then say exactly which rule and which code.
+replacement is" wins on everything else. A reviewer who finds such a gap returns
+ChangesRequested with the one thing to change. Stop only when a repository rule cannot be
+met without changing code outside your task; then say exactly which rule and which code.

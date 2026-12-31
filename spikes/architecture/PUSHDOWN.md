@@ -132,25 +132,38 @@ design finding, not a failure.
 
 ## The sweep, before you hand to review
 
-The reviews of the first two tasks found decisions the new tests no longer protected, and
-for one task found two more on the second pass. Each was found by changing one condition in
-the compiler and seeing the old tests fail while every new test passed. A reviewer can only
-sample, and sampling did not converge. So the implementer checks every decision once:
+The old cases bound whole programs, so on the way to the decision they were written for
+they also checked binder and analysis decisions that have no test of their own. Reviews
+found those a few per round, by changing a condition and seeing only the old cases fail,
+and on the analysis tasks fifteen rounds of that did not reach the end. Sampling finds
+some; it cannot say how many are left. So the implementer measures the whole set once,
+and the scope comes from a measurement, not from judgment about which functions matter:
 
-1. List the conditions your classes' old cases exercise: each `if`, each `switch` arm and
-   each comparison that picks a diagnostic or an answer, in the functions the audit entries
-   name and in what those call inside the same rule or binder step.
-2. For each one, in a scratch copy of the repository (never the worktree you commit from),
-   change that one condition: negate it, or make the arm unreachable. Build. Run your
-   classes as they were at the parent commit, then run your new tests.
-3. A change the old classes catch and the new tests do not is a lost decision. Add or fix
-   the row that should have caught it, and run that change again.
-4. Put the sweep in your report as a table: the condition by file and line, what you
-   changed, whether the old tests caught it, whether the new tests catch it. List a
-   condition neither catches as well; it is not yours to fix.
+1. **Scope.** Run your classes' old cases, as they were at the parent commit, under the
+   coverage collector the test projects already reference (`coverlet.collector`). Every
+   line they execute under `Source/Mist/ProgramModel` and `Source/Mist/ProgramAnalysis` is
+   in scope. Put the size at the top of your report: files, lines, and conditions (each
+   `if`, each `switch` arm, each guard, each comparison that picks an answer).
+2. **Change each condition once**, in a scratch copy of the repository (never the
+   worktree you commit from): negate it, or make the arm unreachable. Build. Run the old
+   cases.
+3. **Where the old cases fail, ask the whole suite.** Run every current test except the
+   old cases: your new tests and everything else in the solution. If any of them fails,
+   that decision is protected; record one test that fails. If none fails, it is a lost
+   decision.
+4. **Give each lost decision a test where its owner's tests live.** A binder or
+   declaration-builder decision gets a binder test on parsed text; a rule's decision gets
+   a rule test on hand-built model; a fact only the real Standard declarations supply
+   keeps a Tier 4 case. Then run that change again.
+5. **Report the whole table**: every condition in scope, by file and line, what you
+   changed, and the result on each side. At handoff the list of conditions that only the
+   old cases catch is empty. A condition neither side catches is listed and left; it is
+   not yours to fix.
 
 Restore the scratch copy from a saved copy of the file, never with `git checkout`. Script
-the loop; it is one build and two short test runs per condition.
+the loop and run it across cores: it is one build and one short test run per condition,
+and a suite run only where the old cases fail. This is a few thousand conditions for a
+large set of classes; that is the size of the job, and it is done once.
 
 ## Limits
 
@@ -192,10 +205,17 @@ Try to show that something was lost, and pass the change only if you cannot.
 - Pick old cases at random from every class, at least one in five, and follow each through
   the replacement table to the row that now proves it. Check the row asserts the same
   outcome, not a weaker one.
-- Check the implementer's sweep table: is any condition the old cases exercised missing
-  from it? Then repeat at least one row in five yourself, in a scratch copy of the
-  production code, and add three conditions of your own choosing. Restore from your copy,
-  never with `git checkout`. Say which conditions you changed and which tests failed.
+- Check the implementer's sweep. Its scope is measured, so check the measurement: run
+  the old cases under coverage yourself, pick twenty conditions on lines they execute,
+  and confirm each is in the table. Then repeat at least one row in ten in a scratch copy
+  of the production code and compare results. Restore from your copy, never with
+  `git checkout`. A report with no measured sweep is one finding: return ChangesRequested
+  for it at once, without probing by hand.
+- If a condition in scope is missing from the table, or a row's result is wrong, say
+  which; that makes the sweep incomplete, and the finding is "complete the sweep", not
+  the single condition. Do not hunt for further gaps by hand outside the table: a gap
+  the old cases could catch is on a line they execute, so it is in the table or the
+  table is wrong.
 - For a task whose classes test analysis rules: check that the replacement table pairs
   every hand-built rule input with a binder test, for every distinct Mist text among the
   old cases, as "A rule's input is model" says. If it does not, return ChangesRequested

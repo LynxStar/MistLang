@@ -73,6 +73,7 @@ public sealed class GenericSelfReceiverBindingTests
 
         var call = Assert.IsType<InvocationExpression>(BindPostfix(bundle, "Same(this)"));
 
+        Assert.Empty(binding.Errors());
         Assert.Same(Assert.Single(call.ParameterTypes!), Assert.IsType<ThisExpression>(Assert.Single(call.Arguments)).Type);
         Assert.Equal("Probe.Bundle<[Ts...]>", Assert.Single(call.Arguments).Type.FullyQualifiedName);
     }
@@ -86,6 +87,7 @@ public sealed class GenericSelfReceiverBindingTests
         outer.NestedTypes.Add(plain);
 
         Assert.Same(plain, Assert.IsType<ThisExpression>(BindPostfix(plain, "this")).Type);
+        Assert.Empty(binding.Errors());
     }
 
     [Fact]
@@ -101,6 +103,7 @@ public sealed class GenericSelfReceiverBindingTests
 
         var call = Assert.IsType<InvocationExpression>(BindPostfix(child, "Same(this)"));
 
+        Assert.Empty(binding.Errors());
         Assert.Same(same, call.Method);
         Assert.Equal("Probe.Base<(T, Int32)>", Assert.Single(call.ParameterTypes!).FullyQualifiedName);
         Assert.Equal("Probe.Child<T>", Assert.Single(call.Arguments).Type.FullyQualifiedName);
@@ -114,6 +117,7 @@ public sealed class GenericSelfReceiverBindingTests
 
         var self = Assert.IsType<ConstructedType>(Assert.IsType<ThisExpression>(BindPostfix(pair, "this")).Type);
 
+        Assert.Empty(binding.Errors());
         Assert.Same(pair, self.Definition);
     }
 
@@ -132,6 +136,7 @@ public sealed class GenericSelfReceiverBindingTests
         var body = BindBody(through);
         var call = BodyWalker.DescendantsAndSelf(body).OfType<InvocationExpression>().Single(call => call.Method?.Name == "Same");
 
+        Assert.Empty(binding.Errors());
         Assert.Same(same, call.Method);
         Assert.Equal("Probe.Holder<T>", Assert.IsType<ThisExpression>(Assert.Single(call.Arguments)).Type.FullyQualifiedName);
         Assert.Equal("Probe.Holder<T>", Assert.Single(call.ParameterTypes!).FullyQualifiedName);
@@ -148,6 +153,7 @@ public sealed class GenericSelfReceiverBindingTests
         var body = BindBody(caller);
         var call = BodyWalker.DescendantsAndSelf(body).OfType<InvocationExpression>().Single(call => call.Method?.Name == "Same");
 
+        Assert.Empty(binding.Errors());
         Assert.Same(required, call.Method);
     }
 
@@ -162,6 +168,7 @@ public sealed class GenericSelfReceiverBindingTests
         var body = BindBody(caller);
         var returned = Assert.IsType<ReturnStatement>(Assert.Single(body.Statements));
 
+        Assert.Empty(binding.Errors());
         Assert.Same(required, Assert.IsType<FunctionReferenceExpression>(returned.Value).Method);
     }
 

@@ -66,8 +66,10 @@ public sealed class ThisBindingTests
         var inner = new ClassType("Inner<>", "Probe", outer.Scope, outer, null);
         inner.TypeParametersList.Add(new TypeParameter("U", 0, inner.Scope, inner));
 
-        var self = Assert.IsType<ConstructedType>(Assert.IsType<ThisExpression>(Bind(InstanceBody(inner.Scope))).Type);
+        var expression = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("this"), InstanceBody(inner.Scope), context);
+        var self = Assert.IsType<ConstructedType>(Assert.IsType<ThisExpression>(expression).Type);
 
+        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         Assert.Same(inner, self.Definition);
         Assert.Same(inner.TypeParametersList[0], Assert.Single(self.TypeArguments));
         Assert.Null(self.Enclosing);

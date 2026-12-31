@@ -76,6 +76,88 @@ yours. For these tasks:
 - The report also gives, for each file, its lines before and after, and the lines added
   to helpers: the owner asked what this conversion costs.
 
+## The third set: syntax assembled by hand
+
+"Building the input" below says syntax is parsed text. Tests written before that ruling
+still assemble syntax in C#: `new ...Node { ... }` trees, the builders in
+`BindingFragments` (`Identifier`, `Expression`, `Arguments`, `TypeArguments`, `Name`,
+`TypeName`, `Lambda`), `BitwiseSyntax` and `FlagsFragments`, and private builder methods
+inside test classes. The owner approved converting them on 2026-12-31. A brief for this
+set names its files. For these tasks:
+
+- "Why", "What to do with a class", the second set and "What a replacement is" do not
+  apply. No test moves tier, none is added and none is removed. The function a test calls
+  and what it asserts stay as they are. Only the way the test makes its syntax changes.
+- Where a test hands the function it calls a syntax node whose shape has a Mist spelling,
+  write that text in the test and parse it through `ParsedSyntax`, or through
+  `ParsedBinding` where the test binds the node with the binder function it already
+  called.
+- The text spells the tree the test built: the same operators, nesting, parentheses,
+  literal kinds, modifiers and type arguments. Read the old construction to the end
+  before writing the text; a builder may add or leave out a node the short spelling has.
+- Keep by hand, and write "kept by hand: <reason>" for the test: a tree the parser cannot
+  produce, when that tree is the point of the test (a missing child, a node in a position
+  the grammar forbids, a recovery shape).
+- Leave alone, with no line in the report: an empty node that only gives a hand-built
+  model value its declaration or its position and that the function under test never
+  reads; trees made by an FsCheck generator; every model value.
+- An assertion may change in one way only: where it named a position or a source the
+  hand-built node did not have and the parsed text now has. List each such change.
+- If a converted test changes its result, the text and the old tree differ in something
+  the function reads. Fix the text. If no text gives the old tree, the test is "kept by
+  hand".
+- Delete a private builder method in a test class once it has no caller. Do not remove or
+  change a shared builder under `Test/Mist.Tests/Helpers` or `Test/Mist.Tests/Common`:
+  other tasks run beside yours and still call them, and a last task removes the ones
+  nobody calls. Add an entry point to `ParsedSyntax.cs` or `ParsedBinding.cs` only where
+  the one you need is missing; keep both sides if a rebase meets another task's addition.
+- The report gives, for each file: tests converted, tests kept by hand with their
+  reasons, assertions changed for a position, and the file's lines before and after.
+
+The reviewer of a third-set task reviews against this section and nothing more: pick
+converted tests at random from every file, at least one in five, read each at the parent
+commit, and check that the text spells the tree the old code built and that the call and
+the assertions are unchanged; check that each "kept by hand" reason holds; run the build,
+the full test suite and the format check on the checkpoint. Return ChangesRequested only
+for a text that spells a different tree, a changed call or assertion beyond the position
+case, a changed tier, a test added or removed, a "kept by hand" with no reason, or a
+failing gate. Do not ask for more conversions than the files hold.
+
+## The fourth set: repeats
+
+The first set replaced each Tier 4 test with lower-tier tests. Its early briefs did not
+say to look first for a test that already covered the same thing, so some of the tests it
+added may repeat tests that were there before. The owner approved finding and removing
+them on 2026-12-31. A brief for this set names commit ranges and files; your methods are
+the test methods a file has at the end of its range and did not have at the start, where
+they still exist on `main`. For these tasks:
+
+- A test T is a repeat of a test U when U calls the same function, on input that takes
+  the same path through it, and asserts everything T asserts. Inputs that differ only in
+  names, or in values the function does not tell apart, take the same path.
+- U exists on `main`, is at the same tier as T or a lower one, and is not itself removed
+  by this task. Where two of your methods repeat each other, one stays.
+- For each of your methods, look for U among the tests that call the same function:
+  search the test tree for the function's name. Look no further than that.
+- Where U exists, remove T and write the line "T: repeat of U". A row of a theory that
+  repeats another row or another test is removed alone, with the same line. Where no U
+  exists, T stays and needs no line.
+- The analysis deliveries paired each rule test with a binder test on parsed text that
+  shows the binder records what the rule test builds by hand. Those pairing tests are the
+  likeliest repeats: check each against the binder tests that existed at the start of the
+  range.
+- Change nothing else. Do not rewrite, merge or move a test. Delete a helper only when
+  your removals took its last caller and it is private to that test class.
+- "Why", "What to do with a class", the second and third sets, and "What a replacement
+  is" do not apply.
+- The report gives the number of methods examined, the number removed, and the table of
+  removals. It does not need to show that no repeat is left.
+
+The reviewer of a fourth-set task reads every removal: T at the parent commit, and U.
+Return ChangesRequested only for a removal where T asserted something U does not, or took
+a path U does not take (that T is restored), for a change to anything other than a
+removal, or for a failing gate. Do not ask for more removals.
+
 ## Building the input
 
 A function under test takes two kinds of input, and they are made differently.

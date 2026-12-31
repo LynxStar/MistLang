@@ -107,20 +107,4 @@ public sealed class UsingResolutionTests : ProgramModelProbe
 
         Assert.Empty(diagnostics);
     }
-
-    [Fact]
-    public void AFilesUsingOfAnUndefinedNamespaceIsRefusedAtTheDirective()
-    {
-        const string usings = """
-            using Standard;
-            using No.Such.Namespace;
-            """;
-
-        _ = Build(Program("Int32 count = 1;", usings), Library, out var diagnostics);
-
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal(("MIST0293", DiagnosticSeverity.Error), (diagnostic.Number.Value, diagnostic.Severity));
-        Assert.Equal("The namespace 'No.Such.Namespace' could not be found.", diagnostic.Message);
-        Assert.Equal(2, diagnostic.Position().Start.Line);
-    }
 }

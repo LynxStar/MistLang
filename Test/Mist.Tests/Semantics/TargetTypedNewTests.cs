@@ -1,83 +1,48 @@
-// Tier 3 (Component): what `new(...)` binds to, asserted on the model for the reason ProgramModelProbe
-// gives. C# has target-typed new of its own, so emitting the resolved type is the only thing that
-// distinguishes Mist's answer from Roslyn's.
-
-using System.Collections.Immutable;
-using Mist.Backends.Contracts;
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Driver.Contracts;
-using Mist.Lexing;
-using Mist.Parsing;
-using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Contracts;
-using Mist.ProgramModel.Model;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Backend;
-using CompilationUnit = Mist.Driver.Contracts.CompilationUnit;
-using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "3")]
-public sealed class TargetTypedNewTests : IDisposable
+[Trait("Tier", "2")]
+public sealed class TargetTypedNewTests
 {
     private const string NoTargetId = "MIST0378";
     private const string NotConstructibleId = "MIST0380";
 
-    private const string Fixtures = """
-        public class Point
-        {
-            public int X;
+    private readonly BindingFragments binding = new();
 
-            public Point(int x) { X = x; }
-        }
+    private readonly ClassType point;
 
-        public class Tag
-        {
-            public Tag(int number) { }
+    private ClassType Integer => binding.Built.Type("Int32");
 
-            public Tag(string label) { }
-
-            public Tag(int first, int second) { }
-        }
-
-        public class Holder
-        {
-            public Tag Inner;
-
-            public Holder(Tag inner) { Inner = inner; }
-        }
-
-        public class Sink
-        {
-            public static int Take(Point p) { return 1; }
-
-            public static int Wide(Point p) { return 1; }
-
-            public static int Wide(Tag t) { return 2; }
-        }
-        """;
-
-    private readonly string outputDir;
+    private ClassType Text => binding.Built.Type("String");
 
     public TargetTypedNewTests()
     {
-        outputDir = Path.Combine(Path.GetTempPath(), "MistTargetNew_" + Guid.NewGuid().ToString("N"));
-        _ = Directory.CreateDirectory(outputDir);
-    }
+        point = DeclareClass("Point");
+        _ = CallFragments.Constructor(point, Integer);
+        point.FieldsList.Add(new Field("X", Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = point });
 
-    public void Dispose()
-    {
-        if(Directory.Exists(outputDir))
-        {
-            try { Directory.Delete(outputDir, recursive: true); } catch { /* a leaked temp dir is not worth failing a test over */ }
-        }
+        var tag = DeclareClass("Tag");
+        _ = CallFragments.Constructor(tag, Integer);
+        _ = CallFragments.Constructor(tag, Text);
+        _ = CallFragments.Constructor(tag, Integer, Integer);
 
-        GC.SuppressFinalize(this);
+        var holder = DeclareClass("Holder");
+        _ = CallFragments.Constructor(holder, tag);
+
+        var sink = DeclareClass("Sink");
+        StaticMethod(sink, "Take", point);
+        StaticMethod(sink, "Wide", point);
+        StaticMethod(sink, "Wide", tag);
     }
 
     [Fact]
@@ -85,73 +50,65 @@ public sealed class TargetTypedNewTests : IDisposable
     {
         var creation = SingleNew("Point made = new(1);");
 
-        Assert.Equal("Probe.Point", creation.Type.FullyQualifiedName);
+        Assert.Same(point, creation.Type);
     }
 
     [Fact]
     public void AnAssignmentToAnExistingLocal_SuppliesTheTarget()
     {
-        var model = BuildModel("Point first = new(1); first = new(2);", "", out _);
-        var assignment = Assert.IsType<AssignmentExpression>(LastExpressionStatement(model).Expression);
+        _ = binding.Local("first", point);
+
+        var statement = Assert.IsType<ExpressionStatement>(binding.BindStatement("first = new(2);"));
+        var assignment = Assert.IsType<AssignmentExpression>(statement.Expression);
         var creation = Assert.IsType<NewExpression>(assignment.Value);
 
-        Assert.Equal("Probe.Point", creation.Type.FullyQualifiedName);
+        Assert.Same(point, creation.Type);
     }
 
     [Fact]
     public void AReturnStatement_SuppliesTheTarget()
     {
-        var model = BuildModel(
-            "var unused = 0;",
-            extraTypes: """
-                public class Maker
-                {
-                    public static Point Make() { return new(3); }
-                }
-                """,
-            out _);
+        var context = new BindingContext(new BodyScope(binding.Scope), point);
 
-        var make = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Maker"]).MethodsList.Single(m => m.Name == "Make");
-        var returned = make.Body!.Statements.OfType<ReturnStatement>().Single();
+        var returned = Assert.IsType<ReturnStatement>(StatementBinder.BindStatement(ParsedSyntax.Statement("return new(3);"), context, binding.Builder));
         var creation = Assert.IsType<NewExpression>(returned.Value);
 
-        Assert.Equal("Probe.Point", creation.Type.FullyQualifiedName);
+        Assert.Same(point, creation.Type);
     }
 
     [Fact]
     public void AFieldInitializer_SuppliesTheTarget()
     {
-        var model = BuildModel(
-            "var unused = 0;",
-            extraTypes: "public class Box { public Point Origin = new(4); }",
-            out _);
+        var box = DeclareClass("Box");
+        var origin = new Field("Origin", point, OwnershipKind.Unrestricted, DeclarationFragments.Public)
+        {
+            DeclaringType = box,
+            Initializer = new UnresolvedExpression(ParsedSyntax.Expression("new(4)")),
+        };
 
-        var field = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Box"]).FieldsList.Single(f => f.Name == "Origin");
-        var creation = Assert.IsType<NewExpression>(field.Initializer);
+        var creation = Assert.IsType<NewExpression>(BodyBinder.BindInitializer(origin.Initializer, origin.Type, box.Scope, binding.Builder));
 
-        Assert.Equal("Probe.Point", creation.Type.FullyQualifiedName);
+        Assert.Same(point, creation.Type);
     }
 
     [Fact]
     public void AParameterAtAnArgumentPosition_SuppliesTheTarget()
     {
-        var invocation = SingleInvocation("var taken = Sink.Take(new(5));");
+        var invocation = Assert.IsType<InvocationExpression>(binding.BindPostfix("Sink.Take(new(5))"));
         var creation = Assert.IsType<NewExpression>(Assert.Single(invocation.Arguments));
 
-        Assert.Equal("Probe.Point", creation.Type.FullyQualifiedName);
+        Assert.Same(point, creation.Type);
     }
 
     [Fact]
     public void AConstructedGeneric_SuppliesTheTarget()
     {
-        var creation = SingleNew(
-            "Pair<int> paired = new(1, 2);",
-            extraTypes: """
-                public class Pair<T>
-                {
-                    public Pair(T first, T second) { }
-                }
-                """);
+        var pair = DeclareClass("Pair<>");
+        var t = new TypeParameter("T", 0, pair.Scope, pair);
+        pair.TypeParametersList.Add(t);
+        _ = CallFragments.Constructor(pair, t, t);
+
+        var creation = SingleNew("Pair<int> paired = new(1, 2);");
 
         Assert.Equal("Probe.Pair<Int32>", creation.Type.FullyQualifiedName);
     }
@@ -192,42 +149,43 @@ public sealed class TargetTypedNewTests : IDisposable
     [InlineData("var wide = Sink.Wide(new(1));", "MIST0386")]
     public void AnUnsettledConstruction_ReportsTheOwningFailure(string statement, string diagnosticId)
     {
-        var diagnostics = BuildRun(statement);
+        _ = binding.BindStatement(statement);
 
-        _ = Assert.Single(Errors(diagnostics, diagnosticId));
-        _ = Assert.Single(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        _ = Assert.Single(binding.Errors(diagnosticId));
+        _ = Assert.Single(binding.Errors());
     }
 
-    /// <summary>
-    /// A type parameter reaches the target position without being a class or a struct, which is the
-    /// case C# also refuses absent a <c>new()</c> constraint.
-    /// </summary>
     [Fact]
     public void ATargetNothingCanConstruct_IsRefused()
     {
-        var diagnostics = BuildRun(
-            "var unused = 0;",
-            extraTypes: """
-                public class Forge
-                {
-                    public static void Make<T>() { T made = new(); }
-                }
-                """);
+        var scope = new MethodScope(binding.Types) { IsStatic = true };
+        scope.DeclareType("T", new TypeParameter("T", 0, scope, null));
 
-        var reported = Assert.Single(Errors(diagnostics, NotConstructibleId));
+        _ = StatementBinder.BindStatement(ParsedSyntax.Statement("T made = new();"), new BindingContext(new BodyScope(scope), null), binding.Builder);
+
+        var reported = Assert.Single(binding.Errors(NotConstructibleId));
         Assert.Contains("T", reported.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("type Either = int | string;", "new Either(5)", "int | string")]
-    [InlineData("type Pair = (int, string);", "new Pair(1, \"a\")", "(int, string)")]
-    [InlineData("type Either<T> = T | string;", "new Either<int>(5)", "int | string")]
-    [InlineData("type Small = byte?;", "new Small(200 + 100)", "byte | void")]
-    public void ANamedCreationOfAnAliasOfAShape_IsRefused(string alias, string creation, string shown)
+    [InlineData("new Either(5)", "int | string")]
+    [InlineData("new Pair(1, \"a\")", "(int, string)")]
+    [InlineData("new Either<int>(5)", "int | string")]
+    [InlineData("new Small(200 + 100)", "byte | void")]
+    public void ANamedCreationOfAnAliasOfAShape_IsRefused(string creation, string shown)
     {
-        var diagnostics = BuildRun($"var made = {creation};", extraTypes: alias);
+        var interner = binding.Built.Interner;
+        _ = Alias("Either", "type Either = int | string;", interner.GetOrCreateUnionType([Integer, Text]));
+        _ = Alias("Pair", "type Pair = (int, string);", interner.GetOrCreateTupleType([Integer, Text]));
+        var generic = Alias("Either<>", "type Either<T> = T | string;", ErrorType.Instance);
+        var t = new TypeParameter("T", 0, generic.Scope, generic);
+        generic.TypeParametersList.Add(t);
+        generic.AliasedType = interner.GetOrCreateUnionType([t, Text]);
+        _ = Alias("Small", "type Small = byte?;", Optional(binding.Built.Type("Byte")));
 
-        var reported = Assert.Single(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        _ = binding.BindStatement($"var made = {creation};");
+
+        var reported = Assert.Single(binding.Errors());
         Assert.Equal(NotConstructibleId, reported.Number.Value);
         Assert.Contains($"'{shown}'", reported.Message, StringComparison.Ordinal);
     }
@@ -244,119 +202,54 @@ public sealed class TargetTypedNewTests : IDisposable
     [InlineData("var made = new Pair((2 + 3, 1));")]
     public void AWellFormedTargetTypedNew_IsNotRefused(string statement)
     {
-        var diagnostics = BuildRun(statement, extraTypes: "type Spot = Point; type Maybe = int?; type Small = byte?; type Pair = (byte, int) | void;");
+        var small = binding.Built.Type("Byte");
+        var tuple = binding.Built.Interner.GetOrCreateTupleType([small, Integer]);
+        _ = Alias("Spot", "type Spot = Point;", point);
+        _ = Alias("Maybe", "type Maybe = int?;", Optional(Integer));
+        _ = Alias("Small", "type Small = byte?;", Optional(small));
+        _ = Alias("Pair", "type Pair = (byte, int) | void;", Optional(tuple));
 
-        Assert.Empty(Errors(diagnostics, NoTargetId));
-        Assert.Empty(Errors(diagnostics, NotConstructibleId));
+        _ = binding.BindStatement(statement);
+
+        Assert.Empty(binding.Errors());
     }
 
-    private static IEnumerable<Diagnostic> Errors(ImmutableArray<Diagnostic> diagnostics, string id)
+    private ClassType DeclareClass(string name)
     {
-        return diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error && d.Number.Value == id);
+        var type = new ClassType(name, "Probe", binding.Types, null, null);
+        binding.Register(type);
+        return type;
     }
 
-    private NewExpression SingleNew(string statement, string extraTypes = "")
+    private void StaticMethod(ClassType owner, string name, IMistType parameter)
     {
-        return Assert.IsType<NewExpression>(InitializerOf(statement, extraTypes));
-    }
-
-    private InvocationExpression SingleInvocation(string statement, string extraTypes = "")
-    {
-        return Assert.IsType<InvocationExpression>(InitializerOf(statement, extraTypes));
-    }
-
-    private Expression InitializerOf(string statement, string extraTypes)
-    {
-        var model = BuildModel(statement, extraTypes, out _);
-        var declaration = Run(model).Body!.Statements.OfType<LocalDeclarationStatement>().Last();
-
-        Assert.NotNull(declaration.Initializer);
-        return declaration.Initializer;
-    }
-
-    private static ExpressionStatement LastExpressionStatement(ProgramModelClass model)
-    {
-        return Run(model).Body!.Statements.OfType<ExpressionStatement>().Last();
-    }
-
-    private static Method Run(ProgramModelClass model)
-    {
-        return Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(m => m.Name == "Run");
-    }
-
-    private ImmutableArray<Diagnostic> BuildRun(string statement, string extraTypes = "")
-    {
-        _ = BuildModel(statement, extraTypes, out var diagnostics);
-        return diagnostics;
-    }
-
-    private ProgramModelClass BuildModel(string statement, string extraTypes, out ImmutableArray<Diagnostic> diagnostics)
-    {
-        var source = $$"""
-            namespace Probe;
-
-            {{Fixtures}}
-
-            {{extraTypes}}
-
-            public class Probe
-            {
-                public static void Run()
-                {
-                    {{statement}}
-                }
-            }
-            """;
-
-        return Build(source, out diagnostics);
-    }
-
-    private ProgramModelClass Build(string source, out ImmutableArray<Diagnostic> diagnostics)
-    {
-        var fileName = Path.Combine(outputDir, "Program.mist");
-        var parseDiagnostics = new DiagnosticBag();
-
-        var sourceText = new SourceText(fileName, source);
-        var tokens = new MistLexer().Lex(sourceText, parseDiagnostics);
-        var parseResult = new MistParser().Parse(tokens, parseDiagnostics);
-
-        Assert.NotNull(parseResult.Root);
-        Assert.Empty(parseDiagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var options = new CompilerOptions(
-            ProjectFolder: outputDir,
-            SourcePaths: ImmutableArray.Create(fileName),
-            Backend: new BackendId("csharp"),
-            OutputDirectory: outputDir,
-            BinDirectory: Path.Combine(outputDir, "bin"),
-            ProjectName: "Probe",
-            NamespaceRoot: "Probe",
-            OutputType: ProjectOutputType.Library);
-
-        var buildDiagnostics = new DiagnosticBag();
-        var programModel = ProgramModelBuilder.Build(
-            new MistCompilation(ImmutableArray.Create(new CompilationUnit(sourceText, "Probe", outputDir) { Ast = parseResult.Root }), OutputType: ProjectOutputType.Library),
-            options,
-            buildDiagnostics,
-            new StandardTypesAmbientProvider());
-
-        diagnostics = buildDiagnostics.ToImmutableArray();
-        return Assert.IsType<ProgramModelClass>(programModel);
-    }
-
-    private sealed class StandardTypesAmbientProvider : IAmbientTypeProvider
-    {
-        public void BuildAndRegister(ProgramModelClass programModel)
+        owner.MethodsList.Add(new Method(name, Integer, [new Parameter("value", parameter)], DeclarationFragments.Public with { IsStatic = true })
         {
-            AmbientProviderTestHelper.RegisterStandardTypes(programModel);
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope) { IsStatic = true },
+        });
+    }
 
-            foreach(var type in programModel.TypesByFQN.Values)
-            {
-                if(type is DeclaredType { NamespaceName: "Standard" } standardType)
-                {
-                    standardType.Assembly = MistAssembly.Ambient;
-                }
-            }
-        }
+    private TypeAlias Alias(string name, string declaration, IMistType aliased)
+    {
+        var alias = new TypeAlias(name, "Probe", binding.Types, null,
+            ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeAliasDeclaration))
+        {
+            AliasedType = aliased,
+            Modifiers = DeclarationFragments.Public,
+        };
+        binding.Register(alias);
+        return alias;
+    }
+
+    private IMistType Optional(IMistType value)
+    {
+        return binding.Built.Interner.GetOrCreateUnionType([value, binding.Built.Type("Void")]);
+    }
+
+    private NewExpression SingleNew(string statement)
+    {
+        var local = Assert.IsType<LocalDeclarationStatement>(binding.BindStatement(statement));
+        return Assert.IsType<NewExpression>(local.Initializer);
     }
 }

@@ -47,10 +47,16 @@ internal sealed class ExtensionFragments
 
     public ExtensionBlock Block(string namespaceName, IMistType receiver, string label, params TypeParameter[] parameters)
     {
+        var block = DeclareBlock(Binding, namespaceName, receiver, label, parameters);
+        block.PropertiesList.Add(new Property("Tag", Text, DeclarationFragments.Public) { DeclaringBlock = block });
+        return block;
+    }
+
+    public static ExtensionBlock DeclareBlock(BindingFragments binding, string namespaceName, IMistType receiver, string label, params TypeParameter[] parameters)
+    {
         var block = new ExtensionBlock("self", namespaceName, new Scope(null), null) { ResolvedReceiverType = receiver, CarrierName = label };
         block.TypeParametersList.AddRange(parameters);
-        block.PropertiesList.Add(new Property("Tag", Text, DeclarationFragments.Public) { DeclaringBlock = block });
-        var registered = Binding.Built.Model.GetOrAddNamespace(namespaceName).Extensions;
+        var registered = binding.Built.Model.GetOrAddNamespace(namespaceName).Extensions;
         if(!registered.TryGetValue(receiver, out var blocks))
         {
             blocks = [];
@@ -63,7 +69,12 @@ internal sealed class ExtensionFragments
 
     public Method Method(ExtensionBlock block, string name, params IMistType[] parameters)
     {
-        var method = new Method(name, Text, parameters.Select((type, i) => new Parameter($"p{i}", type)).ToList(), DeclarationFragments.Public)
+        return DeclareMethod(block, name, Text, parameters.Select((type, i) => new Parameter($"p{i}", type)).ToArray());
+    }
+
+    public static Method DeclareMethod(ExtensionBlock block, string name, IMistType result, params Parameter[] parameters)
+    {
+        var method = new Method(name, result, [.. parameters], DeclarationFragments.Public)
         {
             DeclaringBlock = block,
             DeclarationNode = new MethodDeclarationNode(),

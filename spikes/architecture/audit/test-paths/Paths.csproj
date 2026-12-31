@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CecilDir>$(NuGetPackageRoot)coverlet.collector/6.0.4/build/netstandard2.0</CecilDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(CecilDir)/Mono.Cecil.dll" />
+    <Reference Include="$(CecilDir)/Mono.Cecil.Rocks.dll" />
+    <Reference Include="$(TestBin)/xunit.abstractions.dll" />
+    <Reference Include="$(TestBin)/xunit.core.dll" />
+    <Reference Include="$(TestBin)/xunit.execution.dotnet.dll" />
+  </ItemGroup>
+</Project>

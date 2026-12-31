@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -38,12 +39,10 @@ public sealed class FlowInputBindingTests
         var f = fixture.Fragments;
         var integer = fixture.Integer;
         var text = fixture.String;
-        var length = new Property("Length", integer, DeclarationFragments.Public with { IsIntrinsic = true })
-        {
-            DeclaringType = text,
-            Getter = new PropertyAccessor { IsAuto = true },
-        };
-        text.PropertiesList.Add(length);
+        var lengthDeclaration = ParsedSyntax.Parse("intrinsic public pure int Length { get; }",
+            MistParser.WithPositions.ParsePropertyDeclaration);
+        new PropertyBuilder(f.Builder, f.Builder.Resolver, new AccessorBuilder(f.Builder)).Resolve(lengthDeclaration, text);
+        var length = Assert.Single(text.PropertiesList);
         var mixed = f.Built.Interner.GetOrCreateUnionType([integer, text]);
         var dogDeclaration = ParsedSyntax.Parse("""public class Dog { public string Name = "d"; }""",
             MistParser.WithPositions.ParseTypeDeclaration);
@@ -136,17 +135,15 @@ public sealed class FlowInputBindingTests
                 Assert.Same(flag, Assert.IsType<LocalReferenceExpression>(and.Left).Local);
                 var test = Assert.IsType<IsPatternExpression>(and.Right);
                 Assert.Same(input, Assert.IsType<LocalReferenceExpression>(test.Scrutinee).Local);
-                var binding = Assert.IsType<TypeTestPattern>(test.Pattern).Binding;
-                Assert.NotNull(binding);
-                Assert.Same(integer, binding.Type);
+                assertTypePattern(test.Pattern, integer);
                 break;
             case "switch":
                 var choice = Assert.Single(nodes.OfType<SwitchExpression>());
                 Assert.Same(input, Assert.IsType<LocalReferenceExpression>(choice.Scrutinee).Local);
                 Assert.Same(integer, choice.Type);
                 Assert.Equal(3, choice.Arms.Count);
-                Assert.Same(integer, Assert.IsType<TypeTestPattern>(choice.Arms[0].Pattern).NarrowedType);
-                Assert.Same(text, Assert.IsType<TypeTestPattern>(choice.Arms[1].Pattern).NarrowedType);
+                assertTypePattern(choice.Arms[0].Pattern, integer);
+                assertTypePattern(choice.Arms[1].Pattern, text);
                 _ = Assert.IsType<CatchAllPattern>(choice.Arms[2].Pattern);
                 var guard = Assert.IsType<BinaryExpression>(choice.Arms[0].Guard);
                 Assert.Equal(BinaryOperatorKind.GreaterThan, guard.OperatorKind);
@@ -155,7 +152,15 @@ public sealed class FlowInputBindingTests
                 Assert.Same(choice.Arms[0].Pattern.Binding, Assert.IsType<LocalReferenceExpression>(choice.Arms[0].Result).Local);
                 var stringLength = Assert.IsType<MemberAccessExpression>(choice.Arms[1].Result);
                 Assert.Same(choice.Arms[1].Pattern.Binding, Assert.IsType<LocalReferenceExpression>(stringLength.Receiver).Local);
-                Assert.Same(length, Assert.IsType<PropertyResult>(stringLength.Member).Property);
+                Assert.Same(text, stringLength.Receiver.Type);
+                Assert.Same(integer, stringLength.Type);
+                var propertyResult = Assert.IsType<PropertyResult>(stringLength.Member);
+                Assert.Same(length, propertyResult.Property);
+                Assert.Same(text, length.DeclaringType);
+                Assert.True(length.Modifiers.IsIntrinsic);
+                Assert.True(length.Modifiers.IsPure);
+                Assert.True(length.Getter?.IsAuto);
+                Assert.Null(length.Setter);
                 assertLiteral(choice.Arms[2].Result, 0);
                 break;
             case "coalesce":
@@ -225,7 +230,7 @@ public sealed class FlowInputBindingTests
                 Assert.Same(input, Assert.IsType<LocalReferenceExpression>(Assert.IsType<IsPatternExpression>(matched.Condition).Scrutinee).Local);
                 writeLineReads(Assert.IsType<ExpressionStatement>(Assert.Single(matched.ThenBranch.Statements)).Expression, pattern.Binding);
                 assertPrintLiteral(Assert.Single(Assert.IsType<Block>(matched.ElseBranch).Statements), 42);
-                Assert.Same(integer, pattern.NarrowedType);
+                assertTypePattern(pattern, integer);
                 break;
             default:
                 var property = Assert.Single(nodes.OfType<PropertyPattern>());
@@ -269,6 +274,16 @@ public sealed class FlowInputBindingTests
             var read = Assert.IsType<LocalReferenceExpression>(Assert.Single(print.Arguments));
             Assert.Same(storage, read.Local);
             Assert.Same(integer, read.Type);
+        }
+
+        void assertTypePattern(Pattern pattern, IMistType type)
+        {
+            var bound = Assert.IsType<TypeTestPattern>(pattern);
+            Assert.Same(type, bound.NarrowedType);
+            Assert.Same(type, bound.Constituent);
+            Assert.Same(mixed, bound.UnionInput);
+            Assert.NotNull(bound.Binding);
+            Assert.Same(type, bound.Binding.Type);
         }
 
         void assertLiteral(Expression expression, int expected)

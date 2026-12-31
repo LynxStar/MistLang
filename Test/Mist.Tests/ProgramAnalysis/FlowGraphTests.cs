@@ -160,10 +160,11 @@ public sealed class FlowGraphTests
     [Fact]
     public void APatternBindingIsBoundOnTheMatchedPathOnly()
     {
-        var value = Local(h.Built.Interner.GetOrCreateUnionType([h.Int, h.String]), "mixed");
+        var union = Assert.IsType<UnionType>(h.Built.Interner.GetOrCreateUnionType([h.Int, h.String]));
+        var value = Local(union, "mixed");
         var matched = PatternLocal(h.Int, "k");
         var body = HandBuiltModel.Block(new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), value,
-            new TypeTestPattern(HandBuiltModel.Node(), h.Int, matched, h.Int), h.Bool),
+            new TypeTestPattern(HandBuiltModel.Node(), h.Int, matched, h.Int) { UnionInput = union }, h.Bool),
             HandBuiltModel.Block(Print(Read(matched))), HandBuiltModel.Block(Print(h.Literal(42))), conditionBinds: true));
         var graph = FlowGraphBuilder.Build(body);
         var solution = FlowSolution<int>.Solve(graph, new BindCount(), 0);
@@ -247,7 +248,8 @@ public sealed class FlowGraphTests
     {
         var node = HandBuiltModel.Node();
         var flag = Local(h.Bool, "flag");
-        var mixed = Local(h.Built.Interner.GetOrCreateUnionType([h.Int, h.String]), "mixed");
+        var union = Assert.IsType<UnionType>(h.Built.Interner.GetOrCreateUnionType([h.Int, h.String]));
+        var mixed = Local(union, "mixed");
 
         var array = (ConstructedType)h.Sequence(length: 2);
         var erased = h.Built.Interner.GetOrCreateConstructedType(array.Definition,
@@ -264,15 +266,24 @@ public sealed class FlowGraphTests
                         HandBuiltModel.Block(Evaluate(Assign(Read(x.Local), h.Literal(2))))), Print(Read(x.Local)));
             case "short circuit with binding":
                 return withPreamble(Need(h.And(flag, new IsPatternExpression(node, mixed,
-                    new TypeTestPattern(node, h.Int, PatternLocal(h.Int, "k"), h.Int), h.Bool)), h.Bool));
+                    new TypeTestPattern(node, h.Int, PatternLocal(h.Int, "k"), h.Int) { UnionInput = union }, h.Bool)), h.Bool));
             case "guarded switch":
                 var i = PatternLocal(h.Int, "i");
                 var s = PatternLocal(h.String, "s");
+                var text = h.Built.Type("String");
+                var length = new Property("Length", h.Int, DeclarationFragments.Public with { IsIntrinsic = true, IsPure = true })
+                {
+                    DeclaringType = text,
+                    Getter = new PropertyAccessor { IsAuto = true },
+                };
+                text.PropertiesList.Add(length);
+                var lengthAccess = new MemberAccessExpression(node, Read(s), length.Name, length.Type,
+                    member: new PropertyResult(length, text, []));
                 return withPreamble(Need(new SwitchExpression(node, mixed,
                     [
-                        new SwitchArm(node, new TypeTestPattern(node, h.Int, i, h.Int),
+                        new SwitchArm(node, new TypeTestPattern(node, h.Int, i, h.Int) { UnionInput = union },
                             h.Binary(Read(i), BinaryOperatorKind.GreaterThan, h.Literal(0)), Read(i)),
-                        new SwitchArm(node, new TypeTestPattern(node, h.String, s, h.String), null, h.Length(Read(s))),
+                        new SwitchArm(node, new TypeTestPattern(node, h.String, s, h.String) { UnionInput = union }, null, lengthAccess),
                         new SwitchArm(node, new CatchAllPattern(node, mixed.Type, null), null, h.Literal(0)),
                     ], h.Int), h.Int));
             case "void coalescing":

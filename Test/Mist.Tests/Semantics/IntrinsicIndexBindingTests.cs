@@ -5,7 +5,6 @@ using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -134,31 +133,20 @@ public sealed class IntrinsicIndexBindingTests
             {
                 var sequence = Assert.IsType<ConstructedType>(storage.Type);
                 Assert.Same(f.Integer, sequence.TypeArguments[0]);
-                var bound = Assert.IsType<RefinedType>(access.ParameterType);
-                Assert.Same(f.Integer, bound.BaseType);
-                var predicate = Assert.IsType<ComparisonPattern>(bound.Predicate);
-                Assert.Equal(ComparisonKind.LessThan, predicate.Kind);
-                Assert.Same(f.Integer, predicate.NarrowedType);
-                var lengthSlot = Assert.IsAssignableFrom<ConcreteType>(sequence.Definition).TypeParametersList[1];
-                Assert.Same(lengthSlot, Assert.IsType<TypeReferenceExpression>(predicate.Bound).ReferencedType);
-                var lengthArgument = Assert.Single(bound.Closing);
-                Assert.Same(lengthSlot, lengthArgument.Key);
+                IntrinsicIndexBounds.AssertClosedParameter(access, parameter, f.Integer);
                 if(receiver == "array")
                 {
                     var length = Assert.IsType<LiftedType>(sequence.TypeArguments[1]);
-                    Assert.Same(length, lengthArgument.Value);
                     Assert.Same(f.Integer, length.Type);
                     Assert.Equal(3L, Assert.IsType<long>(length.Value));
                 }
                 else if(receiver == "unsized")
                 {
-                    Assert.Same(sequence.TypeArguments[1], lengthArgument.Value);
                     Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(sequence.TypeArguments[1]).Domain);
                 }
                 else
                 {
                     Assert.Same(UnknownType.Instance, sequence.TypeArguments[1]);
-                    Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(lengthArgument.Value).Domain);
                 }
             }
 
@@ -209,7 +197,7 @@ public sealed class IntrinsicIndexBindingTests
         var bound = Assert.IsType<LocalDeclarationStatement>(Assert.Single(f.BindBody("var e = unsized[1];").Statements));
         var access = Assert.IsType<IndexExpression>(bound.Initializer);
 
-        Assert.Equal("ArrayBounds", access.ParameterType?.FullyQualifiedName);
+        IntrinsicIndexBounds.AssertClosedParameter(access, "ArrayBounds", f.Integer);
         AssertLiteral(access.Index, f.Integer, 1);
         Assert.Null(access.Indexer);
     }
@@ -220,14 +208,16 @@ public sealed class IntrinsicIndexBindingTests
     [InlineData("var e = word[^1];", false, true)]
     public void ComputedPositionsUseNoAssignmentParameter(string statement, bool range, bool text)
     {
-        var f = new Fixture();
+        var f = new Fixture(declareReceivers: false);
+        var source = f.BindBody(text ? """string word = "abc";""" : "int[3] array = [10, 20, 30];");
+        var storage = Assert.IsType<LocalDeclarationStatement>(Assert.Single(source.Statements));
         var declaration = Assert.IsType<LocalDeclarationStatement>(Assert.Single(f.BindBody(statement).Statements));
         var bound = Assert.IsType<IndexExpression>(declaration.Initializer);
 
         Assert.Null(bound.ParameterType);
         Assert.Null(bound.Indexer);
         var receiver = Assert.IsType<LocalReferenceExpression>(bound.Receiver);
-        Assert.Equal(text ? "word" : "array", receiver.Local.Name);
+        Assert.Same(storage.Local, receiver.Local);
         if(range)
         {
             var slice = Assert.IsType<RangeExpression>(bound.Index);
@@ -249,7 +239,7 @@ public sealed class IntrinsicIndexBindingTests
                 {
                     var value = Assert.IsType<LiftedType>(length);
                     Assert.Same(f.Integer, value.Type);
-                    Assert.Equal(3, value.Value);
+                    Assert.Equal(3L, value.Value);
                 });
                 Assert.Collection(erased.TypeArguments, element => Assert.Same(f.Integer, element),
                     length => Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(length).Domain));
@@ -361,9 +351,14 @@ public sealed class IntrinsicIndexBindingTests
             Fragments.Register(Fragments.Built.Type("Range"));
             String.Modifiers = String.Modifiers with { IsIntrinsic = true };
             _ = AddIndexer(String, Integer, Character);
-            var array = Family("Array", "ArrayBounds", declaresArrayIndexer);
-            var span = Family("Span", "SpanBounds");
-            var readOnly = Family("ReadOnlySpan", "SpanBounds");
+            var lower = ParsedSyntax.Parse(IntrinsicIndexBounds.DomainDeclaration, MistParser.WithPositions.ParseTypeAliasDeclaration);
+            var domain = new TypeAlias("ZeroOrPositiveInt", "Standard", Fragments.Types, null, lower);
+            Fragments.Register(domain);
+            new TypeAliasBuilder(Fragments.Builder, Fragments.Builder.Resolver).Build(domain);
+            var array = Family("Array", "ArrayBounds", domain, declaresArrayIndexer);
+            var span = Family("Span", "SpanBounds", domain);
+            var readOnly = Family("ReadOnlySpan", "SpanBounds", domain);
+            PredicateBinder.BindAll(Fragments.Built.Model, Fragments.Builder);
             var unknown = Fragments.Built.Interner.GetOrCreateUnknownValue(Integer);
             var arrayOfChars = Fragments.Built.Interner.GetOrCreateConstructedType(array, [Character, unknown]);
             ToCharArray = new Method("ToCharArray", arrayOfChars, [], DeclarationFragments.Public with { IsIntrinsic = true })
@@ -409,18 +404,21 @@ public sealed class IntrinsicIndexBindingTests
             return bound;
         }
 
-        private ConcreteType Family(string name, string alias, bool declaresIndexer = true)
+        private ConcreteType Family(string name, string alias, TypeAlias domain, bool declaresIndexer = true)
         {
             var owner = name == "Array" ? (ConcreteType)Fragments.Built.Type("Array<,>")
                 : new StructType(name + "<,>", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsRef = true } };
             var element = new TypeParameter("Element", 0, owner.Scope, owner);
-            var length = new TypeParameter("Length", 1, owner.Scope, owner) { IsDependent = true, Domain = Integer };
+            var length = new TypeParameter("Length", 1, owner.Scope, owner) { IsDependent = true, Domain = domain };
             owner.TypeParametersList.AddRange([element, length]);
             if(declaresIndexer)
             {
-                var f = new HandBuiltRefinements();
-                var bounds = f.Refine(Integer, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length), alias);
-                _ = AddIndexer(owner, bounds, element);
+                var syntax = ParsedSyntax.Parse($"public type {alias} = ZeroOrPositiveInt and < Length;",
+                    MistParser.WithPositions.ParseTypeAliasDeclaration);
+                var declaration = new TypeAlias(alias, "Standard", new TypeScope(Fragments.Types, owner), owner, syntax);
+                owner.NestedTypes.Add(declaration);
+                new TypeAliasBuilder(Fragments.Builder, Fragments.Builder.Resolver).Build(declaration);
+                _ = AddIndexer(owner, Assert.IsType<RefinedType>(declaration.AliasedType), element);
             }
 
             Fragments.Register(owner);

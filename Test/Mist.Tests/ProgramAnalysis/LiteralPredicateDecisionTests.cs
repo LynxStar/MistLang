@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,7 +13,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class LiteralPredicateDecisionTests
 {
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     [InlineData("Positive", 2.5, null)]
     [InlineData("Positive", 3, null)]
     [InlineData("Positive", 3u, null)]
@@ -58,14 +57,31 @@ public sealed class LiteralPredicateDecisionTests
     [InlineData("LetterOrDigit", "abc1", "MIST0271")]
     [InlineData("IgnoreCase", "I", "MIST0272")]
     [InlineData("GlobalIgnoreCase", "I", "MIST0272")]
-    public void LiteralProofUsesRuntimePrecisionAndDecodedValues(string name, object raw, string? expected)
+    public void ARefinedLocalJudgesItsLiteralInitializer(string name, object raw, string? expected)
     {
         var h = new HandBuiltRefinements();
-        var target = Predicate(h, name);
-        var value = Value(h, raw);
-        var literal = LiteralValue.Of(value);
+        var body = HandBuiltModel.Block(Give(Local(Predicate(h, name)), Value(h, raw)));
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), body);
 
-        Assert.Equal(expected, RefinementDecision.Judge(value, target, Admitted.Everything, literal)?.Number.Value);
+        if(expected is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal(expected, Assert.Single(findings).Number.Value);
+        }
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADirectRegexInitializerThatExceedsTheBudgetRemainsUnproven()
+    {
+        var h = new HandBuiltRefinements();
+        var target = h.Regex("(a+)+b", "Slow");
+        var body = HandBuiltModel.Block(Give(Local(target), h.Literal(new string('a', 10000))));
+
+        Assert.Equal("MIST0272", Assert.Single(h.Built.Analyze(new RefinementAnalyzer(), body)).Number.Value);
     }
 
     [Theory]

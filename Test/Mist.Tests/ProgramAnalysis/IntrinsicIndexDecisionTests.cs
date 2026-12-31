@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,10 +17,10 @@ public sealed class IntrinsicIndexDecisionTests
 {
     [Theory]
     [Trait("Tier", "4")]
-    [InlineData("int[3] value = [10, 20, 30]; var e = value[1];", "ArrayBounds", "Standard.Int32")]
-    [InlineData("Span<int> value = stackalloc int[3]; var e = value[1];", "SpanBounds", "Standard.Int32", true)]
+    [InlineData("int[3] array = [10, 20, 30]; var e = array[1];", "ArrayBounds", "Standard.Int32")]
+    [InlineData("Span<int> span = stackalloc int[3]; var e = span[1];", "SpanBounds", "Standard.Int32", true)]
     [InlineData("ReadOnlySpan<int> readOnlySpan = stackalloc int[3]; var e = readOnlySpan[1];", "SpanBounds", "Standard.Int32", true)]
-    [InlineData("string value = \"abc\"; var e = value[1];", "Standard.Int32", "Standard.Char")]
+    [InlineData("string word = \"abc\"; var e = word[1];", "Standard.Int32", "Standard.Char")]
     public void StandardDeclarationsSupplyTheBoundParameterAndNoIndexer(string statement, string parameter, string element, bool span = false)
     {
         var (model, body) = BindStandard(statement);
@@ -28,6 +29,11 @@ public sealed class IntrinsicIndexDecisionTests
         Assert.Null(access.Indexer);
         Assert.Equal(parameter, access.ParameterType?.FullyQualifiedName);
         Assert.Same(model.TypesByFQN[element], access.Type);
+        if(parameter != "Standard.Int32")
+        {
+            IntrinsicIndexBounds.AssertClosedParameter(access, parameter, model.TypesByFQN["Standard.Int32"]);
+        }
+
         if(span)
         {
             var local = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
@@ -56,7 +62,7 @@ public sealed class IntrinsicIndexDecisionTests
 
         Assert.Same(integer, Assert.IsType<UnknownValueType>(array.TypeArguments[1]).Domain);
         Assert.Same(integer, access.Type);
-        Assert.Equal("ArrayBounds", access.ParameterType?.FullyQualifiedName);
+        IntrinsicIndexBounds.AssertClosedParameter(access, "ArrayBounds", integer);
         Assert.Null(access.Indexer);
     }
 
@@ -64,7 +70,7 @@ public sealed class IntrinsicIndexDecisionTests
     [Trait("Tier", "4")]
     public void BindingAFromEndIndexLeavesNoAssignmentSlotAndRetainsRangeProof()
     {
-        var (model, body) = BindStandard("int[3] value = [10, 20, 30]; var e = value[^1];");
+        var (model, body) = BindStandard("int[3] array = [10, 20, 30]; var e = array[^1];");
         var access = LastAccess(body);
         var h = new HandBuiltModel();
 
@@ -116,9 +122,17 @@ public sealed class IntrinsicIndexDecisionTests
     public void AnIndexThatReachesInt_IsJudgedOnlyForItsBoundsAtEveryIntrinsicIndexer(string source, bool literal)
     {
         var h = new HandBuiltRefinements();
+        var nonnegative = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0, "ZeroOrPositiveInt");
+        var syntax = ParsedSyntax.Parse(IntrinsicIndexBounds.DomainDeclaration, MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var domain = new TypeAlias("ZeroOrPositiveInt", "Standard", null, null, syntax)
+        {
+            AliasedType = nonnegative,
+            Modifiers = DeclarationFragments.Public,
+        };
         var span = spanFamily("Span");
         var readOnly = spanFamily("ReadOnlySpan");
         var array = Assert.IsType<ConstructedType>(h.Sequence(length: 3));
+        Assert.IsAssignableFrom<ConcreteType>(array.Definition).TypeParametersList[1].Domain = domain;
         var unsized = ErasedArray(h);
         var receivers = new (LocalReferenceExpression Storage, Expression Value, string Destination)[]
         {
@@ -194,11 +208,12 @@ public sealed class IntrinsicIndexDecisionTests
         RefinedType bounds(ConstructedType sequence, string name)
         {
             var length = Assert.IsAssignableFrom<ConcreteType>(sequence.Definition).TypeParametersList[1];
-            var declaration = h.Refine(h.Int, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length), name);
+            var upper = h.Compare(nonnegative, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length));
+            var declaration = RefinePattern(nonnegative, new ConjunctionPattern(HandBuiltModel.Node(), nonnegative, [upper]), name);
             var argument = sequence.TypeArguments[1] is UnknownType
-                ? h.Built.Interner.GetOrCreateUnknownValue(h.Int)
+                ? h.Built.Interner.GetOrCreateUnknownValue(domain)
                 : sequence.TypeArguments[1];
-            return declaration.Close(h.Int, new Dictionary<TypeParameter, IMistType> { [length] = argument });
+            return declaration.Close(nonnegative, new Dictionary<TypeParameter, IMistType> { [length] = argument });
         }
 
         (IMistType Known, IMistType Erased) spanFamily(string name)
@@ -208,7 +223,7 @@ public sealed class IntrinsicIndexDecisionTests
                 Modifiers = new MemberModifiers { IsIntrinsic = true, IsRef = true },
             };
             var element = new TypeParameter("Element", 0, definition.Scope, definition);
-            var length = new TypeParameter("Length", 1, definition.Scope, definition) { IsDependent = true, Domain = h.Built.Type("Int32") };
+            var length = new TypeParameter("Length", 1, definition.Scope, definition) { IsDependent = true, Domain = domain };
             definition.TypeParametersList.AddRange([element, length]);
             var known = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, new LiftedType(h.Int, 3L)]);
             var erased = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, UnknownType.Instance]);

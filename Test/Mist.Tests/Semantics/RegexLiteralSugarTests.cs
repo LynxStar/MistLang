@@ -1,12 +1,11 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
-namespace Mist.Tests.Construction;
+namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "3")]
+[Trait("Tier", "2")]
 public sealed class RegexLiteralSugarTests
 {
     [Theory]
@@ -30,12 +29,19 @@ public sealed class RegexLiteralSugarTests
 
     private static Expression Bound(string statement)
     {
-        var model = StandardModelProbe.Build($"string text = \"a+\"; {statement}", out var diagnostics);
-        Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var fragments = new BindingFragments();
+        var regex = fragments.Built.Type("Regex");
+        var text = fragments.Built.Type("String");
+        var modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsPure = true };
+        regex.Modifiers = modifiers with { IsOwned = true, IsReadonly = true };
+        regex.ConstructorsList.Add(new Constructor("Regex", regex, [new Parameter("pattern", text)], modifiers) { DeclaringType = regex });
+        regex.CastOperatorsList.Add(new CastOperator(regex, new Parameter("s", text), false, modifiers with { IsStatic = true }) { DeclaringType = regex });
+        fragments.Register(regex);
+        _ = fragments.Local("text", text);
 
-        var probe = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]);
-        var declaration = probe.MethodsList.Single(method => method.Name == "Run").Body!.Statements.OfType<LocalDeclarationStatement>().Last();
+        var declaration = Assert.IsType<LocalDeclarationStatement>(fragments.BindStatement(statement));
 
+        Assert.Empty(fragments.Errors());
         return Assert.IsAssignableFrom<Expression>(declaration.Initializer);
     }
 }

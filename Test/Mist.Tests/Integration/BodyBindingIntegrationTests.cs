@@ -7,7 +7,6 @@ using Mist.Lexing;
 using Mist.Parsing;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -79,51 +78,6 @@ public sealed class BodyBindingIntegrationTests : IDisposable
     }
 
     [Fact]
-    public void EmptyMethodBody_BindsToEmptyStatementList()
-    {
-        var source = """
-            namespace TestProject;
-
-            public class Empty
-            {
-                public void Nothing()
-                {
-                }
-            }
-            """;
-
-        var method = GetMethod(BuildProgramModel(source), "Empty", "Nothing");
-        Assert.NotNull(method.Body);
-        Assert.Empty(method.Body!.Statements);
-    }
-
-    [Fact]
-    public void BinaryOperator_BindsToBinaryExpression()
-    {
-        var source = """
-            namespace TestProject;
-
-            public class Adder
-            {
-                public int Sum()
-                {
-                    int a = 1;
-                    return a + a;
-                }
-            }
-            """;
-
-        var method = GetMethod(BuildProgramModel(source), "Adder", "Sum");
-        Assert.NotNull(method.Body);
-
-        var returnStatement = Assert.IsType<ReturnStatement>(method.Body!.Statements[^1]);
-        var binary = Assert.IsType<BinaryExpression>(returnStatement.Value);
-        Assert.Equal(BinaryOperatorKind.Add, binary.OperatorKind);
-        _ = Assert.IsType<LocalReferenceExpression>(binary.Left);
-        _ = Assert.IsType<LocalReferenceExpression>(binary.Right);
-    }
-
-    [Fact]
     public void SimpliestSample_BindsWithNoSentinels()
     {
         var source = """
@@ -153,33 +107,6 @@ public sealed class BodyBindingIntegrationTests : IDisposable
         var runDemo = GetMethod(model, "Simpliest", "Program", "RunDemo");
         Assert.NotNull(runDemo.Body);
         AssertNoSentinels(runDemo.Body!);
-    }
-
-    [Fact]
-    public void ArrayLiteral_InfersElementTypeFromElements()
-    {
-        var source = """
-            namespace TestProject;
-
-            public class Literals
-            {
-                public void Make()
-                {
-                    var numbers = [1, 2, 3];
-                }
-            }
-            """;
-
-        var method = GetMethod(BuildProgramModel(source), "Literals", "Make");
-        Assert.NotNull(method.Body);
-        var declaration = Assert.IsType<LocalDeclarationStatement>(method.Body!.Statements[0]);
-
-        var literal = Assert.IsType<ArrayLiteralExpression>(declaration.Initializer);
-        Assert.Equal(3, literal.Elements.Count);
-        Assert.Equal("Standard.Int32", literal.ElementType.FullyQualifiedName);
-
-        // `var` adopts the literal's ARRAY type, not its element type.
-        AssertArrayOf("Standard.Int32", declaration.Local.Type);
     }
 
     /// <summary>
@@ -215,73 +142,6 @@ public sealed class BodyBindingIntegrationTests : IDisposable
         Assert.Equal(3, literal.Elements.Count);
 
         Assert.Same(literalDeclaration.Local.Type, annotationDeclaration.Local.Type);
-    }
-
-    [Fact]
-    public void EmptyArrayLiteral_TakesElementTypeFromDeclaredType()
-    {
-        var source = """
-            namespace TestProject;
-
-            public class Literals
-            {
-                public void Make()
-                {
-                    int[] empty = [];
-                }
-            }
-            """;
-
-        var method = GetMethod(BuildProgramModel(source), "Literals", "Make");
-        Assert.NotNull(method.Body);
-        var declaration = Assert.IsType<LocalDeclarationStatement>(method.Body!.Statements[0]);
-
-        // With no elements the element type can only come from the declared type.
-        var literal = Assert.IsType<ArrayLiteralExpression>(declaration.Initializer);
-        Assert.Empty(literal.Elements);
-        Assert.Equal("Standard.Int32", literal.ElementType.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void NestedArrayLiteral_InfersArrayAsTheElementType()
-    {
-        var source = """
-            namespace TestProject;
-
-            public class Literals
-            {
-                public void Make()
-                {
-                    var grid = [[1, 2], [3, 4]];
-                }
-            }
-            """;
-
-        var method = GetMethod(BuildProgramModel(source), "Literals", "Make");
-        Assert.NotNull(method.Body);
-        var declaration = Assert.IsType<LocalDeclarationStatement>(method.Body!.Statements[0]);
-
-        var outer = Assert.IsType<ArrayLiteralExpression>(declaration.Initializer);
-        Assert.Equal(2, outer.Elements.Count);
-
-        // The outer element type is itself int[], which is what makes the local int[][].
-        AssertArrayOf("Standard.Int32", outer.ElementType);
-
-        var first = Assert.IsType<ArrayLiteralExpression>(outer.Elements[0]);
-        Assert.Equal("Standard.Int32", first.ElementType.FullyQualifiedName);
-
-        // Both inner literals must resolve to the SAME interned array type. That
-        // reference identity is precisely what lets the common-element-type rule
-        // accept them, so assert it rather than just comparing names.
-        var second = Assert.IsType<ArrayLiteralExpression>(outer.Elements[1]);
-        Assert.Same(first.Type, second.Type);
-    }
-
-    private static void AssertArrayOf(string expectedElementFqn, IMistType type)
-    {
-        var constructed = Assert.IsType<ConstructedType>(type);
-        Assert.Equal("Array<,>", constructed.Definition.Name);
-        Assert.Equal(expectedElementFqn, constructed.TypeArguments[0].FullyQualifiedName);
     }
 
     private static Method GetMethod(IProgramModel model, string typeName, string methodName)

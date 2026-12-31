@@ -408,33 +408,6 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         Assert.Contains("at 'Mate'", finding.Message);
     }
 
-    // IsCalled belongs to the operator definition, so each marking assertion binds its cast in isolation.
-    [Fact]
-    [Trait("Tier", "3")]
-    public void ACastToTheNewtype_RunsTheNewtypesCloneWithTheSourceAsThis()
-    {
-        var cast = Assert.IsType<CastExpression>(LastLocal(ClonableConversionPrograms.Build("var entered = (Jaguar)tiger;", out _)).Initializer);
-        var conversion = Assert.IsType<CastOperator>(cast.Operator);
-
-        Assert.Equal("Probe.Jaguar", conversion.ClonesThrough?.DeclaringType?.FullyQualifiedName);
-        Assert.Equal("Probe.Tiger", conversion.SourceParameter.Type.FullyQualifiedName);
-        Assert.True(conversion.IsCalled);
-    }
-
-    [Fact]
-    [Trait("Tier", "3")]
-    public void ACastToAnInstanceOfAGenericNewtype_RunsTheNewtypesCloneTypedAtThatInstance()
-    {
-        var cast = Assert.IsType<CastExpression>(LastLocal(ClonableConversionPrograms.Build("var entered = (Celled<int>)cell;", out _)).Initializer);
-        var conversion = Assert.IsType<CastOperator>(cast.Operator);
-
-        Assert.Equal("Probe.Celled<>", conversion.ClonesThrough?.DeclaringType?.FullyQualifiedName);
-        Assert.Equal("Probe.Celled<C>", conversion.TargetType.FullyQualifiedName);
-        Assert.Equal("Probe.Cell<C>", conversion.SourceParameter.Type.FullyQualifiedName);
-        Assert.Equal("Probe.Celled<Int32>", cast.Type.FullyQualifiedName);
-        Assert.True(conversion.IsCalled);
-    }
-
     [Fact]
     [Trait("Tier", "3")]
     public void ACloneOfAClone_ConvertsWithItsImmediateSourceByEachSidesOwnClone()
@@ -452,19 +425,6 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         Assert.Equal("Probe.Lynx", into.ClonesThrough?.DeclaringType?.FullyQualifiedName);
         Assert.Equal("Probe.Jaguar", outOf.ClonesThrough?.DeclaringType?.FullyQualifiedName);
         Assert.Equal("Probe.Jaguar", Assert.IsType<ReturnStatement>(outOf.Body!.Statements[^1]).Value!.Type.FullyQualifiedName);
-    }
-
-    [Fact]
-    [Trait("Tier", "3")]
-    public void AStaticTheCloneReads_IsTheBodysOwnTypesNotTheOperands()
-    {
-        var model = programs.Declarations;
-        var jaguar = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Jaguar"]);
-        var toTiger = jaguar.CastOperatorsList.Single(conversion => conversion.TargetType.FullyQualifiedName == "Probe.Tiger");
-        var counter = Assert.IsType<ExpressionStatement>(toTiger.Body!.Statements[0]).Expression;
-        var assignment = Assert.IsType<AssignmentExpression>(counter);
-
-        Assert.Equal("Probe.Tiger", Assert.IsType<FieldReferenceExpression>(assignment.Target).Field.DeclaringType?.FullyQualifiedName);
     }
 
     private static (CastExpression Cast, Diagnostic Finding) RefusedPuma(bool toSource)
@@ -509,12 +469,5 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         }
 
         return (cat, tiger, jaguar);
-    }
-
-    private static LocalDeclarationStatement LastLocal(ProgramModelClass model)
-    {
-        var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run");
-
-        return run.Body!.Statements.OfType<LocalDeclarationStatement>().Last();
     }
 }

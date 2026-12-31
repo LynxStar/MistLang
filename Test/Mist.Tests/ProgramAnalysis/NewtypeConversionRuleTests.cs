@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -128,6 +129,55 @@ public sealed class NewtypeConversionRuleTests
         Assert.Contains("does not hold at 'Next'", refusal.Message);
         Assert.Contains(slots, refusal.Message);
         Assert.Contains("implements no 'IClonable<Node<int>>'", refusal.Message);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ACastBetweenAMutableClassAndItsNewtype_CopiesThroughTheDerivedClone(bool generic, bool toSource)
+    {
+        var integer = new StructType("Int32", "Standard", null, null, null)
+        {
+            Modifiers = DeclarationFragments.Public with { IsReadonly = true, IsIntrinsic = true, IsOwned = true },
+        };
+        var entity = f.Entity;
+        var actor = Assert.IsType<ClassType>(f["Actor"]);
+        entity.FieldsList.Add(new Field("Id", integer, default, DeclarationFragments.Public) { DeclaringType = entity });
+        actor.FieldsList.Add(new Field("Id", integer, default, DeclarationFragments.Public) { DeclaringType = actor });
+        var crate = f.Interner.GetOrCreateConstructedType(f.Crate, [integer]);
+        var crated = f.Interner.GetOrCreateConstructedType(f.Crated, [integer]);
+        f.Built.Model.Clones = new CloneDerivation([entity, actor, f.Crate, f.Crated]);
+        IMistType source = generic ? crate : entity;
+        IMistType clone = generic ? crated : actor;
+        var (from, to) = toSource ? (clone, source) : (source, clone);
+
+        Expression operand;
+        if(generic)
+        {
+            var definition = toSource ? f.Crated : f.Crate;
+            var constructor = new Constructor(definition.Name, definition,
+                [new Parameter("item", definition.TypeParametersList[0])], DeclarationFragments.Public)
+            {
+                DeclaringType = definition,
+            };
+            operand = new NewExpression(Node(20), from, [Literal(integer, 1)], constructor, [], [integer]);
+        }
+        else
+        {
+            operand = new LocalReferenceExpression(Node(20), new LocalVariable(toSource ? "actor" : "entity", from));
+        }
+
+        var copy = generic ? f.DerivedCopy(from, to)
+            : new ConversionFunction(actor.CastOperatorsList[toSource ? 0 : 1], from, to);
+        var cast = new CastExpression(Node(30), operand, to, [copy], to);
+        var statement = new LocalDeclarationStatement(new LocalVariable("copied", to), cast);
+
+        Assert.Empty(f.Built.Analyze(new CastAnalyzer(), cast));
+        Assert.Empty(f.Built.Analyze(new OperatorAnalyzer(), cast));
+        Assert.Empty(f.Built.Analyze(new AssignabilityAnalyzer(), statement));
     }
 
     [Trait("Tier", "2")]

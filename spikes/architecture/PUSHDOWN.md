@@ -87,6 +87,15 @@ their types, operand order, the selected member or operator). A fact that comes 
 real Standard declarations and cannot be shown on hand-built types keeps a Tier 4 case,
 as "What must not be lost" says.
 
+The pairing covers the old class's fixture declarations as well as its statements. A
+hand-built type, alias, method, parameter, property or accessor repeats facts that a
+declaration builder used to produce from the fixture text: a refinement on a parameter or
+an alias, an accessor being `init`, a modifier, a base type. For each such fact, parse the
+fixture declaration and run it through the builder step that owns it (the alias, method,
+property or accessor builder), and assert the fact the hand-built value carries. And the
+hand-built input has the node kinds the bound text has: an operand written as a
+construction is a construction in the rule's input, not a local that stands in for it.
+
 A binder step that turns a declaration's syntax into model is a function with syntax
 input like any other: its tests parse the declaration text and call that step. A test that
 needs an earlier local in scope may bind that local's parsed statement through the same

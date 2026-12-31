@@ -249,20 +249,26 @@ public sealed class FlowGraphTests
         var flag = Local(h.Bool, "flag");
         var mixed = Local(h.Built.Interner.GetOrCreateUnionType([h.Int, h.String]), "mixed");
 
+        var array = (ConstructedType)h.Sequence(length: 2);
+        var erased = h.Built.Interner.GetOrCreateConstructedType(array.Definition,
+            [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
+        var items = Local(erased, "items");
+        var initializer = new ArrayLiteralExpression(node, h.Int, [h.Literal(1), h.Literal(2)], array) { IsTargetTyped = true };
+
         switch(form)
         {
             case "if and assignment":
                 var x = Local(h.Int, "x");
-                return HandBuiltModel.Block(new LocalDeclarationStatement(x.Local, null),
+                return withPreamble(new LocalDeclarationStatement(x.Local, null),
                     new IfStatement(flag, HandBuiltModel.Block(Evaluate(Assign(x, h.Literal(1)))),
                         HandBuiltModel.Block(Evaluate(Assign(Read(x.Local), h.Literal(2))))), Print(Read(x.Local)));
             case "short circuit with binding":
-                return HandBuiltModel.Block(Need(h.And(flag, new IsPatternExpression(node, mixed,
+                return withPreamble(Need(h.And(flag, new IsPatternExpression(node, mixed,
                     new TypeTestPattern(node, h.Int, PatternLocal(h.Int, "k"), h.Int), h.Bool)), h.Bool));
             case "guarded switch":
                 var i = PatternLocal(h.Int, "i");
                 var s = PatternLocal(h.String, "s");
-                return HandBuiltModel.Block(Need(new SwitchExpression(node, mixed,
+                return withPreamble(Need(new SwitchExpression(node, mixed,
                     [
                         new SwitchArm(node, new TypeTestPattern(node, h.Int, i, h.Int),
                             h.Binary(Read(i), BinaryOperatorKind.GreaterThan, h.Literal(0)), Read(i)),
@@ -272,21 +278,17 @@ public sealed class FlowGraphTests
             case "void coalescing":
                 var absent = h.Built.Type("Void");
                 var optional = Local(h.Built.Interner.GetOrCreateUnionType([h.Int, absent]), "o");
-                return HandBuiltModel.Block(Give(optional, new VoidLiteralExpression(node, VoidReading.Absence, optional.Type)),
+                return withPreamble(Give(optional, new VoidLiteralExpression(node, VoidReading.Absence, optional.Type)),
                     Need(new CoalesceExpression(node, Read(optional.Local), h.Literal(1), h.Int), h.Int));
             case "while and foreach":
-                var array = (ConstructedType)h.Sequence(length: 2);
-                var type = h.Built.Interner.GetOrCreateConstructedType(array.Definition,
-                    [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
-                var items = Local(type, "items");
                 var item = new LocalVariable("item", h.Int) { IsIterationVariable = true };
                 var inner = new ForEachStatement(item, Read(items.Local), HandBuiltModel.Block(
                     If(h.Binary(Read(item), BinaryOperatorKind.GreaterThan, h.Literal(1)), new BreakStatement())));
-                return HandBuiltModel.Block(new WhileStatement(flag,
+                return withPreamble(new WhileStatement(flag,
                     HandBuiltModel.Block(inner, Evaluate(Assign(Read(flag.Local), h.Literal(false))))));
             case "for":
                 var index = Local(h.Int, "i");
-                return HandBuiltModel.Block(new ForStatement(Give(index, h.Literal(0)),
+                return withPreamble(new ForStatement(Give(index, h.Literal(0)),
                     h.Binary(Read(index.Local), BinaryOperatorKind.LessThan, h.Literal(2)),
                     Assign(Read(index.Local), h.Binary(Read(index.Local), BinaryOperatorKind.Add, h.Literal(1), h.Int)),
                     HandBuiltModel.Block(Print(Read(index.Local)))));
@@ -295,15 +297,20 @@ public sealed class FlowGraphTests
                 var target = Local(lambdaType, "f");
                 var y = new LocalVariable("y", h.Int);
                 var lambda = new LambdaExpression(node, [y], null, NestedBody(y, BinaryOperatorKind.Add, 1), false, lambdaType);
-                return HandBuiltModel.Block(Give(target, lambda), Print(new InvocationExpression(node, Read(target.Local), [h.Literal(1)], h.Int, null, [h.Int])));
+                return withPreamble(Give(target, lambda), Print(new InvocationExpression(node, Read(target.Local), [h.Literal(1)], h.Int, null, [h.Int])));
             case "local function":
                 var parameter = new Parameter("x", h.Int);
                 var argument = new LocalVariable("x", h.Int) { Parameter = parameter };
                 var method = new Method("Twice", h.Int, [parameter], default) { Body = NestedBody(argument, BinaryOperatorKind.Multiply, 2) };
-                return HandBuiltModel.Block(new LocalFunctionStatement(method, [argument]),
+                return withPreamble(new LocalFunctionStatement(method, [argument]),
                     Print(new InvocationExpression(node, new MethodReferenceExpression(node, method), [h.Literal(1)], h.Int, method, [h.Int])));
             default:
                 throw new ArgumentOutOfRangeException(nameof(form));
+        }
+
+        Block withPreamble(params Statement[] statements)
+        {
+            return HandBuiltModel.Block([Give(flag, h.Literal(true)), Give(mixed, h.Literal(1)), Give(items, initializer), .. statements]);
         }
     }
 

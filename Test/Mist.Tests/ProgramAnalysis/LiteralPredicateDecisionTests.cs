@@ -56,20 +56,37 @@ public sealed class LiteralPredicateDecisionTests
     [InlineData("FloatTenth", 0.1f, "MIST0271")]
     [InlineData("NotLetters", "abc", "MIST0271")]
     [InlineData("LetterOrDigit", "abc1", "MIST0271")]
-    [InlineData("Positive", null, "MIST0272")]
-    [InlineData("Letters", null, "MIST0272")]
     [InlineData("IgnoreCase", "I", "MIST0272")]
     [InlineData("GlobalIgnoreCase", "I", "MIST0272")]
-    [InlineData("NotLetters", null, "MIST0272")]
-    [InlineData("LetterOrDigit", null, "MIST0272")]
-    public void LiteralProofUsesRuntimePrecisionAndDecodedValues(string name, object? raw, string? expected)
+    public void LiteralProofUsesRuntimePrecisionAndDecodedValues(string name, object raw, string? expected)
     {
         var h = new HandBuiltRefinements();
         var target = Predicate(h, name);
-        var value = raw is null ? Local(target.BaseType) : Value(h, raw);
+        var value = Value(h, raw);
         var literal = LiteralValue.Of(value);
 
         Assert.Equal(expected, RefinementDecision.Judge(value, target, Admitted.Everything, literal)?.Number.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Positive", "input")]
+    [InlineData("Letters", "inputText")]
+    [InlineData("NotLetters", "inputText")]
+    [InlineData("LetterOrDigit", "inputText")]
+    public void ARefinedLocalRequiresProofFromAnUnrefinedParameter(string predicate, string inputName)
+    {
+        var h = new HandBuiltRefinements();
+        var target = Predicate(h, predicate);
+        var parameter = new Parameter(inputName, target.BaseType);
+        var input = new LocalVariable(inputName, parameter.Type) { Parameter = parameter };
+        var value = Local(target, "value");
+        var body = HandBuiltModel.Block(Give(value, Read(input, 40)));
+
+        var finding = Assert.Single(h.Built.Analyze(new RefinementAnalyzer(), body));
+
+        Assert.Equal("MIST0272", finding.Number.Value);
+        Assert.Equal(41, finding.Position().Start.Column);
     }
 
     [Theory]

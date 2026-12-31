@@ -43,6 +43,8 @@ public sealed class IntrinsicIndexBindingTests
         foreach(var name in new[] { "array", "unsized" })
         {
             var array = Assert.IsType<ArrayLiteralExpression>(receivers[name].Initializer);
+            Assert.True(array.IsTargetTyped);
+            Assert.Same(f.Integer, array.ElementType);
             Assert.Equal(3, array.Elements.Count);
             for(var i = 0; i < array.Elements.Count; i++)
             {
@@ -134,19 +136,29 @@ public sealed class IntrinsicIndexBindingTests
                 Assert.Same(f.Integer, sequence.TypeArguments[0]);
                 var bound = Assert.IsType<RefinedType>(access.ParameterType);
                 Assert.Same(f.Integer, bound.BaseType);
+                var predicate = Assert.IsType<ComparisonPattern>(bound.Predicate);
+                Assert.Equal(ComparisonKind.LessThan, predicate.Kind);
+                Assert.Same(f.Integer, predicate.NarrowedType);
+                var lengthSlot = Assert.IsAssignableFrom<ConcreteType>(sequence.Definition).TypeParametersList[1];
+                Assert.Same(lengthSlot, Assert.IsType<TypeReferenceExpression>(predicate.Bound).ReferencedType);
+                var lengthArgument = Assert.Single(bound.Closing);
+                Assert.Same(lengthSlot, lengthArgument.Key);
                 if(receiver == "array")
                 {
                     var length = Assert.IsType<LiftedType>(sequence.TypeArguments[1]);
+                    Assert.Same(length, lengthArgument.Value);
                     Assert.Same(f.Integer, length.Type);
                     Assert.Equal(3L, Assert.IsType<long>(length.Value));
                 }
                 else if(receiver == "unsized")
                 {
+                    Assert.Same(sequence.TypeArguments[1], lengthArgument.Value);
                     Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(sequence.TypeArguments[1]).Domain);
                 }
                 else
                 {
                     Assert.Same(UnknownType.Instance, sequence.TypeArguments[1]);
+                    Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(lengthArgument.Value).Domain);
                 }
             }
 

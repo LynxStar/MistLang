@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -41,6 +42,22 @@ public sealed class IntrinsicIndexDecisionTests
             Assert.IsNotType<LiftedType>(erased.TypeArguments[1]);
             Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
         }
+    }
+
+    [Fact]
+    [Trait("Tier", "4")]
+    public void StandardArraySuppliesItsIndexParameterWithErasedLength()
+    {
+        var (model, body) = BindStandard("int[] unsized = [10, 20, 30]; var e = unsized[1];");
+        var access = LastAccess(body);
+        var receiver = Assert.IsType<LocalReferenceExpression>(access.Receiver);
+        var array = Assert.IsType<ConstructedType>(receiver.Type);
+        var integer = model.TypesByFQN["Standard.Int32"];
+
+        Assert.Same(integer, Assert.IsType<UnknownValueType>(array.TypeArguments[1]).Domain);
+        Assert.Same(integer, access.Type);
+        Assert.Equal("ArrayBounds", access.ParameterType?.FullyQualifiedName);
+        Assert.Null(access.Indexer);
     }
 
     [Fact]
@@ -148,7 +165,7 @@ public sealed class IntrinsicIndexDecisionTests
             var isString = index == 4;
             var isWrite = !literal && index is 0 or 2;
             Expression value = literal ? h.Literal(source == "Char" ? (object)'a' : 1, writtenType) : Read(local.Local);
-            var parameter = isString ? h.Int : h.Between(h.Int, 0L, 2L, index < 2 ? "ArrayBounds" : "SpanBounds");
+            var parameter = isString ? h.Int : bounds((ConstructedType)receiver.Type, index < 2 ? "ArrayBounds" : "SpanBounds");
             if(isString && conversion is not null)
             {
                 value = new ImplicitConversionExpression(HandBuiltModel.Node(), value, parameter,
@@ -174,6 +191,16 @@ public sealed class IntrinsicIndexDecisionTests
         Assert.All(h.Built.Analyze(new RefinementAnalyzer(), body),
             diagnostic => Assert.Contains(diagnostic.Number.Value, new[] { "MIST0274", "MIST0275" }));
 
+        RefinedType bounds(ConstructedType sequence, string name)
+        {
+            var length = Assert.IsAssignableFrom<ConcreteType>(sequence.Definition).TypeParametersList[1];
+            var declaration = h.Refine(h.Int, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length), name);
+            var argument = sequence.TypeArguments[1] is UnknownType
+                ? h.Built.Interner.GetOrCreateUnknownValue(h.Int)
+                : sequence.TypeArguments[1];
+            return declaration.Close(h.Int, new Dictionary<TypeParameter, IMistType> { [length] = argument });
+        }
+
         (IMistType Known, IMistType Erased) spanFamily(string name)
         {
             var definition = new StructType(name + "<,>", "Standard", null, null, null)
@@ -198,7 +225,10 @@ public sealed class IntrinsicIndexDecisionTests
 
     private static ArrayLiteralExpression ArrayInitializer(HandBuiltRefinements h)
     {
-        return new ArrayLiteralExpression(HandBuiltModel.Node(), h.Int, [h.Literal(10), h.Literal(20), h.Literal(30)], h.Sequence(length: 3));
+        return new ArrayLiteralExpression(HandBuiltModel.Node(), h.Int, [h.Literal(10), h.Literal(20), h.Literal(30)], h.Sequence(length: 3))
+        {
+            IsTargetTyped = true,
+        };
     }
 
     private static (ProgramModel.Model.ProgramModel Model, Block Body) BindStandard(string statement)

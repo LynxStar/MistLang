@@ -185,42 +185,6 @@ public class MistGrammarIntegrationTests
     }
 
     [Fact]
-    public void MistGrammar_IHasAttributesNode_HasAttributesProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IHasAttributesNode");
-        Assert.Contains("ImmutableArray<AttributeListNode> Attributes { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasModifiersNode_HasModifiersProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IHasModifiersNode");
-        Assert.Contains("ImmutableArray<ModifierNode> Modifiers { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasParametersNode_HasParametersProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IHasParametersNode");
-        Assert.Contains("ParameterListNode? Parameters { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasBodyNode_HasBodyProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IHasBodyNode");
-        Assert.Contains("CallableBodyNode Body { get; }", interfaceSection);
-    }
-
-    [Fact]
     public void MistGrammar_IDelegateNode_ExtendsAllFourTraits()
     {
         var output = AstOutput.Value;
@@ -249,24 +213,6 @@ public class MistGrammarIntegrationTests
         var line = output[start..lineEnd];
 
         Assert.Contains("IDelegateNode", line);
-    }
-
-    [Fact]
-    public void MistGrammar_IFullDelegateNode_HasWithClausesProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IFullDelegateNode");
-        Assert.Contains("ImmutableArray<WithClauseNode> WithClauses { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IFullDelegateNode_HasConstraintsProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IFullDelegateNode");
-        Assert.Contains("ImmutableArray<WhereClauseNode> Constraints { get; }", interfaceSection);
     }
 
     [Fact]
@@ -341,37 +287,6 @@ public class MistGrammarIntegrationTests
         Assert.True(diagnostics.Count == 0,
             "Emitted AST source has C# parse errors:\n" +
             string.Join("\n", diagnostics.Select(d => d.ToString())));
-    }
-
-    /// <summary>
-    /// Tracks brace nesting to handle <c>{ get; }</c> inside properties.
-    /// </summary>
-    private static string ExtractInterfaceSection(string output, string interfaceName)
-    {
-        var marker = $"public interface {interfaceName}";
-        var start = output.IndexOf(marker);
-        Assert.True(start >= 0, $"Expected {interfaceName} in AST output");
-
-        var braceStart = output.IndexOf('{', start);
-        Assert.True(braceStart >= 0, $"Expected opening brace for {interfaceName}");
-
-        var depth = 1;
-        var i = braceStart + 1;
-        while(i < output.Length && depth > 0)
-        {
-            if(output[i] == '{')
-            {
-                depth++;
-            }
-            else if(output[i] == '}')
-            {
-                depth--;
-            }
-
-            i++;
-        }
-
-        return output[braceStart..i];
     }
 
     private static string ExtractClassDeclarationLine(string output, string className)

@@ -1,26 +1,13 @@
-// Tier 3 (Component): purity Requirement 1.5 in the model, read off the real model builder over
-// Standard's shells. What the judge makes of the promise is AccessorPromiseRefusalTests' claim.
-
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
-namespace Mist.Tests.Backend;
+namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "3")]
-public sealed class AccessorPromiseTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class AccessorPromiseTests
 {
-    public AccessorPromiseTests()
-        : base("MistAccessorPromise_")
-    {
-    }
-
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
-
     [Theory]
     [InlineData("public class Box { public int n; public int P { local readonly get { return n; } local set { n = value; } } }")]
     [InlineData("public class Box { public int n; public int P { local readonly get; local set; } }")]
@@ -108,11 +95,12 @@ public sealed class AccessorPromiseTests : ProgramModelProbe
         Assert.False(own.IsPure);
     }
 
-    private ConcreteType TypeIn(string declaration)
+    private static ClassType TypeIn(string declaration)
     {
-        var model = BuildModel("", declaration, "", out var diagnostics);
-        Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var fragments = new BindingFragments();
+        var type = fragments.BuildClass("Box", declaration);
 
-        return Assert.IsAssignableFrom<ConcreteType>(model.TypesByFQN["Probe.Box"]);
+        Assert.Empty(fragments.Errors());
+        return type;
     }
 }

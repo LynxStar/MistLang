@@ -158,16 +158,18 @@ public sealed class OptionalLambdaOverloadTests
         var target = Optional(f, new FunctionType([f.Built.Type("String")], f.Built.Type("String")));
         var chosen = BindingFragments.Member(api, "Apply", f.Built.Type("String"), target);
         _ = BindingFragments.Member(api, "Apply", f.Built.Type("Boolean"), Optional(f, new FunctionType([f.Built.Type("String")], f.Built.Type("Boolean"))));
-        const string text = "x => api.Echo<String>(x)";
-        var syntax = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseLambdaExpression);
+        var syntax = ParsedSyntax.Postfix("api.Apply(x => api.Echo<String>(x))");
+        var apply = (MethodCallSuffixPostfixSuffixNode)syntax.Suffix[0];
+        var argument = (ValueArgumentArgumentNode)apply.Arguments!.Argument;
+        var lambdaSyntax = (LambdaFormExpressionNode)argument.Expression;
         var trials = new LambdaTrials(f.Binding, f.Builder);
-        var lambda = new UnboundLambdaExpression(syntax);
+        var lambda = new UnboundLambdaExpression(lambdaSyntax.Lambda);
 
         Assert.True(trials.Fits(lambda, target));
         Assert.Same(f.Built.Type("String"), trials.ResultType(lambda, [f.Built.Type("String")]));
         Assert.Empty(f.Built.Model.GenericCalls.All());
 
-        var call = Assert.IsType<InvocationExpression>(Call(f, text));
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder));
 
         Assert.Same(chosen, call.Method);
         var recorded = Assert.Single(f.Built.Model.GenericCalls.All());

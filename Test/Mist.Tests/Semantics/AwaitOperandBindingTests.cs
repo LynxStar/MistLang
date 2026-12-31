@@ -18,8 +18,6 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class AwaitOperandBindingTests
 {
-    private const string AwaitPath = "Probe/Await.mist";
-
     [Theory]
     [InlineData("Task<>")]
     [InlineData("ValueTask<>")]
@@ -29,8 +27,9 @@ public sealed class AwaitOperandBindingTests
         var (task, drop) = TaskDefinition(f, "Standard", kind);
         _ = f.Local("pending", f.Built.Interner.GetOrCreateConstructedType(task, [f.Built.Type("Int32")]));
 
-        var syntax = Await("pending");
-        var call = Assert.IsType<InvocationExpression>(Bind(f, syntax));
+        var expression = ParsedSyntax.Expression("await pending");
+        var syntax = MistAstGenerator.ExtractUnary(expression);
+        var call = Assert.IsType<InvocationExpression>(Bind(f, expression));
 
         Assert.Same(drop, call.Method);
         Assert.Same(f.Built.Type("Int32"), call.Type);
@@ -54,24 +53,18 @@ public sealed class AwaitOperandBindingTests
         };
         var source = HandBuiltModel.Class("Source");
         _ = f.Local("source", source);
-        PostfixSuffixNode suffix;
         if(member == "method")
         {
             _ = BindingFragments.Member(source, "Pending", projected);
-            var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-            call.Name = BindingFragments.Token("Pending");
-            suffix = call;
         }
         else
         {
             source.PropertiesList.Add(new Property("Pending", projected, DeclarationFragments.Public) { DeclaringType = source, Getter = new PropertyAccessor() });
-            var access = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-            access.Name = BindingFragments.Token("Pending");
-            suffix = access;
         }
 
         f.Binding.IsAsyncContext = true;
-        var awaited = Assert.IsType<InvocationExpression>(Bind(f, Await("source", suffix)));
+        var expression = ParsedSyntax.Expression(member == "method" ? "await source.Pending()" : "await source.Pending");
+        var awaited = Assert.IsType<InvocationExpression>(Bind(f, expression));
 
         Assert.Same(drop, awaited.Method);
         Assert.Same(voidType, awaited.Type);
@@ -96,16 +89,17 @@ public sealed class AwaitOperandBindingTests
             : f.Built.Interner.GetOrCreateConstructedType(TaskDefinition(f, "Probe", "Task<>").Definition, [intType]);
         _ = f.Local("value", type);
 
-        var syntax = Await("value");
-        var error = Assert.IsType<ErrorExpression>(Bind(f, syntax));
+        var expression = ParsedSyntax.Expression("await value");
+        var syntax = MistAstGenerator.ExtractUnary(expression);
+        var error = Assert.IsType<ErrorExpression>(Bind(f, expression));
 
         Assert.Same(syntax, error.Node);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0297", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal($"'await' requires a task, but '{operandTypeName}' is not one.", diagnostic.Message);
-        Assert.Equal(AwaitPath, diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 13), new LinePosition(1, 14)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 1), new LinePosition(1, 12)), diagnostic.Position());
     }
 
     [Theory]
@@ -119,8 +113,9 @@ public sealed class AwaitOperandBindingTests
             _ = f.Local("value", ErrorType.Instance, failed: true);
         }
 
-        var syntax = Await("value");
-        var error = Assert.IsType<ErrorExpression>(Bind(f, syntax));
+        var expression = ParsedSyntax.Expression("await value");
+        var syntax = MistAstGenerator.ExtractUnary(expression);
+        var error = Assert.IsType<ErrorExpression>(Bind(f, expression));
 
         Assert.Same(syntax, error.Node);
         string[] expected = firstComplaint is null ? [] : [firstComplaint];
@@ -133,8 +128,9 @@ public sealed class AwaitOperandBindingTests
         var f = new BindingFragments();
         _ = f.Local("value", ErrorType.Instance);
 
-        var syntax = Await("value");
-        var error = Assert.IsType<ErrorExpression>(Bind(f, syntax));
+        var expression = ParsedSyntax.Expression("await value");
+        var syntax = MistAstGenerator.ExtractUnary(expression);
+        var error = Assert.IsType<ErrorExpression>(Bind(f, expression));
 
         Assert.Same(syntax, error.Node);
         Assert.True(error.IsReported);
@@ -142,8 +138,8 @@ public sealed class AwaitOperandBindingTests
         Assert.False(operand.Local.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0297", diagnostic.Number.Value);
-        Assert.Equal(AwaitPath, diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 13), new LinePosition(1, 14)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 1), new LinePosition(1, 12)), diagnostic.Position());
     }
 
     [Fact]
@@ -151,11 +147,9 @@ public sealed class AwaitOperandBindingTests
     {
         var f = new BindingFragments();
         _ = f.Local("value", UnknownType.Instance);
-        var length = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        length.Name = BindingFragments.Token("Length");
-
-        var syntax = Await("value", length);
-        var error = Assert.IsType<ErrorExpression>(Bind(f, syntax));
+        var expression = ParsedSyntax.Expression("await value.Length");
+        var syntax = MistAstGenerator.ExtractUnary(expression);
+        var error = Assert.IsType<ErrorExpression>(Bind(f, expression));
 
         Assert.Same(syntax, error.Node);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -165,8 +159,8 @@ public sealed class AwaitOperandBindingTests
         _ = Assert.IsType<LocalReferenceExpression>(access.Receiver);
         var diagnostic = Assert.IsType<Diagnostic>(error.DeferredDiagnostic);
         Assert.Equal("MIST0297", diagnostic.Number.Value);
-        Assert.Equal(AwaitPath, diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 13), new LinePosition(1, 14)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 1), new LinePosition(1, 19)), diagnostic.Position());
     }
 
     [Fact]
@@ -176,20 +170,9 @@ public sealed class AwaitOperandBindingTests
         var box = HandBuiltModel.Class("Box");
         _ = f.Local("box", box);
         _ = f.Local("number", f.Built.Type("Int32"));
-        var sum = MistAstGenerator.MakeAdditive(
-            BindingFragments.Expression(BindingFragments.Identifier("box")),
-            BindingFragments.Expression(BindingFragments.Identifier("number")));
-        var parenthesized = BindingFragments.At<ParenthesizedExpressionPrimaryNode>();
-        parenthesized.Inner = sum;
-        var location = HandBuiltModel.Node(12, AwaitPath);
-        var syntax = new AwaitExpressionUnaryNode
-        {
-            Span = location.Span,
-            Origin = location.Origin,
-            Operand = new PostfixExpressionUnaryNode { Primary = new PostfixNode { Target = parenthesized } },
-        };
+        var expression = ParsedSyntax.Expression("await (box + number)");
 
-        var error = Assert.IsType<ErrorExpression>(Bind(f, syntax));
+        var error = Assert.IsType<ErrorExpression>(Bind(f, expression));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.False(error.IsReported);
@@ -300,16 +283,8 @@ public sealed class AwaitOperandBindingTests
         return (task, drop);
     }
 
-    private static AwaitExpressionUnaryNode Await(string operand, params PostfixSuffixNode[] suffixes)
+    private static Expression Bind(BindingFragments f, ExpressionNode syntax)
     {
-        var location = HandBuiltModel.Node(12, AwaitPath);
-        var operandNode = BindingFragments.At<PostfixExpressionUnaryNode>();
-        operandNode.Primary = new PostfixNode { Target = BindingFragments.Identifier(operand), Suffix = [.. suffixes] };
-        return new AwaitExpressionUnaryNode { Span = location.Span, Origin = location.Origin, Operand = operandNode };
-    }
-
-    private static Expression Bind(BindingFragments f, AwaitExpressionUnaryNode syntax)
-    {
-        return ExpressionBinder.BindExpression(BindingFragments.Expression(syntax), f.Binding, f.Builder);
+        return ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder);
     }
 }

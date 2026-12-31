@@ -244,7 +244,8 @@ public sealed class ProjectedCallableArgumentInferenceTests
         var f = new BindingFragments();
         var method = Selector(f, indexed);
         var sibling = Selector(f, !indexed);
-        var lambda = new UnboundLambdaExpression(Lambda(indexed, BindingFragments.Expression(BindingFragments.Identifier("x"))));
+        var syntax = ParsedSyntax.Parse(indexed ? "(x, index) => x" : "x => x", MistParser.WithPositions.ParseLambdaExpression);
+        var lambda = new UnboundLambdaExpression(syntax);
         var trials = new LambdaTrials(f.Binding, f.Builder);
 
         var choice = OverloadResolution.Select(
@@ -271,7 +272,8 @@ public sealed class ProjectedCallableArgumentInferenceTests
         var f = new BindingFragments();
         var method = Predicate(f, indexed);
         var sibling = Predicate(f, !indexed);
-        var lambda = new UnboundLambdaExpression(Lambda(indexed, BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode())));
+        var syntax = ParsedSyntax.Parse(indexed ? "(x, index) => true" : "x => true", MistParser.WithPositions.ParseLambdaExpression);
+        var lambda = new UnboundLambdaExpression(syntax);
 
         var choice = OverloadResolution.Select(
             new[] { sibling, method }, new Expression[] { lambda }, null, null,
@@ -293,18 +295,14 @@ public sealed class ProjectedCallableArgumentInferenceTests
     {
         var f = new BindingFragments();
         var methods = new[] { Predicate(f, false), Predicate(f, true) };
-        var result = BindingFragments.Expression(refusal == "result"
-            ? BindingFragments.Identifier("x")
-            : new TrueLiteralExpressionPrimaryNode());
-        var syntax = Lambda(false, result);
-        if(refusal == "arity")
+        var text = refusal switch
         {
-            syntax.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        }
-        else if(refusal == "parameter")
-        {
-            syntax = BindingFragments.Lambda(result, "String");
-        }
+            "arity" => "() => true",
+            "parameter" => "(String x) => true",
+            "result" => "x => x",
+            _ => "x => true",
+        };
+        var syntax = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseLambdaExpression);
 
         var lambda = new UnboundLambdaExpression(syntax);
         var arguments = new Expression[] { lambda };
@@ -327,7 +325,8 @@ public sealed class ProjectedCallableArgumentInferenceTests
         var result = new TypeParameter("R", 4, method.Scope!, null);
         method.TypeParametersList.AddRange([input, result]);
         method.ParametersList.AddRange([new Parameter("seed", input), new Parameter("selector", new FunctionType([input], result))]);
-        var lambda = new UnboundLambdaExpression(BindingFragments.Lambda(BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode())));
+        var syntax = ParsedSyntax.Parse("x => true", MistParser.WithPositions.ParseLambdaExpression);
+        var lambda = new UnboundLambdaExpression(syntax);
 
         var inferred = TypeArgumentInference.Infer(method,
             [HandBuiltModel.Literal(f.Built.Type("Int32")), lambda], TypeSubstitution.Empty,
@@ -390,23 +389,5 @@ public sealed class ProjectedCallableArgumentInferenceTests
     {
         return f.Function("Where", f.Built.Type("Void"), new FunctionType(
             indexed ? [f.Built.Type("Int32"), f.Built.Type("Int32")] : [f.Built.Type("Int32")], f.Built.Type("Boolean")));
-    }
-
-    private static ExpressionLambdaLambdaExpressionNode Lambda(bool indexed, ExpressionNode body)
-    {
-        var lambda = BindingFragments.Lambda(body);
-        if(indexed)
-        {
-            lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode
-            {
-                Params = new LambdaParamListNode
-                {
-                    LambdaParam = new UntypedLambdaParamLambdaParamNode { Name = BindingFragments.Token("x") },
-                    LambdaParams = [new UntypedLambdaParamLambdaParamNode { Name = BindingFragments.Token("index") }],
-                },
-            };
-        }
-
-        return lambda;
     }
 }

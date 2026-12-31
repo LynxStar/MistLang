@@ -26,7 +26,7 @@ public sealed class CharacterLiteralBindingTests
     [InlineData("'\\''", '\'')]
     public void Expression_BindsTheDecodedValue(string lexeme, char expected)
     {
-        var bound = Assert.IsType<LiteralExpression>(fragments.Bind(Literal(lexeme)));
+        var bound = Assert.IsType<LiteralExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix(lexeme), fragments.Binding, fragments.Builder));
 
         Assert.Equal(expected, bound.Value);
         Assert.Equal("Standard.Char", bound.Type.FullyQualifiedName);
@@ -37,9 +37,7 @@ public sealed class CharacterLiteralBindingTests
     [InlineData("'\\\\'", '\\')]
     public void DependentTypeArgument_LiftsTheDecodedValue(string lexeme, char expected)
     {
-        var argument = BindingFragments.At<CharLiteralTypeArgumentTypeArgumentNode>();
-        argument.Literal = BindingFragments.Token(lexeme);
-        var arguments = new TypeArgumentListNode { TypeArgument = argument, TypeArguments = [] };
+        var arguments = ParsedSyntax.Parse($"<{lexeme}>", MistParser.WithPositions.ParseTypeArgumentList);
 
         var lifted = Assert.IsType<LiftedType>(Assert.Single(fragments.Builder.Resolver.ResolveTypeArguments(arguments, fragments.Scope)));
 
@@ -61,9 +59,8 @@ public sealed class CharacterLiteralBindingTests
     [Fact]
     public void RefinementBound_UsesTheDecodedTab()
     {
-        var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(Literal("'\\t'"));
-        var comparison = new GreaterThanRelationalPatternPrimaryPatternNode { Constant = BitwiseSyntax.Bound(expression.Assignment.Target) };
-        var bound = Assert.IsType<ComparisonPattern>(PatternBinder.BindPredicate(Predicate(comparison), Character, fragments.Binding, fragments.Builder));
+        var comparison = ParsedSyntax.Parse("> '\\t'", MistParser.WithPositions.ParseAndPattern);
+        var bound = Assert.IsType<ComparisonPattern>(PatternBinder.BindPredicate(comparison, Character, fragments.Binding, fragments.Builder));
 
         Assert.Equal(ComparisonKind.GreaterThan, bound.Kind);
         Assert.Equal('\t', Assert.IsType<LiteralExpression>(bound.Bound).Value);
@@ -77,7 +74,7 @@ public sealed class CharacterLiteralBindingTests
             UnderlyingType = Character,
         };
         enumType.MembersList.Add(new EnumMember("Line", false,
-            new UnresolvedExpression(BindingFragments.Expression(Literal("'\\n'"))), BindingFragments.At<EnumMemberNode>()));
+            new UnresolvedExpression(ParsedSyntax.Expression("'\\n'")), BindingFragments.At<EnumMemberNode>()));
 
         EnumMemberBinder.BindAll(enumType, fragments.Builder);
 
@@ -88,23 +85,8 @@ public sealed class CharacterLiteralBindingTests
 
     private LiteralExpression Constant(string lexeme)
     {
-        var primary = new ConstantPatternPrimaryPatternNode
-        {
-            Literal = new CharConstantConstantLiteralNode { Value = BindingFragments.Token(lexeme) },
-        };
-        var comparison = Assert.IsType<ComparisonPattern>(PatternBinder.BindPredicate(Predicate(primary), Character, fragments.Binding, fragments.Builder));
+        var syntax = ParsedSyntax.Parse(lexeme, MistParser.WithPositions.ParseAndPattern);
+        var comparison = Assert.IsType<ComparisonPattern>(PatternBinder.BindPredicate(syntax, Character, fragments.Binding, fragments.Builder));
         return Assert.IsType<LiteralExpression>(comparison.Bound);
-    }
-
-    private static AndPatternNode Predicate(PrimaryPatternNode primary)
-    {
-        return new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } };
-    }
-
-    private static CharLiteralExpressionPrimaryNode Literal(string lexeme)
-    {
-        var literal = BindingFragments.At<CharLiteralExpressionPrimaryNode>();
-        literal.CharLiteral = BindingFragments.Token(lexeme);
-        return literal;
     }
 }

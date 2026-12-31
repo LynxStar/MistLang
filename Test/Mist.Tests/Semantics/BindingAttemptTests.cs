@@ -106,7 +106,7 @@ public sealed class BindingAttemptTests
     {
         var parent = fragments.Binding;
         var target = fragments.Built.Type("Int32");
-        var index = BindingFragments.Expression(BindingFragments.Identifier("index"));
+        var index = ParsedSyntax.Expression("index");
         var trial = new IndexReadings();
         trial.Made(index, target, true);
 

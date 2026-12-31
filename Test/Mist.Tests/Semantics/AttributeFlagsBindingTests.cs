@@ -5,10 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
-using static Mist.Tests.Helpers.BindingFragments;
-using static Mist.Tests.Helpers.FlagsFragments;
 
 namespace Mist.Tests.Semantics;
 
@@ -42,13 +39,14 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Text);
         Declare(f.Access, f.Integer);
 
-        var bound = Assert.Single(Apply(form switch
+        var text = form switch
         {
-            "empty" => Literal(),
-            "two" => Literal(Read, Write),
-            "nested" => Literal(Literal(Read, Write), Write),
-            _ => Parenthesized(Literal(Read)),
-        }).PositionalArguments);
+            "empty" => "[Marker([])]",
+            "two" => "[Marker([Access.Read, Access.Write])]",
+            "nested" => "[Marker([[Access.Read, Access.Write], Access.Write])]",
+            _ => "[Marker(([Access.Read]))]",
+        };
+        var bound = Assert.Single(Apply(text).PositionalArguments);
 
         AssertFlags(bound, f.Access, count);
         Assert.Empty(f.Errors);
@@ -60,7 +58,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Access, f.Text);
         Declare(f.Array(f.Access), f.Integer);
 
-        var applied = Apply(Literal(Read, Write), Expression(StringLiteral("x")));
+        var applied = Apply("""[Marker([Access.Read, Access.Write], "x")]""");
 
         AssertFlags(applied.PositionalArguments[0], f.Access, 2);
         Assert.Same(f.Text, applied.PositionalArguments[1].Type);
@@ -77,7 +75,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(taken == "unknown" ? UnknownType.Instance : f.Array(f.Access));
         marker.ConstructorsList[^1].ParametersList[0].IsFlattened = taken == "params";
 
-        var literal = Assert.IsType<ArrayLiteralExpression>(Assert.Single(Apply(Literal(Read, Write)).PositionalArguments));
+        var literal = Assert.IsType<ArrayLiteralExpression>(Assert.Single(Apply("[Marker([Access.Read, Access.Write])]").PositionalArguments));
 
         Assert.Same(f.Access, literal.ElementType);
         Assert.Empty(f.Errors);
@@ -89,7 +87,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Array(f.Access));
         marker.ConstructorsList[0].ParametersList[0].IsFlattened = true;
 
-        var applied = Apply(Literal(Read, Write), Literal(Read));
+        var applied = Apply("[Marker([Access.Read, Access.Write], [Access.Read])]");
 
         AssertFlags(applied.PositionalArguments[0], f.Access, 2);
         AssertFlags(applied.PositionalArguments[1], f.Access, 1);
@@ -102,7 +100,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Access);
         Declare(f.Share);
 
-        AssertFlags(Assert.Single(Apply(Literal(Member("Share", "Open"))).PositionalArguments), f.Share, 1);
+        AssertFlags(Assert.Single(Apply("[Marker([Share.Open])]").PositionalArguments), f.Share, 1);
         Assert.Empty(f.Errors);
     }
 
@@ -118,7 +116,7 @@ public sealed class AttributeFlagsBindingTests
             Declare(declared == "two enums" ? f.Share : f.Array(f.Text));
         }
 
-        _ = Assert.IsType<ErrorExpression>(Assert.Single(Apply(Literal()).PositionalArguments));
+        _ = Assert.IsType<ErrorExpression>(Assert.Single(Apply("[Marker([])]").PositionalArguments));
         Assert.Equal(["MIST0375"], f.Errors);
     }
 
@@ -133,7 +131,7 @@ public sealed class AttributeFlagsBindingTests
             DeclaringType = marker,
         };
 
-        AssertFlags(Assert.Single(Apply(Literal(Read)).PositionalArguments), f.Access, 1);
+        AssertFlags(Assert.Single(Apply("[Marker([Access.Read])]").PositionalArguments), f.Access, 1);
         Assert.Empty(f.Errors);
     }
 
@@ -146,7 +144,7 @@ public sealed class AttributeFlagsBindingTests
         generic.ConstructorsList.Add(Constructor(generic, parameter));
         f.Fragments.Register(generic);
 
-        var applied = Apply(new AttributeNode { Name = Name("Typed"), TypeArgs = TypeArguments("Access") }, [Positional(Literal(Read))]);
+        var applied = Apply("[Typed<Access>([Access.Read])]");
 
         AssertFlags(Assert.Single(applied.PositionalArguments), f.Access, 1);
         Assert.Empty(f.Errors);
@@ -164,7 +162,7 @@ public sealed class AttributeFlagsBindingTests
         Store(declaring, "Rights", f.Access, isField);
         Store(declaring, "Many", f.Array(f.Access), isField);
 
-        var applied = Apply(Marker, [Named("Rights", Literal(Read, Write)), Named("Many", Literal(Read, Write))]);
+        var applied = Apply("[Marker(Rights = [Access.Read, Access.Write], Many = [Access.Read, Access.Write])]");
 
         AssertFlags(applied.NamedArguments[0].Value, f.Access, 2);
         _ = Assert.IsType<ArrayLiteralExpression>(applied.NamedArguments[1].Value);
@@ -185,17 +183,16 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Access);
         Store(marker, "Rights", f.Access, isField: false);
         Store(marker, "Held", f.Access, isField: true, isStatic: true);
-        var number = Expression(IntegerLiteral("1"));
         var element = form switch
         {
-            "number" => number,
-            "variable" => Member("MarkerAttribute", "Held"),
-            "cast" => Cast("Access", number),
-            "another enum" => Member("Share", "Open"),
-            _ => Literal(Read, number),
+            "number" => "1",
+            "variable" => "MarkerAttribute.Held",
+            "cast" => "(Access)1",
+            "another enum" => "Share.Open",
+            _ => "[Access.Read, 1]",
         };
-
-        var applied = Apply(Marker, [isNamed ? Named("Rights", Literal(Write, element)) : Positional(Literal(Write, element))]);
+        var text = isNamed ? $"[Marker(Rights = [Access.Write, {element}])]" : $"[Marker([Access.Write, {element}])]";
+        var applied = Apply(text);
         _ = Assert.IsType<FlagsLiteralExpression>(isNamed ? applied.NamedArguments[0].Value : applied.PositionalArguments[0]);
 
         Assert.Empty(f.Errors);
@@ -211,15 +208,15 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Access);
         Declare(f.Integer);
         Declare(f.Text);
-        var number = Expression(IntegerLiteral("1"));
 
-        var bound = Assert.Single(Apply(form switch
+        var text = form switch
         {
-            "number" => Literal(Read, number),
-            "only numbers" => Literal(number),
-            "another enum" => Literal(Member("Share", "Open")),
-            _ => Literal(Read, Literal(Write, number)),
-        }).PositionalArguments);
+            "number" => "[Marker([Access.Read, 1])]",
+            "only numbers" => "[Marker([1])]",
+            "another enum" => "[Marker([Share.Open])]",
+            _ => "[Marker([Access.Read, [Access.Write, 1]])]",
+        };
+        var bound = Assert.Single(Apply(text).PositionalArguments);
 
         Assert.Same(f.Access, bound.Type);
         Assert.Empty(f.Errors);
@@ -231,7 +228,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Access, f.Integer);
         Declare(f.Array(f.Access), f.Share);
 
-        var applied = Apply(Literal(Read, Write), Expression(IntegerLiteral("0")));
+        var applied = Apply("[Marker([Access.Read, Access.Write], 0)]");
 
         _ = Assert.IsType<ArrayLiteralExpression>(applied.PositionalArguments[0]);
         Assert.Empty(f.Errors);
@@ -250,7 +247,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Access, f.Built.Type("Object"));
         Declare(f.Array(f.Access), Slot(beside));
 
-        var applied = Apply(Literal(Read, Write), Constant(constant));
+        var applied = Apply($"[Marker([Access.Read, Access.Write], {Constant(constant)})]");
 
         Assert.Empty(f.Errors);
         _ = Assert.IsType<ArrayLiteralExpression>(applied.PositionalArguments[0]);
@@ -277,7 +274,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Access, Slot(beside));
         Declare(f.Array(f.Access), Slot(besideArray));
 
-        var applied = Apply(Literal(Read, Write), Constant(constant));
+        var applied = Apply($"[Marker([Access.Read, Access.Write], {Constant(constant)})]");
 
         Assert.Empty(f.Errors);
         AssertFlags(applied.PositionalArguments[0], f.Access, 2);
@@ -292,7 +289,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(declared == "an array" ? f.Array(f.Text) : f.Share);
         Declare(f.Integer);
 
-        var literal = Assert.IsType<ArrayLiteralExpression>(Assert.Single(Apply(Literal(Expression(IntegerLiteral("1")))).PositionalArguments));
+        var literal = Assert.IsType<ArrayLiteralExpression>(Assert.Single(Apply("[Marker([1])]").PositionalArguments));
 
         Assert.Same(f.Integer, literal.ElementType);
         Assert.Equal(["MIST0390"], f.Errors);
@@ -305,7 +302,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Built.Type("Int64"));
         Declare(small);
 
-        var attribute = Apply(Expression(IntegerLiteral("1")));
+        var attribute = Apply("[Marker(1)]");
 
         Assert.Same(small, Assert.Single(attribute.Form!.Value.Arguments).Target);
         Assert.Empty(f.Errors);
@@ -317,7 +314,7 @@ public sealed class AttributeFlagsBindingTests
         Declare(f.Built.Type("Byte"));
         Declare(f.Built.Type("SByte"));
 
-        var attribute = Apply(Expression(IntegerLiteral("1")));
+        var attribute = Apply("[Marker(1)]");
 
         Assert.Null(attribute.Form);
         Assert.Equal(["MIST0386"], f.Errors);
@@ -328,41 +325,37 @@ public sealed class AttributeFlagsBindingTests
     {
         Declare(f.Access);
 
-        _ = Apply(Literal(Read, Member("Access", "Missing")));
+        _ = Apply("[Marker([Access.Read, Access.Missing])]");
 
         Assert.Equal(["MIST0301"], f.Errors);
     }
 
-    private static ExpressionNode Read => Member("Access", "Read");
-
-    private static ExpressionNode Write => Member("Access", "Write");
-
-    private static AttributeNode Marker => new() { Name = Name("Marker") };
-
-    private static ExpressionNode Member(string type, string name)
+    private string Constant(string form)
     {
-        var member = At<MemberAccessSuffixPostfixSuffixNode>();
-        member.Name = Token(name);
-        return Expression(Identifier(type), member);
-    }
+        if(form == "quotient")
+        {
+            DeclareDivision();
+        }
+        else if(form == "field")
+        {
+            DeclareTimeout();
+        }
 
-    private ExpressionNode Constant(string form)
-    {
         return form switch
         {
-            "sum" => MistAstGenerator.MakeAdditive(Number("2"), Number("3")),
-            "zero sum" => MistAstGenerator.MakeAdditive(Number("1"), Number("1"), "-"),
-            "quotient" => Quotient(),
-            "field" => Infinite(),
-            "cast" => Cast("Int32", Read),
-            "real zero" => Expression(FloatLiteral("0.0")),
-            "enum member" => Member("Share", "Open"),
-            "real" => Expression(FloatLiteral("1.5")),
-            _ => Expression(CharacterLiteral('a')),
+            "sum" => "2 + 3",
+            "zero sum" => "1 - 1",
+            "quotient" => "6 / 3",
+            "field" => "Timeout.Infinite",
+            "cast" => "(Int32)Access.Read",
+            "real zero" => "0.0",
+            "enum member" => "Share.Open",
+            "real" => "1.5",
+            _ => "'a'",
         };
     }
 
-    private ExpressionNode Quotient()
+    private void DeclareDivision()
     {
         var integer = f.Built.Type("Int32");
         var result = new ResultModel().Result(integer, f.Built.Type("DivisionError"));
@@ -371,11 +364,9 @@ public sealed class AttributeFlagsBindingTests
         {
             DeclaringType = integer,
         });
-
-        return MistAstGenerator.MakeMultiplicative(Number("6"), Number("3"), "/");
     }
 
-    private ExpressionNode Infinite()
+    private void DeclareTimeout()
     {
         var timeout = HandBuiltModel.Class("Timeout");
         timeout.FieldsList.Add(new Field("Infinite", f.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = true, IsClrProjected = true })
@@ -384,8 +375,6 @@ public sealed class AttributeFlagsBindingTests
             Initializer = HandBuiltModel.Literal(f.Integer, -1),
         });
         f.Fragments.Register(timeout);
-
-        return Member("Timeout", "Infinite");
     }
 
     private IMistType Slot(string name)
@@ -397,39 +386,6 @@ public sealed class AttributeFlagsBindingTests
             "refined" => HandBuiltModel.Refined(f.Integer),
             _ => f.Built.Type(name),
         };
-    }
-
-    private static ExpressionNode Number(string digits)
-    {
-        return Expression(IntegerLiteral(digits));
-    }
-
-    private static PrimaryNode FloatLiteral(string text)
-    {
-        var literal = At<FloatLiteralExpressionPrimaryNode>();
-        literal.FloatLiteral = Token(text);
-        return literal;
-    }
-
-    private static PrimaryNode CharacterLiteral(char character)
-    {
-        var literal = At<CharLiteralExpressionPrimaryNode>();
-        literal.CharLiteral = Token($"'{character}'");
-        return literal;
-    }
-
-    private static PrimaryNode StringLiteral(string text)
-    {
-        var literal = At<StringLiteralExpressionPrimaryNode>();
-        literal.StringLiteral = Token($"\"{text}\"");
-        return literal;
-    }
-
-    private static PrimaryNode IntegerLiteral(string digits)
-    {
-        var literal = At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = Token(digits);
-        return literal;
     }
 
     private static void AssertFlags(Expression bound, EnumType type, int count)
@@ -466,29 +422,11 @@ public sealed class AttributeFlagsBindingTests
         }
     }
 
-    private static PositionalAttributeArgumentAttributeArgumentNode Positional(ExpressionNode value)
+    private DeclaredAttribute Apply(string text)
     {
-        return new() { Value = new RegularExpressionAttributeExpressionNode { Expr = value } };
-    }
-
-    private static NamedAttributeArgumentAttributeArgumentNode Named(string name, ExpressionNode value)
-    {
-        return new() { Name = Token(name), Value = new RegularExpressionAttributeExpressionNode { Expr = value } };
-    }
-
-    private DeclaredAttribute Apply(params ExpressionNode[] arguments)
-    {
-        return Apply(Marker, [.. arguments.Select(Positional)]);
-    }
-
-    private DeclaredAttribute Apply(AttributeNode attribute, IReadOnlyList<AttributeArgumentNode> arguments)
-    {
-        attribute.Arguments = new AttributeArgumentsNode
-        {
-            ArgList = new AttributeArgumentListNode { AttributeArgument = arguments[0], AttributeArguments = [.. arguments.Skip(1)] },
-        };
+        var attribute = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseAttributeList);
         var applied = new List<DeclaredAttribute>();
-        f.Fragments.Builder.Attributes.Build([new AttributeListNode { Attribute = attribute }], applied, f.Fragments.Types);
+        f.Fragments.Builder.Attributes.Build([attribute], applied, f.Fragments.Types);
 
         return Assert.Single(applied);
     }

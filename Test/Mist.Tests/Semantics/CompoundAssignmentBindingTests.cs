@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -30,7 +29,7 @@ public sealed class CompoundAssignmentBindingTests
         var kind = Enum.Parse<BinaryOperatorKind>(operation);
         _ = f.Local("total", Wide);
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(Assign(Name("total"), Number(), spelling)));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression($"total {spelling} 2")));
 
         Assert.Equal(kind, compound.OperatorKind);
         Assert.Equal(IncrementForm.None, compound.IncrementForm);
@@ -52,10 +51,7 @@ public sealed class CompoundAssignmentBindingTests
     {
         var kind = Enum.Parse<BinaryOperatorKind>(operation);
         _ = f.Local("count", Wide);
-        var operand = BindingFragments.Identifier("count");
-        var written = prefix
-            ? BindingFragments.Expression(new PrefixIncrementUnaryNode { Operator = BindingFragments.Token(spelling), Operand = MistAstGenerator.ExtractUnary(BindingFragments.Expression(operand)) })
-            : BindingFragments.Expression(operand, new IncrementSuffixPostfixSuffixNode { Operator = BindingFragments.Token(spelling) });
+        var written = ParsedSyntax.Expression(prefix ? $"{spelling}count" : $"count{spelling}");
 
         var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(written));
 
@@ -74,7 +70,7 @@ public sealed class CompoundAssignmentBindingTests
         var plus = Declare(money, OperatorKind.Plus, money, money, Integer);
         _ = f.Local("wallet", money);
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(Assign(Name("wallet"), Number(), "+=")));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression("wallet += 2")));
 
         Assert.Same(plus, compound.Operator);
         Assert.Same(money, compound.ResultType);
@@ -90,7 +86,7 @@ public sealed class CompoundAssignmentBindingTests
         _ = Declare(money, OperatorKind.Slash, text, money, Integer);
         _ = f.Local("wallet", money);
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(Assign(Name("wallet"), Number(), "/=")));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression("wallet /= 2")));
 
         Assert.Same(money, compound.Type);
         Assert.Same(text, compound.ResultType);
@@ -103,7 +99,7 @@ public sealed class CompoundAssignmentBindingTests
         var text = f.Built.Type("String");
         _ = f.Local("line", text);
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(Assign(Name("line"), Number(), "+=")));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression("line += 2")));
 
         Assert.Equal(BinaryOperatorKind.Add, compound.OperatorKind);
         Assert.Same(text, compound.ResultType);
@@ -115,8 +111,7 @@ public sealed class CompoundAssignmentBindingTests
     {
         _ = f.Local("line", f.Built.Type("String"));
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(BindingFragments.Expression(
-            BindingFragments.Identifier("line"), new IncrementSuffixPostfixSuffixNode { Operator = BindingFragments.Token("++") })));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression("line++")));
 
         _ = Assert.IsType<ErrorType>(compound.ResultType);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -133,14 +128,14 @@ public sealed class CompoundAssignmentBindingTests
         holder.PropertiesList.Add(new Property("Property", Wide, DeclarationFragments.Public) { DeclaringType = holder });
         holder.IndexersList.Add(new Indexer(Wide, [new Parameter("position", Integer)], DeclarationFragments.Public) { DeclaringType = holder });
         _ = f.Local("holder", holder);
-        var target = shape switch
+        var text = shape switch
         {
-            "field" => BindingFragments.Expression(BindingFragments.Identifier("holder"), Member("Field")),
-            "property" => BindingFragments.Expression(BindingFragments.Identifier("holder"), Member("Property")),
-            _ => BindingFragments.Expression(BindingFragments.Identifier("holder"), new IndexSuffixPostfixSuffixNode { Index = Number() }),
+            "field" => "holder.Field *= 2",
+            "property" => "holder.Property *= 2",
+            _ => "holder[2] *= 2",
         };
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(Assign(target, Number(), "*=")));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression(text)));
 
         Assert.Same(Wide, compound.Target.Type);
         Assert.Same(Wide, compound.ResultType);
@@ -155,28 +150,6 @@ public sealed class CompoundAssignmentBindingTests
     private Expression Bind(ExpressionNode expression)
     {
         return ExpressionBinder.BindExpression(expression, f.Binding, f.Builder);
-    }
-
-    private static ExpressionNode Name(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static ExpressionNode Number()
-    {
-        return BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("2") });
-    }
-
-    private static AssignmentFormExpressionNode Assign(ExpressionNode target, ExpressionNode value, string operation)
-    {
-        var assignment = (AssignmentFormExpressionNode)target;
-        assignment.Assignment.Group0 = new() { Operator = BindingFragments.Token(operation), Value = value };
-        return assignment;
-    }
-
-    private static MemberAccessSuffixPostfixSuffixNode Member(string name)
-    {
-        return new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token(name) };
     }
 
     private static Operator Declare(MemberType owner, OperatorKind kind, IMistType returns, params IMistType[] parameters)

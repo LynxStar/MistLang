@@ -5,6 +5,8 @@ using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
+using WithPositions = Mist.Generated.MistParser.WithPositions;
 
 namespace Mist.Tests.Semantics;
 
@@ -46,20 +48,6 @@ public class AbstractRoundTripPropertyTests
         }
     }
 #pragma warning restore CA1034
-
-    private static MethodDeclarationNode MakeAbstractMethod(
-        string name,
-        TypeReferenceNode? returnType = null,
-        ParameterListNode? parameters = null)
-    {
-        return new MethodDeclarationNode
-        {
-            Name = Tok(name),
-            ReturnType = returnType ?? new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() },
-            Parameters = parameters,
-            Body = new CallableNoBodyCallableBodyNode(),
-        };
-    }
 
     private static TypeBodyDeclarationNode MakeAbstractDecl(
         string name,
@@ -171,15 +159,6 @@ public class AbstractRoundTripPropertyTests
             Items = typeDecls.ToImmutableArray().AsTopLevelItems(),
         };
     }
-
-    private static readonly TypeReferenceNode VoidType = new() { First = new VoidSingleTypeRefSingleTypeRefNode() };
-    private static readonly TypeReferenceNode IntType = new()
-    {
-        First = new PrimitiveSingleTypeRefSingleTypeRefNode
-        {
-            PrimitiveType = new IntTypePrimitiveTypeNode(),
-        }
-    };
 
     private static readonly string[] AbstractNames =
         ["IAlpha", "IBeta", "IGamma", "IDelta", "IEpsilon", "IZeta"];
@@ -415,12 +394,7 @@ public class AbstractRoundTripPropertyTests
     [Fact]
     public void RoundTrip_EmptyAbstract()
     {
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode
-            {
-                TypeBody = MakeAbstractDecl("IEmpty",
-                    ImmutableArray<MethodDeclarationNode>.Empty),
-            });
+        var ast = ParsedSyntax.Parse("abstract IEmpty {}", WithPositions.ParseCompilationUnit);
 
         AssertRoundTrip(ast);
     }
@@ -428,24 +402,14 @@ public class AbstractRoundTripPropertyTests
     [Fact]
     public void RoundTrip_AbstractWithMethods()
     {
-        var methods = ImmutableArray.Create(
-            MakeAbstractMethod("DoWork"),
-            MakeAbstractMethod("GetValue", IntType),
-            MakeAbstractMethod("Process", VoidType,
-                new ParameterListNode
-                {
-                    Parameter = new ParameterNode
-                    {
-                        Type = IntType,
-                        Name = Tok("x"),
-                    },
-                }));
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode
+        var ast = ParsedSyntax.Parse("""
+            abstract IWorker
             {
-                TypeBody = MakeAbstractDecl("IWorker", methods),
-            });
+                void DoWork();
+                int GetValue();
+                void Process(int x);
+            }
+            """, WithPositions.ParseCompilationUnit);
 
         AssertRoundTrip(ast);
     }
@@ -453,15 +417,17 @@ public class AbstractRoundTripPropertyTests
     [Fact]
     public void RoundTrip_AbstractInheritance()
     {
-        var baseAbstract = MakeAbstractDecl("IBase",
-            ImmutableArray.Create(MakeAbstractMethod("BaseMethod")));
-        var derivedAbstract = MakeAbstractDecl("IDerived",
-            ImmutableArray.Create(MakeAbstractMethod("DerivedMethod")),
-            parentAbstractName: "IBase");
+        var ast = ParsedSyntax.Parse("""
+            abstract IBase
+            {
+                void BaseMethod();
+            }
 
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode { TypeBody = baseAbstract },
-            new BodyTypeTypeDeclarationNode { TypeBody = derivedAbstract });
+            abstract IDerived : IBase
+            {
+                void DerivedMethod();
+            }
+            """, WithPositions.ParseCompilationUnit);
 
         AssertRoundTrip(ast);
     }
@@ -469,20 +435,17 @@ public class AbstractRoundTripPropertyTests
     [Fact]
     public void RoundTrip_ClassImplementingAbstract()
     {
-        var abstractDecl = MakeAbstractDecl("IRunnable",
-            ImmutableArray.Create(MakeAbstractMethod("Run")));
+        var ast = ParsedSyntax.Parse("""
+            abstract IRunnable
+            {
+                void Run();
+            }
 
-        var classDecl = MakeClassDecl("Runner",
-            ImmutableArray.Create<MemberDeclarationNode>(
-                new MethodMemberMemberDeclarationNode
-                {
-                    Method = MakeMethod("Run", VoidType, ImmutableArray<StatementNode>.Empty),
-                }),
-            baseOrAbstractName: "IRunnable");
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode { TypeBody = abstractDecl },
-            new BodyTypeTypeDeclarationNode { TypeBody = classDecl });
+            class Runner : IRunnable
+            {
+                void Run() {}
+            }
+            """, WithPositions.ParseCompilationUnit);
 
         AssertRoundTrip(ast);
     }
@@ -490,20 +453,17 @@ public class AbstractRoundTripPropertyTests
     [Fact]
     public void RoundTrip_StructImplementingAbstract()
     {
-        var abstractDecl = MakeAbstractDecl("IComparable",
-            ImmutableArray.Create(MakeAbstractMethod("CompareTo", IntType)));
+        var ast = ParsedSyntax.Parse("""
+            abstract IComparable
+            {
+                int CompareTo();
+            }
 
-        var structDecl = MakeStructDecl("Point",
-            ImmutableArray.Create<MemberDeclarationNode>(
-                new FieldMemberMemberDeclarationNode
-                {
-                    Field = MakeField("x", IntType),
-                }),
-            abstractName: "IComparable");
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode { TypeBody = abstractDecl },
-            new BodyTypeTypeDeclarationNode { TypeBody = structDecl });
+            struct Point : IComparable
+            {
+                int x;
+            }
+            """, WithPositions.ParseCompilationUnit);
 
         AssertRoundTrip(ast);
     }
@@ -511,38 +471,23 @@ public class AbstractRoundTripPropertyTests
     [Fact]
     public void RoundTrip_MixedDeclarations()
     {
-        var abstractDecl = MakeAbstractDecl("IShape",
-            ImmutableArray.Create(
-                MakeAbstractMethod("Area", new TypeReferenceNode
-                {
-                    First = new PrimitiveSingleTypeRefSingleTypeRefNode
-                    {
-                        PrimitiveType = new IntTypePrimitiveTypeNode(),
-                    }
-                }),
-                MakeAbstractMethod("Draw")));
+        var ast = ParsedSyntax.Parse("""
+            abstract IShape
+            {
+                int Area();
+                void Draw();
+            }
 
-        var classDecl = MakeClassDecl("Circle",
-            ImmutableArray.Create<MemberDeclarationNode>(
-                new FieldMemberMemberDeclarationNode
-                {
-                    Field = MakeField("radius", IntType),
-                }),
-            baseOrAbstractName: "IShape",
-            modifiers: ImmutableArray.Create<ModifierNode>(new PublicModifierModifierNode()));
+            public class Circle : IShape
+            {
+                int radius;
+            }
 
-        var structDecl = MakeStructDecl("Square",
-            ImmutableArray.Create<MemberDeclarationNode>(
-                new FieldMemberMemberDeclarationNode
-                {
-                    Field = MakeField("side", IntType),
-                }),
-            abstractName: "IShape");
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode { TypeBody = abstractDecl },
-            new BodyTypeTypeDeclarationNode { TypeBody = classDecl },
-            new BodyTypeTypeDeclarationNode { TypeBody = structDecl });
+            struct Square : IShape
+            {
+                int side;
+            }
+            """, WithPositions.ParseCompilationUnit);
 
         AssertRoundTrip(ast);
     }

@@ -35,11 +35,7 @@ public sealed class CompositeApplicationRecordingTests
     [Fact]
     public void AWrittenUnionIsRecordedOnceWithItsConstituents()
     {
-        var union = new TypeReferenceNode
-        {
-            First = Named("Widget"),
-            SingleTypeRefs = [Named("Gadget")],
-        };
+        var union = ParsedSyntax.Parse("Widget | Gadget", MistParser.WithPositions.ParseTypeReference);
 
         _ = resolver.Resolve(union, scope);
 
@@ -49,13 +45,10 @@ public sealed class CompositeApplicationRecordingTests
     [Fact]
     public void AWrittenTupleIsRecordedOnceWithItsElements()
     {
-        var tuple = new TupleSingleTypeRefSingleTypeRefNode
-        {
-            First = new TupleTypeElementNode { Type = BindingFragments.TypeName("Widget") },
-            Rest = new TupleTypeElementNode { Type = BindingFragments.TypeName("Gadget") },
-        };
+        var reference = ParsedSyntax.Parse("(Widget, Gadget)", MistParser.WithPositions.ParseTypeReference);
+        var tuple = reference.First;
 
-        _ = resolver.Resolve(new TypeReferenceNode { First = tuple }, scope);
+        _ = resolver.Resolve(reference, scope);
 
         AssertRecorded(CompositeKind.Tuple, tuple, widget, gadget);
     }
@@ -63,10 +56,10 @@ public sealed class CompositeApplicationRecordingTests
     [Fact]
     public void AWrittenArrayIsRecordedWithItsElementType()
     {
-        var array = Named("Widget");
-        array.ArrayRank = new UnsizedArrayRankArrayRankSuffixNode();
+        var reference = ParsedSyntax.Parse("Widget[]", MistParser.WithPositions.ParseTypeReference);
+        var array = reference.First;
 
-        _ = resolver.Resolve(new TypeReferenceNode { First = array }, scope);
+        _ = resolver.Resolve(reference, scope);
 
         AssertRecorded(CompositeKind.Array, array, widget);
     }
@@ -74,9 +67,10 @@ public sealed class CompositeApplicationRecordingTests
     [Fact]
     public void AWrittenFunctionTypeIsRecordedWithItsResultLast()
     {
-        var function = new FuncSingleTypeRefSingleTypeRefNode { TypeArgs = BindingFragments.TypeArguments("Widget", "Gadget") };
+        var reference = ParsedSyntax.Parse("func<Widget, Gadget>", MistParser.WithPositions.ParseTypeReference);
+        var function = reference.First;
 
-        _ = resolver.Resolve(new TypeReferenceNode { First = function }, scope);
+        _ = resolver.Resolve(reference, scope);
 
         AssertRecorded(CompositeKind.Function, function, widget, gadget);
     }
@@ -89,10 +83,10 @@ public sealed class CompositeApplicationRecordingTests
         func.TypeParametersList.Add(new TypeParameter("TResult", 1, func.Scope, func));
         _ = programModel.RegisterType(func);
         scope.DeclareImport("Standard");
-        var named = Named("Func");
-        named.TypeArgs = BindingFragments.TypeArguments("Widget", "Gadget");
+        var reference = ParsedSyntax.Parse("Func<Widget, Gadget>", MistParser.WithPositions.ParseTypeReference);
+        var named = reference.First;
 
-        _ = resolver.Resolve(new TypeReferenceNode { First = named }, scope);
+        _ = resolver.Resolve(reference, scope);
 
         AssertRecorded(CompositeKind.Function, named, widget, gadget);
     }
@@ -100,14 +94,9 @@ public sealed class CompositeApplicationRecordingTests
     [Fact]
     public void ANamedTypeRecordsNoComposite()
     {
-        _ = resolver.Resolve(BindingFragments.TypeName("Widget"), scope);
+        _ = resolver.Resolve(ParsedSyntax.Parse("Widget", MistParser.WithPositions.ParseTypeReference), scope);
 
         Assert.Empty(programModel.CompositeApplications.Applications);
-    }
-
-    private static NamedSingleTypeRefSingleTypeRefNode Named(string name)
-    {
-        return new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name(name) };
     }
 
     private void AssertRecorded(CompositeKind kind, Storm.Runtime.SyntaxNode node, params MistType[] parts)

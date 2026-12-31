@@ -1,5 +1,5 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -38,7 +38,7 @@ public sealed class AliasDependentProjectionBindingTests
     [Fact]
     public void TheAliasDeclaredNameReadsTheValueTheUseSupplies()
     {
-        var access = Assert.IsType<MemberAccessExpression>(Bind("Alias", "7", "M"));
+        var access = Assert.IsType<MemberAccessExpression>(Bind("Alias<7>.M"));
         var found = Assert.IsType<PropertyResult>(access.Member);
 
         Assert.Same(alias.TypeParametersList[0], found.Property.ProjectedParameter);
@@ -52,7 +52,7 @@ public sealed class AliasDependentProjectionBindingTests
     [Fact]
     public void TheTargetsOwnProjectionIsStillReachedThroughTheAlias()
     {
-        var access = Assert.IsType<MemberAccessExpression>(Bind("Alias", "7", "N"));
+        var access = Assert.IsType<MemberAccessExpression>(Bind("Alias<7>.N"));
 
         Assert.Same(box.TypeParametersList[0], Assert.IsType<PropertyResult>(access.Member).Property.ProjectedParameter);
     }
@@ -66,7 +66,7 @@ public sealed class AliasDependentProjectionBindingTests
         var above = new ComparisonPattern(HandBuiltModel.Node(), integer, ComparisonKind.GreaterThan, HandBuiltModel.Literal(integer, 10L));
         f.Register(HandBuiltRefinements.RefinePattern(integer, above, "Range"));
 
-        var access = Assert.IsType<MemberAccessExpression>(Bind("Alias", BindingFragments.TypeArguments("Range"), member));
+        var access = Assert.IsType<MemberAccessExpression>(Bind($"Alias<Range>.{member}"));
 
         Assert.True(access.IsFailed);
         Assert.Equal("MIST0629", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -77,7 +77,7 @@ public sealed class AliasDependentProjectionBindingTests
     [InlineData("Plain", "T")]
     public void ANameTheAliasDoesNotProject_IsNotFound(string aliasName, string member)
     {
-        _ = Bind(aliasName, aliasName == "Plain" ? null : "8", member);
+        _ = Bind(aliasName == "Plain" ? $"Plain<Int32>.{member}" : $"Outer<8>.{member}");
 
         Assert.Contains(f.Diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number.Value == "MIST0301");
     }
@@ -99,27 +99,8 @@ public sealed class AliasDependentProjectionBindingTests
         return parameter;
     }
 
-    private Expression Bind(string typeName, string? value, string member)
+    private Expression Bind(string text)
     {
-        return Bind(typeName, value is null
-            ? BindingFragments.TypeArguments("Int32")
-            : new TypeArgumentListNode { TypeArgument = Literal(value), TypeArguments = [] }, member);
-    }
-
-    private Expression Bind(string typeName, TypeArgumentListNode arguments, string member)
-    {
-        var primary = BindingFragments.At<GenericTypeMemberAccessExpressionPrimaryNode>();
-        primary.Type = BindingFragments.Name(typeName);
-        primary.Member = BindingFragments.Token(member);
-        primary.TypeArgs = arguments;
-
-        return f.Bind(primary);
-    }
-
-    private static IntegerLiteralTypeArgumentTypeArgumentNode Literal(string value)
-    {
-        var literal = BindingFragments.At<IntegerLiteralTypeArgumentTypeArgumentNode>();
-        literal.Literal = BindingFragments.Token(value);
-        return literal;
+        return PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), f.Binding, f.Builder);
     }
 }

@@ -7,6 +7,8 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -30,8 +32,13 @@ public sealed partial class CastAdmissionBindingTests
 
             foreach(var name in new[] { "Counter", "Meters", "Reading", "Feet", "Yards", "Fathoms", "Crate", "Bin", "Tally" })
             {
-                var owner = new ClassType(name, "Probe", fragments.Types, null, null) { Modifiers = DeclarationFragments.Public };
+                var text = name == "Counter" ? "public class Counter { public int Count; }" : $"public class {name} {{ }}";
+                var syntax = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeDeclaration);
+                var owner = new ClassType(name, "Probe", fragments.Types, null, syntax);
                 Register(owner);
+                var builder = new ConcreteTypeBuilder(fragments.Builder, fragments.Builder.Resolver);
+                builder.SetModifiers(owner);
+                builder.Build(owner);
                 Constructor(owner, name == "Counter" ? "public Counter(int count) { this.Count = count; }" : $"public {name}() {{ }}");
             }
 
@@ -45,6 +52,14 @@ public sealed partial class CastAdmissionBindingTests
             Cast("Bin", "public static explicit operator Bin(byte size) { return new Bin(); }", "Byte", "Bin", false);
             Cast("Tally", "public static implicit operator int(Tally t) { return 1; }", "Tally", "Int32", true);
             Cast("Tally", "public static implicit operator long(Tally t) { return 2L; }", "Tally", "Int64", true);
+            var counter = Assert.IsType<ClassType>(Type("Counter"));
+            var count = Assert.Single(counter.FieldsList);
+            var constructor = Assert.Single(counter.ConstructorsList, member => member.ParametersList.Count == 1);
+            var write = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(Assert.Single(constructor.Body!.Statements)).Expression);
+            var target = Assert.IsType<MemberAccessExpression>(write.Target);
+            Assert.Same(counter, Assert.IsType<ThisExpression>(target.Receiver).Type);
+            Assert.Same(count, Assert.IsType<FieldResult>(target.Member).Field);
+            Assert.Same(Assert.Single(constructor.ParametersList), Assert.IsType<LocalReferenceExpression>(write.Value).Local.Parameter);
         }
 
         public IMistType Type(string name)
@@ -74,7 +89,8 @@ public sealed partial class CastAdmissionBindingTests
             {
                 var construction = Assert.IsType<NewExpression>(local.Initializer);
                 Assert.Same(type, construction.Type);
-                Assert.Same(Assert.Single(Assert.IsType<ClassType>(type).ConstructorsList), construction.Constructor);
+                Assert.Same(Assert.Single(Assert.IsType<ClassType>(type).ConstructorsList, member => member.ParametersList.Count == construction.Arguments.Count),
+                    construction.Constructor);
                 if(name == "counter")
                 {
                     var value = Assert.IsType<LiteralExpression>(Assert.Single(construction.Arguments));
@@ -86,6 +102,20 @@ public sealed partial class CastAdmissionBindingTests
                 {
                     Assert.Empty(construction.Arguments);
                 }
+            }
+            else if(name == "x")
+            {
+                var literal = Assert.IsType<LiteralExpression>(local.Initializer);
+                Assert.Same(type, literal.Type);
+                Assert.Equal(1, Assert.IsType<int>(literal.Value));
+            }
+            else
+            {
+                var access = Assert.IsType<MemberAccessExpression>(local.Initializer);
+                var variant = Assert.IsType<EnumMemberResult>(access.Member);
+                Assert.Same(type, Assert.IsType<TypeReferenceExpression>(access.Receiver).ReferencedType);
+                Assert.Same(Assert.Single(Assert.IsType<EnumType>(type).MembersList, member => member.Name == "Low"), variant.Member);
+                Assert.Equal(1, Assert.IsType<int>(Assert.IsType<LiteralExpression>(variant.Member.Value).Value));
             }
 
             return local.Local;
@@ -116,6 +146,36 @@ public sealed partial class CastAdmissionBindingTests
             Assert.Same(Type(target), cast.TargetType);
             Assert.Equal(implicitConversion, cast.IsImplicit);
             Assert.True(cast.Modifiers.IsStatic);
+            BodyBinder.BindDelegate(cast, builder);
+            var returned = Assert.IsType<ReturnStatement>(Assert.Single(cast.Body!.Statements));
+            Assert.Same(Type(target), returned.TargetType);
+            if(owner == "Counter")
+            {
+                var access = Assert.IsType<MemberAccessExpression>(returned.Value);
+                Assert.Same(Assert.Single(type.FieldsList), Assert.IsType<FieldResult>(access.Member).Field);
+                Assert.Same(cast.SourceParameter, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local.Parameter);
+            }
+            else if(owner == "Tally")
+            {
+                var literal = Assert.IsType<LiteralExpression>(returned.Value);
+                Assert.Same(Type(target), literal.Type);
+                if(target == "Int32")
+                {
+                    Assert.Equal(1, Assert.IsType<int>(literal.Value));
+                }
+                else
+                {
+                    Assert.Equal(2L, Assert.IsType<long>(literal.Value));
+                }
+            }
+            else
+            {
+                var creation = Assert.IsType<NewExpression>(returned.Value);
+                Assert.Same(Type(target), creation.Type);
+                Assert.Same(Assert.Single(Assert.IsType<ClassType>(creation.Type).ConstructorsList, member => member.ParametersList.Count == 0),
+                    creation.Constructor);
+                Assert.Empty(creation.Arguments);
+            }
         }
 
         private void Constructor(ClassType owner, string text)
@@ -126,6 +186,7 @@ public sealed partial class CastAdmissionBindingTests
             var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseConstructorDeclaration);
             new ConstructorBuilder(builder, new DelegateResolver(builder, parameters, resolver), new ConstraintResolver(builder, resolver))
                 .Resolve(declaration, owner);
+            BodyBinder.BindDelegate(owner.ConstructorsList[^1], builder);
         }
 
         private void Register(IMistType type)

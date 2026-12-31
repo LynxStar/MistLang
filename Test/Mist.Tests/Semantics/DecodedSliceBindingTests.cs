@@ -150,7 +150,7 @@ public sealed class DecodedSliceBindingTests
         var access = Assert.IsType<IndexExpression>(local.Initializer);
         Assert.Same(fixture.Character, access.Type);
         Assert.Null(access.Indexer);
-        Assert.Equal("ArrayBounds", access.ParameterType?.FullyQualifiedName);
+        IntrinsicIndexBounds.AssertClosedParameter(access, "ArrayBounds", fixture.Integer);
         AssertLiteral(fixture.Integer, offset, access.Index);
         var call = Assert.IsType<InvocationExpression>(access.Receiver);
         var member = Assert.IsType<MemberAccessExpression>(call.Receiver);

@@ -1,10 +1,8 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -122,13 +120,7 @@ public sealed class IntrinsicIndexDecisionTests
     public void AnIndexThatReachesInt_IsJudgedOnlyForItsBoundsAtEveryIntrinsicIndexer(string source, bool literal)
     {
         var h = new HandBuiltRefinements();
-        var nonnegative = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0, "ZeroOrPositiveInt");
-        var syntax = ParsedSyntax.Parse(IntrinsicIndexBounds.DomainDeclaration, MistParser.WithPositions.ParseTypeAliasDeclaration);
-        var domain = new TypeAlias("ZeroOrPositiveInt", "Standard", null, null, syntax)
-        {
-            AliasedType = nonnegative,
-            Modifiers = DeclarationFragments.Public,
-        };
+        var domain = IntrinsicIndexBounds.CreateDomain(h);
         var span = spanFamily("Span");
         var readOnly = spanFamily("ReadOnlySpan");
         var array = Assert.IsType<ConstructedType>(h.Sequence(length: 3));
@@ -179,7 +171,7 @@ public sealed class IntrinsicIndexDecisionTests
             var isString = index == 4;
             var isWrite = !literal && index is 0 or 2;
             Expression value = literal ? h.Literal(source == "Char" ? (object)'a' : 1, writtenType) : Read(local.Local);
-            var parameter = isString ? h.Int : bounds((ConstructedType)receiver.Type, index < 2 ? "ArrayBounds" : "SpanBounds");
+            var parameter = isString ? h.Int : IntrinsicIndexBounds.Close(h, (ConstructedType)receiver.Type, index < 2 ? "ArrayBounds" : "SpanBounds");
             if(isString && conversion is not null)
             {
                 value = new ImplicitConversionExpression(HandBuiltModel.Node(), value, parameter,
@@ -204,17 +196,6 @@ public sealed class IntrinsicIndexDecisionTests
         Assert.Empty(h.Built.Analyze(new AssignabilityAnalyzer(), body));
         Assert.All(h.Built.Analyze(new RefinementAnalyzer(), body),
             diagnostic => Assert.Contains(diagnostic.Number.Value, new[] { "MIST0274", "MIST0275" }));
-
-        RefinedType bounds(ConstructedType sequence, string name)
-        {
-            var length = Assert.IsAssignableFrom<ConcreteType>(sequence.Definition).TypeParametersList[1];
-            var upper = h.Compare(nonnegative, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length));
-            var declaration = RefinePattern(nonnegative, new ConjunctionPattern(HandBuiltModel.Node(), nonnegative, [upper]), name);
-            var argument = sequence.TypeArguments[1] is UnknownType
-                ? h.Built.Interner.GetOrCreateUnknownValue(domain)
-                : sequence.TypeArguments[1];
-            return declaration.Close(nonnegative, new Dictionary<TypeParameter, IMistType> { [length] = argument });
-        }
 
         (IMistType Known, IMistType Erased) spanFamily(string name)
         {

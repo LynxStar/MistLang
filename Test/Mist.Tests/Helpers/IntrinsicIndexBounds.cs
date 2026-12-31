@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -8,6 +9,30 @@ namespace Mist.Tests.Helpers;
 internal static class IntrinsicIndexBounds
 {
     public const string DomainDeclaration = "public type ZeroOrPositiveInt = int >= 0;";
+
+    public static TypeAlias CreateDomain(HandBuiltRefinements h)
+    {
+        var syntax = ParsedSyntax.Parse(DomainDeclaration, MistParser.WithPositions.ParseTypeAliasDeclaration);
+        return new TypeAlias("ZeroOrPositiveInt", "Standard", null, null, syntax)
+        {
+            AliasedType = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0, "ZeroOrPositiveInt"),
+            Modifiers = DeclarationFragments.Public,
+        };
+    }
+
+    public static RefinedType Close(HandBuiltRefinements h, ConstructedType sequence, string name)
+    {
+        var length = Assert.IsAssignableFrom<ConcreteType>(sequence.Definition).TypeParametersList[1];
+        var domain = Assert.IsType<TypeAlias>(length.Domain);
+        var nonnegative = Assert.IsType<RefinedType>(domain.AliasedType);
+        var upper = h.Compare(nonnegative, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(), length));
+        var predicate = new ConjunctionPattern(HandBuiltModel.Node(), nonnegative, [upper]);
+        var declaration = HandBuiltRefinements.RefinePattern(nonnegative, predicate, name);
+        var argument = sequence.TypeArguments[1] is UnknownType
+            ? h.Built.Interner.GetOrCreateUnknownValue(domain)
+            : sequence.TypeArguments[1];
+        return declaration.Close(nonnegative, new Dictionary<TypeParameter, IMistType> { [length] = argument });
+    }
 
     public static void AssertClosedParameter(
         IndexExpression access, string name, IMistType integer)

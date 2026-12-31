@@ -141,9 +141,19 @@ public sealed class LocalFunctionBindingTests
 
         if(accessibility is not null)
         {
-            var modifiers = Assert.Single(declared).Function.Modifiers;
+            var function = Assert.Single(declared);
+            var modifiers = function.Function.Modifiers;
             Assert.Equal(isStatic, modifiers.IsStatic);
             Assert.Equal(accessibility, modifiers.Accessibility);
+            var parameter = Assert.Single(function.Parameters);
+            Assert.Same(Assert.Single(function.Function.ParametersList), parameter.Parameter);
+            var returned = Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements));
+            var product = Assert.IsType<BinaryExpression>(returned.Value);
+            Assert.Equal(BinaryOperatorKind.Multiply, product.OperatorKind);
+            Assert.Same(parameter.Type, product.Type);
+            Assert.Same(parameter, Assert.IsType<LocalReferenceExpression>(product.Left).Local);
+            Assert.Same(parameter, Assert.IsType<LocalReferenceExpression>(product.Right).Local);
+            AssertLiteral(Assert.Single(Assert.Single(selected).Arguments), f.Built.Type("Int32"), 2);
         }
 
         if(functions == "n")
@@ -377,7 +387,6 @@ public sealed class LocalFunctionBindingTests
         var task = f.Built.Type("Task<>");
         if(task.TypeParametersList.Count == 0)
         {
-            _ = f.Local("flag", f.Built.Type("Boolean"));
             var result = new TypeParameter("T", 0, task.Scope, task);
             task.TypeParametersList.Add(result);
             task.MethodsList.Add(new Method("Drop", result, [], DeclarationFragments.Public with { IsIntrinsic = true })
@@ -388,8 +397,16 @@ public sealed class LocalFunctionBindingTests
             f.Register(task);
         }
 
-        var syntax = ParsedSyntax.Block("{ " + statements + " }");
         var enclosing = new BindingContext(f.Scope, f.Built.Type("Void"));
+        var preamble = ParsedSyntax.Block("{ var flag = true; }");
+        var locals = BodyBinder.BindStatementList(preamble, preamble.Statements, f.Scope, enclosing, f.Builder);
+        var flag = Assert.IsType<LocalDeclarationStatement>(Assert.Single(locals.Statements));
+        var literal = Assert.IsType<LiteralExpression>(flag.Initializer);
+        Assert.Same(f.Built.Type("Boolean"), flag.Local.Type);
+        Assert.Same(flag.Local.Type, literal.Type);
+        Assert.True(Assert.IsType<bool>(literal.Value));
+
+        var syntax = ParsedSyntax.Block("{ " + statements + " }");
         var body = BodyBinder.BindStatementList(syntax, syntax.Statements, f.Scope, enclosing, f.Builder);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         return body;

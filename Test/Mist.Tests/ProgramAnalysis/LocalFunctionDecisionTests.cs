@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -12,6 +13,27 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class LocalFunctionDecisionTests
 {
+    [Theory]
+    [InlineData(Accessibility.Public)]
+    [InlineData(Accessibility.Internal)]
+    public void AStaticLocalFunctionCanReadItsDeclaredParameter(Accessibility accessibility)
+    {
+        var h = new HandBuiltRefinements();
+        var input = new Parameter("x", h.Int);
+        var local = new LocalVariable("x", h.Int) { Parameter = input };
+        var product = h.Binary(Read(local), BinaryOperatorKind.Multiply, Read(local), h.Int);
+        var method = new Method("Sq", h.Int, [input], new MemberModifiers { IsStatic = true, Accessibility = accessibility })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(product, h.Int)),
+        };
+        var declaration = new LocalFunctionStatement(method, [local]);
+        var node = HandBuiltModel.Node();
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, method), [h.Literal(2)], h.Int, method, [h.Int]);
+        var body = HandBuiltModel.Block(declaration, Give(Local(h.Int, "r"), call));
+
+        Assert.Empty(h.Built.Analyze(new PositionAnalyzer(), body));
+    }
+
     [Theory]
     [InlineData("assigned before call")]
     [InlineData("assigned before call and declaration")]
@@ -115,7 +137,9 @@ public sealed class LocalFunctionDecisionTests
                 statements.AddRange([declared, call, set(2), Need(Read(x.Local), h.Int)]);
                 break;
             case "assigned on both arms":
-                statements.AddRange([declared, new IfStatement(Local(h.Bool, "flag"), HandBuiltModel.Block(set(1)), HandBuiltModel.Block(set(2))), call]);
+                var flag = Local(h.Bool, "flag");
+                statements.Insert(0, Give(flag, h.Literal(true)));
+                statements.AddRange([declared, new IfStatement(Read(flag.Local), HandBuiltModel.Block(set(1)), HandBuiltModel.Block(set(2))), call]);
                 break;
             case "turned into a function value after assignment":
                 var type = h.Built.Interner.GetOrCreateFunctionType([], returned);

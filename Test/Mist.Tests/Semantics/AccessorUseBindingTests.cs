@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -37,6 +38,18 @@ public sealed partial class AccessorUseBindingTests
         Assert.Empty(construction.Arguments);
         var body = fixture.BindBody(statements);
         var assignment = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(body.Statements[0]).Expression);
+        var field = Assert.Single(fixture.Shelf.FieldsList, field => field.Name == (member is "key" or "Spare" ? "spare" : "stored"));
+        var (getter, setter) = assignment.Target switch
+        {
+            IndexExpression { Indexer: { } indexer } => (indexer.Getter, indexer.Setter),
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => (property.Getter, property.Setter),
+            _ => throw new InvalidOperationException("Expected an accessor target."),
+        };
+        fixture.BindAccessors(assignment.Target);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(getter!.Body!.Statements));
+        var read = member == "index" ? Assert.IsType<BinaryExpression>(returned.Value).Left : returned.Value;
+        Assert.Same(field, Assert.IsType<FieldReferenceExpression>(read).Field);
+        Assert.Same(field, Assert.IsType<FieldReferenceExpression>(Assignment(setter!.Body!, 0).Target).Field);
 
         checkAccess(assignment.Target);
         Assert.Equal(member is "key" or "Spare", assignment.IsCoalescing);
@@ -103,6 +116,20 @@ public sealed partial class AccessorUseBindingTests
         Assert.Equal(privateSetter ? Accessibility.Private : null, fixture.ByIndex.Setter?.Accessibility);
         AssertLiteral(access.Index, fixture.Fragments.Built.Type("String"), "a");
         AssertLiteral(bound.Value, fixture.Fragments.Built.Type("String"), "b");
+        fixture.BindAccessors(access);
+        var write = Assignment(fixture.ByName.Setter!.Body!, 0);
+        if(privateSetter)
+        {
+            Assert.Same(fixture.Count, Assert.IsType<PropertyReferenceExpression>(write.Target).Property);
+        }
+        else
+        {
+            var field = Assert.Single(fixture.Shelf.FieldsList);
+            Assert.Equal("title", field.Name);
+            Assert.Same(field, Assert.IsType<FieldReferenceExpression>(write.Target).Field);
+            var returned = Assert.IsType<ReturnStatement>(Assert.Single(fixture.ByName.Getter!.Body!.Statements));
+            Assert.Same(field, Assert.IsType<FieldReferenceExpression>(returned.Value).Field);
+        }
     }
 
     [Theory]
@@ -127,9 +154,19 @@ public sealed partial class AccessorUseBindingTests
         Assert.Equal(Accessibility.Public, accessor.Accessibility);
         Assert.Same(integer, access.ParameterType);
         AssertLiteral(access.Index, integer, 0);
+        fixture.BindAccessors(access);
         if(!read)
         {
             AssertLiteral(Assignment(body, 1).Value, integer, 1);
+            var write = Assignment(accessor.Body!, 0);
+            var field = Assert.Single(fixture.Shelf.FieldsList);
+            Assert.Equal("last", field.Name);
+            Assert.Same(field, Assert.IsType<FieldReferenceExpression>(write.Target).Field);
+        }
+        else
+        {
+            var returned = Assert.IsType<ReturnStatement>(Assert.Single(accessor.Body!.Statements));
+            Assert.Same(Assert.Single(fixture.ByIndex.ParametersList), Assert.IsType<LocalReferenceExpression>(returned.Value).Local.Parameter);
         }
     }
 
@@ -344,7 +381,18 @@ public sealed partial class AccessorUseBindingTests
 
         public Fixture(string name = "Jar")
         {
-            Shelf = new ClassType(name, "Probe", Fragments.Types, null, null) { Modifiers = DeclarationFragments.Public };
+            var fields = name switch
+            {
+                "ReadWrite" => "public int stored; public int? spare;",
+                "SetOnly" => "public int last;",
+                "Catalog" => """public string title = "";""",
+                _ => "",
+            };
+            var owner = ParsedSyntax.Parse($"public class {name} {{ {fields} }}", MistParser.WithPositions.ParseTypeDeclaration);
+            Shelf = new ClassType(name, "Probe", Fragments.Types, null, owner);
+            var typeBuilder = new ConcreteTypeBuilder(Fragments.Builder, Fragments.Builder.Resolver);
+            typeBuilder.SetModifiers(Shelf);
+            typeBuilder.Build(Shelf);
             var inheritance = ParsedSyntax.Parse($"public class Crate : {name} {{ }}", MistParser.WithPositions.ParseTypeDeclaration);
             Derived = new ClassType("Crate", "Probe", Fragments.Types, null, inheritance);
             Level = BuildProperty(Shelf, "public int Level { get { return stored; } set { stored = value; } }");
@@ -412,6 +460,23 @@ public sealed partial class AccessorUseBindingTests
             var body = BodyBinder.BindStatementList(syntax, syntax.Statements, context.Scope, context, Fragments.Builder);
             Assert.Empty(Fragments.Diagnostics.ToImmutableArray());
             return body;
+        }
+
+        public void BindAccessors(Expression expression)
+        {
+            if(expression is IndexExpression { Indexer: { } indexer })
+            {
+                BodyBinder.BindAccessors(indexer.Getter, indexer.Setter, new(indexer.Type, indexer.TypeIsFailed),
+                    indexer.ParametersList, indexer.Modifiers.IsStatic, owningProperty: null, indexer.Scope!, Fragments.Builder);
+            }
+            else
+            {
+                var property = SelectedProperty(expression);
+                BodyBinder.BindAccessors(property.Getter, property.Setter, new(property.Type, property.TypeIsFailed),
+                    [], property.Modifiers.IsStatic, property, property.Scope!, Fragments.Builder);
+            }
+
+            Assert.Empty(Fragments.Diagnostics.ToImmutableArray());
         }
 
         private Property BuildProperty(ClassType owner, string text)

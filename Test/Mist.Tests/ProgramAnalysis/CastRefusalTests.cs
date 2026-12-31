@@ -80,10 +80,10 @@ public sealed class CastRefusalTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("Int32", "Int64", null)]
-    [InlineData("Int32", "Byte", 2L)]
+    [InlineData("Int32", "Byte", 2)]
     [InlineData("String", "String", null)]
     [InlineData("error", "Int32", null)]
-    public void AdmittedConversionStaysSilent(string from, string to, long? constant)
+    public void AdmittedConversionStaysSilent(string from, string to, int? constant)
     {
         var fixture = new AssignabilityTypes();
         Expression operand = constant is { } value ? HandBuiltModel.Literal(fixture[from], value) : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", fixture[from]));

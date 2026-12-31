@@ -271,10 +271,9 @@ public sealed class FlowGraphTests
                 var i = PatternLocal(h.Int, "i");
                 var s = PatternLocal(h.String, "s");
                 var text = h.Built.Type("String");
-                var length = new Property("Length", h.Int, DeclarationFragments.Public with { IsIntrinsic = true, IsPure = true })
+                var length = new Property("Length", h.Int, DeclarationFragments.Public with { IsIntrinsic = true })
                 {
-                    DeclaringType = text,
-                    Getter = new PropertyAccessor { IsAuto = true },
+                    Getter = new PropertyAccessor(),
                 };
                 text.PropertiesList.Add(length);
                 var lengthAccess = new MemberAccessExpression(node, Read(s), length.Name, length.Type,

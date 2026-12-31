@@ -2,7 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -58,6 +57,7 @@ public sealed class DecodedSliceDecisionTests
         var array = Assert.IsType<ConstructedType>(call.Type);
         Assert.Same(model.TypesByFQN["Standard.Char"], array.TypeArguments[0]);
         Assert.Same(model.TypesByFQN["Standard.Int32"], Assert.IsType<UnknownValueType>(array.TypeArguments[1]).Domain);
+        IntrinsicIndexBounds.AssertClosedParameter(at, "ArrayBounds", model.TypesByFQN["Standard.Int32"]);
         Assert.Empty(new HandBuiltModel().Analyze(new RefinementAnalyzer(), body));
     }
 
@@ -119,6 +119,7 @@ public sealed class DecodedSliceDecisionTests
             }
 
             var array = (ConstructedType)h.Sequence();
+            Assert.IsAssignableFrom<ConcreteType>(array.Definition).TypeParametersList[1].Domain = IntrinsicIndexBounds.CreateDomain(h);
             var chars = h.Built.Interner.GetOrCreateConstructedType(array.Definition,
                 [h.Built.Type("Char"), h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
             var method = new Method("ToCharArray", chars, [], new MemberModifiers { IsIntrinsic = true })
@@ -129,8 +130,7 @@ public sealed class DecodedSliceDecisionTests
             var call = new InvocationExpression(HandBuiltModel.Node(), access, [], chars, method, []);
             receiver = new IndexExpression(HandBuiltModel.Node(40), call, h.Literal(pastEnd ? 3 : 2, offset: 40), h.Built.Type("Char"))
             {
-                ParameterType = h.Refine(h.Int, ComparisonKind.LessThan, new TypeReferenceExpression(HandBuiltModel.Node(),
-                    Assert.IsType<ClassType>(array.Definition).TypeParametersList[1]), "ArrayBounds"),
+                ParameterType = IntrinsicIndexBounds.Close(h, chars, "ArrayBounds"),
             };
         }
 

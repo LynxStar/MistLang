@@ -2,7 +2,6 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -39,10 +38,11 @@ public sealed class FlowInputBindingTests
         var f = fixture.Fragments;
         var integer = fixture.Integer;
         var text = fixture.String;
-        var lengthDeclaration = ParsedSyntax.Parse("intrinsic public pure int Length { get; }",
-            MistParser.WithPositions.ParsePropertyDeclaration);
-        new PropertyBuilder(f.Builder, f.Builder.Resolver, new AccessorBuilder(f.Builder)).Resolve(lengthDeclaration, text);
-        var length = Assert.Single(text.PropertiesList);
+        var length = new Property("Length", integer, DeclarationFragments.Public with { IsIntrinsic = true })
+        {
+            Getter = new PropertyAccessor(),
+        };
+        text.PropertiesList.Add(length);
         var mixed = f.Built.Interner.GetOrCreateUnionType([integer, text]);
         var dogDeclaration = ParsedSyntax.Parse("""public class Dog { public string Name = "d"; }""",
             MistParser.WithPositions.ParseTypeDeclaration);
@@ -156,10 +156,9 @@ public sealed class FlowInputBindingTests
                 Assert.Same(integer, stringLength.Type);
                 var propertyResult = Assert.IsType<PropertyResult>(stringLength.Member);
                 Assert.Same(length, propertyResult.Property);
-                Assert.Same(text, length.DeclaringType);
+                Assert.Same(text, propertyResult.DeclaringType);
                 Assert.True(length.Modifiers.IsIntrinsic);
-                Assert.True(length.Modifiers.IsPure);
-                Assert.True(length.Getter?.IsAuto);
+                Assert.False(Assert.IsType<PropertyAccessor>(length.Getter).IsAuto);
                 Assert.Null(length.Setter);
                 assertLiteral(choice.Arms[2].Result, 0);
                 break;

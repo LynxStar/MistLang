@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -29,8 +28,7 @@ public sealed class ConstructedEnclosingBaseMemberBindingTests
     {
         var f = new Fragments(isStruct);
 
-        var access = Assert.IsType<MemberAccessExpression>(f.Bind(
-            new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token(memberName) }));
+        var access = Assert.IsType<MemberAccessExpression>(f.Bind($"value.{memberName}"));
 
         Assert.Same(f.Built.Type(expected), access.Type);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -43,11 +41,7 @@ public sealed class ConstructedEnclosingBaseMemberBindingTests
     {
         var f = new Fragments(isStruct);
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token("Echo"),
-            Arguments = BindingFragments.Arguments(BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode())),
-        }));
+        var call = Assert.IsType<InvocationExpression>(f.Bind("value.Echo(true)"));
 
         Assert.Same(f.Echo, call.Method);
         Assert.Same(f.Built.Type("Int32"), call.Type);
@@ -62,7 +56,7 @@ public sealed class ConstructedEnclosingBaseMemberBindingTests
         var scope = new BodyScope(f.Derived.Scope);
 
         var reference = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(
-            BindingFragments.Identifier("First"), new BindingContext(scope, null), f.Context));
+            ParsedSyntax.Identifier("First"), new BindingContext(scope, null), f.Context));
 
         Assert.Same(f.Built.Type("Int32"), reference.Type);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -112,9 +106,9 @@ public sealed class ConstructedEnclosingBaseMemberBindingTests
             scope.DeclareLocal(new LocalVariable("value", Derived), HandBuiltModel.Node(), Diagnostics);
         }
 
-        public Expression Bind(params PostfixSuffixNode[] suffixes)
+        public Expression Bind(string text)
         {
-            return PostfixBinder.BindPostfix(new PostfixNode { Target = BindingFragments.Identifier("value"), Suffix = [.. suffixes] }, Binding, Context);
+            return PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), Binding, Context);
         }
 
         private static ConcreteType Type(bool isStruct, string name, Scope scope, MistType? declaring)

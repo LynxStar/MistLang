@@ -23,6 +23,21 @@ internal static class ParsedSyntax
         return Parse(text, MistParser.WithPositions.ParseExpression);
     }
 
+    public static PrimaryNode Primary(string text)
+    {
+        return Parse(text, MistParser.WithPositions.ParsePrimary);
+    }
+
+    public static IdentifierExpressionPrimaryNode Identifier(string text)
+    {
+        return Assert.IsType<IdentifierExpressionPrimaryNode>(Primary(text));
+    }
+
+    public static TypeReferenceNode TypeReference(string text)
+    {
+        return Parse(text, MistParser.WithPositions.ParseTypeReference);
+    }
+
     public static PostfixNode Postfix(string text)
     {
         return Parse(text, MistParser.WithPositions.ParsePostfix);

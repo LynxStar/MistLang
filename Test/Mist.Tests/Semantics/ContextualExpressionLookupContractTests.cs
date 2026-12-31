@@ -24,7 +24,7 @@ public sealed class ContextualExpressionLookupContractTests
         owner.BaseAbstractTypes.Add(first);
         owner.BaseAbstractTypes.Add(second);
         var ctx = new BindingContext(new BodyScope(owner.Scope), null);
-        var name = BindingFragments.Identifier("Value");
+        var name = ParsedSyntax.Identifier("Value");
 
         var bound = Assert.IsType<ErrorExpression>(IdentifierBinder.BindIdentifier(name, ctx, f.Builder));
 
@@ -34,8 +34,8 @@ public sealed class ContextualExpressionLookupContractTests
         Assert.Equal("MIST0303", diagnostic.Number.Value);
         Assert.Contains("property 'Probe.First.Value'", diagnostic.Message);
         Assert.Contains("property 'Probe.Second.Value'", diagnostic.Message);
-        Assert.Equal("hand-built.mist", diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 31), new LinePosition(1, 32)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 1), new LinePosition(1, 6)), diagnostic.Position());
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class ContextualExpressionLookupContractTests
         var owner = Abstract("Child");
         owner.BaseAbstractTypes.Add(parent);
 
-        var bound = IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Value"), new BindingContext(new BodyScope(owner.Scope), null), f.Builder);
+        var bound = IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("Value"), new BindingContext(new BodyScope(owner.Scope), null), f.Builder);
 
         Assert.Same(property, Assert.IsType<PropertyReferenceExpression>(bound).Property);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -64,7 +64,7 @@ public sealed class ContextualExpressionLookupContractTests
         var second = BindingFragments.Member(owner, "Read", f.Built.Type("Int32"), f.Built.Type("String"));
 
         var group = Assert.IsType<MethodGroupExpression>(IdentifierBinder.BindIdentifier(
-            BindingFragments.Identifier("Read"), new BindingContext(new BodyScope(owner.Scope), null), f.Builder));
+            ParsedSyntax.Identifier("Read"), new BindingContext(new BodyScope(owner.Scope), null), f.Builder));
 
         Assert.Equal(2, group.Candidates.Count);
         Assert.Contains(first, group.Candidates);
@@ -84,7 +84,7 @@ public sealed class ContextualExpressionLookupContractTests
             f.Types.DeclareImport(ns);
         }
 
-        var bound = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Widget"), f.Binding, f.Builder));
+        var bound = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("Widget"), f.Binding, f.Builder));
 
         _ = Assert.IsType<ErrorType>(bound.ReferencedType);
         Assert.Equal("MIST0299", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -97,7 +97,7 @@ public sealed class ContextualExpressionLookupContractTests
         var type = HandBuiltModel.Enum("Colour", f.Built.Type("Int32"));
         type.MembersList.Add(new EnumMember("Red", false, null));
 
-        var bound = IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Red"), new BindingContext(new BodyScope(type.Scope), null), f.Builder);
+        var bound = IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("Red"), new BindingContext(new BodyScope(type.Scope), null), f.Builder);
 
         _ = Assert.IsType<UnresolvedExpression>(bound);
         Assert.False(PriorFailure.Of(bound));

@@ -29,7 +29,7 @@ public sealed class ContextualExpressionContractArgumentTests
         var receiver = f.Built.Interner.GetOrCreateConstructedType(owner, [lifted]);
         _ = f.Local("api", receiver);
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(BindingFragments.Identifier("api"), Call(Enumerable.Range(0, count).Select(_ => Integer()).ToArray())));
+        _ = Assert.IsType<ErrorExpression>(f.BindPostfix($"api.Pick({string.Join(", ", Enumerable.Repeat("1", count))})", f.Binding));
 
         Assert.Equal("MIST0385", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -52,9 +52,8 @@ public sealed class ContextualExpressionContractArgumentTests
         var chosen = BindingFragments.Member(owner, "Pick", intType, first, intType);
         _ = BindingFragments.Member(owner, "Pick", intType, second, f.Built.Type("String"));
         _ = f.Local("api", owner);
-        var call = Call(Contextual(form), Integer());
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("api"), call));
+        var bound = Assert.IsType<InvocationExpression>(f.BindPostfix($"api.Pick({Contextual(form)}, 1)", f.Binding));
 
         Assert.Same(chosen, bound.Method);
         if(form == "array")
@@ -87,11 +86,11 @@ public sealed class ContextualExpressionContractArgumentTests
         _ = BindingFragments.Member(owner, "Pick", intType, second, intType);
         _ = f.Local("api", owner);
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(BindingFragments.Identifier("api"), Call(Contextual(form), Integer())));
+        _ = Assert.IsType<ErrorExpression>(f.BindPostfix($"api.Pick({Contextual(form)}, 1)", f.Binding));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0386", diagnostic.Number.Value);
-        Assert.Equal(51, diagnostic.Position().Start.Column);
+        Assert.Equal(4, diagnostic.Position().Start.Column);
     }
 
     [Fact]
@@ -109,7 +108,7 @@ public sealed class ContextualExpressionContractArgumentTests
         other.ConstructorsList.Add(constructor);
         _ = f.Local("api", owner);
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("api"), Call(Contextual("new"))));
+        var bound = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick(new())", f.Binding));
 
         Assert.Same(chosen, bound.Method);
         Assert.Same(thing, Assert.IsType<NewExpression>(bound.Arguments[0]).Type);
@@ -130,10 +129,8 @@ public sealed class ContextualExpressionContractArgumentTests
         var chosen = BindingFragments.Member(owner, "Pick", intType, thing);
         _ = BindingFragments.Member(owner, "Pick", intType, other);
         _ = f.Local("api", owner);
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>();
-        creation.Arguments = BindingFragments.Arguments(Integer());
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("api"), Call(BindingFragments.Expression(creation))));
+        var bound = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick(new(1))", f.Binding));
 
         Assert.Same(chosen, bound.Method);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -153,13 +150,13 @@ public sealed class ContextualExpressionContractArgumentTests
         _ = BindingFragments.Member(owner, "Pick", intType, other, f.Built.Type("String"));
         _ = f.Local("api", owner);
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("api"), Call(Contextual("new"), Integer())));
+        var bound = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick(new(), 1)", f.Binding));
 
         Assert.Same(chosen, bound.Method);
         _ = Assert.IsType<ErrorExpression>(bound.Arguments[0]);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0385", diagnostic.Number.Value);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(10, diagnostic.Position().Start.Column);
     }
 
     [Fact]
@@ -177,13 +174,8 @@ public sealed class ContextualExpressionContractArgumentTests
         var nested = BindingFragments.Member(owner, "Value", intType);
         _ = BindingFragments.Parameter(nested, "T");
         _ = f.Local("api", owner);
-        var getValue = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        getValue.Name = BindingFragments.Token("Value");
-        getValue.TypeArgs = BindingFragments.TypeArguments("Int32");
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>();
-        creation.Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("api"), getValue));
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("api"), Call(BindingFragments.Expression(creation), Integer())));
+        var bound = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick(new(api.Value<Int32>()), 1)", f.Binding));
 
         Assert.Same(chosen, bound.Method);
         Assert.Same(nested, Assert.Single(f.Built.Model.GenericCalls.All()).Method);
@@ -201,7 +193,7 @@ public sealed class ContextualExpressionContractArgumentTests
         method.ParametersList.Add(new Parameter("value", parameter));
         _ = f.Local("api", owner);
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(BindingFragments.Identifier("api"), Call(Contextual("new"))));
+        _ = Assert.IsType<ErrorExpression>(f.BindPostfix("api.Pick(new())", f.Binding));
 
         Assert.Equal("MIST0391", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -220,13 +212,9 @@ public sealed class ContextualExpressionContractArgumentTests
         refMethod.ParametersList.Add(new Parameter("key", intType, new ParameterModifier { IsRef = true }));
         _ = f.Local("api", owner);
         _ = f.Local("key", intType);
-        var call = Call(Contextual("new"), BindingFragments.Expression(BindingFragments.Identifier("key")));
-        if(byRef)
-        {
-            call.Arguments!.Arguments = [new RefArgumentArgumentNode { Expression = BindingFragments.Expression(BindingFragments.Identifier("key")) }];
-        }
+        var call = byRef ? "api.Pick(new(), ref key)" : "api.Pick(new(), key)";
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("api"), call));
+        var bound = Assert.IsType<InvocationExpression>(f.BindPostfix(call, f.Binding));
 
         Assert.Same(byRef ? refMethod : valueMethod, bound.Method);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -247,7 +235,7 @@ public sealed class ContextualExpressionContractArgumentTests
         rejected.ParametersList.Add(new Parameter("keys", f.Builder.Resolver.ConstructArray(f.Built.Type("String"), null)) { IsFlattened = true });
         _ = f.Local("api", owner);
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("api"), Call(Contextual("new"), Integer(), Integer())));
+        var bound = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick(new(), 1, 1)", f.Binding));
 
         Assert.Same(chosen, bound.Method);
         Assert.Same(thing, bound.Arguments[0].Type);
@@ -268,15 +256,12 @@ public sealed class ContextualExpressionContractArgumentTests
         var chosen = Constructor(owner, thing, intType);
         owner.ConstructorsList.Add(chosen);
         owner.ConstructorsList.Add(Constructor(owner, other, f.Built.Type("String")));
-        var args = BindingFragments.Arguments(Contextual("new"), Integer());
         var current = new Constructor("Current", isBase ? derived : owner, [], DeclarationFragments.Public)
         {
             DeclaringType = isBase ? derived : owner,
             Scope = f.Scope,
             Body = HandBuiltModel.Block(),
-            ChainNode = isBase
-                ? new BaseChainConstructorChainNode { Arguments = args }
-                : new ThisChainConstructorChainNode { Arguments = args },
+            ChainNode = ParsedSyntax.Parse(isBase ? ": base(new(), 1)" : ": this(new(), 1)", MistParser.WithPositions.ParseConstructorChain),
         };
 
         BodyBinder.BindDelegate(current, f.Builder);
@@ -295,28 +280,15 @@ public sealed class ContextualExpressionContractArgumentTests
         };
     }
 
-    private static MethodCallSuffixPostfixSuffixNode Call(params ExpressionNode[] arguments)
+    private static string Contextual(string form)
     {
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>(50);
-        call.Name = BindingFragments.Token("Pick");
-        call.Arguments = BindingFragments.Arguments(arguments);
-        return call;
-    }
-
-    private static ExpressionNode Integer()
-    {
-        return BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") });
-    }
-
-    private static ExpressionNode Contextual(string form)
-    {
-        return BindingFragments.Expression(form switch
+        return form switch
         {
-            "default" => BindingFragments.At<DefaultLiteralExpressionPrimaryNode>(),
-            "array" => BindingFragments.At<ArrayLiteralExpressionPrimaryNode>(),
-            "parenthesized" => new ParenthesizedExpressionPrimaryNode { Inner = Contextual("new") },
-            _ => BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(),
-        });
+            "default" => "default",
+            "array" => "[]",
+            "parenthesized" => "(new())",
+            _ => "new()",
+        };
     }
 }
 
@@ -332,7 +304,7 @@ public sealed class ContextualExpressionContractSelectionTests
         var intType = built.Type("Int32");
         var chosen = new Method("Pick", intType, [new Parameter("x", thing), new Parameter("k", intType)], new MemberModifiers());
         var rejected = new Method("Pick", intType, [new Parameter("x", other), new Parameter("k", built.Type("String"))], new MemberModifiers());
-        var deferred = new UnboundContextualExpression(BindingFragments.Expression(new TargetTypedNewExpressionPrimaryNode()));
+        var deferred = new UnboundContextualExpression(ParsedSyntax.Expression("new()"));
 
         var choice = OverloadResolution.Select([chosen, rejected], [deferred, HandBuiltModel.Literal(intType, 1)], null, null, built.Interner,
             contextual: new AcceptsContexts());
@@ -357,7 +329,7 @@ public sealed class ContextualExpressionContractRetainedTrialTests
     [Fact]
     public void AnUnsettledContextualArgumentIsAnAnalysisLeaf()
     {
-        var expression = new UnboundContextualExpression(BindingFragments.Expression(new TargetTypedNewExpressionPrimaryNode()));
+        var expression = new UnboundContextualExpression(ParsedSyntax.Expression("new()"));
 
         Assert.Empty(Mist.ProgramAnalysis.BodyWalker.ChildrenOf(expression));
     }

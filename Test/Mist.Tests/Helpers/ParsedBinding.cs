@@ -29,6 +29,11 @@ internal static class ParsedBinding
         return PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), InBody(fragments), fragments.Builder);
     }
 
+    public static Expression BindPostfix(this BindingFragments fragments, string text, BindingContext binding)
+    {
+        return PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), binding, fragments.Builder);
+    }
+
     public static Statement BindStatement(this BindingFragments fragments, string text)
     {
         return StatementBinder.BindStatement(ParsedSyntax.Statement(text), InBody(fragments), fragments.Builder);

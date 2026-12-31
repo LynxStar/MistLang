@@ -12,8 +12,6 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class DeconstructionRecoveryBindingTests
 {
-    private const string DeclarationPath = "Probe/Deconstruction.mist";
-
     [Theory]
     [InlineData(false, "missing", "MIST0296")]
     [InlineData(true, "missing", "MIST0296")]
@@ -36,7 +34,7 @@ public sealed class DeconstructionRecoveryBindingTests
         Assert.Equal(typed ? "Int32" : "<error>", f.Scope.Locals["first"].Type.Name);
         if(diagnosticId is not null)
         {
-            Assert.Equal(31, Assert.Single(f.Diagnostics.ToImmutableArray()).Position().Start.Column);
+            Assert.Equal(typed ? 32 : 23, Assert.Single(f.Diagnostics.ToImmutableArray()).Position().Start.Column);
         }
     }
 
@@ -65,8 +63,8 @@ public sealed class DeconstructionRecoveryBindingTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(DeclarationPath, diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 13), new LinePosition(1, 14)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 1), new LinePosition(1, typed ? 39 : 30)), diagnostic.Position());
     }
 
     [Theory]
@@ -109,12 +107,7 @@ public sealed class DeconstructionRecoveryBindingTests
         var f = new BindingFragments();
         _ = f.Local("bad", ErrorType.Instance, failed: reported);
         _ = f.Local("good", f.Built.Type("String"));
-        var syntax = Declaration(typed, "ignored");
-        SetInitializer(syntax, BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
-        {
-            First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = BindingFragments.Expression(BindingFragments.Identifier("bad")) },
-            Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = BindingFragments.Expression(BindingFragments.Identifier("good")) },
-        }));
+        var syntax = Declaration(typed, "(bad, good)");
 
         _ = Assert.IsType<TupleDeconstructionStatement>(Bind(f, syntax));
         ReadAndCall(f, "first", failed: reported);
@@ -129,9 +122,7 @@ public sealed class DeconstructionRecoveryBindingTests
     {
         var f = new BindingFragments();
         _ = f.Local("source", f.Built.Interner.GetOrCreateTupleType([f.Built.Type("Int32"), f.Built.Type("String")]));
-        var syntax = Declaration(typed: true, "source");
-        var typed = Assert.IsType<TypedTupleDeconstructionVariableDeclarationStatementNode>(syntax.VariableDeclaration);
-        typed.First.Type = BindingFragments.TypeName("MissingType");
+        var syntax = ParsedSyntax.Statement("(MissingType first, String second) = source;");
 
         _ = Assert.IsType<UnsupportedStatement>(Bind(f, syntax));
         ReadAndCall(f, "first", failed: true);
@@ -147,19 +138,13 @@ public sealed class DeconstructionRecoveryBindingTests
     public void OnlyTheLambdaInTheFailedDeclarationSlotLosesItsInferenceDiagnostic(bool failedSecond, bool siblingLambda)
     {
         var f = new BindingFragments();
-        var syntax = Declaration(typed: true, "ignored");
-        var typed = Assert.IsType<TypedTupleDeconstructionVariableDeclarationStatementNode>(syntax.VariableDeclaration);
-        (failedSecond ? typed.Rest : typed.First).Type = BindingFragments.TypeName("MissingType");
-        var failed = LambdaElement("affected");
-        var sibling = siblingLambda
-            ? LambdaElement("independent")
-            : new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = BindingFragments.Expression(BindingFragments.Identifier("good")) };
+        var first = failedSecond ? "Int32" : "MissingType";
+        var second = failedSecond ? "MissingType" : "String";
+        const string failed = "affected => affected";
+        var sibling = siblingLambda ? "independent => independent" : "good";
         _ = f.Local("good", f.Built.Type(failedSecond ? "Int32" : "String"));
-        typed.Initializer = BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
-        {
-            First = failedSecond ? sibling : failed,
-            Rest = failedSecond ? failed : sibling,
-        });
+        var elements = failedSecond ? $"{sibling}, {failed}" : $"{failed}, {sibling}";
+        var syntax = ParsedSyntax.Statement($"({first} first, {second} second) = ({elements});");
 
         _ = Assert.IsType<UnsupportedStatement>(Bind(f, syntax));
 
@@ -174,16 +159,9 @@ public sealed class DeconstructionRecoveryBindingTests
         Assert.Null(f.Binding.TupleTargetElements);
     }
 
-    private static UnnamedTupleLiteralElementTupleLiteralElementNode LambdaElement(string parameter)
-    {
-        var lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier(parameter)));
-        ((SingleImplicitParamLambdaParameterListNode)lambda.Params!).Name = BindingFragments.Token(parameter);
-        return new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = new LambdaFormExpressionNode { Lambda = lambda } };
-    }
-
     private static void ReadAndCall(BindingFragments f, string name, bool failed)
     {
-        var read = Assert.IsType<LocalReferenceExpression>(f.Bind(BindingFragments.Identifier(name)));
+        var read = Assert.IsType<LocalReferenceExpression>(f.BindPostfix(name, f.Binding));
         Assert.Equal(failed, PriorFailure.Of(read));
         if(!f.Scope.Locals.ContainsKey("printer"))
         {
@@ -193,48 +171,32 @@ public sealed class DeconstructionRecoveryBindingTests
             _ = f.Local("printer", printer);
         }
 
-        _ = f.Bind(BindingFragments.Identifier("printer"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token("Print"),
-            Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier(name))),
-        });
+        _ = f.BindPostfix($"printer.Print({name})", f.Binding);
     }
 
-    private static Statement Bind(BindingFragments f, VariableDeclarationStatementStatementNode syntax)
+    private static Statement Bind(BindingFragments f, StatementNode syntax)
     {
         return StatementBinder.BindStatement(syntax, f.Binding, f.Builder);
     }
-
-    private static VariableDeclarationStatementStatementNode Declaration(bool typed, string source, string first = "first", string second = "second")
+    private static StatementNode Declaration(bool typed, string source, string first = "first", string second = "second")
     {
-        var location = HandBuiltModel.Node(12, DeclarationPath);
-        VariableDeclarationStatementNode declaration = typed
-            ? new TypedTupleDeconstructionVariableDeclarationStatementNode
-            {
-                First = new TupleDeconstructionElementNode { Type = BindingFragments.TypeName("Int32"), Name = BindingFragments.Token(first) },
-                Rest = new TupleDeconstructionElementNode { Type = BindingFragments.TypeName("String"), Name = BindingFragments.Token(second) },
-            }
-            : new VarTupleDeconstructionVariableDeclarationStatementNode
-            {
-                FirstName = BindingFragments.Token(first),
-                RestNames = [BindingFragments.Token(second)],
-            };
-        declaration.Span = location.Span;
-        declaration.Origin = location.Origin;
-        var statement = new VariableDeclarationStatementStatementNode { VariableDeclaration = declaration };
-        SetInitializer(statement, BindingFragments.Expression(BindingFragments.Identifier(source)));
-        return statement;
-    }
-
-    private static void SetInitializer(VariableDeclarationStatementStatementNode statement, ExpressionNode initializer)
-    {
-        if(statement.VariableDeclaration is TypedTupleDeconstructionVariableDeclarationStatementNode typed)
+        var prefix = typed ? $"(Int32 {first}, String {second})" : $"var ({first}, {second})";
+        if(source != "reported-local")
         {
-            typed.Initializer = initializer;
+            return ParsedSyntax.Statement($"{prefix} = {source};");
+        }
+
+        var statement = Assert.IsType<VariableDeclarationStatementStatementNode>(ParsedSyntax.Statement($"{prefix} = placeholder;"));
+        var initializer = BindingFragments.Expression(BindingFragments.Identifier(source));
+        if(statement.VariableDeclaration is TypedTupleDeconstructionVariableDeclarationStatementNode declaration)
+        {
+            declaration.Initializer = initializer;
         }
         else
         {
             ((VarTupleDeconstructionVariableDeclarationStatementNode)statement.VariableDeclaration).Initializer = initializer;
         }
+
+        return statement;
     }
 }

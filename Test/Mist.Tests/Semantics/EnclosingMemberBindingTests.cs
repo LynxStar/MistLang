@@ -58,7 +58,7 @@ public sealed class EnclosingMemberBindingTests
     [Trait("Tier", "2")]
     public void ABareStaticFieldOfTheTypeAroundACloneSource_StaysThatFieldAndIsWrittenThroughTheTypeAtItsArgument()
     {
-        var read = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("seed"), Within(clone), context));
+        var read = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("seed"), Within(clone), context));
 
         Assert.Same(outer.FieldsList[0], read.Field);
         Assert.Same(closing, WrittenOn(read.Through));
@@ -70,7 +70,7 @@ public sealed class EnclosingMemberBindingTests
     [Trait("Tier", "2")]
     public void ABareStaticPropertyOfTheTypeAroundACloneSource_StaysThatPropertyAndIsWrittenThroughTheTypeAtItsArgument()
     {
-        var read = Assert.IsType<PropertyReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Size"), Within(clone), context));
+        var read = Assert.IsType<PropertyReferenceExpression>(IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("Size"), Within(clone), context));
 
         Assert.Same(outer.PropertiesList[0], read.Property);
         Assert.Same(closing, WrittenOn(read.Through));
@@ -90,7 +90,7 @@ public sealed class EnclosingMemberBindingTests
         var conversion = new CastOperator(own, new Parameter("value", near.Clone), isImplicit: false, new MemberModifiers { IsStatic = true });
         Scope scope = converts ? new ConversionScope(near) { Conversion = conversion } : near;
 
-        var read = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("seed"), Within(scope), context));
+        var read = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("seed"), Within(scope), context));
 
         Assert.Same(converts || !isOwn ? enclosing : null, WrittenOn(read.Through));
     }
@@ -99,7 +99,7 @@ public sealed class EnclosingMemberBindingTests
     [Trait("Tier", "2")]
     public void ABareStaticMethodOfTheTypeAroundACloneSource_IsAGroupOnThatType()
     {
-        var group = Assert.IsType<MethodGroupExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Next"), Within(clone), context));
+        var group = Assert.IsType<MethodGroupExpression>(IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("Next"), Within(clone), context));
 
         Assert.Same(closing, Assert.IsType<TypeReferenceExpression>(group.Receiver).ReferencedType);
         Assert.Same(closing, group.ReceiverConstructed);
@@ -110,7 +110,7 @@ public sealed class EnclosingMemberBindingTests
     public void ACallStatingItsTypeArgumentsOnABareStaticAroundACloneSource_IsMadeOnThatType()
     {
         var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindGenericInvocation(
-            new GenericInvocationExpressionPrimaryNode { Name = BindingFragments.Token("Echo"), TypeArgs = BindingFragments.TypeArguments("Int32") },
+            Assert.IsType<GenericInvocationExpressionPrimaryNode>(ParsedSyntax.Primary("Echo<Int32>()")),
             Within(clone), context));
 
         Assert.Same(closing, Assert.IsType<TypeReferenceExpression>(Assert.IsType<MemberAccessExpression>(call.Receiver).Receiver).ReferencedType);
@@ -168,7 +168,7 @@ public sealed class EnclosingMemberBindingTests
     {
         var near = CloneWithin(isApart ? closing : built.Interner.GetOrCreateConstructedType(outer, [outer.TypeParametersList[0]]));
 
-        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier(written), Within(near), context)).ReferencedType;
+        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier(written), Within(near), context)).ReferencedType;
 
         Assert.Same(isApart && written != "Own" ? closing : null, (named as ConstructedType)?.Enclosing);
         Assert.Same(written switch { "Own" => near.Clone, "Box" => box, _ => level }, (named as ConstructedType)?.Definition ?? named);
@@ -180,7 +180,7 @@ public sealed class EnclosingMemberBindingTests
     public void AStaticOfANestedTypeNamedBareInACloneBody_IsReadFromThatTypeAtTheSourcesArgument()
     {
         var read = Assert.IsType<MemberAccessExpression>(ExpressionBinder.BindExpression(
-            BindingFragments.Expression(BindingFragments.Identifier("Box"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("held") }),
+            ParsedSyntax.Expression("Box.held"),
             Within(CloneWithin(closing)), context));
 
         Assert.Same(closing, Assert.IsType<ConstructedType>(WrittenOn(read)).Enclosing);
@@ -191,19 +191,8 @@ public sealed class EnclosingMemberBindingTests
     [Trait("Tier", "2")]
     public void AVariantPatternInACloneBody_TestsForTheEnumAtTheSourcesArgument()
     {
-        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
-        primary.Type = new TypeReferenceNode
-        {
-            First = new NamedSingleTypeRefSingleTypeRefNode
-            {
-                Name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token("Level"), IDENTIFIERs = [BindingFragments.Token("Low")] },
-            },
-        };
         var held = built.Interner.GetOrCreateConstructedType(level, [], closing);
-        var pattern = new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
+        var pattern = ParsedSyntax.Parse("Level.Low", MistParser.WithPositions.ParsePattern);
 
         var tested = Assert.IsType<ComparisonPattern>(PatternBinder.Bind(pattern, held, Within(CloneWithin(closing)), context));
 
@@ -216,7 +205,7 @@ public sealed class EnclosingMemberBindingTests
     {
         var derived = new ClassType("Derived", "Probe", new ProgramScope(built.Model), null, null) { BaseType = closing };
 
-        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Box"), Within(derived.Scope), context));
+        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("Box"), Within(derived.Scope), context));
 
         Assert.Same(closing, Assert.IsType<ConstructedType>(named.ReferencedType).Enclosing);
     }
@@ -239,7 +228,7 @@ public sealed class EnclosingMemberBindingTests
         };
         outer.NestedTypes.Add(beside);
 
-        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Own"), Within(beside.Scope), context));
+        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(ParsedSyntax.Identifier("Own"), Within(beside.Scope), context));
 
         Assert.Same(basis == "another closing" ? built.Interner.GetOrCreateConstructedType(own, [], closing) : own, named.ReferencedType);
         Assert.Empty(diagnostics.ToImmutableArray());

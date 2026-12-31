@@ -1,4 +1,3 @@
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
@@ -7,7 +6,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using SourceSpan = Storm.Runtime.SourceSpan;
 
 namespace Mist.Tests.Semantics;
 
@@ -41,7 +39,7 @@ public sealed class EnumArgumentOverloadTests
         _ = Declare("Pick", TypeOf(other));
         var chosen = Declare("Pick", TypeOf(expected));
 
-        var call = Assert.IsType<InvocationExpression>(Bind(Call("Pick", Name("mode"))));
+        var call = Assert.IsType<InvocationExpression>(Bind(ParsedSyntax.Expression("api.Pick(mode)")));
 
         Assert.Same(chosen, call.Method);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
@@ -54,7 +52,7 @@ public sealed class EnumArgumentOverloadTests
         _ = Declare("Pick", number, mode);
         _ = Declare("Pick", mode, number);
 
-        _ = Bind(Call("Pick", Name("mode"), Name("mode")));
+        _ = Bind(ParsedSyntax.Expression("api.Pick(mode, mode)"));
 
         Assert.Equal("MIST0386", Assert.Single(fragments.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -66,7 +64,7 @@ public sealed class EnumArgumentOverloadTests
         var generic = Declare("Pick");
         generic.ParametersList.Add(new Parameter("value", BindingFragments.Parameter(generic, "T")));
 
-        var call = Assert.IsType<InvocationExpression>(Bind(Call("Pick", Name("mode"))));
+        var call = Assert.IsType<InvocationExpression>(Bind(ParsedSyntax.Expression("api.Pick(mode)")));
 
         Assert.Same(generic, call.Method);
     }
@@ -79,7 +77,7 @@ public sealed class EnumArgumentOverloadTests
         _ = Declare("Run", Function(mode));
         var chosen = Declare("Run", Function(fragments.Built.Type("String")));
 
-        var call = Assert.IsType<InvocationExpression>(Bind(Call("Run", Lambda())));
+        var call = Assert.IsType<InvocationExpression>(Bind(ParsedSyntax.Expression("api.Run(x => api.Pick(x))")));
 
         Assert.Same(chosen, call.Method);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
@@ -93,7 +91,7 @@ public sealed class EnumArgumentOverloadTests
         var chosen = Declare("Run", Function(mode));
         _ = Declare("Run", Function(fragments.Built.Type("Boolean")));
 
-        var call = Assert.IsType<InvocationExpression>(Bind(Call("Run", Lambda())));
+        var call = Assert.IsType<InvocationExpression>(Bind(ParsedSyntax.Expression("api.Run(x => api.Pick(x))")));
 
         Assert.Same(chosen, call.Method);
         var lambda = Assert.IsType<LambdaExpression>(Assert.Single(call.Arguments));
@@ -108,9 +106,8 @@ public sealed class EnumArgumentOverloadTests
         var text = fragments.Built.Type("String");
         _ = Declare("Pick", number, number);
         _ = Declare("Pick", text, text);
-        var mixed = FlagsFragments.LiteralPrimary(Name("mode"), Name("api"));
 
-        _ = Bind(Call("Pick", Name("mode"), BindingFragments.Expression(mixed)));
+        _ = Bind(ParsedSyntax.Expression("api.Pick(mode, [mode, api])"));
 
         Assert.Equal("MIST0376", Assert.Single(fragments.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -121,7 +118,7 @@ public sealed class EnumArgumentOverloadTests
         DeclareNumberAndTextPicks();
         var list = Indexed(Function(mode), Function(fragments.Built.Type("String")));
 
-        var access = Assert.IsType<IndexExpression>(Bind(At("list", Lambda())));
+        var access = Assert.IsType<IndexExpression>(Bind(ParsedSyntax.Expression("list[x => api.Pick(x)]")));
 
         Assert.Same(list.IndexersList[1], access.Indexer);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
@@ -139,7 +136,7 @@ public sealed class EnumArgumentOverloadTests
         IndexExpression access;
         using(fragments.Binding.PushTargetType(positionWantsTheOther ? other : null))
         {
-            access = Assert.IsType<IndexExpression>(Bind(At("list", Construction(Name("mode")))));
+            access = Assert.IsType<IndexExpression>(Bind(ParsedSyntax.Expression("list[new(mode)]")));
         }
 
         Assert.Same(list.IndexersList[0], access.Indexer);
@@ -153,7 +150,7 @@ public sealed class EnumArgumentOverloadTests
         DeclareNumberAndTextPicks();
         var list = Indexed(Function(mode), Function(fragments.Built.Type("Boolean")));
 
-        var access = Assert.IsType<IndexExpression>(Bind(At("list", Lambda())));
+        var access = Assert.IsType<IndexExpression>(Bind(ParsedSyntax.Expression("list[x => api.Pick(x)]")));
 
         Assert.Same(list.IndexersList[0], access.Indexer);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
@@ -182,18 +179,6 @@ public sealed class EnumArgumentOverloadTests
         return type;
     }
 
-    private static ExpressionNode At(string receiver, ExpressionNode index)
-    {
-        return FlagsFragments.Local(receiver, FlagsFragments.Index(index));
-    }
-
-    private static ExpressionNode Construction(ExpressionNode argument)
-    {
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
-        creation.Arguments = BindingFragments.Arguments(argument);
-        return BindingFragments.Expression(creation);
-    }
-
     private IMistType TypeOf(string name)
     {
         return name == "Mode" ? mode : fragments.Built.Type(name);
@@ -207,28 +192,6 @@ public sealed class EnumArgumentOverloadTests
     private Method Declare(string name, params IMistType[] parameters)
     {
         return BindingFragments.Member(api, name, fragments.Built.Type("String"), parameters);
-    }
-
-    private static ExpressionNode Name(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static LambdaFormExpressionNode Lambda()
-    {
-        var lambda = BindingFragments.Lambda(Call("Pick", Name("x")));
-        lambda.Span = new SourceSpan(0, 1);
-        lambda.Origin = new ParsedOrigin(new SourceText("lambda.mist", "x"));
-        return new LambdaFormExpressionNode { Lambda = lambda };
-    }
-
-    private static ExpressionNode Call(string name, params ExpressionNode[] arguments)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier("api"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token(name),
-            Arguments = BindingFragments.Arguments(arguments),
-        });
     }
 
     private Expression Bind(ExpressionNode expression)

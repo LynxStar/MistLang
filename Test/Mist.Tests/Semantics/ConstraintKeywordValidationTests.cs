@@ -49,7 +49,7 @@ public sealed class ConstraintKeywordValidationTests
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var clause = Clause("T", 12, Keyword(written), Keyword(then));
+        var clause = Clause("T", 12, written, then);
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
@@ -69,7 +69,7 @@ public sealed class ConstraintKeywordValidationTests
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var clause = Clause("T", 12, Keyword(written), Keyword(then));
+        var clause = Clause("T", 12, written, then);
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
@@ -101,7 +101,7 @@ public sealed class ConstraintKeywordValidationTests
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var clause = Clause("T", 12, [.. written.Select(Keyword)]);
+        var clause = Clause("T", 12, written);
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
@@ -127,7 +127,7 @@ public sealed class ConstraintKeywordValidationTests
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
 
-        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([Clause("T", 12, Keyword(written), Keyword(then))], [parameter], f.Scope);
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([Clause("T", 12, written, then)], [parameter], f.Scope);
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.Equal(2, parameter.ConstraintsList.Count);
@@ -140,14 +140,7 @@ public sealed class ConstraintKeywordValidationTests
         var animal = HandBuiltModel.Class("Animal");
         f.Register(animal);
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var clause = Clause(
-            "T", 12,
-            new TypeConstraintConstraintNode { Type = BindingFragments.TypeName("Animal") },
-            new ConstructorConstraintConstraintNode(),
-            new ConstructorConstraintConstraintNode
-            {
-                ParamTypes = new ConstraintParameterTypeListNode { TypeReference = BindingFragments.TypeName("Int32") },
-            });
+        var clause = Clause("T", 12, "Animal", "new()", "new(Int32)");
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
@@ -175,7 +168,7 @@ public sealed class ConstraintKeywordValidationTests
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var clause = Clause("T", 12, [.. Enumerable.Range(0, occurrences).Select(_ => Keyword(keyword))]);
+        var clause = Clause("T", 12, [.. Enumerable.Repeat(keyword, occurrences)]);
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
@@ -194,7 +187,7 @@ public sealed class ConstraintKeywordValidationTests
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var clause = Clause("T", 12, Keyword("class"), Keyword("class"), Keyword("struct"));
+        var clause = Clause("T", 12, "class", "class", "struct");
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
@@ -211,9 +204,9 @@ public sealed class ConstraintKeywordValidationTests
         var f = new BindingFragments();
         var first = new TypeParameter("T", 0, f.Scope, null);
         var second = new TypeParameter("U", 1, f.Scope, null);
-        var repeated = Clause("U", 40, Keyword("class"), Keyword("class"));
+        var repeated = Clause("U", 40, "class", "class");
 
-        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([Clause("T", 12, Keyword("struct")), repeated], [first, second], f.Scope);
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([Clause("T", 12, "struct"), repeated], [first, second], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal("MIST0340", finding.Number.Value);
@@ -236,7 +229,7 @@ public sealed class ConstraintKeywordValidationTests
         f.Register(HandBuiltModel.Struct("Value"));
         f.Register(new AbstractType("IFoo", "Probe", f.Types, null, null));
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var clause = Clause("T", 12, Bound(first), Bound(second));
+        var clause = Clause("T", 12, first, second);
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
@@ -260,13 +253,7 @@ public sealed class ConstraintKeywordValidationTests
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
-        var kind = new StructConstraintConstraintNode();
-        var parameterless = new ConstructorConstraintConstraintNode();
-        var parameterized = new ConstructorConstraintConstraintNode
-        {
-            ParamTypes = new ConstraintParameterTypeListNode { TypeReference = BindingFragments.TypeName("Int32") },
-        };
-        var clause = reversed ? Clause("T", 12, parameterless, kind, parameterized) : Clause("T", 12, kind, parameterless, parameterized);
+        var clause = Clause("T", 12, reversed ? "new(), struct, new(Int32)" : "struct, new(), new(Int32)");
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
@@ -282,9 +269,7 @@ public sealed class ConstraintKeywordValidationTests
     {
         var f = new BindingFragments();
         var slot = new TypeSlot("Item", 0, f.Scope, null);
-        var bound = BindingFragments.At<ConstraintListNode>(12);
-        bound.Constraint = Keyword("class");
-        bound.Constraints = [Keyword("stampable")];
+        var bound = ParsedSyntax.Parse("class, stampable", MistParser.WithPositions.ParseConstraintList);
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).ResolveConstraintList(bound, slot, f.Scope);
 
@@ -294,46 +279,21 @@ public sealed class ConstraintKeywordValidationTests
         Assert.True(slot.HasInvalidConstraints);
     }
 
-    private static ConstraintNode Bound(string name)
-    {
-        return name == "struct" ? Keyword(name) : new TypeConstraintConstraintNode { Type = BindingFragments.TypeName(name) };
-    }
-
     private static SlotValue[] ConflictArguments(string written, string then)
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
 
-        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([Clause("T", 12, Keyword(written), Keyword(then))], [parameter], f.Scope);
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([Clause("T", 12, written, then)], [parameter], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal("MIST0339", finding.Number.Value);
         return [.. finding.Arguments];
     }
 
-    private static GenericConstraintClauseWhereClauseNode Clause(string name, int offset, params ConstraintNode[] constraints)
+    private static WhereClauseNode Clause(string name, int offset, params string[] constraints)
     {
-        var clause = BindingFragments.At<GenericConstraintClauseWhereClauseNode>(offset);
-        clause.Name = BindingFragments.Token(name);
-        clause.Constraints = new ConstraintListNode { Constraint = constraints[0], Constraints = [.. constraints.Skip(1)] };
-        return clause;
-    }
-
-    private static ConstraintNode Keyword(string keyword)
-    {
-        return keyword switch
-        {
-            "class" => new ClassConstraintConstraintNode(),
-            "struct" => new StructConstraintConstraintNode(),
-            "stampable" => new StampableConstraintConstraintNode(),
-            "readonly" => new ReadonlyConstraintConstraintNode(),
-            "mutable" => new MutableConstraintConstraintNode(),
-            "owned" => new OwnedConstraintConstraintNode(),
-            "linear" => new LinearConstraintConstraintNode(),
-            "affine" => new AffineConstraintConstraintNode(),
-            "relevant" => new RelevantConstraintConstraintNode(),
-            "default" => new DefaultConstraintConstraintNode(),
-            _ => throw new ArgumentOutOfRangeException(nameof(keyword), keyword, null),
-        };
+        return ParsedSyntax.Parse(new string(' ', offset) + $"where {name} : {string.Join(", ", constraints)}",
+            MistParser.WithPositions.ParseWhereClause);
     }
 }

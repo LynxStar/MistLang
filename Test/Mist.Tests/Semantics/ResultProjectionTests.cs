@@ -165,16 +165,16 @@ public sealed class ResultProjectionTests
     }
 
     [Theory]
-    [InlineData("Answer", 0, true)]
-    [InlineData("Risky", 1, true)]
-    [InlineData("Risky", 0, false)]
-    [InlineData("Token", 0, false)]
-    [InlineData("Missing", 0, false)]
-    [InlineData("Other.Outcome", 0, true)]
-    [InlineData("Outcome", 0, false)]
-    [InlineData("Other.Token", 0, false)]
-    [InlineData("Holder.Outcome", 0, true)]
-    public void ANameAnAliasMayAnswerIsAskedWhetherItIsTheWholeResult(string written, int arity, bool alias)
+    [InlineData("Answer", true)]
+    [InlineData("Risky<Token>", true)]
+    [InlineData("Risky", false)]
+    [InlineData("Token", false)]
+    [InlineData("Missing", false)]
+    [InlineData("Other.Outcome", true)]
+    [InlineData("Outcome", false)]
+    [InlineData("Other.Token", false)]
+    [InlineData("Holder.Outcome", true)]
+    public void ANameAnAliasMayAnswerIsAskedWhetherItIsTheWholeResult(string written, bool alias)
     {
         var aliases = new Dictionary<(string, int), IMistType>
         {
@@ -186,12 +186,6 @@ public sealed class ResultProjectionTests
         };
         var single = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference);
         var union = ParsedSyntax.Parse($"{written} | Token", MistParser.WithPositions.ParseTypeReference);
-        if(arity != 0)
-        {
-            var arguments = new TypeArgumentListNode { TypeArguments = [] };
-            ((NamedSingleTypeRefSingleTypeRefNode)single.First).TypeArgs = arguments;
-            ((NamedSingleTypeRefSingleTypeRefNode)union.First).TypeArgs = arguments;
-        }
 
         IMistType? definition(string stem, int count)
         {

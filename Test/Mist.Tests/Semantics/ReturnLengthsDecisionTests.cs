@@ -1,5 +1,3 @@
-using Mist.Common.Source;
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -45,14 +43,6 @@ public sealed class ReturnLengthsDecisionTests
         return new Method("Sized", returned, [.. parameters], new MemberModifiers());
     }
 
-    private static ExpressionNode WrittenAs(string call, int start, int length)
-    {
-        var written = BindingFragments.Expression(BindingFragments.Identifier("count"));
-        written.Span = new Storm.Runtime.SourceSpan(start, length);
-        written.Origin = new ParsedOrigin(new SourceText("call.mist", call));
-        return written;
-    }
-
     [Fact]
     public void AReturnTypeThatHoldsNoParameterIsKeptAndOwnsNoCapture()
     {
@@ -81,7 +71,8 @@ public sealed class ReturnLengthsDecisionTests
         _ = Assert.IsType<ImplicitConversionExpression>(ImplicitConversions.At(passed, LengthSlot.ValueContract, f.Built.Interner));
 
         var (closed, captures) = ReturnLengths.Close(
-            returned, [skipped, passed], Sized(returned, first, n), [WrittenAs("x, count", 0, 1), WrittenAs("Sized(x,  count + 1 )", 9, 11)], f.Builder);
+            returned, [skipped, passed], Sized(returned, first, n),
+            [ParsedSyntax.Expression("x"), ParsedSyntax.Expression("count + 1")], f.Builder);
 
         var capture = Assert.Single(captures);
         Assert.Same(passed, capture.Initializer);

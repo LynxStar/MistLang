@@ -4,6 +4,7 @@ using Mist.Parsing;
 
 namespace Mist.Tests;
 
+[Trait("Tier", "2")]
 public class ParserAstPropertyTests
 {
     private static MistLexer lexer = new();

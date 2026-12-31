@@ -1,4 +1,4 @@
-// Tier 1 (Unit): the parser alone. `Api.Same<int>` with no call after it is a method value exactly where
+// `Api.Same<int>` with no call after it is a method value exactly where
 // `>` is followed by a token that ends an expression.
 
 using Mist.Common.Diagnostics;
@@ -8,6 +8,7 @@ using Mist.Parsing;
 
 namespace Mist.Tests;
 
+[Trait("Tier", "2")]
 public sealed class GenericMethodValueParseTests
 {
     [Theory]

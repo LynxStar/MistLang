@@ -48,6 +48,34 @@ says what the class proves, how it builds its input today, and which bucket it i
 Put each new test where the tests of the stage that owns the decision live, in a namespace
 that matches its folder, with its tier declared by trait.
 
+## The second set: tests below Tier 4
+
+An audit on 2026-12-31 (MIST-4846 to MIST-4848) read the tests tagged Tier 1 to 3 that
+still bind a whole program from text, and found 198 methods that do it to check one
+decision. A brief for this set names its files and says how many methods in each are
+yours. For these tasks:
+
+- "Why" and "What to do with a class" above describe the first set and do not apply.
+  Treat every method of yours as "Function exists": find the binder step that makes the
+  decision and call it on a fragment.
+- A decision on a statement or an expression: parse that text and bind it with
+  `BindingFragments` and `ParsedBinding`, against declarations given to the binder
+  directly.
+- A decision on a declaration (the modifiers it records, a diagnostic it earns): parse
+  that one declaration and run the binder step that owns the decision on it, for example
+  `BindingFragments.BuildClass`, `BuildStruct`, `BuildEnum` or `BuildAlias`.
+- Look first at the lower-tier tests the first set wrote for the same class and at the
+  topic helpers under `Test/Mist.Tests/Helpers`; the old method may already be covered.
+- Where no step can be called on a fragment and the decision is reached only by binding
+  the whole program, or the test is about what the real Standard sources declare, keep
+  the method as it is and say why and which entry point is missing. Do not change
+  `Source/` to make one.
+- Leave every method that is not yours exactly as it is.
+- In the replacement table write "kept as it is: <reason>" where the first set wrote
+  "kept as Tier 4". The reviewer checks that each kept method has a reason.
+- The report also gives, for each file, its lines before and after, and the lines added
+  to helpers: the owner asked what this conversion costs.
+
 ## Building the input
 
 A function under test takes two kinds of input, and they are made differently.

@@ -1,18 +1,14 @@
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.Tests.Helpers;
-using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Semantics;
 
 public sealed class UnionNonConstituentPatternTests
 {
-    private const string Path = "Probe/Union.mist";
-
     [Fact]
     [Trait("Tier", "1")]
     public void ATypeNoConstituentHolds_IsAnError()
@@ -29,13 +25,14 @@ public sealed class UnionNonConstituentPatternTests
     {
         var f = Fixture();
 
-        _ = Bind(f, form, Typed("Boolean", "b"));
+        _ = Bind(f, form, "Boolean b");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0345", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(Path, diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 41), new LinePosition(1, 42)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        var column = form == "switch" ? 12 : 6;
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, column), new LinePosition(1, column + "Boolean b".Length)), diagnostic.Position());
     }
 
     [Theory]
@@ -46,7 +43,7 @@ public sealed class UnionNonConstituentPatternTests
     {
         var f = Fixture();
 
-        var bound = Bind(f, form, Typed("Int32", "n"));
+        var bound = Bind(f, form, "Int32 n");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         var pattern = form == "is"
@@ -62,42 +59,10 @@ public sealed class UnionNonConstituentPatternTests
         return f;
     }
 
-    private static Expression Bind(BindingFragments f, string form, PrimaryPatternNode primary)
+    private static Expression Bind(BindingFragments f, string form, string pattern)
     {
-        var pattern = new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
-
-        if(form == "switch")
-        {
-            var selection = At<SwitchExpressionSuffixPostfixSuffixNode>(60);
-            selection.Arms = new SwitchArmListNode
-            {
-                SwitchArm = new SwitchArmNode { Pattern = pattern, Result = BindingFragments.Expression(BindingFragments.Identifier("v")) },
-            };
-            return f.Bind(BindingFragments.Identifier("v"), selection);
-        }
-
-        var identifier = At<IdentifierExpressionPrimaryNode>(30);
-        identifier.Name = BindingFragments.Token("v");
-        var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(identifier);
-        var relational = (RelationalComparisonRelationalNode)expression.Assignment.Target.Left.Left.Left.Left;
-        expression.Assignment.Target.Left.Left.Left.Left = new IsExpressionRelationalNode { Left = relational.Left, Pattern = pattern };
-        return ExpressionBinder.BindExpression(expression, f.Binding, f.Builder);
-    }
-
-    private static TypePatternPrimaryPatternNode Typed(string type, string name)
-    {
-        var primary = At<TypePatternPrimaryPatternNode>();
-        primary.Type = BindingFragments.TypeName(type);
-        primary.Name = BindingFragments.Token(name);
-        return primary;
-    }
-
-    private static T At<T>(int offset = 40) where T : SyntaxNode, new()
-    {
-        var location = HandBuiltModel.Node(offset, Path);
-        return new T { Span = location.Span, Origin = location.Origin };
+        return form == "switch"
+            ? PostfixBinder.BindPostfix(ParsedSyntax.Postfix($"v switch {{ {pattern} => v }}"), f.Binding, f.Builder)
+            : ExpressionBinder.BindExpression(ParsedSyntax.Expression($"v is {pattern}"), f.Binding, f.Builder);
     }
 }

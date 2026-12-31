@@ -1,5 +1,5 @@
-using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,7 +29,7 @@ public sealed class TypeParameterConstructionSelectionTests
     {
         Constrain([f.Built.Type(first)], [f.Built.Type(second)]);
 
-        var creation = Assert.IsType<NewExpression>(Construct(Number("5")));
+        var creation = Assert.IsType<NewExpression>(Construct("5"));
 
         Assert.Same(f.Built.Type("Byte"), Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<IMistType>>(creation.ParameterTypes)));
         Assert.Null(creation.Constructor);
@@ -46,11 +46,11 @@ public sealed class TypeParameterConstructionSelectionTests
         Constrain([left], [right]);
         _ = f.Local("both", both);
 
-        _ = Assert.IsType<ErrorExpression>(Construct(Value("both")));
+        _ = Assert.IsType<ErrorExpression>(Construct("both"));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0386", diagnostic.Number.Value);
-        Assert.Equal(41, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
         Assert.Contains("constructor 'T' is ambiguous", diagnostic.Message, StringComparison.Ordinal);
         Assert.Contains("(Left), (Right)", diagnostic.Message, StringComparison.Ordinal);
     }
@@ -89,7 +89,7 @@ public sealed class TypeParameterConstructionSelectionTests
         var result = Result();
         Constrain([result]);
 
-        var creation = Assert.IsType<NewExpression>(Construct(Number("5")));
+        var creation = Assert.IsType<NewExpression>(Construct("5"));
 
         Assert.Same(result, Assert.Single(creation.Arguments).Type);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -100,9 +100,8 @@ public sealed class TypeParameterConstructionSelectionTests
     {
         var (function, result) = (Function("Int32", "Int64"), Result());
         Constrain([function, result, function]);
-        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Value("x"), "Int32") };
 
-        var creation = Assert.IsType<NewExpression>(Construct(Group("Int32", "Int64"), Number("5"), lambda));
+        var creation = Assert.IsType<NewExpression>(Construct(Group("Int32", "Int64"), "5", "(Int32 x) => x"));
 
         Assert.Same(function, creation.ParameterTypes![2]);
         AssertTaken(function, creation.Arguments[0]);
@@ -116,7 +115,7 @@ public sealed class TypeParameterConstructionSelectionTests
         var (function, array) = (Function("Int32", "Int64"), Array());
         Constrain([function, array], [function, f.Built.Type("String")]);
 
-        var creation = Assert.IsType<NewExpression>(Construct(Group("Int32", "Int64"), Numbers()));
+        var creation = Assert.IsType<NewExpression>(Construct(Group("Int32", "Int64"), "[1]"));
 
         AssertTaken(function, creation.Arguments[0]);
         Assert.Same(array, creation.ParameterTypes![1]);
@@ -129,7 +128,7 @@ public sealed class TypeParameterConstructionSelectionTests
         var (result, array) = (Result(), Array());
         Constrain([result, array], [result, f.Built.Type("String")]);
 
-        var creation = Assert.IsType<NewExpression>(Construct(Number("5"), Numbers()));
+        var creation = Assert.IsType<NewExpression>(Construct("5", "[1]"));
 
         Assert.Same(result, creation.Arguments[0].Type);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -146,7 +145,7 @@ public sealed class TypeParameterConstructionSelectionTests
         Constrain([left, array], [right, array]);
         _ = f.Local("both", both);
 
-        _ = Assert.IsType<ErrorExpression>(Construct(Value("both"), Numbers()));
+        _ = Assert.IsType<ErrorExpression>(Construct("both", "[1]"));
 
         Assert.Equal("MIST0386", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -158,7 +157,7 @@ public sealed class TypeParameterConstructionSelectionTests
         Constrain([array, f.Built.Type("Int64")], [array, f.Built.Type("UInt64")]);
         _ = f.Local("small", f.Built.Type("UInt16"));
 
-        _ = Assert.IsType<ErrorExpression>(Construct(Numbers(), Value("small")));
+        _ = Assert.IsType<ErrorExpression>(Construct("[1]", "small"));
 
         Assert.Equal("MIST0386", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -173,11 +172,6 @@ public sealed class TypeParameterConstructionSelectionTests
         array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true });
         _ = f.Built.Model.RegisterType(array);
         return f.Builder.Resolver.ConstructArray(f.Built.Type("Int32"), null);
-    }
-
-    private static ExpressionNode Numbers()
-    {
-        return BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = Number("1") } });
     }
 
     private static void AssertTaken(IMistType function, Expression argument)
@@ -199,14 +193,12 @@ public sealed class TypeParameterConstructionSelectionTests
         return f.Built.Interner.GetOrCreateConstructedType(definition, [f.Built.Type("Int32"), f.Built.Type("String")]);
     }
 
-    private ExpressionNode Group(string taken, string returns)
+    private string Group(string taken, string returns)
     {
         var owner = HandBuiltModel.Class("Owner");
         _ = BindingFragments.Member(owner, "Take", f.Built.Type(returns), f.Built.Type(taken));
         _ = f.Local("owner", owner);
-        var member = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        member.Name = BindingFragments.Token("Take");
-        return BindingFragments.Expression(BindingFragments.Identifier("owner"), member);
+        return "owner.Take";
     }
 
     private void Constrain(params IMistType[][] signatures)
@@ -214,23 +206,8 @@ public sealed class TypeParameterConstructionSelectionTests
         parameter.ConstraintsList.AddRange(signatures.Select(signature => new ConstructorConstraint(signature)));
     }
 
-    private Expression Construct(params ExpressionNode[] arguments)
+    private Expression Construct(params string[] arguments)
     {
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>(40);
-        creation.Type = BindingFragments.Name("T");
-        creation.Arguments = BindingFragments.Arguments(arguments);
-        return f.Bind(creation);
-    }
-
-    private static ExpressionNode Value(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static ExpressionNode Number(string lexeme)
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token(lexeme);
-        return BindingFragments.Expression(literal);
+        return PostfixBinder.BindPostfix(ParsedSyntax.Postfix($"new T({string.Join(", ", arguments)})"), f.Binding, f.Builder);
     }
 }

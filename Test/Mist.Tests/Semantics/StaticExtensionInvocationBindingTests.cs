@@ -113,7 +113,7 @@ public sealed class StaticExtensionInvocationBindingTests
         var context = new BindingContext(new BodyScope(methodScope), returnType: null);
 
         var expression = PostfixBinder.BindPostfix(
-            new PostfixNode { Target = BindingFragments.Identifier("self"), Suffix = [] }, context, fragments.Builder);
+            ParsedSyntax.Postfix("self"), context, fragments.Builder);
 
         if(isStatic)
         {
@@ -176,34 +176,9 @@ public sealed class StaticExtensionInvocationBindingTests
 
         public Expression Call(string receiverArgument, bool explicitMethodArguments)
         {
-            var arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("item")));
-
-            if(!genericBlock)
-            {
-                return Fragments.Bind(BindingFragments.Identifier("Holder"), new MethodCallSuffixPostfixSuffixNode
-                {
-                    Name = BindingFragments.Token("Make"),
-                    TypeArgs = explicitMethodArguments ? BindingFragments.TypeArguments("Int32") : null,
-                    Arguments = arguments,
-                });
-            }
-
-            if(explicitMethodArguments)
-            {
-                var call = BindingFragments.At<GenericTypeMethodCallExpressionPrimaryNode>();
-                call.Type = BindingFragments.Name("Box");
-                call.TypeArgs = BindingFragments.TypeArguments(receiverArgument);
-                call.Member = BindingFragments.Token("Make");
-                call.MethodTypeArgs = BindingFragments.TypeArguments("Int32");
-                call.Arguments = arguments;
-                return Fragments.Bind(call);
-            }
-
-            var primary = BindingFragments.At<GenericTypeMemberAccessExpressionPrimaryNode>();
-            primary.Type = BindingFragments.Name("Box");
-            primary.TypeArgs = BindingFragments.TypeArguments(receiverArgument);
-            primary.Member = BindingFragments.Token("Make");
-            return Fragments.Bind(primary, new InvocationSuffixPostfixSuffixNode { Arguments = arguments });
+            var receiver = genericBlock ? $"Box<{receiverArgument}>" : "Holder";
+            var method = explicitMethodArguments ? "Make<Int32>" : "Make";
+            return PostfixBinder.BindPostfix(ParsedSyntax.Postfix($"{receiver}.{method}(item)"), Fragments.Binding, Fragments.Builder);
         }
     }
 }

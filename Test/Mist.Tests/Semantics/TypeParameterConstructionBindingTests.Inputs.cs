@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -7,7 +8,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -257,137 +257,45 @@ public sealed partial class TypeParameterConstructionBindingTests
         "call given cat", "coalesced unknown member",
     ];
 
-    private static ExpressionNode[] Targets(string forms)
+    private static string[] Targets(string forms)
     {
-        return [.. forms.Split(',').Select(form => Written.Contains(form) ? Targeted(form, "cat") : Value(form))];
+        return [.. forms.Split(',').Select(form => Written.Contains(form) ? Targeted(form, "cat") : form.Replace(' ', '_'))];
     }
 
-    private static ExpressionNode Targeted(string form, string element)
+    private static string Targeted(string form, string element)
     {
-        var array = list(Value(element));
-
         return form switch
         {
-            "lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Value("x"), "Int32") },
-            "number lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Number("5"), "Int32") },
-            "optional cat lambda" => new LambdaFormExpressionNode { Lambda = OptionalCatLambda() },
-            "array lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(array, "Int32") },
-            "array" => array,
-            "lambda array" => list(new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Value(element), "Int32") }),
-            "text literal" => BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"a\"") }),
-            "pair array" => list(pair(Number("5"), Number("1"))),
-            "pair array lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(list(pair(Number("5"), Number("1"))), "Int32") },
-            "pair array tuple" => pair(list(pair(Number("5"), Number("1"))), Number("3")),
-            "sum" => Sum("1", "2"),
-            "number" => Number("5"),
-            "long number" => Number("5L"),
-            "negative" => BindingFragments.Expression(new NegateUnaryNode { Operand = MistAstGenerator.ExtractUnary(Number("5")) }),
-            "default" => BindingFragments.Expression(new DefaultExpressionPrimaryNode { Type = BindingFragments.TypeName("Int32") }),
-            "number tuple" => pair(Number("5"), Number("1")),
-            "sum tuple" => pair(Sum("1", "2"), Number("4")),
-            "default tuple" => pair(Targeted("default", element), Number("4")),
-            "tuple" => pair(array, Number("3")),
-            "void" => BindingFragments.Expression(new TypeLiteralExpressionPrimaryNode
-            {
-                TypeRef = new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() },
-            }),
-            "enum cast" => enumCast("Day", "Monday"),
-            "own enum cast" => enumCast("Color", "Red"),
-            "unknown member" => BindingFragments.Expression(
-                BindingFragments.Identifier("unknown box"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Held") }),
-            "unknown optional member" => BindingFragments.Expression(
-                BindingFragments.Identifier("optional unknown box"), new OptionalMemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Held") }),
-            "call given unknown box" => echo(Value("unknown box")),
-            "call given unknown member" => echo(Targeted("unknown member", element)),
-            "call given cat" => echo(Value("cat")),
-            "coalesced unknown member" => coalesced(Targeted("unknown member", element), Number("5")),
-            _ => Selection("1", "2"),
+            "lambda" => "(Int32 x) => x",
+            "number lambda" => "(Int32 x) => 5",
+            "optional cat lambda" => "(Cat | void x) => 5",
+            "array lambda" => $"(Int32 x) => [{element}]",
+            "array" => $"[{element}]",
+            "lambda array" => $"[(Int32 x) => {element}]",
+            "text literal" => "\"a\"",
+            "pair array" => "[(5, 1)]",
+            "pair array lambda" => "(Int32 x) => [(5, 1)]",
+            "pair array tuple" => "([(5, 1)], 3)",
+            "sum" => "1 + 2",
+            "number" => "5",
+            "long number" => "5L",
+            "negative" => "-5",
+            "default" => "default(Int32)",
+            "number tuple" => "(5, 1)",
+            "sum tuple" => "(1 + 2, 4)",
+            "default tuple" => "(default(Int32), 4)",
+            "tuple" => $"([{element}], 3)",
+            "void" => "void",
+            "enum cast" => "(Int32)Day.Monday",
+            "own enum cast" => "(Int32)Color.Red",
+            "unknown member" => "unknown_box.Held",
+            "unknown optional member" => "optional_unknown_box?.Held",
+            "call given unknown box" => "echo(unknown_box)",
+            "call given unknown member" => "echo(unknown_box.Held)",
+            "call given cat" => "echo(cat)",
+            "coalesced unknown member" => "unknown_box.Held ?? 5",
+            _ => "text switch { _ => 1, _ => 2 }",
         };
-
-        static ExpressionNode echo(ExpressionNode argument)
-        {
-            return BindingFragments.Expression(
-                BindingFragments.Identifier("echo"), new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(argument) });
-        }
-
-        static ExpressionNode coalesced(ExpressionNode left, ExpressionNode right)
-        {
-            left.AsAssignment().Target.LogicalOrs = [right.AsAssignment().Target.Left];
-            return left;
-        }
-
-        static ExpressionNode enumCast(string type, string member)
-        {
-            return BindingFragments.Expression(new CastExpressionUnaryNode
-            {
-                TargetType = BindingFragments.TypeName("Int32"),
-                Operand = MistAstGenerator.ExtractUnary(BindingFragments.Expression(
-                    BindingFragments.Identifier(type), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token(member) })),
-            });
-        }
-
-        static ExpressionNode list(ExpressionNode first)
-        {
-            return BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = first } });
-        }
-
-        static ExpressionNode pair(ExpressionNode first, ExpressionNode second)
-        {
-            return BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
-            {
-                First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = first },
-                Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = second },
-            });
-        }
-    }
-
-    private static ExpressionLambdaLambdaExpressionNode OptionalCatLambda()
-    {
-        var lambda = BindingFragments.Lambda(Number("5"), "Cat");
-        var parameter = (TypedLambdaParamLambdaParamNode)((ParenthesizedLambdaParamsLambdaParameterListNode)lambda.Params).Params!.LambdaParam;
-        parameter.Type = new TypeReferenceNode
-        {
-            First = BindingFragments.TypeName("Cat").First,
-            SingleTypeRefs = [new VoidSingleTypeRefSingleTypeRefNode()],
-        };
-        return lambda;
-    }
-
-    private static ExpressionNode Selection(params string[] results)
-    {
-        var selection = BindingFragments.At<SwitchExpressionSuffixPostfixSuffixNode>(44);
-        var arms = results.Select(result => new SwitchArmNode
-        {
-            Pattern = new PatternNode
-            {
-                OrPattern = new OrPatternNode
-                {
-                    Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = new DiscardPatternPrimaryPatternNode() } },
-                },
-            },
-            Result = Number(result),
-        }).ToList();
-        selection.Arms = new SwitchArmListNode { SwitchArm = arms[0], SwitchArms = [.. arms.Skip(1)] };
-        return BindingFragments.Expression(BindingFragments.Identifier("text"), selection);
-    }
-
-    private static ExpressionNode Sum(string left, string right)
-    {
-        var sum = Number(left);
-        additiveOf(sum).Group0 = [new AdditiveNodeGroup0 { Operator = BindingFragments.Token("+"), Right = additiveOf(Number(right)).Left }];
-        return sum;
-
-        static AdditiveNode additiveOf(ExpressionNode expression)
-        {
-            return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
-        }
-    }
-
-    private static ExpressionNode Number(string digits)
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token(digits);
-        return BindingFragments.Expression(literal);
     }
 
     private static TypeParameter Parameter(BindingFragments f, string constraints)
@@ -424,19 +332,36 @@ public sealed partial class TypeParameterConstructionBindingTests
             _ = f.Local($"value{i}", types[i]);
         }
 
-        return Construct(f, [.. types.Select((_, i) => Value($"value{i}"))]);
+        return ConstructWritten(f, [.. types.Select((_, i) => $"value{i}")]);
     }
 
-    private static Expression Construct(BindingFragments f, params ExpressionNode[] arguments)
+    private static Expression ConstructWritten(BindingFragments f, params string[] arguments)
     {
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>(40);
-        creation.Type = BindingFragments.Name("T");
-        creation.Arguments = BindingFragments.Arguments(arguments);
-        return f.Bind(creation);
+        var creation = ParsedSyntax.Postfix($"new T({string.Join(", ", arguments)})");
+        var fixtureNames = f.Scope.Locals.Keys.Where(name => name.Contains(' ', StringComparison.Ordinal))
+            .ToDictionary(name => name.Replace(' ', '_'), StringComparer.Ordinal);
+        if(fixtureNames.Count != 0)
+        {
+            RestoreFixtureNames(creation, fixtureNames);
+        }
+
+        return PostfixBinder.BindPostfix(creation, f.Binding, f.Builder);
     }
 
-    private static ExpressionNode Value(string name)
+    private static void RestoreFixtureNames(Storm.Runtime.SyntaxNode node, IReadOnlyDictionary<string, string> fixtureNames)
     {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
+        // These fixture locals contain spaces, so their original identifier tokens have no Mist spelling.
+        if(node is IdentifierExpressionPrimaryNode identifier && fixtureNames.TryGetValue(identifier.Name.Lexeme, out var original))
+        {
+            identifier.Name = BindingFragments.Token(original);
+        }
+
+        foreach(var child in node.Children())
+        {
+            if(child is not null)
+            {
+                RestoreFixtureNames(child, fixtureNames);
+            }
+        }
     }
 }

@@ -9,7 +9,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: PredicateBinder.BindParameters over hand-built `Take(int lo, int hi) where lo < hi`, whose
+// Tier 2: PredicateBinder.BindParameters over `Take(int lo, int hi) where lo < hi`, whose
 // bound names the parameter beside the one it constrains.
 [Trait("Tier", "2")]
 public sealed class SiblingParameterPredicateBindingTests
@@ -53,11 +53,7 @@ public sealed class SiblingParameterPredicateBindingTests
     private (Parameter Lower, Parameter Upper) Take(string named)
     {
         var integer = fragments.Built.Type("Int32");
-        var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier(named));
-        var predicate = new AndPatternNode
-        {
-            Left = new DirectPatternUnaryPatternNode { Primary = new LessThanRelationalPatternPrimaryPatternNode { Constant = BitwiseSyntax.Bound(expression.Assignment.Target) } },
-        };
+        var predicate = ParsedSyntax.Parse($"< {named}", MistParser.WithPositions.ParseAndPattern);
 
         return (new Parameter("lo", new RefinedType(integer, predicate)), new Parameter("hi", integer));
     }

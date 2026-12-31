@@ -43,10 +43,8 @@ public sealed class SizedArrayLengthTests
         return f;
     }
 
-    private static PrimitiveSingleTypeRefSingleTypeRefNode IntArray(string size)
+    private static SingleTypeRefNode IntArray(string size)
     {
-        var rank = BindingFragments.At<SizedArrayRankArrayRankSuffixNode>();
-        rank.Size = BindingFragments.Token(size);
-        return new PrimitiveSingleTypeRefSingleTypeRefNode { PrimitiveType = new IntTypePrimitiveTypeNode(), ArrayRank = rank };
+        return ParsedSyntax.Parse($"int[{size}]", MistParser.WithPositions.ParseSingleTypeRef);
     }
 }

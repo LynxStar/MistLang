@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -46,7 +47,7 @@ public sealed class StorageProjectionTests
         var context = new BuilderContext(model.Model, new DiagnosticBag(), NullAmbientTypeProvider.Instance);
         var body = new BindingContext(new BodyScope(new MethodScope(bundle.Scope)), null);
 
-        var bound = IdentifierBinder.BindIdentifier(BindingFragments.Identifier(name), body, context);
+        var bound = IdentifierBinder.BindIdentifier(Assert.IsType<IdentifierExpressionPrimaryNode>(ParsedSyntax.Postfix(name).Target), body, context);
 
         var access = Assert.IsType<MemberAccessExpression>(bound);
         _ = Assert.IsType<ThisExpression>(access.Receiver);

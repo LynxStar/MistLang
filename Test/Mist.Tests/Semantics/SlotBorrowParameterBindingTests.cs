@@ -13,7 +13,7 @@ public sealed class SlotBorrowParameterBindingTests
     [Fact]
     public void BorrowedRefIsABorrowedRefParameterWrittenInItsOwnOrder()
     {
-        var parameter = Build(refFirst: false, new SlotBorrowSpecifierParameterOwnershipSpecifierNode());
+        var parameter = Build("borrowed ref Node n");
 
         Assert.Equal(new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed, ByRefDirection.Ref), parameter.Modifier);
         Assert.False(parameter.RefPrecedesOwnership);
@@ -22,7 +22,7 @@ public sealed class SlotBorrowParameterBindingTests
     [Fact]
     public void RefBorrowedIsTheSameParameterRecordedAsWrittenRefFirst()
     {
-        var parameter = Build(refFirst: true, Written(new BorrowedSpecifierOwnershipSpecifierNode()));
+        var parameter = Build("ref borrowed Node n");
 
         Assert.Equal(new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed, ByRefDirection.Ref), parameter.Modifier);
         Assert.True(parameter.RefPrecedesOwnership);
@@ -34,7 +34,7 @@ public sealed class SlotBorrowParameterBindingTests
     [InlineData("owned", OwnershipKind.Owned)]
     public void ASpecifierWithoutRefLendsNoSlot(string specifier, OwnershipKind ownership)
     {
-        var parameter = Build(refFirst: false, Written(Specifier(specifier)));
+        var parameter = Build($"{specifier} Node n");
 
         Assert.Equal(new ParameterModifier(IsReadonly: false, IsRef: false, ownership, ByRefDirection.None), parameter.Modifier);
         Assert.False(parameter.RefPrecedesOwnership);
@@ -43,42 +43,23 @@ public sealed class SlotBorrowParameterBindingTests
     [Fact]
     public void ABareRefPrecedesNoOwnership()
     {
-        var parameter = Build(refFirst: true, specifier: null);
+        var parameter = Build("ref Node n");
 
         Assert.True(parameter.Modifier.IsRef);
         Assert.Equal(OwnershipKind.Unrestricted, parameter.Modifier.Ownership);
         Assert.False(parameter.RefPrecedesOwnership);
     }
 
-    private static Parameter Build(bool refFirst, ParameterOwnershipSpecifierNode? specifier)
+    private static Parameter Build(string text)
     {
         var f = new BindingFragments();
         f.Register(HandBuiltModel.Class("Node"));
-        var node = BindingFragments.At<ParameterNode>(20);
-        node.Name = BindingFragments.Token("n");
-        node.Type = BindingFragments.TypeName("Node");
-        node.RefModifier = refFirst ? BindingFragments.Token("ref") : null;
-        node.OwnershipSpecifier = specifier;
+        var parameters = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseParameterList);
 
         var parameter = Assert.Single(new ParameterBuilder(f.Builder.Resolver, f.Builder.Attributes, f.Diagnostics)
-            .Resolve(new ParameterListNode { Parameter = node }, f.Types));
+            .Resolve(parameters, f.Types));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         return parameter;
-    }
-
-    private static WrittenOwnershipSpecifierParameterOwnershipSpecifierNode Written(OwnershipSpecifierNode specifier)
-    {
-        return new WrittenOwnershipSpecifierParameterOwnershipSpecifierNode { Specifier = specifier };
-    }
-
-    private static OwnershipSpecifierNode Specifier(string written)
-    {
-        return written switch
-        {
-            "borrowed" => new BorrowedSpecifierOwnershipSpecifierNode(),
-            "frozen" => new FrozenSpecifierOwnershipSpecifierNode(),
-            _ => new OwnedSpecifierOwnershipSpecifierNode(),
-        };
     }
 }

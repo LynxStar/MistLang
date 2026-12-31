@@ -43,6 +43,19 @@ internal static class ParsedSyntax
         return Parse(text, MistParser.WithPositions.ParsePostfix);
     }
 
+    public static PostfixNode StatementPostfix(string text)
+    {
+        var statement = Parse(text, MistParser.WithPositions.ParseExpressionStatement);
+        var logicalOr = statement.Expression.AsAssignment().Target.Left;
+        var logicalAnd = logicalOr.Left;
+        var equality = logicalAnd.Left;
+        var relational = (RelationalComparisonRelationalNode)equality.Left;
+        var additive = relational.Left.Left.Left.Left.Left;
+        var multiplicative = additive.Left;
+        var operand = multiplicative.Left.UnwrapRange();
+        return Assert.IsType<PostfixExpressionUnaryNode>(operand).Primary;
+    }
+
     public static T Parse<T>(string text, Grammar.Rule<T> rule) where T : SyntaxNode
     {
         return Parse(text, rule, "fragment.mist");

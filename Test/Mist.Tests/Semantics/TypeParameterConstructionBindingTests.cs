@@ -29,7 +29,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         Assert.True(error.IsReported);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0699", diagnostic.Number.Value);
-        Assert.Equal(41, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
         Assert.StartsWith("No constructor constraint on type parameter 'T' matches arguments '(", diagnostic.Message, StringComparison.Ordinal);
         Assert.EndsWith($"Available constructor constraints: {available}.", diagnostic.Message, StringComparison.Ordinal);
     }
@@ -61,7 +61,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         var f = new BindingFragments();
         _ = Parameter(f, "new(Byte)");
 
-        _ = Assert.IsType<NewExpression>(Construct(f, Number("5")));
+        _ = Assert.IsType<NewExpression>(ConstructWritten(f, "5"));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
@@ -93,11 +93,9 @@ public sealed partial class TypeParameterConstructionBindingTests
         f.Scope.DeclareLocalFunction(BindingFragments.At<LocalFunctionDeclarationNode>(), f.Function("none", new TupleType([])), f.Diagnostics);
         _ = f.Local("empty", new TupleType([]));
         var written = Targets("pair array").ToList();
-        written.Insert(position, spread == "none"
-            ? BindingFragments.Expression(BindingFragments.Identifier("none"), new InvocationSuffixPostfixSuffixNode(), new SpreadSuffixPostfixSuffixNode())
-            : BindingFragments.Expression(BindingFragments.Identifier("empty"), new SpreadSuffixPostfixSuffixNode()));
+        written.Insert(position, spread == "none" ? "none()..." : "empty...");
 
-        var creation = Assert.IsType<NewExpression>(Construct(f, [.. written]));
+        var creation = Assert.IsType<NewExpression>(ConstructWritten(f, [.. written]));
 
         Assert.Equal("(long, int)[1]", TypeDisplay.Mist(Assert.Single(creation.Arguments).Type));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -129,7 +127,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         var f = new BindingFragments();
         Declare(f, signatures);
 
-        _ = Assert.IsType<ErrorExpression>(Construct(f, Targeted(argument, "text")));
+        _ = Assert.IsType<ErrorExpression>(ConstructWritten(f, Targeted(argument, "text")));
 
         Assert.Equal("MIST0699", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -140,7 +138,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         var f = new BindingFragments();
         Declare(f, "byte");
 
-        _ = Assert.IsType<ErrorExpression>(Construct(f, Selection("1", "300")));
+        _ = Assert.IsType<ErrorExpression>(ConstructWritten(f, "text switch { _ => 1, _ => 300 }"));
 
         Assert.Equal("MIST0699", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -312,7 +310,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         var f = new BindingFragments();
         Declare(f, "long");
 
-        Assert.NotNull(Assert.IsType<NewExpression>(Construct(f, Targets("number"))).ParameterTypes);
+        Assert.NotNull(Assert.IsType<NewExpression>(ConstructWritten(f, Targets("number"))).ParameterTypes);
     }
 
     [Theory]
@@ -344,7 +342,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         var f = new BindingFragments();
         Declare(f, signature);
 
-        _ = Assert.IsType<ErrorExpression>(Construct(f, Targets(argument)));
+        _ = Assert.IsType<ErrorExpression>(ConstructWritten(f, Targets(argument)));
 
         Assert.Equal("MIST0699", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -367,7 +365,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         var f = new BindingFragments();
         Declare(f, signatures);
 
-        _ = Assert.IsType<ErrorExpression>(Construct(f, Targets(arguments)));
+        _ = Assert.IsType<ErrorExpression>(ConstructWritten(f, Targets(arguments)));
 
         Assert.Equal("MIST0386", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -379,7 +377,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         _ = Parameter(f, "new()");
         _ = f.Local("broken", f.Built.Type("Int32"), failed: true);
 
-        _ = Assert.IsType<ErrorExpression>(Construct(f, Value("broken")));
+        _ = Assert.IsType<ErrorExpression>(ConstructWritten(f, "broken"));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
@@ -409,7 +407,7 @@ public sealed partial class TypeParameterConstructionBindingTests
         var f = new BindingFragments();
         Declare(f, signatures);
 
-        var creation = Assert.IsType<NewExpression>(Construct(f, Targets(arguments)));
+        var creation = Assert.IsType<NewExpression>(ConstructWritten(f, Targets(arguments)));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         return creation;

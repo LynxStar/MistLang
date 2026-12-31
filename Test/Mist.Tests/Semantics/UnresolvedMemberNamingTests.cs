@@ -1,4 +1,4 @@
-using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -23,7 +23,7 @@ public sealed class UnresolvedMemberNamingTests
 
         _ = f.Local("held", generic ? new ConstructedType(definition, [f.Built.Type("Int32")]) : definition);
 
-        _ = f.Bind(BindingFragments.Identifier("held"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Missing") });
+        _ = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("held.Missing"), f.Binding, f.Builder);
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0301", diagnostic.Number.Value);

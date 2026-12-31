@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -42,7 +41,7 @@ public sealed class StackallocElementTypeBindingTests
     [InlineData("string", "String")]
     public void APrimitiveKeywordElementIsTheStandardTypeItAliases(string keyword, string aliased)
     {
-        var allocation = Allocate(new PrimitiveElementTypeRefElementTypeRefNode { PrimitiveType = Keyword(keyword) });
+        var allocation = Allocate(keyword);
 
         Assert.Same(f.Built.Type(aliased), allocation.ElementType);
         Assert.Same(f.Built.Type(aliased), Assert.IsType<ConstructedType>(allocation.Type).TypeArguments[0]);
@@ -54,11 +53,9 @@ public sealed class StackallocElementTypeBindingTests
     [InlineData(false)]
     public void AFunctionElementIsPureExactlyWhenWrittenPure(bool pure)
     {
-        var element = BindingFragments.At<FuncElementTypeRefElementTypeRefNode>();
-        element.TypeArgs = BindingFragments.TypeArguments("Int32", "String");
-        element.Pure = pure ? BindingFragments.Token("pure") : null;
+        var spelling = pure ? "pure func<Int32, String>" : "func<Int32, String>";
 
-        var function = Assert.IsAssignableFrom<IFunctionType>(Allocate(element).ElementType);
+        var function = Assert.IsAssignableFrom<IFunctionType>(Allocate(spelling).ElementType);
 
         Assert.Equal(pure, function.IsPure);
         Assert.Same(f.Built.Type("Int32"), Assert.Single(function.ParameterTypes));
@@ -71,11 +68,7 @@ public sealed class StackallocElementTypeBindingTests
     {
         var widget = HandBuiltModel.Class("Widget");
         f.Register(widget);
-        var element = BindingFragments.At<NamedElementTypeRefElementTypeRefNode>();
-        element.Name = BindingFragments.Name("Widget");
-        element.Pure = BindingFragments.Token("pure");
-
-        Assert.Same(widget, Allocate(element).ElementType);
+        Assert.Same(widget, Allocate("pure Widget").ElementType);
 
         Assert.Equal("MIST0322", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -83,13 +76,7 @@ public sealed class StackallocElementTypeBindingTests
     [Fact]
     public void ATupleElementIsTheTupleOfItsParts()
     {
-        var tuple = new TupleSingleTypeRefSingleTypeRefNode
-        {
-            First = new TupleTypeElementNode { Type = BindingFragments.TypeName("Int32") },
-            Rest = new TupleTypeElementNode { Type = BindingFragments.TypeName("Boolean") },
-        };
-
-        var element = Allocate(new TupleElementTypeRefElementTypeRefNode { Tuple = tuple }).ElementType;
+        var element = Allocate("(Int32, Boolean)").ElementType;
 
         Assert.Equal([f.Built.Type("Int32"), f.Built.Type("Boolean")], Assert.IsType<TupleType>(element).ElementTypes);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -98,45 +85,16 @@ public sealed class StackallocElementTypeBindingTests
     [Fact]
     public void AParenthesizedUnionElementIsTheUnionOfItsParts()
     {
-        var union = BindingFragments.TypeName("Int32");
-        union.SingleTypeRefs = [BindingFragments.TypeName("String").First];
-
-        var element = Allocate(new UnionElementTypeRefElementTypeRefNode { Union = union }).ElementType;
+        var element = Allocate("(Int32 | String)").ElementType;
 
         Assert.Equivalent(new[] { f.Built.Type("Int32"), f.Built.Type("String") }, Assert.IsType<UnionType>(element).Constituents);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    private StackallocExpression Allocate(ElementTypeRefNode element)
+    private StackallocExpression Allocate(string element)
     {
-        var size = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        size.IntegerLiteral = BindingFragments.Token("2");
-        var node = BindingFragments.At<StackallocExpressionPrimaryNode>();
-        node.Type = element;
-        node.Size = BindingFragments.Expression(size);
+        var node = ParsedSyntax.Postfix($"stackalloc {element}[2]").Target;
 
         return Assert.IsType<StackallocExpression>(ExpressionBinder.BindPrimary(node, f.Binding, f.Builder));
-    }
-
-    private static PrimitiveTypeNode Keyword(string keyword)
-    {
-        return keyword switch
-        {
-            "int" => new IntTypePrimitiveTypeNode(),
-            "uint" => new UintTypePrimitiveTypeNode(),
-            "long" => new LongTypePrimitiveTypeNode(),
-            "ulong" => new UlongTypePrimitiveTypeNode(),
-            "short" => new ShortTypePrimitiveTypeNode(),
-            "ushort" => new UshortTypePrimitiveTypeNode(),
-            "byte" => new ByteTypePrimitiveTypeNode(),
-            "sbyte" => new SbyteTypePrimitiveTypeNode(),
-            "float" => new FloatTypePrimitiveTypeNode(),
-            "double" => new DoubleTypePrimitiveTypeNode(),
-            "decimal" => new DecimalTypePrimitiveTypeNode(),
-            "bool" => new BoolTypePrimitiveTypeNode(),
-            "char" => new CharTypePrimitiveTypeNode(),
-            "string" => new StringTypePrimitiveTypeNode(),
-            _ => throw new ArgumentOutOfRangeException(nameof(keyword)),
-        };
     }
 }

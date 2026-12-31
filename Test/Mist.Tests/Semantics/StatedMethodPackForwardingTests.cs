@@ -58,19 +58,8 @@ public sealed class StatedMethodPackForwardingTests
         var misplacedPack = candidate(0, boolean);
         var second = candidate(1, integer, text);
         var plain = BindingFragments.Member(declaring, "Forward", result);
-        var suffix = BindingFragments.At<GenericMethodGroupSuffixPostfixSuffixNode>();
-        suffix.Name = BindingFragments.Token("Forward");
-        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>();
-        spread.Name = BindingFragments.Name("Ts");
-        suffix.TypeArgs = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = BindingFragments.TypeName("Int32") },
-            TypeArguments =
-            [
-                new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = spread } },
-                new TypeReferenceTypeArgumentTypeArgumentNode { Type = BindingFragments.TypeName("String") },
-            ],
-        };
+        var suffix = Assert.IsType<GenericMethodGroupSuffixPostfixSuffixNode>(Assert.Single(
+            ParsedSyntax.StatementPostfix("owner.Forward<Int32, Ts..., String>;").Suffix));
         var group = new MethodGroupExpression(suffix, receiver, "Forward", [first, fixedSlots, misplacedPack, second, plain], null)
         {
             Paths = declaring.MethodsList.ToDictionary(method => method, _ => (IReadOnlyList<ConstructedType>)[reachedThrough]),

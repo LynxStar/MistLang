@@ -24,8 +24,7 @@ public sealed partial class StorageWriteSummaryTests
         var target = box.Constructor([new Parameter("value", Int32)], writesStorage ? Body(Assign(slot, slot)) : Body());
         fragments.Builder.StorageWrites.MarkComplete(target);
 
-        var chain = BindingFragments.At<ThisChainConstructorChainNode>();
-        chain.Arguments = BindingFragments.Arguments(Zero());
+        var chain = ParsedSyntax.Parse(": this(0)", MistParser.WithPositions.ParseConstructorChain);
         var body = HandBuiltModel.Block();
         var parkedStatements = body.Statements;
         var parkedArgument = Local("prior", box.T);
@@ -86,9 +85,9 @@ public sealed partial class StorageWriteSummaryTests
     public void AnUnfinishedAccessorIsBoundInTheTrialAndLeftAsItWasParked()
     {
         var box = InSource(new Generic("Box", "T"));
-        var getter = new Block(Syntax(Touch(ThisSyntax), Return(Zero())));
+        var getter = new Block(ParsedSyntax.Block("{ this.Value = this.Value; return 0; }"));
         var parkedStatements = getter.Statements;
-        var parkedExpression = new UnresolvedExpression(Touch(ThisSyntax));
+        var parkedExpression = new UnresolvedExpression(ParsedSyntax.Expression("this.Value = this.Value"));
         var lazy = new Property("Lazy", Int32, DeclarationFragments.Public)
         {
             DeclaringType = box.Type,
@@ -108,7 +107,7 @@ public sealed partial class StorageWriteSummaryTests
     public void TheTrialSetterReadsItsOwnValueAndOrdinaryBindingInstallsAFreshOne()
     {
         var box = InSource(new Generic("Box", "T"));
-        var parked = new UnresolvedExpression(BindingFragments.Expression(BindingFragments.Identifier("value")));
+        var parked = new UnresolvedExpression(ParsedSyntax.Expression("value"));
         var setter = new PropertyAccessor { ExpressionBody = parked };
         var property = new Property("Item", Int32, DeclarationFragments.Public) { DeclaringType = box.Type, Setter = setter };
         var builder = fragments.Builder;
@@ -163,7 +162,7 @@ public sealed partial class StorageWriteSummaryTests
         block.Receiver = new LocalVariable("self", receiver);
         var peek = new Property("Peek", Int32, DeclarationFragments.Public)
         {
-            Getter = new PropertyAccessor { Body = new Block(Syntax(Touch(() => BindingFragments.Identifier("self")), Return(Zero()))) },
+            Getter = new PropertyAccessor { Body = new Block(ParsedSyntax.Block("{ self.Value = self.Value; return 0; }")) },
         };
         block.PropertiesList.Add(peek);
         fragments.Built.Model.GetOrAddNamespace(block.NamespaceName).Extensions[box.Type] = [block];
@@ -187,7 +186,7 @@ public sealed partial class StorageWriteSummaryTests
         var stored = StaticField(box);
         var entry = new DefaultValueEntry(nested ? "Side" : "Value", finished
             ? Assign(stored, stored)
-            : new UnresolvedExpression(StaticTouch()));
+            : new UnresolvedExpression(ParsedSyntax.Expression("Static = Static")));
         var parked = entry.Value;
         box.Type.DefaultBlock = new DefaultBlock(
             nested ? [new DefaultBindingEntry("Value", bound, [entry], new DefaultTypeBindingDefaultFieldInitializerNode())] : [entry],
@@ -251,17 +250,6 @@ public sealed partial class StorageWriteSummaryTests
         return new FieldReferenceExpression(Node(), box.Type.FieldsList.Single(field => field.Modifiers.IsStatic));
     }
 
-    private static ExpressionNode StaticTouch()
-    {
-        var assignment = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier("Static"));
-        assignment.Assignment.Group0 = new AssignmentNodeGroup0
-        {
-            Operator = BindingFragments.Token("="),
-            Value = BindingFragments.Expression(BindingFragments.Identifier("Static")),
-        };
-        return assignment;
-    }
-
     private IReadOnlySet<TypeParameter> Writes(object member, StorageAccess side)
     {
         Assert.True(fragments.Builder.StorageWrites.TryWrites(member, side, fragments.Builder, out var writes));
@@ -273,48 +261,5 @@ public sealed partial class StorageWriteSummaryTests
         generic.Type.Assembly = fragments.Built.Model.AddSelfAssembly("Probe");
         _ = fragments.Built.Model.RegisterType(generic.Type);
         return generic;
-    }
-
-    private static PrimaryNode ThisSyntax()
-    {
-        var node = BindingFragments.At<ThisExpressionPrimaryNode>();
-        node.THIS = BindingFragments.Token("this");
-        return node;
-    }
-
-    private static ExpressionNode Touch(Func<PrimaryNode> receiver)
-    {
-        var assignment = (AssignmentFormExpressionNode)BindingFragments.Expression(receiver(), ValueAccess());
-        assignment.Assignment.Group0 = new AssignmentNodeGroup0
-        {
-            Operator = BindingFragments.Token("="),
-            Value = BindingFragments.Expression(receiver(), ValueAccess()),
-        };
-        return assignment;
-    }
-
-    private static MemberAccessSuffixPostfixSuffixNode ValueAccess()
-    {
-        var suffix = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        suffix.Name = BindingFragments.Token("Value");
-        return suffix;
-    }
-
-    private static ExpressionNode Zero()
-    {
-        return BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("0") });
-    }
-
-    private static ReturnStatementStatementNode Return(ExpressionNode value)
-    {
-        return new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = value } };
-    }
-
-    private static BlockNode Syntax(ExpressionNode touch, StatementNode last)
-    {
-        return new BlockNode
-        {
-            Statements = [new ExpressionStatementStatementNode { ExpressionStatement = new ExpressionStatementNode { Expression = touch } }, last],
-        };
     }
 }

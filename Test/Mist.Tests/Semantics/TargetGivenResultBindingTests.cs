@@ -3,7 +3,6 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -28,15 +27,7 @@ public sealed class TargetGivenResultBindingTests
     [InlineData("Int64", false)]
     public void AnAsyncBlockIsTargetTypedOnlyWhenItsTargetIsTheTaskItBuilds(string? targetResult, bool targeted)
     {
-        var block = new AsyncBlockExpressionUnaryNode
-        {
-            Body = new BlockNode
-            {
-                Statements = [new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = Value() } }],
-            },
-        };
-
-        var bound = Assert.IsType<AsyncBlockExpression>(Bind(block, targetResult));
+        var bound = Assert.IsType<AsyncBlockExpression>(Bind(ParsedSyntax.Expression("async { return value; }"), targetResult));
 
         Assert.Equal(targeted, bound.IsTargetTyped);
     }
@@ -47,9 +38,7 @@ public sealed class TargetGivenResultBindingTests
     [InlineData("Int64", false)]
     public void TheAsyncFunctorsLiftIsTargetTypedOnlyWhenItsTargetIsTheTaskItBuilds(string? targetResult, bool targeted)
     {
-        var lift = new AsyncExpressionUnaryNode { Operand = MistAstGenerator.ExtractUnary(Value()) };
-
-        var bound = Assert.IsType<AsyncExpression>(Bind(lift, targetResult));
+        var bound = Assert.IsType<AsyncExpression>(Bind(ParsedSyntax.Expression("async value"), targetResult));
 
         Assert.True(bound.IsLift);
         Assert.Equal(targeted, bound.IsTargetTyped);
@@ -61,7 +50,7 @@ public sealed class TargetGivenResultBindingTests
     public void ALambdaIsTargetTypedOnlyWhenBoundAgainstAFunctionType(bool targeted)
     {
         var integer = f.Built.Type("Int32");
-        var lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x")), "Int32");
+        var lambda = ParsedSyntax.Parse("(Int32 x) => x", MistParser.WithPositions.ParseLambdaExpression);
 
         var bound = targeted
             ? LambdaTrials.BindAgainst(new UnboundLambdaExpression(lambda), new FunctionType([integer], integer), f.Binding, f.Builder)
@@ -70,17 +59,12 @@ public sealed class TargetGivenResultBindingTests
         Assert.Equal(targeted, Assert.IsType<LambdaExpression>(bound).IsTargetTyped);
     }
 
-    private static ExpressionNode Value()
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier("value"));
-    }
-
-    private Expression Bind(UnaryNode syntax, string? targetResult)
+    private Expression Bind(ExpressionNode syntax, string? targetResult)
     {
         IMistType? target = targetResult is null ? null : f.Built.Interner.GetOrCreateConstructedType(task, [f.Built.Type(targetResult)]);
         using(f.Binding.PushTargetType(target))
         {
-            return ExpressionBinder.BindExpression(BindingFragments.Expression(syntax), f.Binding, f.Builder);
+            return ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder);
         }
     }
 }

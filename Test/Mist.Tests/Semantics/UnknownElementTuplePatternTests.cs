@@ -19,15 +19,15 @@ public sealed class UnknownElementTuplePatternTests
     [InlineData("nested")]
     public void AnElementLeftUnknownIsMatchedByElement(string open)
     {
-        PrimaryPatternNode element = open switch
+        var element = open switch
         {
-            "unknown" => Typed(new UnknownSingleTypeRefSingleTypeRefNode()),
-            "discard" => BindingFragments.At<DiscardPatternPrimaryPatternNode>(),
-            "var" => Var("rest"),
-            _ => Tuple(Named("String"), BindingFragments.At<DiscardPatternPrimaryPatternNode>()),
+            "unknown" => "unknown",
+            "discard" => "_",
+            "var" => "var rest",
+            _ => "(String, _)",
         };
 
-        var bound = Bind(Tuple(Named("Int32"), element));
+        var bound = Bind($"(Int32, {element})");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.True(bound.MatchesByElement);
@@ -38,48 +38,15 @@ public sealed class UnknownElementTuplePatternTests
     [Fact]
     public void ElementsThatAllNameATypeAreTestedAsThatTuple()
     {
-        var bound = Bind(Tuple(Named("Int32"), Named("String")));
+        var bound = Bind("(Int32, String)");
 
         Assert.False(bound.MatchesByElement);
         Assert.Same(bound.TestedType, bound.NarrowedType);
     }
 
-    private TuplePattern Bind(PrimaryPatternNode tuple)
+    private TuplePattern Bind(string text)
     {
-        return Assert.IsType<TuplePattern>(PatternBinder.Bind(Pattern(tuple), UnknownType.Instance, f.Binding, f.Builder));
-    }
-
-    private static TuplePositionalPatternPrimaryPatternNode Tuple(PrimaryPatternNode first, PrimaryPatternNode rest)
-    {
-        var tuple = BindingFragments.At<TuplePositionalPatternPrimaryPatternNode>();
-        (tuple.First, tuple.Rest, tuple.Patterns) = (Pattern(first), Pattern(rest), []);
-        return tuple;
-    }
-
-    private static BareTypePatternPrimaryPatternNode Named(string type)
-    {
-        return Typed(BindingFragments.TypeName(type).First);
-    }
-
-    private static BareTypePatternPrimaryPatternNode Typed(SingleTypeRefNode type)
-    {
-        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
-        primary.Type = new TypeReferenceNode { First = type };
-        return primary;
-    }
-
-    private static VarPatternPrimaryPatternNode Var(string name)
-    {
-        var primary = BindingFragments.At<VarPatternPrimaryPatternNode>();
-        primary.Name = BindingFragments.Token(name);
-        return primary;
-    }
-
-    private static PatternNode Pattern(PrimaryPatternNode primary)
-    {
-        return new()
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
+        var tuple = ParsedSyntax.Parse(text, MistParser.WithPositions.ParsePattern);
+        return Assert.IsType<TuplePattern>(PatternBinder.Bind(tuple, UnknownType.Instance, f.Binding, f.Builder));
     }
 }

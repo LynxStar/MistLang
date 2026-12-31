@@ -14,8 +14,8 @@ public sealed class TypeAliasConstraintRegistrationTests
     public void AnAliasAdhocClauseIsStashedOnItsDependentTypeParameter()
     {
         var f = new BindingFragments();
-        var clause = AliasClauses.Adhoc("N", 12);
-        var (alias, dependent) = Alias(f, clause);
+        var clause = Adhoc("N", 12);
+        var (alias, dependent) = Alias(f, "type Small = Int32;", clause);
 
         new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
 
@@ -28,9 +28,9 @@ public sealed class TypeAliasConstraintRegistrationTests
     public void ASecondAdhocClauseOnAnAliasIsRefusedAndTheFirstStays()
     {
         var f = new BindingFragments();
-        var first = AliasClauses.Adhoc("N", 12);
-        var second = AliasClauses.Adhoc("N", 30);
-        var (alias, dependent) = Alias(f, first, second);
+        var first = Adhoc("N", 12);
+        var second = Adhoc("N", 30);
+        var (alias, dependent) = Alias(f, "type Small = Int32;", first, second);
 
         new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
 
@@ -45,8 +45,8 @@ public sealed class TypeAliasConstraintRegistrationTests
     public void GenericAndAdhocClausesAreBothRegisteredOnAnAlias()
     {
         var f = new BindingFragments();
-        var predicate = AliasClauses.Adhoc("N", 30);
-        var (alias, dependent) = Alias(f, AliasClauses.Generic("T", 12, new StructConstraintConstraintNode()), predicate);
+        var predicate = Adhoc("N", 30);
+        var (alias, dependent) = Alias(f, "type Small = Int32 where T : struct;", predicate);
         var parameter = new TypeParameter("T", 1, alias.Scope, alias);
         alias.TypeParametersList.Add(parameter);
 
@@ -63,8 +63,9 @@ public sealed class TypeAliasConstraintRegistrationTests
     public void AGenericAliasClauseIsValidatedAtItsDeclaration(string target, string number)
     {
         var f = new BindingFragments();
-        var clause = AliasClauses.Generic(target, 12, new ClassConstraintConstraintNode(), new StructConstraintConstraintNode());
-        var (alias, _) = Alias(f, clause);
+        var declaration = ParsedSyntax.Parse($"type Small = Int32 where {target} : class, struct;", MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var clause = Assert.Single(declaration.Constraints);
+        var (alias, _) = Alias(f, declaration);
         alias.TypeParametersList.Add(new TypeParameter("T", 1, alias.Scope, alias));
 
         new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
@@ -74,29 +75,22 @@ public sealed class TypeAliasConstraintRegistrationTests
         Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, finding.Location);
     }
 
-    private static (TypeAlias Alias, TypeParameter Dependent) Alias(BindingFragments f, params WhereClauseNode[] clauses)
+    private static (TypeAlias Alias, TypeParameter Dependent) Alias(BindingFragments f, string text, params WhereClauseNode[] clauses)
     {
-        var declaration = BindingFragments.At<TypeAliasDeclarationNode>(4);
-        declaration.Type = new RefinableTypeExpressionNode { First = new RefinableSingleTypeExprNode { Type = BindingFragments.TypeName("Int32").First } };
-        declaration.Constraints = [.. clauses];
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeAliasDeclaration);
+        declaration.Constraints = [.. declaration.Constraints, .. clauses];
+        return Alias(f, declaration);
+    }
+
+    private static (TypeAlias Alias, TypeParameter Dependent) Alias(BindingFragments f, TypeAliasDeclarationNode declaration)
+    {
         var alias = new TypeAlias("Small", "Probe", f.Types, null, declaration);
         var dependent = new TypeParameter("N", 0, alias.Scope, null) { IsDependent = true };
         alias.TypeParametersList.Add(dependent);
         return (alias, dependent);
     }
-}
 
-file static class AliasClauses
-{
-    public static GenericConstraintClauseWhereClauseNode Generic(string name, int offset, params ConstraintNode[] constraints)
-    {
-        var clause = BindingFragments.At<GenericConstraintClauseWhereClauseNode>(offset);
-        clause.Name = BindingFragments.Token(name);
-        clause.Constraints = new ConstraintListNode { Constraint = constraints[0], Constraints = [.. constraints.Skip(1)] };
-        return clause;
-    }
-
-    public static AdhocRefinementConstraintWhereClauseNode Adhoc(string name, int offset)
+    private static AdhocRefinementConstraintWhereClauseNode Adhoc(string name, int offset)
     {
         var clause = BindingFragments.At<AdhocRefinementConstraintWhereClauseNode>(offset);
         clause.Name = BindingFragments.Token(name);

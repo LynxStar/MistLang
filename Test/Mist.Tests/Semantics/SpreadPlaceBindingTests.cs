@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -34,7 +35,7 @@ public sealed class SpreadPlaceBindingTests
     [Fact]
     public void AnElementLentToABorrowedSlot_IsReachedInItsArrayByEverySlot()
     {
-        var elements = Take(Borrowed(), "items", BindingFragments.Expression(BindingFragments.Identifier("i")));
+        var elements = Elements(Bind(Borrowed(), "take(items[i]...)"));
 
         Assert.All(elements, element =>
         {
@@ -47,8 +48,7 @@ public sealed class SpreadPlaceBindingTests
     [Fact]
     public void AComputedArrayAndIndexAreEachEvaluatedByTheFirstSlotOnly()
     {
-        var call = Bind(Borrowed(), BindingFragments.Expression(
-            BindingFragments.Identifier("make"), new InvocationSuffixPostfixSuffixNode(), At(Next()), new SpreadSuffixPostfixSuffixNode()));
+        var call = Bind(Borrowed(), "take(make()[next()]...)");
 
         var elements = Elements(call);
         var array = Assert.IsType<SpreadSourceExpression>(elements[0].Receiver);
@@ -63,18 +63,12 @@ public sealed class SpreadPlaceBindingTests
     {
         var call = Bind(
             [new Parameter("a", part), new Parameter("b", part)],
-            BindingFragments.Expression(BindingFragments.Identifier("items"), At(Next()), new SpreadSuffixPostfixSuffixNode()));
+            "take(items[next()]...)");
 
         var receivers = call.Arguments.Select(argument => Assert.IsType<MemberAccessExpression>(Unwrapped(argument)).Receiver).ToList();
         var source = Assert.IsType<SpreadSourceExpression>(receivers[0]);
         _ = Assert.IsType<IndexExpression>(source.Operand);
         Assert.Same(source, Assert.IsType<SpreadSourceReadExpression>(receivers[1]).Source);
-    }
-
-    private List<IndexExpression> Take(List<Parameter> parameters, string array, ExpressionNode index)
-    {
-        return Elements(Bind(parameters, BindingFragments.Expression(
-            BindingFragments.Identifier(array), At(index), new SpreadSuffixPostfixSuffixNode())));
     }
 
     private static List<IndexExpression> Elements(InvocationExpression call)
@@ -95,23 +89,10 @@ public sealed class SpreadPlaceBindingTests
         return [new Parameter("a", part, modifier), new Parameter("b", part, modifier)];
     }
 
-    private static IndexSuffixPostfixSuffixNode At(ExpressionNode index)
-    {
-        var suffix = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-        suffix.Index = index;
-        return suffix;
-    }
-
-    private static ExpressionNode Next()
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier("next"), new InvocationSuffixPostfixSuffixNode());
-    }
-
-    private InvocationExpression Bind(List<Parameter> parameters, ExpressionNode argument)
+    private InvocationExpression Bind(List<Parameter> parameters, string text)
     {
         Declare(new Method("take", f.Built.Type("Int32"), parameters, new MemberModifiers()) { Scope = f.Scope });
-        var call = Assert.IsType<InvocationExpression>(f.Bind(
-            BindingFragments.Identifier("take"), new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(argument) }));
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), f.Binding, f.Builder));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         return call;
     }

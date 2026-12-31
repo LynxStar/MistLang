@@ -14,15 +14,8 @@ public sealed class ScopeResolverDecisionTests
     [InlineData("Item01")]
     public void ATupleElementNameWithALeadingZeroIndexIsNoPositionalAccessorAndIsKept(string name)
     {
-        var first = BindingFragments.At<TupleTypeElementNode>(10);
-        first.Type = BindingFragments.TypeName("Int32");
-        first.Name = BindingFragments.Token(name);
-        var second = BindingFragments.At<TupleTypeElementNode>(17);
-        second.Type = BindingFragments.TypeName("String");
-        second.Name = BindingFragments.Token("other");
-
-        var resolution = f.Builder.Resolver.ResolveWithFailure(
-            new TupleSingleTypeRefSingleTypeRefNode { First = first, Rest = second, TupleTypeElements = [] }, f.Scope);
+        var tuple = ParsedSyntax.Parse($"(Int32 {name}, String other)", MistParser.WithPositions.ParseSingleTypeRef);
+        var resolution = f.Builder.Resolver.ResolveWithFailure(tuple, f.Scope);
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.False(resolution.IsFailed);

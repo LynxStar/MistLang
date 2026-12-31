@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using static Mist.Tests.Helpers.BindingFragments;
 
 namespace Mist.Tests.Semantics;
 
@@ -15,14 +14,13 @@ public sealed class ParenthesizedValueTests
     [Trait("Tier", "1")]
     public void EveryUnionArmMustHaveAnExpressionSpelling()
     {
-        var target = TypeName("x");
-        target.SingleTypeRefs = [new ParenthesizedTypeRefSingleTypeRefNode { Inner = TypeName("y") }];
+        var target = ParsedSyntax.Parse("x | (y)", MistParser.WithPositions.ParseTypeReference);
         Assert.True(ParenthesizedValue.CanBeValue(target));
 
-        target.SingleTypeRefs = [new PrimitiveSingleTypeRefSingleTypeRefNode()];
+        target = ParsedSyntax.Parse("x | int", MistParser.WithPositions.ParseTypeReference);
         Assert.False(ParenthesizedValue.CanBeValue(target));
 
-        target.SingleTypeRefs = [new NamedSingleTypeRefSingleTypeRefNode { Name = Name("y"), ArrayRank = new UnsizedArrayRankArrayRankSuffixNode() }];
+        target = ParsedSyntax.Parse("x | y[]", MistParser.WithPositions.ParseTypeReference);
         Assert.False(ParenthesizedValue.CanBeValue(target));
     }
 
@@ -31,14 +29,7 @@ public sealed class ParenthesizedValueTests
     public void XorKeepsTheParenthesizedUnionTogetherAndTakesTheWholeAndExpression()
     {
         var fragments = Locals();
-        var target = TypeName("x");
-        target.SingleTypeRefs = [TypeName("y").First];
-        var node = Chain(new CastExpressionUnaryNode
-        {
-            TargetType = target,
-            Operand = new FromEndExpressionUnaryNode { Operand = Read("z") },
-        });
-        node.Left.Shifts = [Chain(Read("w")).Left.Left];
+        var node = ParsedSyntax.Parse("(x | y) ^ z & w", MistParser.WithPositions.ParseBitwiseXor);
 
         var xor = Assert.IsType<BinaryExpression>(OperatorBinder.BindBitwiseXor(node, fragments.Binding, fragments.Builder));
 
@@ -58,13 +49,7 @@ public sealed class ParenthesizedValueTests
         flags.MembersList.Add(new EnumMember("Read", false, null));
         flags.MembersList.Add(new EnumMember("Write", false, null));
         fragments.Register(flags);
-        var target = new TypeReferenceNode { First = member("Read"), SingleTypeRefs = [member("Write")] };
-        var read = new PostfixNode { Target = Identifier("P"), Suffix = [new MemberAccessSuffixPostfixSuffixNode { Name = Token("Read") }] };
-        var node = Chain(new CastExpressionUnaryNode
-        {
-            TargetType = target,
-            Operand = new FromEndExpressionUnaryNode { Operand = new PostfixExpressionUnaryNode { Primary = read } },
-        });
+        var node = ParsedSyntax.Parse("(P.Read | P.Write) ^ P.Read", MistParser.WithPositions.ParseBitwiseXor);
 
         var xor = Assert.IsType<BinaryExpression>(OperatorBinder.BindBitwiseXor(node, fragments.Binding, fragments.Builder));
 
@@ -75,11 +60,6 @@ public sealed class ParenthesizedValueTests
         Assert.Same(flags, or.Right.Type);
         Assert.Same(flags, xor.Right.Type);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
-
-        static NamedSingleTypeRefSingleTypeRefNode member(string name)
-        {
-            return new() { Name = new QualifiedIdentifierNode { IDENTIFIER = Token("P"), IDENTIFIERs = [Token(name)] } };
-        }
     }
 
     [Fact]
@@ -87,10 +67,7 @@ public sealed class ParenthesizedValueTests
     public void SubtractionTakesTheProductAndAssociatesToTheLeft()
     {
         var fragments = Locals();
-        var node = Chain(Minus("x", Read("y")));
-        var sum = node.Left.Left.Left;
-        sum.Left.Group0 = [new MultiplicativeNodeGroup0 { Operator = Token("*"), Right = new NonRangeRangeNode { Operand = Read("z") } }];
-        sum.Group0 = [new AdditiveNodeGroup0 { Operator = Token("-"), Right = Chain(Read("w")).Left.Left.Left.Left }];
+        var node = ParsedSyntax.Parse("(x) - y * z - w", MistParser.WithPositions.ParseBitwiseXor);
 
         var last = Assert.IsType<BinaryExpression>(OperatorBinder.BindBitwiseXor(node, fragments.Binding, fragments.Builder));
 
@@ -106,7 +83,7 @@ public sealed class ParenthesizedValueTests
     public void ATypeKeepsTheNegationInsideTheCast()
     {
         var fragments = Locals();
-        var node = Chain(Minus("Int32", Read("x")));
+        var node = ParsedSyntax.Parse("(Int32) -x", MistParser.WithPositions.ParseBitwiseXor);
 
         var cast = Assert.IsType<CastExpression>(OperatorBinder.BindBitwiseXor(node, fragments.Binding, fragments.Builder));
 
@@ -133,21 +110,9 @@ public sealed class ParenthesizedValueTests
         var leaf = new ClassType("Leaf", "Probe", new Scope(inner.Scope), inner, null) { Modifiers = DeclarationFragments.Public };
         inner.NestedTypes.Add(leaf);
 
-        var target = new TypeReferenceNode
-        {
-            First = At<NestedGenericSingleTypeRefSingleTypeRefNode>(),
-        };
-        var nested = (NestedGenericSingleTypeRefSingleTypeRefNode)target.First;
-        nested.Outer = Name("Outer");
-        nested.OuterArgs = TypeArguments("Int32");
-        nested.Nested = Name("Inner");
-        nested.TypeArgs = TypeArguments("String");
-        nested.Continuation = new ObjectCreationNestedNode { Name = Name(isType ? "Leaf" : "Value") };
-        var unary = new CastExpressionUnaryNode
-        {
-            TargetType = target,
-            Operand = new NegateUnaryNode { Operand = Read("x") },
-        };
+        var target = isType ? "Leaf" : "Value";
+        var unary = Assert.IsType<CastExpressionUnaryNode>(
+            ParsedSyntax.Parse($"(Outer<Int32>.Inner<String>.{target}) -x", MistParser.WithPositions.ParseUnary));
 
         var split = ParenthesizedValue.Split(unary, (fragments.Binding, fragments.Builder));
 
@@ -171,7 +136,7 @@ public sealed class ParenthesizedValueTests
     public void UnknownNameReportsOnlyTheValueLookup()
     {
         var fragments = Locals();
-        var node = Chain(Minus("missing", Read("x")));
+        var node = ParsedSyntax.Parse("(missing) -x", MistParser.WithPositions.ParseBitwiseXor);
 
         _ = OperatorBinder.BindBitwiseXor(node, fragments.Binding, fragments.Builder);
 
@@ -191,16 +156,6 @@ public sealed class ParenthesizedValueTests
 
     private static BitwiseXorNode Chain(UnaryNode unary)
     {
-        return BitwiseSyntax.Bound(Expression(unary).AsAssignment().Target);
-    }
-
-    private static CastExpressionUnaryNode Minus(string name, UnaryNode right)
-    {
-        return new CastExpressionUnaryNode { TargetType = TypeName(name), Operand = new NegateUnaryNode { Operand = right } };
-    }
-
-    private static UnaryNode Read(string name)
-    {
-        return new PostfixExpressionUnaryNode { Primary = new PostfixNode { Target = Identifier(name) } };
+        return BitwiseSyntax.Bound(BindingFragments.Expression(unary).AsAssignment().Target);
     }
 }

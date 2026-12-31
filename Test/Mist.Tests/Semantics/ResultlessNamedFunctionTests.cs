@@ -20,9 +20,7 @@ public sealed class ResultlessNamedFunctionTests
     {
         var f = new BindingFragments();
         RegisterStandardFunc(f);
-        var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>();
-        node.Name = BindingFragments.Name("Func");
-        node.Pure = pure ? BindingFragments.Token("pure") : null;
+        var node = ParsedSyntax.Parse(pure ? "pure Func" : "Func", MistParser.WithPositions.ParseSingleTypeRef);
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
 
@@ -37,8 +35,7 @@ public sealed class ResultlessNamedFunctionTests
         var f = new BindingFragments();
         var definition = HandBuiltModel.Class("Func");
         f.Register(definition);
-        var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>();
-        node.Name = BindingFragments.Name("Func");
+        var node = ParsedSyntax.Parse("Func", MistParser.WithPositions.ParseSingleTypeRef);
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
 
@@ -62,13 +59,7 @@ public sealed class ResultlessNamedFunctionTests
             f.Register(HandBuiltModel.Class(shadow));
         }
 
-        var close = BindingFragments.Token(">");
-        var node = new ResultlessFuncSingleTypeRefSingleTypeRefNode
-        {
-            ResultlessFunctionType = qualified
-                ? new EmptyQualifiedFunctionTypeResultlessFunctionTypeNode { Close = close }
-                : new EmptyNamedFunctionTypeResultlessFunctionTypeNode { Close = close },
-        };
+        var node = ParsedSyntax.Parse(qualified ? "Standard.Func<>" : "Func<>", MistParser.WithPositions.ParseSingleTypeRef);
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
 
@@ -84,11 +75,7 @@ public sealed class ResultlessNamedFunctionTests
         var f = new BindingFragments();
         RegisterStandardFunc(f);
         f.Register(f.Built.Type("Array<,>"));
-        var node = new ResultlessFuncSingleTypeRefSingleTypeRefNode
-        {
-            ResultlessFunctionType = new EmptyNamedFunctionTypeResultlessFunctionTypeNode { Close = BindingFragments.Token(">") },
-            ArrayRank = new SizedArrayRankArrayRankSuffixNode { Size = BindingFragments.Token("1") },
-        };
+        var node = ParsedSyntax.Parse("Func<>[1]", MistParser.WithPositions.ParseSingleTypeRef);
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
 
@@ -108,31 +95,13 @@ public sealed class ResultlessNamedFunctionTests
         RegisterStandardFunc(f);
         f.Register(f.Built.Type("Array<,>"));
         f.Types.DeclareTopLevelType("Unfinished", ErrorType.Instance);
-        var element = BindingFragments.At<NamedElementTypeRefElementTypeRefNode>();
-        element.Name = BindingFragments.Name(name);
-        element.TypeArgs = hasSignature ? BindingFragments.TypeArguments("Int32", "Int32") : null;
-        var one = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") });
-        var array = new ArrayCreationExpressionPrimaryNode { Type = element, Size = one };
-        var declaration = new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
-            {
-                Name = BindingFragments.Token("slots"),
-                Initializer = BindingFragments.Expression(array),
-            },
-        };
+        var element = hasSignature ? $"{name}<Int32, Int32>" : name;
+        var declaration = ParsedSyntax.Statement($"var slots = new {element}[1];");
         var local = Assert.IsType<LocalDeclarationStatement>(
             StatementBinder.BindStatement(declaration, f.Binding, f.Builder)).Local;
 
-        var index = missingIndex ? BindingFragments.Expression(BindingFragments.Identifier("missing")) : one;
-        var target = BindingFragments.Expression(BindingFragments.Identifier("slots"), new IndexSuffixPostfixSuffixNode { Index = index });
-        var assignment = Assert.IsType<AssignmentFormExpressionNode>(target);
-        var lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x")));
-        assignment.Assignment.Group0 = new()
-        {
-            Operator = BindingFragments.Token("="),
-            Value = new LambdaFormExpressionNode { Lambda = lambda },
-        };
+        var index = missingIndex ? "missing" : "1";
+        var assignment = ParsedSyntax.Expression($"slots[{index}] = x => x");
         var bound = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(assignment, f.Binding, f.Builder));
         var diagnostics = f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Descriptor);
 

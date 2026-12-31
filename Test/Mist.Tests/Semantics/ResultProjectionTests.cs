@@ -156,9 +156,9 @@ public sealed class ResultProjectionTests
     [InlineData(new[] { "Result", "Token" }, false)]
     public void OnlyATypeSpelledAsAResultIsAskedWhetherItIsTheWholeResult(string[] parts, bool names)
     {
-        var name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token(parts[0]), IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)] };
-        var single = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = name } };
-        var union = new TypeReferenceNode { First = single.First, SingleTypeRefs = [new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") }] };
+        var written = string.Join(".", parts);
+        var single = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference);
+        var union = ParsedSyntax.Parse($"{written} | Token", MistParser.WithPositions.ParseTypeReference);
 
         Assert.Equal(names, ResultPatterns.NamesResult(single));
         Assert.False(ResultPatterns.NamesResult(union));
@@ -184,10 +184,15 @@ public sealed class ResultProjectionTests
             [("Other.Outcome", 0)] = Alias("Outcome"),
             [("Other.Token", 0)] = Class("Token"),
         };
-        var arguments = arity == 0 ? null : new TypeArgumentListNode { TypeArguments = [] };
-        var named = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(written), TypeArgs = arguments };
-        var single = new TypeReferenceNode { First = named };
-        var union = new TypeReferenceNode { First = named, SingleTypeRefs = [new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") }] };
+        var single = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference);
+        var union = ParsedSyntax.Parse($"{written} | Token", MistParser.WithPositions.ParseTypeReference);
+        if(arity != 0)
+        {
+            var arguments = new TypeArgumentListNode { TypeArguments = [] };
+            ((NamedSingleTypeRefSingleTypeRefNode)single.First).TypeArgs = arguments;
+            ((NamedSingleTypeRefSingleTypeRefNode)union.First).TypeArgs = arguments;
+        }
+
         IMistType? definition(string stem, int count)
         {
             return aliases.GetValueOrDefault((stem, count));
@@ -204,7 +209,7 @@ public sealed class ResultProjectionTests
     [InlineData("String", false)]
     public void AQualifiedAliasSeesTheWholeResultOnlyWhenItResolvesToTheScrutineesResult(string written, bool whole)
     {
-        Assert.Equal(whole, QualifiedAliases()(Single(written)));
+        Assert.Equal(whole, QualifiedAliases()(ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference)));
     }
 
     [Theory]
@@ -315,24 +320,9 @@ public sealed class ResultProjectionTests
         return new TypeAlias(name, "Probe", new Scope(null), null, new TypeAliasDeclarationNode());
     }
 
-    private static QualifiedIdentifierNode Qualified(string written)
-    {
-        var parts = written.Split('.');
-        return new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token(parts[0]), IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)] };
-    }
-
-    private static TypeReferenceNode Single(string written)
-    {
-        return new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(written) } };
-    }
-
     private static PatternNode TypePattern(string written)
     {
-        var primary = new TypePatternPrimaryPatternNode { Type = Single(written), Name = BindingFragments.Token("bound") };
-        return new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
+        return ParsedSyntax.Parse($"{written} bound", MistParser.WithPositions.ParsePattern);
     }
 
     private static (ClassType Result, ClassType Ordinary, ClassType Owner) Projected(string space = "Standard", string name = "Result", int arity = 2)

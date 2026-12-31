@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -20,9 +19,9 @@ public sealed class ScopeResolverNamedLookupFallbackTests
     {
         var f = new BindingFragments();
 
-        var spelled = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("object"), f.Types);
+        var spelled = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.Parse("object", MistParser.WithPositions.ParseTypeReference), f.Types);
         var keyword = f.Builder.Resolver.ResolveWithFailure(
-            new TypeReferenceNode { First = new UnknownSingleTypeRefSingleTypeRefNode() }, f.Types);
+            ParsedSyntax.Parse("unknown", MistParser.WithPositions.ParseTypeReference), f.Types);
 
         Assert.Same(UnknownType.Instance, keyword.Type);
         Assert.Same(keyword.Type, spelled.Type);
@@ -37,7 +36,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         var declared = HandBuiltModel.Class("Object");
         f.Register(declared);
 
-        var resolution = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Object"), f.Types);
+        var resolution = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.Parse("Object", MistParser.WithPositions.ParseTypeReference), f.Types);
 
         Assert.Same(declared, resolution.Type);
         Assert.False(resolution.IsFailed);
@@ -56,7 +55,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
             owner.BaseAbstractTypes.Add(parent);
         }
 
-        var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(12);
+        var node = ParsedSyntax.Parse("Part", MistParser.WithPositions.ParseSingleTypeRef);
 
         var resolution = f.Builder.Resolver.ResolveNamedTypeWithFailure("Part", owner.Scope, node);
 
@@ -65,7 +64,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0648", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(13, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
         Assert.Equal("The type name 'Part' is ambiguous between inherited types 'Amb.First.Part' and 'Amb.Second.Part'. Use a fully-qualified name to disambiguate.",
             diagnostic.Message);
         Assert.Collection(diagnostic.Arguments,
@@ -116,14 +115,18 @@ public sealed class ScopeResolverNamedLookupFallbackTests
             expected.Add(DiagnosticSnapshot.Type(closed, $"Amb.{name}<{spelling}>.{partName}"));
         }
 
-        var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(12);
-        node.Name = BindingFragments.Name("Part");
-        node.TypeArgs = genericPart ? BindingFragments.TypeArguments("Boolean") : null;
-        if(writtenArgument is not null && node.TypeArgs is { } arguments)
+        var lacksWrittenArguments = genericPart && writtenArgument is null;
+        SingleTypeRefNode node;
+        if(lacksWrittenArguments)
         {
-            var suffix = $"<{writtenArgument}>";
-            arguments.Origin = new ParsedOrigin(new SourceText("Test.mist", "Part" + suffix));
-            arguments.Span = new(4, suffix.Length);
+            var named = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(12);
+            named.Name = BindingFragments.Name("Part");
+            named.TypeArgs = BindingFragments.TypeArguments("Boolean");
+            node = named;
+        }
+        else
+        {
+            node = ParsedSyntax.Parse(partName, MistParser.WithPositions.ParseSingleTypeRef);
         }
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(node, owner.Scope);
@@ -132,7 +135,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0648", diagnostic.Number.Value);
-        Assert.Equal(13, diagnostic.Position().Start.Column);
+        Assert.Equal(lacksWrittenArguments ? 13 : 1, diagnostic.Position().Start.Column);
         var candidates = Assert.IsType<SequenceValue>(diagnostic.Arguments[1]);
         Assert.Equal(expected, candidates.Items);
         Assert.Equal(partName, Assert.IsType<NameValue>(diagnostic.Arguments[0]).Name);
@@ -157,17 +160,8 @@ public sealed class ScopeResolverNamedLookupFallbackTests
             owner.BaseAbstractTypes.Add(parent);
         }
 
-        var reference = BindingFragments.TypeName("Boolean");
-        for(var level = 0; level < depth; level++)
-        {
-            var part = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(12 + 5 * (depth - level - 1));
-            part.Name = BindingFragments.Name("Part");
-            part.TypeArgs = new TypeArgumentListNode
-            {
-                TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = reference },
-            };
-            reference = new TypeReferenceNode { First = part };
-        }
+        var text = string.Concat(Enumerable.Repeat("Part<", depth)) + "Boolean" + new string('>', depth);
+        var reference = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeReference);
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(reference, owner.Scope);
 
@@ -175,7 +169,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Same(ProgramModelDiagnostics.AmbiguousInheritedType, diagnostic.Descriptor);
-        Assert.Equal(13, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
         Assert.Equal(1, f.Diagnostics.Operation.Admitted);
     }
 
@@ -198,30 +192,19 @@ public sealed class ScopeResolverNamedLookupFallbackTests
 
         var scope = new BodyScope(owner.Scope);
         scope.DeclareLocal(new LocalVariable("n", integer), HandBuiltModel.Node(), f.Diagnostics);
-        var argument = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(21);
-        argument.Name = BindingFragments.At<QualifiedIdentifierNode>(21);
-        argument.Name.IDENTIFIER = BindingFragments.Token("n");
-        var arguments = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = argument } },
-        };
-        var typeName = BindingFragments.Name("Part");
-        PrimaryNode node = memberAccess
-            ? new GenericTypeMemberAccessExpressionPrimaryNode { Type = typeName, TypeArgs = arguments, Member = BindingFragments.Token("Read") }
-            : new ObjectCreationExpressionPrimaryNode { Type = typeName, TypeArgs = arguments };
-        node.Origin = HandBuiltModel.Node(12).Origin;
-        node.Span = new(12, 1);
+        var node = ParsedSyntax.Postfix(memberAccess ? "Part<n>.Read" : "new Part<n>()").Target;
 
         _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindPrimary(node, new BindingContext(scope, null), f.Builder));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Same(ProgramModelDiagnostics.AmbiguousInheritedType, diagnostic.Descriptor);
-        Assert.Equal(13, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
         var candidates = Assert.IsType<SequenceValue>(diagnostic.Arguments[1]);
+        var offset = memberAccess ? 5 : 9;
         Assert.Equal(new TypeValue[]
         {
-            new("<synthetic>:Amb.First.Part<><<synthetic>:n@21>", "Amb.First.Part<n>"),
-            new("<synthetic>:Amb.Second.Part<><<synthetic>:n@21>", "Amb.Second.Part<n>"),
+            new($"<synthetic>:Amb.First.Part<><<synthetic>:n@{offset}>", "Amb.First.Part<n>"),
+            new($"<synthetic>:Amb.Second.Part<><<synthetic>:n@{offset}>", "Amb.Second.Part<n>"),
         }, candidates.Items);
     }
 
@@ -229,11 +212,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
     public void BooleanTypeArgumentsAreLiftedAsTheirOwnBooleanValues()
     {
         var f = new BindingFragments();
-        var arguments = new TypeArgumentListNode
-        {
-            TypeArgument = new FalseLiteralTypeArgumentTypeArgumentNode(),
-            TypeArguments = [new TrueLiteralTypeArgumentTypeArgumentNode()],
-        };
+        var arguments = ParsedSyntax.Parse("<false, true>", MistParser.WithPositions.ParseTypeArgumentList);
 
         var lifted = f.Builder.Resolver.ResolveTypeArguments(arguments, f.Types);
 
@@ -255,21 +234,8 @@ public sealed class ScopeResolverNamedLookupFallbackTests
     {
         var f = new BindingFragments();
         _ = f.Built.Model.GetOrAddNamespace("Probe.Known");
-        var parts = text[..text.IndexOf('<')].Split('.');
-        var reference = new NestedGenericSingleTypeRefSingleTypeRefNode
-        {
-            Origin = new ParsedOrigin(new SourceText("hand-built.mist", text)),
-            Span = new Storm.Runtime.SourceSpan(0, text.Length),
-            Outer = new QualifiedIdentifierNode
-            {
-                IDENTIFIER = positioned(parts[0]),
-                IDENTIFIERs = [.. parts.Skip(1).Select(positioned)],
-            },
-            OuterArgs = BindingFragments.TypeArguments("Int32"),
-            Nested = BindingFragments.Name("Inner"),
-        };
-
-        var resolution = f.Builder.Resolver.ResolveWithFailure(new TypeReferenceNode { First = reference }, f.Types);
+        var reference = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeReference);
+        var resolution = f.Builder.Resolver.ResolveWithFailure(reference, f.Types);
 
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
@@ -278,13 +244,6 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         var start = text.IndexOf(missing, StringComparison.Ordinal) + 1;
         Assert.Equal(start, diagnostic.Position().Start.Column);
         Assert.Equal(start + missing.Length, diagnostic.Position().End.Column);
-
-        Storm.Runtime.Token positioned(string name)
-        {
-            var token = BindingFragments.Token(name);
-            var span = new Storm.Runtime.SourceSpan(text.IndexOf(name, StringComparison.Ordinal), name.Length);
-            return new Storm.Runtime.Token(token.Kind, span, token.Start, token.End, token.Channel, token.Lexeme);
-        }
     }
 
     [Theory]
@@ -296,10 +255,8 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         f.Register(typeParameter
             ? new TypeParameter("Operand", 0, f.Types, null) { PackKind = TypePackKind.None }
             : HandBuiltModel.Class("Operand"));
-        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(16);
-        spread.Name = BindingFragments.Name("Operand");
-
-        var resolution = f.Builder.Resolver.ResolveWithFailure(new TypeReferenceNode { First = spread }, f.Types);
+        var spread = ParsedSyntax.Parse("Operand...", MistParser.WithPositions.ParseTypeReference);
+        var resolution = f.Builder.Resolver.ResolveWithFailure(spread, f.Types);
 
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
@@ -307,15 +264,14 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Equal("MIST0645", diagnostic.Number.Value);
         Assert.Equal("'Operand' is not a type pack and cannot be spread.", diagnostic.Message);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(17, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
     }
 
     [Fact]
     public void AnUnresolvedSpreadOperandReportsOnlyItsFailedLookup()
     {
         var f = new BindingFragments();
-        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(16);
-        spread.Name = BindingFragments.Name("Missing");
+        var spread = ParsedSyntax.Parse("Missing...", MistParser.WithPositions.ParseSingleTypeRef);
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(spread, f.Types);
 
@@ -323,7 +279,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0298", diagnostic.Number.Value);
-        Assert.Equal(17, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
     }
 
     [Theory]
@@ -333,12 +289,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
     {
         var f = new BindingFragments();
         f.Register(HandBuiltModel.Class("Operand"));
-        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(16);
-        spread.Name = new QualifiedIdentifierNode
-        {
-            IDENTIFIER = BindingFragments.Token(first),
-            IDENTIFIERs = [BindingFragments.Token(last)],
-        };
+        var spread = ParsedSyntax.Parse($"{first}.{last}...", MistParser.WithPositions.ParseSingleTypeRef);
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(spread, f.Types);
 
@@ -348,6 +299,6 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Equal(code, diagnostic.Number.Value);
         Assert.Equal(message, diagnostic.Message);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(17, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
     }
 }

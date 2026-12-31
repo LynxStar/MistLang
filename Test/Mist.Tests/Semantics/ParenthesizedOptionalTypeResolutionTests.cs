@@ -43,10 +43,8 @@ public sealed class ParenthesizedOptionalTypeResolutionTests
     [Fact]
     public void AnOptionalParenthesizedFunctionIsTheOptionalFunction()
     {
-        var bare = Func();
-        bare.Optional = BindingFragments.Token("?");
-
-        var parenthesized = Resolve(Parenthesized(Func(), optional: true));
+        var bare = ParsedSyntax.Parse("func<Widget, Gadget>?", MistParser.WithPositions.ParseTypeReference);
+        var parenthesized = Resolve(ParsedSyntax.Parse("(func<Widget, Gadget>)?", MistParser.WithPositions.ParseTypeReference));
 
         Assert.Same(Resolve(bare), parenthesized);
         var union = Assert.IsAssignableFrom<IUnionType>(parenthesized);
@@ -58,10 +56,8 @@ public sealed class ParenthesizedOptionalTypeResolutionTests
     [Fact]
     public void AnOptionalOnAParenthesizedArrayWrapsTheArrayNotItsElements()
     {
-        var array = Parenthesized(Func(), optional: false);
-        array.ArrayRank = new UnsizedArrayRankArrayRankSuffixNode();
-        var optionalArray = Parenthesized(Func(), optional: true);
-        optionalArray.ArrayRank = new UnsizedArrayRankArrayRankSuffixNode();
+        var array = ParsedSyntax.Parse("(func<Widget, Gadget>)[]", MistParser.WithPositions.ParseTypeReference);
+        var optionalArray = ParsedSyntax.Parse("(func<Widget, Gadget>)[]?", MistParser.WithPositions.ParseTypeReference);
 
         var union = Assert.IsAssignableFrom<IUnionType>(Resolve(optionalArray));
 
@@ -73,9 +69,10 @@ public sealed class ParenthesizedOptionalTypeResolutionTests
     [Fact]
     public void TheOptionalApplicationIsRecordedAtTheParentheses()
     {
-        var parenthesized = Parenthesized(Func(), optional: true);
+        var reference = ParsedSyntax.Parse("(func<Widget, Gadget>)?", MistParser.WithPositions.ParseTypeReference);
 
-        _ = Resolve(parenthesized);
+        var parenthesized = reference.First;
+        _ = Resolve(reference);
 
         var application = Assert.Single(programModel.OptionalApplications.Applications);
         Assert.Same(parenthesized, application.Node);
@@ -84,26 +81,12 @@ public sealed class ParenthesizedOptionalTypeResolutionTests
     [Fact]
     public void AParenthesizedTypeWithoutTheSuffixStaysRequired()
     {
-        _ = Assert.IsAssignableFrom<IFunctionType>(Resolve(Parenthesized(Func(), optional: false)));
+        _ = Assert.IsAssignableFrom<IFunctionType>(Resolve(ParsedSyntax.Parse("(func<Widget, Gadget>)", MistParser.WithPositions.ParseTypeReference)));
         Assert.Empty(programModel.OptionalApplications.Applications);
     }
 
-    private IMistType Resolve(SingleTypeRefNode node)
+    private IMistType Resolve(TypeReferenceNode node)
     {
-        return resolver.Resolve(new TypeReferenceNode { First = node }, scope);
-    }
-
-    private static FuncSingleTypeRefSingleTypeRefNode Func()
-    {
-        return new FuncSingleTypeRefSingleTypeRefNode { TypeArgs = BindingFragments.TypeArguments("Widget", "Gadget") };
-    }
-
-    private static ParenthesizedTypeRefSingleTypeRefNode Parenthesized(SingleTypeRefNode inner, bool optional)
-    {
-        return new ParenthesizedTypeRefSingleTypeRefNode
-        {
-            Inner = new TypeReferenceNode { First = inner },
-            Optional = optional ? BindingFragments.Token("?") : null,
-        };
+        return resolver.Resolve(node, scope);
     }
 }

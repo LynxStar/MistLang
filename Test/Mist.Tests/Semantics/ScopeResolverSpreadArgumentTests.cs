@@ -15,11 +15,9 @@ public sealed class ScopeResolverSpreadArgumentTests
     {
         var (f, _) = Fixture();
         var pair = Generic(f, "Pair<,>", TypePackKind.None, TypePackKind.None);
-        var reference = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(10);
-        reference.Name = BindingFragments.Name("Pair");
-        reference.TypeArgs = Arguments(spreadAt: position, count: 2);
-
-        var resolution = f.Builder.Resolver.ResolveWithFailure(new TypeReferenceNode { First = reference }, f.Types);
+        var written = "Pair" + WrittenArguments(position, count: 2);
+        var reference = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference);
+        var resolution = f.Builder.Resolver.ResolveWithFailure(reference, f.Types);
 
         Assert.True(resolution.IsFailed);
         var constructed = Assert.IsType<ConstructedType>(resolution.Type);
@@ -31,7 +29,7 @@ public sealed class ScopeResolverSpreadArgumentTests
         Assert.Equal(
             "'Ts...' cannot fill a fixed type-argument slot of 'Pair'. A symbolic spread requires a pack slot that accepts every permitted width.",
             diagnostic.Message);
-        Assert.Equal(SpreadOffset(position) + 1, diagnostic.Position().Start.Column);
+        Assert.Equal(position == 0 ? 6 : 13, diagnostic.Position().Start.Column);
     }
 
     [Theory]
@@ -43,7 +41,7 @@ public sealed class ScopeResolverSpreadArgumentTests
         var (f, ts) = Fixture();
         var lead = Generic(f, "Lead<,>", TypePackKind.None, TypePackKind.Unbracketed);
 
-        var arguments = f.Builder.Resolver.ResolveTypeArguments(Arguments(spreadAt, count: 3), f.Types, lead);
+        var arguments = f.Builder.Resolver.ResolveTypeArguments(ParsedSyntax.Parse(WrittenArguments(spreadAt, count: 3), MistParser.WithPositions.ParseTypeArgumentList), f.Types, lead);
 
         Assert.Equal(3, arguments.Count);
         if(admitted)
@@ -64,7 +62,7 @@ public sealed class ScopeResolverSpreadArgumentTests
     {
         var (f, ts) = Fixture();
 
-        var arguments = f.Builder.Resolver.ResolveTypeArguments(Arguments(spreadAt: 0, count: 2), f.Types, ErrorType.Instance);
+        var arguments = f.Builder.Resolver.ResolveTypeArguments(ParsedSyntax.Parse("<Ts..., Int32>", MistParser.WithPositions.ParseTypeArgumentList), f.Types, ErrorType.Instance);
 
         Assert.Equal(2, arguments.Count);
         Assert.Same(ts, Assert.IsType<SpreadType>(arguments[0]).Operand);
@@ -96,30 +94,10 @@ public sealed class ScopeResolverSpreadArgumentTests
         return generic;
     }
 
-    private static int SpreadOffset(int position)
+
+    private static string WrittenArguments(int spreadAt, int count)
     {
-        return 40 + 10 * position;
-    }
-
-    private static TypeArgumentListNode Arguments(int spreadAt, int count)
-    {
-        var arguments = Enumerable.Range(0, count).Select(position =>
-        {
-            var argument = BindingFragments.At<TypeReferenceTypeArgumentTypeArgumentNode>(SpreadOffset(position) - 5);
-            if(position == spreadAt)
-            {
-                var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(SpreadOffset(position));
-                spread.Name = BindingFragments.Name("Ts");
-                argument.Type = new TypeReferenceNode { First = spread };
-            }
-            else
-            {
-                argument.Type = BindingFragments.TypeName("Int32");
-            }
-
-            return (TypeArgumentNode)argument;
-        }).ToList();
-
-        return new TypeArgumentListNode { TypeArgument = arguments[0], TypeArguments = [.. arguments.Skip(1)] };
+        var arguments = Enumerable.Range(0, count).Select(position => position == spreadAt ? "Ts..." : "Int32");
+        return $"<{string.Join(", ", arguments)}>";
     }
 }

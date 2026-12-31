@@ -28,7 +28,7 @@ public sealed class RefinedTypePatternBindingTests
         var smallPositive = Refine(positive, ComparisonKind.LessThan, 10L, "SmallPositive");
         f.Register(smallPositive);
 
-        var bound = Assert.IsType<TypeTestPattern>(PatternBinder.Bind(BareType("SmallPositive"), integer, f.Binding, f.Builder));
+        var bound = Assert.IsType<TypeTestPattern>(PatternBinder.Bind(ParsedSyntax.Parse("SmallPositive", MistParser.WithPositions.ParsePattern), integer, f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(smallPositive, bound.NarrowedType);
@@ -46,7 +46,7 @@ public sealed class RefinedTypePatternBindingTests
         f.Register(small);
         f.Register(big);
 
-        var bound = Assert.IsType<TypeTestPattern>(PatternBinder.Bind(BareType("Big"), new UnionType([big, small]), f.Binding, f.Builder));
+        var bound = Assert.IsType<TypeTestPattern>(PatternBinder.Bind(ParsedSyntax.Parse("Big", MistParser.WithPositions.ParsePattern), new UnionType([big, small]), f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(big, bound.Constituent);
@@ -58,7 +58,7 @@ public sealed class RefinedTypePatternBindingTests
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var small = Declare(f, "Small", integer, new AndPatternNode { Left = Below("10") });
+        var small = Declare(f, "Small", integer, "< 10");
 
         var tests = new[] { Test(f, "Small", integer), Test(f, "Small", integer) };
 
@@ -83,13 +83,7 @@ public sealed class RefinedTypePatternBindingTests
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var named = BindingFragments.At<VarPatternPrimaryPatternNode>();
-        named.Name = BindingFragments.Token("n");
-        var small = Declare(f, "Small", integer, new AndPatternNode
-        {
-            Left = Below("10"),
-            UnaryPatterns = [new DirectPatternUnaryPatternNode { Primary = named }],
-        });
+        var small = Declare(f, "Small", integer, "< 10 and var n");
         var reported = f.Diagnostics.ToImmutableArray();
 
         var first = Test(f, "Small", integer);
@@ -132,7 +126,7 @@ public sealed class RefinedTypePatternBindingTests
         var days = Days("Home");
         home.DeclareTopLevelType("Days", days);
         f.Types.DeclareTopLevelType("Days", Days("Elsewhere"));
-        _ = Declare(f, "Weekend", days, new AndPatternNode { Left = Variant("Days", "Saturday") }, home);
+        _ = Declare(f, "Weekend", days, "Days.Saturday", home);
         return days;
     }
 
@@ -143,22 +137,9 @@ public sealed class RefinedTypePatternBindingTests
         return days;
     }
 
-    private static DirectPatternUnaryPatternNode Variant(string type, string name)
+    private static RefinedType Declare(BindingFragments f, string name, IMistType refines, string predicate, Scope? declaredIn = null)
     {
-        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
-        primary.Type = new TypeReferenceNode
-        {
-            First = new NamedSingleTypeRefSingleTypeRefNode
-            {
-                Name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token(type), IDENTIFIERs = [BindingFragments.Token(name)] },
-            },
-        };
-        return new DirectPatternUnaryPatternNode { Primary = primary };
-    }
-
-    private static RefinedType Declare(BindingFragments f, string name, IMistType refines, AndPatternNode predicate, Scope? declaredIn = null)
-    {
-        var refined = new RefinedType(refines, new SimpleRefinementPredicateRefinementPredicateNode { Predicate = predicate }, name);
+        var refined = new RefinedType(refines, ParsedSyntax.Parse(predicate, MistParser.WithPositions.ParseRefinementPredicate), name);
         _ = f.Built.Model.RegisterType(new TypeAlias(name, "Probe", declaredIn ?? f.Types, null, new TypeAliasDeclarationNode()) { AliasedType = refined });
         f.Types.DeclareTopLevelType(name, refined);
         PredicateBinder.BindAll(f.Built.Model, f.Builder);
@@ -167,31 +148,12 @@ public sealed class RefinedTypePatternBindingTests
 
     private static TypeTestPattern Test(BindingFragments f, string name, IMistType scrutinee)
     {
-        return Assert.IsType<TypeTestPattern>(PatternBinder.Bind(BareType(name), scrutinee, f.Binding, f.Builder));
-    }
-
-    private static DirectPatternUnaryPatternNode Below(string lexeme)
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token(lexeme);
-        var relational = BindingFragments.At<LessThanRelationalPatternPrimaryPatternNode>();
-        relational.Constant = BitwiseSyntax.Bound(((AssignmentFormExpressionNode)BindingFragments.Expression(literal)).Assignment.Target);
-        return new DirectPatternUnaryPatternNode { Primary = relational };
+        return Assert.IsType<TypeTestPattern>(PatternBinder.Bind(ParsedSyntax.Parse(name, MistParser.WithPositions.ParsePattern), scrutinee, f.Binding, f.Builder));
     }
 
     private static RefinedType Refine(IMistType type, ComparisonKind kind, long bound, string name)
     {
         var integer = Requirement.Unrefined(type);
         return HandBuiltRefinements.RefinePattern(type, new ComparisonPattern(HandBuiltModel.Node(), type, kind, HandBuiltModel.Literal(integer, bound)), name);
-    }
-
-    private static PatternNode BareType(string name)
-    {
-        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
-        primary.Type = BindingFragments.TypeName(name);
-        return new()
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
     }
 }

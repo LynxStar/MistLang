@@ -6,7 +6,6 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using SourceSpan = Storm.Runtime.SourceSpan;
 
 namespace Mist.Tests.Semantics;
 
@@ -20,12 +19,7 @@ public sealed class PureReferenceNonFunctionTests
         var diagnostics = new DiagnosticBag();
         var context = new BuilderContext(built.Model, diagnostics, NullAmbientTypeProvider.Instance);
         var widget = HandBuiltModel.Class("Widget");
-        var source = new SourceText("pure-reference.mist", "    pure Widget value;");
-        var node = new NamedSingleTypeRefSingleTypeRefNode
-        {
-            Origin = new ParsedOrigin(source),
-            Span = new SourceSpan(4, 11),
-        };
+        var node = ParsedSyntax.Parse("    pure Widget", MistParser.WithPositions.ParseSingleTypeRef);
         var failures = 0;
 
         var applied = PureFunctionReference.Apply(widget, node, context, () => failures++);
@@ -34,7 +28,7 @@ public sealed class PureReferenceNonFunctionTests
         Assert.Equal("MIST0322", finding.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, finding.Severity);
         Assert.Equal(new TypeValue("<synthetic>:Probe.Widget", "Widget"), Assert.Single(finding.Arguments));
-        Assert.Equal(new SourceRange(new SourceIdentity(source), 4, 11), finding.Location);
+        Assert.Equal(new SourceRange(new SourceIdentity(Assert.IsType<ParsedOrigin>(node.Origin).Source), 4, 11), finding.Location);
         Assert.Equal(1, failures);
         Assert.Same(widget, applied);
     }

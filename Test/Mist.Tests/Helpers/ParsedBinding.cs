@@ -12,6 +12,11 @@ namespace Mist.Tests.Helpers;
 
 internal static class ParsedBinding
 {
+    public static Expression Bind(this BindingFragments fragments, string text)
+    {
+        return PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), fragments.Binding, fragments.Builder);
+    }
+
     public static Pattern? BindPattern(this BindingFragments fragments, string text, IMistType input)
     {
         var syntax = ParsedSyntax.Parse(text, MistParser.WithPositions.ParsePattern);

@@ -19,26 +19,11 @@ public sealed class ProjectionArgumentTests
         var list = RegisterList(f);
         var engine = HandBuiltModel.OwnedClass("Engine");
         f.Register(engine);
-        var handle = new StructType("Handle", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode
-        {
-            TypeBody = new TypeBodyDeclarationNode
-            {
-                Modifiers = [new OwnedModifierModifierNode()],
-                Name = BindingFragments.Token("Handle"),
-                Keyword = new StructKeywordTypeKeywordNode(),
-                Members = [Field("Value", BindingFragments.TypeName("Engine"))],
-            },
-        });
+        var handleDeclaration = ParsedSyntax.Parse("owned struct Handle { Engine Value; }", MistParser.WithPositions.ParseTypeDeclaration);
+        var handle = new StructType("Handle", "Probe", f.Types, null, handleDeclaration);
         f.Register(handle);
-        var holder = new ClassType("Holder", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode
-        {
-            TypeBody = new TypeBodyDeclarationNode
-            {
-                Name = BindingFragments.Token("Holder"),
-                Keyword = new ClassKeywordTypeKeywordNode(),
-                Members = [Field("Items", ListOf("Handle", false))],
-            },
-        });
+        var holderDeclaration = ParsedSyntax.Parse("class Holder { UserList<Handle> Items; }", MistParser.WithPositions.ParseTypeDeclaration);
+        var holder = new ClassType("Holder", "Probe", f.Types, null, holderDeclaration);
 
         ProgramModelBuilder.BuildMemberSignatures(forward ? [holder, handle] : [handle, holder], [], f.Builder)();
 
@@ -57,18 +42,8 @@ public sealed class ProjectionArgumentTests
     public void AnExplicitOwnedBoundOwnsTheClassInEveryStorageMode(OwnershipKind mode)
     {
         var f = new BindingFragments();
-        var body = new TypeBodyDeclarationNode
-        {
-            Name = BindingFragments.Token("Box"),
-            Keyword = new ClassKeywordTypeKeywordNode(),
-            Members = [],
-            Constraints = [new GenericConstraintClauseWhereClauseNode
-            {
-                Name = BindingFragments.Token("T"),
-                Constraints = new ConstraintListNode { Constraint = new OwnedConstraintConstraintNode(), Constraints = [] },
-            }],
-        };
-        var box = new ClassType("Box<>", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body }) { ProjectionMode = mode };
+        var declaration = ParsedSyntax.Parse("class Box where T : owned { }", MistParser.WithPositions.ParseTypeDeclaration);
+        var box = new ClassType("Box<>", "Probe", f.Types, null, declaration) { ProjectionMode = mode };
         box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box) { ProjectedOwnership = mode });
 
         new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(box);
@@ -76,14 +51,6 @@ public sealed class ProjectionArgumentTests
         Assert.True(box.IsOwned);
         Assert.Equal(SubstructuralDiscipline.None, box.Discipline);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-    }
-
-    private static FieldMemberMemberDeclarationNode Field(string name, TypeReferenceNode type)
-    {
-        var field = BindingFragments.At<FieldDeclarationNode>();
-        field.Name = BindingFragments.Token(name);
-        field.Type = type;
-        return new FieldMemberMemberDeclarationNode { Field = field };
     }
 
     [Theory]
@@ -98,7 +65,9 @@ public sealed class ProjectionArgumentTests
         f.Register(HandBuiltModel.OwnedStruct("Number"));
         f.Register(HandBuiltModel.OwnedClass("Engine"));
 
-        var resolved = f.Builder.Resolver.Resolve(ListOf(name, explicitOwner), f.Types);
+        var argument = explicitOwner ? $"owned {name}" : name;
+        var reference = ParsedSyntax.Parse($"UserList<{argument}>", MistParser.WithPositions.ParseTypeReference);
+        var resolved = f.Builder.Resolver.Resolve(reference, f.Types);
 
         var closed = Assert.IsType<ConstructedType>(resolved);
         Assert.Same(list.UndisciplinedProjections[expected], closed.Definition);
@@ -117,22 +86,5 @@ public sealed class ProjectionArgumentTests
         list.UndisciplinedProjections.Add(OwnershipKind.Owned, HandBuiltModel.OwnedClass("Owned<>"));
         f.Register(list);
         return list;
-    }
-
-    private static TypeReferenceNode ListOf(string name, bool explicitOwner)
-    {
-        var element = BindingFragments.TypeName(name);
-        TypeArgumentNode argument = explicitOwner
-            ? new QualifiedTypeArgumentTypeArgumentNode
-            {
-                First = new QualifiedAlternativeNode { Qualifier = new OwnedSpecifierOwnershipSpecifierNode(), Referent = element.First },
-                SingleTypeRefs = [],
-                StorageAlternatives = [],
-            }
-            : new TypeReferenceTypeArgumentTypeArgumentNode { Type = element };
-        var reference = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>();
-        reference.Name = BindingFragments.Name("UserList");
-        reference.TypeArgs = new TypeArgumentListNode { TypeArgument = argument, TypeArguments = [] };
-        return new TypeReferenceNode { First = reference };
     }
 }

@@ -27,10 +27,8 @@ public sealed class ProjectedCallableOverloadSelectionTests
         var enumerable = new AbstractType("IEnumerable<>", "Standard", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
         enumerable.TypeParametersList.Add(new TypeParameter("T", 0, enumerable.Scope, enumerable));
         var methods = new[] { false, true }.Select(indexed => Projected(f, enumerable, name, indexed, integer, boolean)).ToList();
-        var body = name == "Select"
-            ? BindingFragments.Expression(BindingFragments.Identifier("x"))
-            : BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode());
-        var lambda = new UnboundLambdaExpression(BindingFragments.Lambda(body));
+        var text = name == "Select" ? "x => x" : "x => true";
+        var lambda = new UnboundLambdaExpression(ParsedSyntax.Parse(text, MistParser.WithPositions.ParseLambdaExpression));
 
         var choice = OverloadResolution.Select(methods, new Expression[] { lambda }, null,
             explicitResult ? [integer] : null, f.Built.Interner, lambdas: new LambdaTrials(f.Binding, f.Builder));

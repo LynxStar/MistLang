@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -26,11 +25,7 @@ public sealed class RegexElementAllocationBindingTests
         });
         fragments.Register(sequence);
 
-        var element = new PrimitiveElementTypeRefElementTypeRefNode { PrimitiveType = new RegexTypePrimitiveTypeNode() };
-        var size = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("2") });
-        PrimaryNode allocation = onStack
-            ? new StackallocExpressionPrimaryNode { Type = element, Size = size }
-            : new ArrayCreationExpressionPrimaryNode { Type = element, Size = size };
+        var allocation = ParsedSyntax.Postfix(onStack ? "stackalloc regex[2]" : "new regex[2]").Target;
 
         var bound = ExpressionBinder.BindPrimary(allocation, fragments.Binding, fragments.Builder);
         var elementType = onStack

@@ -54,7 +54,13 @@ internal sealed class ExtensionFragments
 
     public static ExtensionBlock DeclareBlock(BindingFragments binding, string namespaceName, IMistType receiver, string label, params TypeParameter[] parameters)
     {
-        var block = new ExtensionBlock("self", namespaceName, new Scope(null), null) { ResolvedReceiverType = receiver, CarrierName = label };
+        return DeclareBlock(binding, namespaceName, receiver, label, declaration: null, parameters);
+    }
+
+    public static ExtensionBlock DeclareBlock(
+        BindingFragments binding, string namespaceName, IMistType receiver, string label, ExtensionBlockDeclarationNode? declaration, params TypeParameter[] parameters)
+    {
+        var block = new ExtensionBlock("self", namespaceName, new Scope(null), declaration) { ResolvedReceiverType = receiver, CarrierName = label };
         block.TypeParametersList.AddRange(parameters);
         var registered = binding.Built.Model.GetOrAddNamespace(namespaceName).Extensions;
         if(!registered.TryGetValue(receiver, out var blocks))

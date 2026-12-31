@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -82,7 +83,8 @@ public sealed class UnknownViewMemberBindingTests
     {
         var e = new TypeParameter("E", 0, new Scope(null), null);
         var receiver = binding.Built.Interner.GetOrCreateConstructedType(list, [e]);
-        var block = ExtensionFragments.DeclareBlock(binding, "", receiver, "ListExtensions", e);
+        var declaration = ParsedSyntax.Parse("<E> extension(MyList<E> self) { }", MistParser.WithPositions.ParseExtensionBlockDeclaration);
+        var block = ExtensionFragments.DeclareBlock(binding, "", receiver, "ListExtensions", declaration, e);
         var self = new LocalVariable("self", receiver);
         block.Receiver = self;
         var selfReference = new LocalReferenceExpression(HandBuiltModel.Node(), self);

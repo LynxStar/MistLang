@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -141,6 +142,46 @@ internal sealed class BindingFragments
     {
         _ = Built.Model.RegisterType(type);
         Types.DeclareTopLevelType(type.Name, type);
+    }
+
+    public T BuildConcrete<T>(T type) where T : ConcreteType
+    {
+        Register(type);
+        var declaration = Assert.IsType<BodyTypeTypeDeclarationNode>(type.DeclarationNode);
+        TypeParameterPopulator.Populate(type, type.Scope, type, declaration.TypeBody.TypeParams, Diagnostics, Builder.Domains);
+        new ConcreteTypeBuilder(Builder, Builder.Resolver).Build(type);
+        return type;
+    }
+
+    public ClassType BuildClass(string name, string declaration)
+    {
+        var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeDeclaration);
+        return BuildConcrete(new ClassType(name, "Probe", Types, null, node));
+    }
+
+    public StructType BuildStruct(string name, string declaration)
+    {
+        var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeDeclaration);
+        return BuildConcrete(new StructType(name, "Probe", Types, null, node));
+    }
+
+    public EnumType BuildEnum(string name, string declaration)
+    {
+        var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseEnumDeclaration);
+        var type = new EnumType(name, "Probe", Types, null, node);
+        Register(type);
+        new EnumTypeBuilder(Builder, Builder.Resolver).Build(type);
+        EnumMemberBinder.BindAll(type, Builder);
+        return type;
+    }
+
+    public TypeAlias BuildAlias(string name, string declaration)
+    {
+        var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var alias = new TypeAlias(name, "Probe", Types, null, node);
+        Register(alias);
+        new TypeAliasBuilder(Builder, Builder.Resolver).Build(alias);
+        return alias;
     }
 
     public Method Function(string name, IMistType returns, params IMistType[] parameters)

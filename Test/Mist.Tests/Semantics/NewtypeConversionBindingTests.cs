@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -292,22 +293,35 @@ public sealed class NewtypeConversionBindingTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("position.Doubled()", "position", "Position", "Point", false)]
-    [InlineData("kept.Doubled()", "kept", "Kept<int>", "Held<int>", false)]
-    [InlineData("point.Doubled()", "point", "Point", "Point", true)]
+    [InlineData("var onAClosedNewtype = position.Doubled();", "position", "Position", "Point", false)]
+    [InlineData("var onAnInstanceOfAGenericNewtype = kept.Doubled();", "kept", "Kept<int>", "Held<int>", false)]
+    [InlineData("var onTheSource = point.Doubled();", "point", "Point", "Point", true)]
     public void AParsedExtensionCallRecordsItsLookupOnTheActualReceiver(
         string text, string name, string receiver, string source, bool expected)
     {
         var bind = new BindingFragments();
         var type = f[source];
-        var block = new ExtensionBlock("self", "", new Scope(null), null) { ResolvedReceiverType = type };
-        var method = new Method("Doubled", bind.Built.Type("Int32"), [], DeclarationFragments.Public);
-        block.MethodsList.Add(method);
-        bind.Built.Model.GetOrAddNamespace("").Extensions[type] = [block];
-        _ = bind.Local(name, f[receiver]);
+        bind.Register(Definition(type));
+        var member = source == "Point" ? "X" : "Item";
+        var extension = ParsedSyntax.Parse(
+            $"extension({source} self) {{ public int Doubled() {{ return self.{member} + self.{member}; }} }}",
+            MistParser.WithPositions.ParseExtensionBlockDeclaration);
+        bind.Builder.PendingExtensions.Add(new PendingExtension(extension, bind.Types, ""));
+        new ExtensionBuilder(bind.Builder, bind.Builder.Resolver).BuildAll();
+        var block = Assert.Single(bind.Built.Model.Namespaces[""].RegisteredExtensions);
+        Assert.True(ConversionRelation.IsIdentity(type, block.ResolvedReceiverType!));
+        Assert.Equal("self", block.ReceiverParameterName);
+        var method = Assert.Single(block.MethodsList);
+        Assert.Equal("Doubled", method.Name);
+        Assert.Same(bind.Built.Type("Int32"), method.ReturnType);
+        Assert.Empty(method.ParametersList);
+        var local = Assert.IsType<LocalReferenceExpression>(bind.Local(name, f[receiver]));
 
-        var actual = Assert.IsType<InvocationExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression(text), bind.Binding, bind.Builder));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), bind.Binding, bind.Builder));
+        var actual = Assert.IsType<InvocationExpression>(declaration.Initializer);
+        var memberAccess = Assert.IsType<MemberAccessExpression>(actual.Receiver);
+        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(memberAccess.Receiver).Local);
 
         if(expected)
         {
@@ -486,23 +500,27 @@ public sealed class NewtypeConversionBindingTests
     public void AParsedCallSelectsTheSourceOverloadForANewtypeArgument()
     {
         var bind = new BindingFragments();
-        var sink = Class("Sink");
-        var narrow = new Method("Take", f["int"], [new Parameter("point", f["Point"])],
-            DeclarationFragments.Public with { IsStatic = true })
-        { DeclaringType = sink };
-        var wider = new Method("Take", f["int"], [new Parameter("anything", UnknownType.Instance)],
-            DeclarationFragments.Public with { IsStatic = true })
-        { DeclaringType = sink };
-        sink.MethodsList.AddRange([narrow, wider]);
-        bind.Register(sink);
-        _ = bind.Local("position", f["Position"]);
+        bind.Register(f["Point"]);
+        var sink = bind.BuildClass("Sink", """
+            public class Sink
+            {
+                public static int Take(Point point) { return 1; }
+                public static int Take(unknown anything) { return 2; }
+            }
+            """);
+        var narrow = Assert.Single(sink.MethodsList, method => ReferenceEquals(f["Point"], Assert.Single(method.ParametersList).Type));
+        _ = Assert.Single(sink.MethodsList, method => ReferenceEquals(UnknownType.Instance, Assert.Single(method.ParametersList).Type));
+        Assert.All(sink.MethodsList, method => Assert.True(method.Modifiers.IsStatic));
+        var position = Assert.IsType<LocalReferenceExpression>(bind.Local("position", f["Position"]));
 
-        var bound = Assert.IsType<InvocationExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression("Sink.Take(position)"), bind.Binding, bind.Builder));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement("var chosen = Sink.Take(position);"), bind.Binding, bind.Builder));
+        var bound = Assert.IsType<InvocationExpression>(declaration.Initializer);
 
         Assert.Empty(bind.Diagnostics.ToImmutableArray());
         Assert.Same(narrow, bound.Method);
         Assert.Same(f["Point"], Assert.Single(bound.ParameterTypes!));
+        Assert.Same(position.Local, Assert.IsType<LocalReferenceExpression>(Assert.Single(bound.Arguments)).Local);
     }
 
     [Theory]

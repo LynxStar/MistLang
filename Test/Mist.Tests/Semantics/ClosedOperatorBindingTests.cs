@@ -17,6 +17,17 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class ClosedOperatorBindingTests
 {
+    private const string MoneyDeclaration = """
+        public struct Money
+        {
+            public int Cents = 0;
+            public static Money operator +(Money left, Money right) { return new Money(); }
+            public static bool operator ==(Money left, Money right) { return left.Cents == right.Cents; }
+            public static bool operator !=(Money left, Money right) { return left.Cents != right.Cents; }
+            public static bool operator !(Money money) { return money.Cents == 0; }
+        }
+        """;
+
     private readonly BindingFragments f = new();
 
     private ClassType Integer => f.Built.Type("Int32");
@@ -57,23 +68,37 @@ public sealed class ClosedOperatorBindingTests
     [Fact]
     public void AUserLogicalNotBindsTheSelectedOperatorAndItsReturnType()
     {
-        var money = HandBuiltModel.Struct("Money");
+        var money = f.BuildStruct("Money", MoneyDeclaration);
         var boolean = f.Built.Type("Boolean");
-        var logicalNot = Declare(money, OperatorKind.Exclamation, boolean, money);
-        var constructor = new Constructor("Money", money, [], DeclarationFragments.Public) { DeclaringType = money };
-        money.ConstructorsList.Add(constructor);
-        f.Register(money);
+        var logicalNot = Assert.Single(money.OperatorsList, op => op.Kind == OperatorKind.Exclamation);
+        BodyBinder.BindDelegate(logicalNot, f.Builder);
 
-        var bound = Assert.IsType<UnaryExpression>(Bind(ParsedSyntax.Expression("!new Money()")));
+        var local = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement("var empty = !new Money();"), f.Binding, f.Builder));
+        var bound = Assert.IsType<UnaryExpression>(local.Initializer);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal(UnaryOperatorKind.LogicalNot, bound.OperatorKind);
         Assert.Same(logicalNot, bound.Operator);
         Assert.Same(boolean, bound.Type);
+        Assert.Same(boolean, local.Local.Type);
         Assert.Same(money, Assert.Single(bound.ParameterTypes!));
+        Assert.True(logicalNot.Modifiers.IsStatic);
+        var parameter = Assert.Single(logicalNot.ParametersList);
+        Assert.Same(money, parameter.Type);
+        var body = Assert.IsType<ReturnStatement>(Assert.Single(logicalNot.Body!.Statements));
+        var equality = Assert.IsType<BinaryExpression>(body.Value);
+        Assert.Equal(BinaryOperatorKind.Equal, equality.OperatorKind);
+        var cents = Assert.IsType<MemberAccessExpression>(equality.Left);
+        Assert.Same(Assert.Single(money.FieldsList), Assert.IsType<FieldResult>(cents.Member).Field);
+        Assert.Same(parameter, Assert.IsType<LocalReferenceExpression>(cents.Receiver).Local.Parameter);
+        var zero = Assert.IsType<LiteralExpression>(equality.Right);
+        Assert.Same(Integer, zero.Type);
+        Assert.Equal(0, Assert.IsType<int>(zero.Value));
         var operand = Assert.IsType<NewExpression>(bound.Operand);
         Assert.Same(money, operand.Type);
-        Assert.Same(constructor, operand.Constructor);
+        Assert.Null(operand.Constructor);
+        Assert.Empty(operand.Arguments);
     }
 
     [Theory]
@@ -96,36 +121,56 @@ public sealed class ClosedOperatorBindingTests
         string text, string kind, string left, string right, string result)
     {
         var boolean = f.Built.Type("Boolean");
-        var money = HandBuiltModel.Struct("Money");
-        var plus = Declare(money, OperatorKind.Plus, money, money, money);
-        var equal = Declare(money, OperatorKind.EqualEqual, boolean, money, money);
+        var money = f.BuildStruct("Money", MoneyDeclaration);
+        var plus = Assert.Single(money.OperatorsList, op => op.Kind == OperatorKind.Plus);
+        var equal = Assert.Single(money.OperatorsList, op => op.Kind == OperatorKind.EqualEqual);
         var underlying = f.Built.Type("Byte");
-        var color = HandBuiltModel.Enum("Color", underlying);
-        var red = new EnumMember("Red", false, HandBuiltModel.Literal(underlying, 0L));
-        var green = new EnumMember("Green", false, HandBuiltModel.Literal(underlying, 1L));
-        color.MembersList.AddRange([red, green]);
-        var box = new AnonymousType(["X"], [Integer]);
-        var adult = HandBuiltModel.Refined(Integer, "AdultAge");
-        adult.Predicate = new ComparisonPattern(HandBuiltModel.Node(), Integer, ComparisonKind.GreaterThanOrEqual,
-            HandBuiltModel.Literal(Integer, 18L));
-        f.Register(color);
-        _ = f.Local("a", Integer);
-        _ = f.Local("b", f.Built.Type("Int64"));
-        _ = f.Local("d", f.Built.Type("Double"));
-        _ = f.Local("s", f.Built.Type("String"));
-        _ = f.Local("p", boolean);
-        _ = f.Local("color", color);
-        _ = f.Local("money", money);
-        _ = f.Local("box", box);
-        _ = f.Local("box2", box);
-        _ = f.Local("adult", adult);
+        var color = f.BuildEnum("Color", "public enum Color : byte { Red, Green }");
+        var red = Assert.Single(color.MembersList, member => member.Name == "Red");
+        var green = Assert.Single(color.MembersList, member => member.Name == "Green");
+        Assert.Same(underlying, color.UnderlyingType);
+        var alias = f.BuildAlias("AdultAge", "type AdultAge = int >= 18;");
+        var adult = Assert.IsType<RefinedType>(alias.AliasedType);
+        var predicate = Assert.IsType<ComparisonPattern>(PatternBinder.BindRefinement(adult, f.Binding, f.Builder));
+        Assert.Same(Integer, adult.BaseType);
+        Assert.Equal(ComparisonKind.GreaterThanOrEqual, predicate.Kind);
+        var minimum = Assert.IsType<LiteralExpression>(predicate.Bound);
+        Assert.Same(Integer, minimum.Type);
+        Assert.Equal(18, Assert.IsType<int>(minimum.Value));
 
-        var bound = Assert.IsType<BinaryExpression>(Bind(ParsedSyntax.Expression(text)));
+        foreach(var statement in new[]
+        {
+            "int a = 1;", "long b = 2;", "double d = 1.5;", """string s = "a";""", "bool p = true;",
+            "Color color = Color.Red;", "Money money = new Money();", "AdultAge adult = (AdultAge)20;",
+            "var box = new { X = 1 };", "var box2 = new { X = 2 };",
+        })
+        {
+            _ = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+                ParsedSyntax.Statement(statement), f.Binding, f.Builder));
+        }
+
+        var box = Assert.IsType<AnonymousType>(f.Scope.Locals["box"].Type);
+        Assert.Same(Integer, Assert.Single(box.Fields).Type);
+        Assert.True(ConversionRelation.IsIdentity(box, f.Scope.Locals["box2"].Type));
+
+        var keyword = result switch
+        {
+            "Boolean" or "Error" => "bool",
+            "Int32" => "int",
+            "Int64" => "long",
+            "Double" => "double",
+            "String" => "string",
+            _ => result,
+        };
+        var local = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement($"{keyword} r = {text};"), f.Binding, f.Builder));
+        var bound = Assert.IsType<BinaryExpression>(local.Initializer);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal(Enum.Parse<BinaryOperatorKind>(kind), bound.OperatorKind);
         Assert.Same(resolveType(left), bound.Left.Type);
-        Assert.Same(resolveType(right), bound.Right.Type);
+        Assert.True(ConversionRelation.IsIdentity(resolveType(right), bound.Right.Type));
         Assert.Same(resolveType(result), bound.Type);
+        Assert.Same(result == "Error" ? boolean : resolveType(result), local.Local.Type);
         Assert.Same(left == "Money" ? kind == "Add" ? plus : equal : null, bound.Operator);
         var tokens = text.Split(' ');
         assertOperand(bound.Left, tokens[0]);

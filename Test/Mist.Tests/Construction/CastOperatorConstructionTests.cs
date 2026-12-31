@@ -86,30 +86,43 @@ public sealed class CastOperatorConstructionTests
         Assert.Equal("Int32", recorded.TargetType.Name);
     }
 
-    [Fact]
-    public void ADeclaredImplicitCastToANewtypeKeepsItsKindAndTypes()
+    [Theory]
+    [InlineData("Gauge", "g", "Position", "public static implicit operator Position(Gauge g) { return (Position)new Point(2); }")]
+    [InlineData("Reading", "r", "Point", "public static implicit operator Point(Reading r) { return new Point(1); }")]
+    [InlineData("Wrapper", "held", "Wrapper", "public static implicit operator Wrapper(Held<int> held) { return new Wrapper(); }")]
+    public void ADeclaredImplicitCastToANewtypeKeepsItsKindAndTypes(string ownerName, string parameterName, string targetName, string text)
     {
-        var gauge = new ClassType("Gauge", "Probe", f.Types, null, null);
+        var owner = new ClassType(ownerName, "Probe", f.Types, null, null);
         var point = HandBuiltModel.Struct("Point");
         var position = HandBuiltModel.Struct("Position");
         position.CloneSource = point;
         position.CloneSourceType = point;
-        f.Register(gauge);
+        var held = f.BuildClass("Held<>", "public readonly class Held<T> { public T Item { get; } public Held(T item) { this.Item = item; } }");
+        f.Register(owner);
+        f.Register(point);
         f.Register(position);
-        var syntax = ParsedSyntax.Parse(
-            "public static implicit operator Position(Gauge g) { return (Position)new Point(2); }",
-            MistParser.WithPositions.ParseCastOperatorDeclaration);
+        var syntax = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseCastOperatorDeclaration);
         var resolver = f.Builder.Resolver;
         var delegates = new DelegateResolver(f.Builder, new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics), resolver);
 
-        new CastOperatorBuilder(f.Builder, resolver, delegates).Resolve(syntax, gauge);
+        new CastOperatorBuilder(f.Builder, resolver, delegates).Resolve(syntax, owner);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-        var recorded = Assert.Single(gauge.CastOperatorsList);
+        var recorded = Assert.Single(owner.CastOperatorsList);
         Assert.True(recorded.IsImplicit);
-        Assert.Equal("g", recorded.SourceParameter.Name);
-        Assert.Same(gauge, recorded.SourceParameter.Type);
-        Assert.Same(position, recorded.TargetType);
+        Assert.True(recorded.Modifiers.IsStatic);
+        Assert.Equal(parameterName, recorded.SourceParameter.Name);
+        Assert.Same(targetName switch { "Position" => position, "Point" => point, _ => (ConcreteType)owner }, recorded.TargetType);
+        if(ownerName == "Wrapper")
+        {
+            var source = Assert.IsType<ConstructedType>(recorded.SourceParameter.Type);
+            Assert.Same(held, source.Definition);
+            Assert.Same(f.Built.Type("Int32"), Assert.Single(source.TypeArguments));
+        }
+        else
+        {
+            Assert.Same(owner, recorded.SourceParameter.Type);
+        }
     }
 
     private ClassType Build(CastOperatorDeclarationNode cast)

@@ -58,7 +58,9 @@ public sealed class ReadonlyContextDecisionTests
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
         };
-        var inferred = Method("Pure", Block(Return(one)), plain);
+        var argument = new Parameter("x", h.Int);
+        var pureInput = Read(new LocalVariable("x", h.Int) { Parameter = argument });
+        var inferred = Method("Pure", Block(Return(h.Binary(pureInput, BinaryOperatorKind.Add, one, h.Int))), plain, parameters: [argument]);
         var peek = Method("Peek", Block(Return(value)), readOnly);
         var ctor = new Constructor("Box", box, [new Parameter("x", h.Int)], readOnly)
         {
@@ -69,17 +71,18 @@ public sealed class ReadonlyContextDecisionTests
         {
             case "readonly type":
                 box.Modifiers = readOnly;
-                var frozenConstructor = new Constructor("Box", box, ctor.ParametersList, plain)
+                var frozenConstructor = new Constructor("Box", box, ctor.ParametersList, readOnly)
                 {
                     DeclaringType = box,
                     Body = ctor.Body,
                 };
                 Assert.Empty(h.Built.Analyze(new ReadonlyAnalyzer(), frozenConstructor.Body, owner: box, member: frozenConstructor));
                 var incremented = h.Binary(value, BinaryOperatorKind.Add, one, h.Int);
-                Check(Method("Next", Block(Return(new NewExpression(Node(), box, [incremented], frozenConstructor, [], [h.Int]))), plain, box));
+                Check(Method("Next", Block(Return(new NewExpression(Node(), box, [incremented], frozenConstructor, [], [h.Int]))), readOnly, box));
                 break;
             case "inferred readonly":
-                Check(Method("Uses", Block(Return(Call(current, inferred))), readOnly));
+                var invocation = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), inferred), [value], h.Int, inferred, [h.Int]);
+                Check(Method("Uses", Block(Return(invocation)), readOnly));
                 break;
             case "backing setter":
                 var setter = Block();
@@ -233,7 +236,7 @@ public sealed class ReadonlyContextDecisionTests
     private static LocalReferenceExpression ReadonlyParameter(string name, IMistType type)
     {
         var parameter = new Parameter(name, type, new ParameterModifier { IsReadonly = true });
-        return Read(new LocalVariable(name, type) { Parameter = parameter, IsReadonly = true });
+        return Read(new LocalVariable(name, type) { Parameter = parameter });
     }
 
     private IReadOnlyList<Diagnostic> Analyze(Method method)

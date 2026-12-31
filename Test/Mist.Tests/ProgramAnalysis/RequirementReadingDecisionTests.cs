@@ -76,7 +76,7 @@ public sealed class RequirementReadingDecisionTests
         var meter = HandBuiltModel.Class("Meter<>");
         var slot = new TypeParameter("Value", 0, meter.Scope, meter) { IsDependent = true, Domain = domain };
         meter.TypeParametersList.Add(slot);
-        var closing = new ConstructedType(meter, [new UnknownValueType(domain)]);
+        var closing = new ConstructedType(meter, [UnknownType.Instance]);
         var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(closing, "meter"),
             "Value", domain, member: new TypeResult(slot));
 

@@ -108,32 +108,63 @@ public sealed class RealPredicateBindingTests
     }
 
     [Theory]
-    [InlineData("Double", "<= 0.0", false, "Double", 0.0)]
-    [InlineData("Double", "not > 0.0", true, "Double", 0.0)]
-    [InlineData("Single", "<= 0.1f", false, "Single", 0.1f)]
-    [InlineData("Single", "<= 0.1", false, "Double", 0.1)]
-    [InlineData("Decimal", "<= 0.0m", false, "Decimal", "0")]
-    [InlineData("Decimal", "not > 0.0m", true, "Decimal", "0")]
-    public void AParameterPredicatePreservesItsDomainNegationAndBoundType(
-        string domainName, string text, bool negated, string boundType, object expected)
+    [InlineData("double", "Double", "<= 0.0", false, "Double", 0.0, "not > 0.0", true, "Double", 0.0)]
+    [InlineData("double", "Double", "not > 0.0", true, "Double", 0.0, "<= 0.0", false, "Double", 0.0)]
+    [InlineData("float", "Single", "<= 0.1f", false, "Single", 0.1f, "<= 0.1", false, "Double", 0.1)]
+    [InlineData("decimal", "Decimal", "not > 0.0m", true, "Decimal", "0", "<= 0.0m", false, "Decimal", "0")]
+    public void TheDeclaredWhereClausesAttachToEachMethodsParameter(
+        string keyword, string domainName,
+        string promised, bool promisedNegated, string promisedBoundType, object promisedBound,
+        string demanded, bool demandedNegated, string demandedBoundType, object demandedBound)
     {
-        var fragments = new BindingFragments();
-        fragments.Register(fragments.Built.Type("Single"));
-        fragments.Register(fragments.Built.Type("Decimal"));
-        var domain = fragments.Built.Type(domainName);
-        var source = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseAndPattern);
-        var refined = new RefinedType(domain, source);
-        var parameter = new Parameter("value", refined);
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        f.Register(f.Built.Type("Decimal"));
+        var domain = f.Built.Type(domainName);
+        var contractNode = ParsedSyntax.Parse(
+            $"public abstract IRealContract {{ {keyword} Keep({keyword} value) where value {promised}; }}",
+            MistParser.WithPositions.ParseTypeDeclaration);
+        var implementationNode = ParsedSyntax.Parse(
+            $"public class RealImplementation : IRealContract {{ public {keyword} Keep({keyword} value) where value {demanded} {{ return value; }} }}",
+            MistParser.WithPositions.ParseTypeDeclaration);
+        var contract = new AbstractType("IRealContract", "Probe", f.Types, null, contractNode);
+        var implementation = new ClassType("RealImplementation", "Probe", f.Types, null, implementationNode);
+        f.Register(contract);
+        new AbstractTypeBuilder(f.Builder, f.Builder.Resolver).Build(contract);
+        new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(implementation);
 
-        PredicateBinder.BindParameters([parameter], fragments.Scope, fragments.Builder);
+        var signature = Assert.Single(contract.MethodsList);
+        var method = Assert.Single(implementation.MethodsList);
+        Assert.Same(contract, Assert.Single(implementation.BaseAbstractTypes));
+        var promisedParameter = check(signature, promisedNegated, promisedBoundType, promisedBound);
+        var demandedParameter = check(method, demandedNegated, demandedBoundType, demandedBound);
+        Assert.NotSame(promisedParameter.Type, demandedParameter.Type);
 
-        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
-        Assert.Same(domain, refined.BaseType);
-        var predicate = negated ? Assert.IsType<NegatedPattern>(refined.Predicate).Operand : refined.Predicate;
-        var comparison = Assert.IsType<ComparisonPattern>(predicate);
-        Assert.Equal(negated ? ComparisonKind.GreaterThan : ComparisonKind.LessThanOrEqual, comparison.Kind);
-        var bound = Assert.IsType<LiteralExpression>(comparison.Bound);
-        Assert.Same(fragments.Built.Type(boundType), bound.Type);
-        Assert.Equal(boundType == "Decimal" ? 0m : expected, bound.Value);
+        BodyBinder.BindDelegate(method, f.Builder);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(method.Body!.Statements));
+        Assert.Same(domain, returned.TargetType);
+        var value = Assert.IsType<LocalReferenceExpression>(returned.Value);
+        Assert.Same(demandedParameter, value.Local.Parameter);
+        Assert.Same(demandedParameter.Type, value.Type);
+
+        Parameter check(Method member, bool negated, string boundType, object expected)
+        {
+            Assert.Equal("Keep", member.Name);
+            Assert.Same(domain, member.ReturnType);
+            var parameter = Assert.Single(member.ParametersList);
+            Assert.Equal("value", parameter.Name);
+            var refined = Assert.IsType<RefinedType>(parameter.Type);
+            Assert.Same(domain, refined.BaseType);
+            PredicateBinder.BindParameters([parameter], member.Scope!, f.Builder);
+            var predicate = negated ? Assert.IsType<NegatedPattern>(refined.Predicate).Operand : refined.Predicate;
+            var comparison = Assert.IsType<ComparisonPattern>(predicate);
+            Assert.Equal(negated ? ComparisonKind.GreaterThan : ComparisonKind.LessThanOrEqual, comparison.Kind);
+            var bound = Assert.IsType<LiteralExpression>(comparison.Bound);
+            Assert.Same(f.Built.Type(boundType), bound.Type);
+            Assert.Equal(boundType == "Decimal" ? 0m : expected, bound.Value);
+            return parameter;
+        }
     }
 }

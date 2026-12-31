@@ -1,10 +1,9 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -32,19 +31,19 @@ public sealed partial class AnalysisInputBindingTests
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
         var @string = f.Built.Type("String");
-        var animal = HandBuiltModel.Class("Animal");
-        var dog = HandBuiltModel.Class("Dog", animal);
-        var shape = new AbstractType("IShape", "Probe", new Scope(null), null, null);
-        var adult = HandBuiltModel.Refined(integer, "AdultAge");
-        adult.Predicate = new ComparisonPattern(HandBuiltModel.Node(), integer, ComparisonKind.GreaterThanOrEqual,
-            HandBuiltModel.Literal(integer, 18L));
-        var aliasSyntax = ParsedSyntax.Parse("type AdultAge = int >= 18;", MistParser.WithPositions.ParseTypeAliasDeclaration);
-        var alias = new TypeAlias("AdultAge", "Probe", f.Types, null, aliasSyntax) { AliasedType = adult };
-        var mixed = f.Built.Interner.GetOrCreateUnionType([integer, @string]);
-        f.Register(animal);
-        f.Register(dog);
+        var animal = f.BuildClass("Animal", "public class Animal { }");
+        var dog = f.BuildClass("Dog", "public class Dog : Animal { }");
+        Assert.Same(animal, dog.BaseType);
+        var shape = new AbstractType("IShape", "Probe", f.Types, null,
+            ParsedSyntax.Parse("public abstract IShape { int Sides(); }", MistParser.WithPositions.ParseTypeDeclaration));
         f.Register(shape);
-        f.Register(alias);
+        new AbstractTypeBuilder(f.Builder, f.Builder.Resolver).Build(shape);
+        var square = f.BuildClass("Square", "public class Square : IShape { public int Sides() { return 4; } }");
+        Assert.Same(shape, Assert.Single(square.BaseAbstractTypes));
+        var alias = f.BuildAlias("AdultAge", "type AdultAge = int >= 18;");
+        var adult = Assert.IsType<RefinedType>(alias.AliasedType);
+        Assert.Same(integer, adult.BaseType);
+        var mixed = f.Built.Interner.GetOrCreateUnionType([integer, @string]);
         var types = new Dictionary<string, IMistType>(StringComparer.Ordinal)
         {
             ["Animal"] = animal,
@@ -56,9 +55,11 @@ public sealed partial class AnalysisInputBindingTests
             ["unknown"] = UnknownType.Instance,
             ["mixed"] = mixed,
         };
-        _ = f.Local(text[..text.IndexOf(' ')], types[held]);
+        var local = bindHeldLocal(f, held);
 
-        var bound = Assert.IsType<IsPatternExpression>(Bind(f, text));
+        var bound = BindPatternCondition(f, text);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(bound.Scrutinee).Local);
         Assert.Same(types[held], bound.Scrutinee.Type);
         var pattern = Assert.IsType<TypeTestPattern>(bound.Pattern);
         Assert.Same(types[tested], pattern.NarrowedType);
@@ -68,7 +69,7 @@ public sealed partial class AnalysisInputBindingTests
         {
             var refinement = Assert.IsType<ComparisonPattern>(pattern.Refinement);
             Assert.Equal(ComparisonKind.GreaterThanOrEqual, refinement.Kind);
-            Assert.Equal(18L, Assert.IsType<long>(Assert.IsType<LiteralExpression>(refinement.Bound).Value));
+            AssertInteger(refinement.Bound, integer, 18);
         }
         else
         {
@@ -76,6 +77,32 @@ public sealed partial class AnalysisInputBindingTests
         }
 
         Assert.Same(held == "mixed" ? types[tested] : null, pattern.Constituent);
+
+        LocalDeclarationStatement bindHeldLocal(BindingFragments fragments, string type)
+        {
+            var (statement, created) = type switch
+            {
+                "Animal" => ("Animal animal = new Dog();", dog),
+                "Dog" => ("Dog dog = new Dog();", dog),
+                "IShape" => ("IShape shape = new Square();", square),
+                "unknown" => ("unknown any = 1;", null),
+                "Int32" => ("int n = 5;", null),
+                "mixed" => ("int | string mixed = 1;", null),
+                _ => throw new ArgumentOutOfRangeException(nameof(type)),
+            };
+            var result = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+                ParsedSyntax.Statement(statement), fragments.Binding, fragments.Builder));
+            if(created is not null)
+            {
+                Assert.Same(created, Assert.IsType<NewExpression>(result.Initializer).Type);
+            }
+            else
+            {
+                AssertInteger(result.Initializer, integer, type == "Int32" ? 5 : 1);
+            }
+
+            return result;
+        }
     }
 
     [Theory]
@@ -90,7 +117,8 @@ public sealed partial class AnalysisInputBindingTests
         var input = held == "mixed" ? f.Built.Interner.GetOrCreateUnionType([integer, f.Built.Type("String")]) : f.Built.Type(held);
         _ = f.Local(text[..text.IndexOf(' ')], input);
 
-        var bound = Assert.IsType<IsPatternExpression>(Bind(f, text));
+        var bound = BindPatternCondition(f, text);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(input, bound.Scrutinee.Type);
         var pattern = Assert.IsType<ComparisonPattern>(bound.Pattern);
         Assert.Equal(Enum.Parse<ComparisonKind>(kind), pattern.Kind);
@@ -109,8 +137,7 @@ public sealed partial class AnalysisInputBindingTests
         var integer = f.Built.Type("Int32");
         _ = f.Local("n", integer);
 
-        var bound = Assert.IsType<IsPatternExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression(text), f.Binding, f.Builder));
+        var bound = BindPatternCondition(f, text);
 
         Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
         if(boundFailed)
@@ -136,12 +163,11 @@ public sealed partial class AnalysisInputBindingTests
     public void SwitchArmsPreserveTheirOrderAndGuard(string text, string held, string first, string second)
     {
         var f = new BindingFragments();
-        var animal = HandBuiltModel.Class("Animal");
-        var dog = HandBuiltModel.Class("Dog", animal);
-        var cat = HandBuiltModel.Class("Cat", animal);
-        f.Register(animal);
-        f.Register(dog);
-        f.Register(cat);
+        var animal = f.BuildClass("Animal", "public class Animal { }");
+        var dog = f.BuildClass("Dog", "public class Dog : Animal { }");
+        var cat = f.BuildClass("Cat", "public class Cat : Animal { }");
+        Assert.Same(animal, dog.BaseType);
+        Assert.Same(animal, cat.BaseType);
         var integer = f.Built.Type("Int32");
         var @string = f.Built.Type("String");
         var mixed = f.Built.Interner.GetOrCreateUnionType([integer, @string]);
@@ -158,9 +184,15 @@ public sealed partial class AnalysisInputBindingTests
         _ = f.Local("mixed", mixed);
         var n = Assert.IsType<LocalReferenceExpression>(f.Local("n", integer));
 
-        var selection = Assert.IsType<SwitchExpression>(Bind(f, text));
+        var selection = Assert.IsType<SwitchExpression>(BindLocal(f, $"var r = {text};").Initializer);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(types[held], selection.Scrutinee.Type);
         Assert.Equal(text.Contains("_ =>", StringComparison.Ordinal) ? 3 : 2, selection.Arms.Count);
+        for(var index = 0; index < selection.Arms.Count; index++)
+        {
+            AssertInteger(selection.Arms[index].Result, integer, index + 1);
+        }
+
         checkArm(selection.Arms[0].Pattern, first);
         checkArm(selection.Arms[1].Pattern, second);
         Assert.Null(selection.Arms[1].Guard);
@@ -291,14 +323,14 @@ public sealed partial class AnalysisInputBindingTests
     {
         var f = new BindingFragments();
         var underlying = f.Built.Type("Byte");
-        var color = HandBuiltModel.Enum("Color", underlying);
-        var red = new EnumMember("Red", false, HandBuiltModel.Literal(underlying, 0L));
-        var green = new EnumMember("Green", false, HandBuiltModel.Literal(underlying, 1L));
-        color.MembersList.AddRange([red, green]);
-        f.Register(color);
+        var color = f.BuildEnum("Color", "public enum Color : byte { Red, Green }");
+        var red = Assert.Single(color.MembersList, member => member.Name == "Red");
+        Assert.Same(underlying, color.UnderlyingType);
+        Assert.Same(underlying, Assert.IsType<LiteralExpression>(red.Value).Type);
         _ = f.Local("color", color);
 
-        var test = Assert.IsType<IsPatternExpression>(Bind(f, "color is Color.Red"));
+        var test = BindPatternCondition(f, "color is Color.Red");
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
 
         Assert.Same(color, test.Scrutinee.Type);
         var comparison = Assert.IsType<ComparisonPattern>(test.Pattern);
@@ -320,15 +352,15 @@ public sealed partial class AnalysisInputBindingTests
     public void APropertySubpatternCarriesTheResolvedMemberAndItsType(string text, string member, string type)
     {
         var f = new BindingFragments();
-        var person = HandBuiltModel.Class("Person");
-        f.Register(person);
+        var person = f.BuildClass("Person", """public class Person { public string Name = "p"; public int Age = 3; }""");
         var memberType = f.Built.Type(type);
-        var field = new Field(member, memberType, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = person };
-        person.FieldsList.Add(field);
+        var field = Assert.Single(person.FieldsList, candidate => candidate.Name == member);
+        Assert.Same(memberType, field.Type);
         var typed = text.StartsWith("any", StringComparison.Ordinal);
         var input = Assert.IsType<LocalReferenceExpression>(f.Local(typed ? "any" : "person", typed ? UnknownType.Instance : person));
 
-        var test = Assert.IsType<IsPatternExpression>(Bind(f, text));
+        var test = BindPatternCondition(f, text);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
 
         Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(test.Scrutinee).Local);
         var property = Assert.IsType<PropertyPattern>(test.Pattern);
@@ -450,9 +482,9 @@ public sealed partial class AnalysisInputBindingTests
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var animal = HandBuiltModel.Class("Animal");
-        var dog = HandBuiltModel.Class("Dog", animal);
-        f.Register(dog);
+        var animal = f.BuildClass("Animal", "public class Animal { }");
+        var dog = f.BuildClass("Dog", "public class Dog : Animal { }");
+        Assert.Same(animal, dog.BaseType);
         _ = f.Local("animal", animal);
         _ = f.Local("n", integer);
         var pair = f.Built.Interner.GetOrCreateTupleType([integer, integer]);
@@ -460,8 +492,8 @@ public sealed partial class AnalysisInputBindingTests
         var anonymous = new AnonymousType(["X"], [integer]);
         _ = f.Local("box", anonymous);
 
-        var bound = Assert.IsType<IsPatternExpression>(Bind(f, text));
-
+        var bound = BindPatternCondition(f, text);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
         switch(shape)
         {
             case "tuple":
@@ -540,5 +572,22 @@ public sealed partial class AnalysisInputBindingTests
         var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression(text), f.Binding, f.Builder);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         return bound;
+    }
+
+    private static IsPatternExpression BindPatternCondition(BindingFragments f, string text)
+    {
+        var integer = f.Built.Type("Int32");
+        if(!f.Scope.Locals.ContainsKey("n"))
+        {
+            _ = BindLocal(f, "int n = 5;");
+        }
+
+        var conditional = Assert.IsType<IfStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement($"if({text}) {{ n = 1; }}"), f.Binding, f.Builder));
+        var effect = Assert.IsType<ExpressionStatement>(Assert.Single(conditional.ThenBranch.Statements));
+        var write = Assert.IsType<AssignmentExpression>(effect.Expression);
+        Assert.Same(f.Scope.Locals["n"], Assert.IsType<LocalReferenceExpression>(write.Target).Local);
+        AssertInteger(write.Value, integer, 1);
+        return Assert.IsType<IsPatternExpression>(conditional.Condition);
     }
 }

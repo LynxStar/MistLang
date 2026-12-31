@@ -1,10 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
-using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -53,8 +48,8 @@ public sealed partial class AnalysisInputBindingTests
         var optional = f.Built.Interner.GetOrCreateUnionType([integer, f.Built.Type("Void")]);
         Assert.Same(optional, declared.Local.Type);
         AssertInteger(declared.Initializer, integer, 1);
-        var opt = Assert.IsType<LocalReferenceExpression>(f.Local("opt", optional));
-        var write = Assert.IsType<AssignmentExpression>(Bind(f, "opt ??= 1"));
+        var opt = BindLocal(f, "int | void opt = void;");
+        var write = BindWrite(f, "opt ??= 1;");
 
         Assert.True(write.IsCoalescing);
         Assert.Same(opt.Local, Assert.IsType<LocalReferenceExpression>(write.Target).Local);
@@ -69,18 +64,17 @@ public sealed partial class AnalysisInputBindingTests
     public void ConditionalMemberBindingPreservesTheReceiverAndSelectedField(string text, string receiver)
     {
         var f = new BindingFragments();
-        var dog = HandBuiltModel.Class("Dog");
-        dog.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var dog = f.BuildClass("Dog", """public class Dog { public string Name = "d"; }""");
+        dog.Assembly = f.Built.Model.AddSelfAssembly("Probe", isLibrary: true);
         var @string = f.Built.Type("String");
         var @void = f.Built.Type("Void");
-        var field = new Field("Name", @string, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = dog };
-        dog.FieldsList.Add(field);
+        var field = Assert.Single(dog.FieldsList);
+        Assert.Same(@string, field.Type);
         var optional = f.Built.Interner.GetOrCreateUnionType([dog, @void]);
-        var input = Assert.IsType<LocalReferenceExpression>(f.Local(receiver == "optional" ? "maybe" : "dog",
-            receiver == "optional" ? optional : dog));
+        var input = receiver == "optional" ? BindLocal(f, "Dog | void maybe = void;") : BindLocal(f, "Dog dog = new Dog();");
+        Assert.Same(receiver == "optional" ? optional : dog, input.Local.Type);
 
-        var bound = Assert.IsType<MemberAccessExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression(text), f.Binding, f.Builder));
+        var bound = Assert.IsType<MemberAccessExpression>(BindLocal(f, $"var n = {text};").Initializer);
 
         Assert.True(bound.IsConditional);
         if(receiver == "unresolved")
@@ -120,7 +114,8 @@ public sealed partial class AnalysisInputBindingTests
     public void AParsedLambdaKeepsTheOuterCaptureAndItsOwnParameterDistinct(string text, bool isStatic)
     {
         var f = new BindingFragments();
-        var captured = Assert.IsType<LocalReferenceExpression>(f.Local("captured", f.Built.Type("Int32")));
+        var captured = BindLocal(f, "int captured = 1;");
+        AssertInteger(captured.Initializer, f.Built.Type("Int32"), 1);
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
             ParsedSyntax.Statement(text), f.Binding, f.Builder));
 
@@ -161,12 +156,25 @@ public sealed partial class AnalysisInputBindingTests
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
             ParsedSyntax.Statement("int k = 1;"), f.Binding, f.Builder));
 
-        var write = Assert.IsType<AssignmentExpression>(Bind(f, "k = 2"));
+        var write = BindWrite(f, "k = 2;");
 
         Assert.Same(declaration.Local, Assert.IsType<LocalReferenceExpression>(write.Target).Local);
         var value = Assert.IsType<LiteralExpression>(write.Value);
         Assert.Same(f.Built.Type("Int32"), value.Type);
         Assert.Equal(2, Assert.IsType<int>(value.Value));
+    }
+
+    private static LocalDeclarationStatement BindLocal(BindingFragments f, string text)
+    {
+        return Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), f.Binding, f.Builder));
+    }
+
+    private static AssignmentExpression BindWrite(BindingFragments f, string text)
+    {
+        var statement = Assert.IsType<ExpressionStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), f.Binding, f.Builder));
+        return Assert.IsType<AssignmentExpression>(statement.Expression);
     }
 
     [Fact]

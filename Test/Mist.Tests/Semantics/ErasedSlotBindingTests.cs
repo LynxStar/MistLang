@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -31,21 +32,27 @@ public sealed class ErasedSlotBindingTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("Int32")]
-    [InlineData("Boolean")]
-    [InlineData("Char")]
-    public void AnErasedDependentMemberReadRecordsItsSlotAndDomain(string type)
+    [InlineData("int", "Int32")]
+    [InlineData("bool", "Boolean")]
+    [InlineData("char", "Char")]
+    public void AnErasedDependentMemberReadRecordsItsSlotAndDomain(string keyword, string type)
     {
         var f = new BindingFragments();
         var domain = f.Built.Type(type);
-        var meter = HandBuiltModel.Class("Meter<>");
-        var slot = new TypeParameter("Value", 0, meter.Scope, meter) { IsDependent = true, Domain = domain };
-        meter.TypeParametersList.Add(slot);
-        var closing = f.Built.Interner.GetOrCreateConstructedType(meter, [new UnknownValueType(domain)]);
-        _ = f.Local("meter", closing);
+        if(keyword == "char")
+        {
+            f.Register(domain);
+        }
 
-        var value = Read(f, "meter.Value");
+        var meter = f.BuildClass("Meter<>", $"public class Meter<Value:{keyword}> {{ }}");
+        var slot = Assert.Single(meter.TypeParametersList);
+        Assert.True(slot.IsDependent);
+        Assert.Same(domain, slot.Domain);
+        var (value, input) = ReadFrom(f, $"public static {keyword} Read(Meter<unknown> meter) {{ return meter.Value; }}");
 
+        var closing = Assert.IsType<ConstructedType>(input.Type);
+        Assert.Same(meter, closing.Definition);
+        Assert.Same(UnknownType.Instance, Assert.Single(closing.TypeArguments));
         Assert.Same(slot, Assert.IsType<TypeResult>(value.Member).Type);
         Assert.Same(domain, value.Type);
     }
@@ -55,19 +62,16 @@ public sealed class ErasedSlotBindingTests
     public void AnErasedOrdinaryTypeParameter_RemainsTheTopType()
     {
         var f = new BindingFragments();
-        var box = HandBuiltModel.Class("Box<>");
-        var t = DeclarationFragments.Parameter(box, box.Scope, "T");
-        var property = new Property("Value", t, DeclarationFragments.Public)
-        {
-            Getter = new PropertyAccessor { IsAuto = true },
-            DeclaringType = box,
-        };
-        box.PropertiesList.Add(property);
-        var closing = f.Built.Interner.GetOrCreateConstructedType(box, [UnknownType.Instance]);
-        _ = f.Local("box", closing);
+        var box = f.BuildClass("Box<>", "public class Box<T> { public T Value { get; set; } }");
+        var property = Assert.Single(box.PropertiesList);
+        Assert.Same(Assert.Single(box.TypeParametersList), property.Type);
+        Assert.True(property.Getter?.IsAuto);
+        Assert.True(property.Setter?.IsAuto);
+        var (value, input) = ReadFrom(f, "public static unknown Read(Box<unknown> box) { return box.Value; }");
 
-        var value = Read(f, "box.Value");
-
+        var closing = Assert.IsType<ConstructedType>(input.Type);
+        Assert.Same(box, closing.Definition);
+        Assert.Same(UnknownType.Instance, Assert.Single(closing.TypeArguments));
         Assert.Same(property, Assert.IsType<PropertyResult>(value.Member).Property);
         Assert.Same(UnknownType.Instance, value.Type);
     }
@@ -138,5 +142,20 @@ public sealed class ErasedSlotBindingTests
             ParsedSyntax.Expression(text), f.Binding, f.Builder));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         return value;
+    }
+
+    private static (MemberAccessExpression Read, Parameter Receiver) ReadFrom(BindingFragments f, string declaration)
+    {
+        var reader = f.BuildClass("Reader", $"public class Reader {{ {declaration} }}");
+        var method = Assert.Single(reader.MethodsList);
+        BodyBinder.BindDelegate(method, f.Builder);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var input = Assert.Single(method.ParametersList);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(method.Body!.Statements));
+        Assert.Same(method.ReturnType, returned.TargetType);
+        var read = Assert.IsType<MemberAccessExpression>(returned.Value);
+        Assert.Same(input, Assert.IsType<LocalReferenceExpression>(read.Receiver).Local.Parameter);
+        return (read, input);
     }
 }

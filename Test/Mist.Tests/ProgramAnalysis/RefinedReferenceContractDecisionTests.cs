@@ -4,9 +4,11 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -44,9 +46,9 @@ public sealed class RefinedReferenceContractDecisionTests
     public void AReferenceContractReadsTheStorageTypeOfTheClosedInheritedMember(bool returns, string implementation, string? expected)
     {
         var fragment = new DeclarationFragments();
-        var contract = fragment.Abstract("IStorage<>");
+        var contract = fragment.Abstract(returns ? "IFactory<>" : "IWriter<>");
         var parent = fragment.Class("Base<>");
-        var child = fragment.Class("Storage");
+        var child = fragment.Class(returns ? "Factory" : "Writer");
         var promised = Type("positive");
         var implemented = Type(implementation);
         var interner = fragment.Built.Interner;
@@ -54,7 +56,19 @@ public sealed class RefinedReferenceContractDecisionTests
         var actual = Parameter(parent);
         child.BaseAbstractTypes.Add(interner.GetOrCreateConstructedType(contract, [promised]));
         child.BaseType = interner.GetOrCreateConstructedType(parent, [implemented]);
-        Method add(MemberType owner, IMistType type)
+        var slot = new Field("held", actual, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Protected })
+        {
+            DeclaringType = parent,
+        };
+        var body = returns
+            ? HandBuiltModel.Block(new ReturnStatement(new FieldReferenceExpression(HandBuiltModel.Node(), slot), actual, isRef: true))
+            : HandBuiltModel.Block();
+        if(returns)
+        {
+            parent.FieldsList.Add(slot);
+        }
+
+        void add(MemberType owner, IMistType type)
         {
             var modifiers = DeclarationFragments.Public with { IsRef = returns };
             var name = returns ? "Make" : "Fill";
@@ -65,14 +79,13 @@ public sealed class RefinedReferenceContractDecisionTests
                 DeclaringType = owner,
                 Scope = new MethodScope(owner.Scope),
                 DeclarationNode = HandBuiltModel.Node(37),
-                Body = owner == parent ? HandBuiltModel.Block() : null,
+                Body = owner == parent ? body : null,
             };
             owner.MethodsList.Add(method);
-            return method;
         }
 
-        _ = add(contract, promise);
-        _ = add(parent, actual);
+        add(contract, promise);
+        add(parent, actual);
         var analyzer = new RefinementAnalyzer();
         var diagnostics = new DiagnosticBag();
         var context = fragment.Built.Context(analyzer, diagnostics, types: fragment.Types);

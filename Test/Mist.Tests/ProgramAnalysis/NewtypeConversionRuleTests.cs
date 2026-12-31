@@ -71,7 +71,7 @@ public sealed class NewtypeConversionRuleTests
     {
         var target = f[to];
         IReadOnlyList<ConversionFunction> selected = parameter is null ? [] : [NewtypeConversionFragments.CopyInto(target, f[parameter])];
-        var cast = new CastExpression(Node(30), Literal(f[from]), target, selected, target);
+        var cast = new CastExpression(Node(30), CastOperand(from), target, selected, target);
 
         Assert.Equal(diagnostic, CastAnalyzer.Judge(cast, f.Interner, CloneConversionRefusals.None)?.Number.Value);
     }
@@ -97,7 +97,7 @@ public sealed class NewtypeConversionRuleTests
     public void ASelectedCopyThatCannotTakeTheOperandReportsTheCastArgumentMismatch()
     {
         var target = f["Kept<int>"];
-        var from = Literal(f["Held<string>"], offset: 20);
+        var from = CastOperand("Held<string>");
         var selected = NewtypeConversionFragments.CopyInto(target, f["Held<int>"]);
         var cast = new CastExpression(Node(30), from, target, [selected], target);
 
@@ -114,7 +114,7 @@ public sealed class NewtypeConversionRuleTests
     [InlineData("Chain<int>", "Node<int>", "'Node<int> | void' in the source is a 'Chain<int> | void'")]
     public void ACopyThatDoesNotHold_NamesTheFieldAndSaysWhatWouldSayHowToCopyIt(string from, string to, string slots)
     {
-        var value = Literal(f[from], offset: 30);
+        var value = CastOperand(from);
         var target = f[to];
         var toNewtype = from == "Node<int>";
         var findings = toNewtype
@@ -137,7 +137,7 @@ public sealed class NewtypeConversionRuleTests
     public void ADerivedCopyCannotUseAnInstantiationThatCannotBeCloned(string from, string to)
     {
         f.Built.Model.Clones = new CloneDerivation([f.Entity, f.Crate, f.Crated]);
-        var cast = new CastExpression(Node(30), Literal(f[from]), f[to], [f.DerivedCopy(f[from], f[to])], f[to]);
+        var cast = new CastExpression(Node(30), CastOperand(from), f[to], [f.DerivedCopy(f[from], f[to])], f[to]);
 
         var diagnostic = Assert.Single(f.Built.Analyze(new OperatorAnalyzer(), cast));
 
@@ -184,5 +184,43 @@ public sealed class NewtypeConversionRuleTests
 
         Assert.Equal("MIST0193", diagnostic.Number.Value);
         Assert.Equal(30, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    private Expression CastOperand(string written)
+    {
+        var type = f[written];
+        var integer = f["int"];
+        var text = f.Built.Type("String");
+        IReadOnlyList<Expression>? arguments = written switch
+        {
+            "Held<int>" => [Literal(integer, 4)],
+            "Held<string>" => [Literal(text, "s")],
+            "Pair<string,int>" => [Literal(text, "d"), Literal(integer, 4)],
+            "Tagged<int,string>" or "Node<int>" or "Chain<int>" => [Literal(integer, 1)],
+            "Crate<Entity>" or "Crated<Entity>" => [new LocalReferenceExpression(Node(20), new LocalVariable("entity", f.Entity))],
+            _ => null,
+        };
+        if(arguments is null)
+        {
+            var name = written switch
+            {
+                "Point" => "point",
+                "Money" => "money",
+                "Position" => "position",
+                "Pair<int,string>" => "pair",
+                _ => throw new ArgumentOutOfRangeException(nameof(written)),
+            };
+            return new LocalReferenceExpression(Node(20), new LocalVariable(name, type));
+        }
+
+        var definition = Assert.IsAssignableFrom<ConcreteType>(Assert.IsType<ConstructedType>(type).Definition);
+        var parameters = arguments.Select(argument => argument.Type).ToList();
+        var constructor = new Constructor(definition.Name, definition,
+            definition.TypeParametersList.Take(arguments.Count).Select((slot, index) => new Parameter($"arg{index}", slot)).ToList(),
+            DeclarationFragments.Public)
+        {
+            DeclaringType = definition,
+        };
+        return new NewExpression(Node(30), type, arguments, constructor, [], parameters);
     }
 }

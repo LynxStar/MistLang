@@ -2,7 +2,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -13,6 +13,57 @@ namespace Mist.Tests.Semantics;
 public sealed class NewtypeLiteralBindingTests
 {
     private readonly BindingFragments fragments = new();
+
+    [Fact]
+    public void PersonDeclarationsAdmitLiteralsInTheirWrittenSlots()
+    {
+        var age = Declare("Age", "Int32");
+        var label = Declare("Label", "String");
+        var meters = Declare("Meters", "Double");
+        var person = fragments.BuildClass("Person", """
+            public class Person
+            {
+                public Age Years = 18;
+                public Label Name { get; set; } = "anon";
+                public Meters Height => 1;
+                public static Age Default() { return 21; }
+                default { Years = 19 }
+            }
+            """);
+
+        MemberBinder.BindAll([person], fragments.Builder);
+
+        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+        var integer = fragments.Built.Type("Int32");
+        var field = Assert.Single(person.FieldsList);
+        Assert.Equal("Years", field.Name);
+        Assert.Same(age, field.Type);
+        AssertInteger(AssertCopy(field.Initializer, age, integer), 18);
+
+        var name = Assert.Single(person.PropertiesList, property => property.Name == "Name");
+        Assert.Same(label, name.Type);
+        Assert.True(name.Getter?.IsAuto);
+        Assert.True(name.Setter?.IsAuto);
+        var literal = Assert.IsType<LiteralExpression>(AssertCopy(name.Initializer, label, fragments.Built.Type("String")));
+        Assert.Equal("anon", Assert.IsType<string>(literal.Value));
+
+        var height = Assert.Single(person.PropertiesList, property => property.Name == "Height");
+        Assert.Same(meters, height.Type);
+        AssertInteger(AssertCopy(height.Getter?.ExpressionBody, meters, fragments.Built.Type("Double")), 1);
+
+        var method = Assert.Single(person.MethodsList);
+        Assert.Equal("Default", method.Name);
+        Assert.True(method.Modifiers.IsStatic);
+        Assert.Same(age, method.ReturnType);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(method.Body!.Statements));
+        Assert.Same(age, returned.TargetType);
+        AssertInteger(AssertCopy(returned.Value, age, integer), 21);
+
+        var (entry, slot, target) = Assert.Single(MemberBinder.DefaultValues(person, fragments.Built.Interner));
+        Assert.Same(field, slot);
+        Assert.Same(age, target);
+        AssertInteger(AssertCopy(entry.Value, age, integer), 19);
+    }
 
     [Theory]
     [InlineData("Age declared = 30;", "Age", "Int32", 30)]
@@ -82,21 +133,18 @@ public sealed class NewtypeLiteralBindingTests
     public void AnObjectInitializerAdmitsTheLiteralToTheResolvedProperty()
     {
         var label = Declare("Label", "String");
-        var person = CloneFragments.Class("Person");
-        var name = new Property("Name", label, DeclarationFragments.Public)
-        {
-            DeclaringType = person,
-            Getter = new PropertyAccessor { IsAuto = true },
-            Setter = new PropertyAccessor { IsAuto = true },
-        };
-        person.PropertiesList.Add(name);
-        fragments.Register(person);
+        var person = fragments.BuildClass("Person", """public class Person { public Label Name { get; set; } = "anon"; }""");
+        var name = Assert.Single(person.PropertiesList);
+        Assert.Same(label, name.Type);
 
-        var creation = Assert.IsType<NewExpression>(BindExpression("new Person { Name = \"Arthur\" }"));
+        var local = BindLocal("var initialized = new Person { Name = \"Arthur\" };");
+        var creation = Assert.IsType<NewExpression>(local.Initializer);
+        Assert.Same(person, local.Local.Type);
 
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         var entry = Assert.Single(creation.Initializer);
         Assert.Same(label, entry.TargetType);
+        Assert.Same(name, Assert.IsType<PropertyResult>(entry.Member).Property);
         var text = fragments.Built.Type("String");
         var literal = Assert.IsType<LiteralExpression>(AssertCopy(entry.Value, label, text));
         Assert.Same(text, literal.Type);
@@ -107,14 +155,14 @@ public sealed class NewtypeLiteralBindingTests
     public void ACallArgumentKeepsTheLiteralAndTheSelectedParameterType()
     {
         var age = Declare("Age", "Int32");
-        var sink = HandBuiltModel.Class("Sink");
-        var take = new Method("Take", fragments.Built.Type("Void"), [new Parameter("age", age)],
-            DeclarationFragments.Public with { IsStatic = true })
-        { DeclaringType = sink };
-        sink.MethodsList.Add(take);
-        fragments.Register(sink);
+        var sink = fragments.BuildClass("Sink", "public class Sink { public static void Take(Age age) { } }");
+        var take = Assert.Single(sink.MethodsList);
+        Assert.True(take.Modifiers.IsStatic);
+        Assert.Same(age, Assert.Single(take.ParametersList).Type);
 
-        var call = Assert.IsType<InvocationExpression>(BindExpression("Sink.Take(30)"));
+        var statement = Assert.IsType<ExpressionStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement("Sink.Take(30);"), fragments.Binding, fragments.Builder));
+        var call = Assert.IsType<InvocationExpression>(statement.Expression);
 
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         Assert.Same(take, call.Method);

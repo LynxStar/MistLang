@@ -99,6 +99,9 @@ public sealed partial class CastAdmissionBindingTests
         Assert.Same(priority, coalescing.Type);
         Assert.Same(priority, declaration.Local.Type);
         Assert.Same(priority, OptionalUnion.InnerType(cast.Type));
+        Assert.Same(priority, cast.TargetType);
+        Assert.Same(fixture.Type("Int32"), cast.ParameterType);
+        Assert.Null(cast.Operator);
         Assert.Same(source, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
         Assert.Same(variant, Assert.IsType<EnumMemberResult>(fallback.Member).Member);
     }
@@ -123,6 +126,7 @@ public sealed partial class CastAdmissionBindingTests
         var source = cast.Operand;
 
         Assert.Same(fixture.Type(target), cast.TargetType);
+        Assert.Same(cast.TargetType, cast.Type);
         Assert.Same(cast.Type, declaration.Local.Type);
         Assert.Same(fixture.Operator(operand, target, parameter), cast.Operator);
         Assert.Same(fixture.Type(parameter), cast.ParameterType);
@@ -164,6 +168,7 @@ public sealed partial class CastAdmissionBindingTests
         Assert.Same(fixture.Type(operand), literal.Type);
         Assert.Equal(value, literal.Value);
         Assert.Same(targetType, cast.TargetType);
+        Assert.Same(targetType, cast.Type);
         Assert.Same(cast.Type, declaration.Local.Type);
         Assert.Null(cast.Operator);
     }

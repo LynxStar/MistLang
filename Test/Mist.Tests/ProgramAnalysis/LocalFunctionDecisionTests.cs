@@ -34,6 +34,55 @@ public sealed class LocalFunctionDecisionTests
         Assert.Empty(h.Built.Analyze(new PositionAnalyzer(), body));
     }
 
+    [Fact]
+    public void ANonStaticLocalFunctionCanReadItsEnclosingParameter()
+    {
+        var h = new HandBuiltRefinements();
+        var node = HandBuiltModel.Node();
+        var x = new Parameter("x", h.Int);
+        var outerLocal = new LocalVariable("x", h.Int) { Parameter = x };
+        var y = new Parameter("y", h.Int);
+        var innerLocal = new LocalVariable("y", h.Int) { Parameter = y };
+        var result = h.Binary(Read(innerLocal), BinaryOperatorKind.Add, Read(outerLocal), h.Int);
+        var inner = new Method("Inner", h.Int, [y], default)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(result, h.Int)),
+        };
+        var innerCall = new InvocationExpression(node, new MethodReferenceExpression(node, inner), [h.Literal(1)], h.Int, inner, [h.Int]);
+        var outer = new Method("Outer", h.Int, [x], default)
+        {
+            Body = HandBuiltModel.Block(new LocalFunctionStatement(inner, [innerLocal]), new ReturnStatement(innerCall, h.Int)),
+        };
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, outer), [h.Literal(1)], h.Int, outer, [h.Int]);
+        var root = HandBuiltModel.Block(new LocalFunctionStatement(outer, [outerLocal]), Give(Local(h.Int, "r"), call));
+
+        Assert.Empty(h.Built.Analyze(new PositionAnalyzer(), root));
+    }
+
+    [Fact]
+    public void ALocalFunctionInALambdaCanBeCalledWithTheLambdaParameter()
+    {
+        var h = new HandBuiltRefinements();
+        var node = HandBuiltModel.Node();
+        var v = new LocalVariable("v", h.Int);
+        var w = new Parameter("w", h.Int);
+        var local = new LocalVariable("w", h.Int) { Parameter = w };
+        var product = h.Binary(Read(local), BinaryOperatorKind.Multiply, h.Literal(3), h.Int);
+        var function = new Method("L", h.Int, [w], default)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(product, h.Int)),
+        };
+        var innerCall = new InvocationExpression(node, new MethodReferenceExpression(node, function), [Read(v)], h.Int, function, [h.Int]);
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(function, [local]), new ReturnStatement(innerCall, h.Int));
+        var type = h.Built.Interner.GetOrCreateFunctionType([h.Int], h.Int);
+        var g = Local(type, "g");
+        var lambda = new LambdaExpression(node, [v], null, body, false, type) { IsTargetTyped = true };
+        var call = new InvocationExpression(node, Read(g.Local), [h.Literal(1)], h.Int, null, [h.Int]);
+        var root = HandBuiltModel.Block(Give(g, lambda), Give(Local(h.Int, "r"), call));
+
+        Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), root));
+    }
+
     [Theory]
     [InlineData("assigned before call")]
     [InlineData("assigned before call and declaration")]

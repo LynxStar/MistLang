@@ -95,7 +95,7 @@ internal sealed class CastAdmissionModel
             if(source is "Reading" or "Counter")
             {
                 var implicitOperator = ((MemberType)Type(source)).CastOperatorsList.Single();
-                operand = new ImplicitConversionExpression(HandBuiltModel.Node(), operand, parameterType,
+                operand = new ImplicitConversionExpression(HandBuiltModel.Node(), operand, implicitOperator.TargetType,
                     [new ConversionFunction(implicitOperator, Type(source), implicitOperator.TargetType)]);
             }
 

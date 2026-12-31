@@ -271,6 +271,8 @@ public sealed partial class AccessorUseBindingTests
             : "public Jar() { Size = 3; this.Size = 4; Spare ??= 1; }", owner);
 
         var body = constructor.Body!;
+        Assert.Same(owner, constructor.DeclaringType);
+        Assert.False(constructor.Modifiers.IsStatic);
         var implicitWrite = Assignment(body, derived ? 1 : 0);
         var explicitWrite = Assignment(body, derived ? 0 : 1);
         Assert.Same(f.Size, Assert.IsType<PropertyReferenceExpression>(implicitWrite.Target).Property);
@@ -284,8 +286,12 @@ public sealed partial class AccessorUseBindingTests
         {
             var coalescing = Assignment(body, 2);
             Assert.True(coalescing.IsCoalescing);
-            Assert.Same(f.Spare, Assert.IsType<PropertyReferenceExpression>(coalescing.Target).Property);
-            Assert.True(f.Spare.Setter!.IsInit);
+            Assert.Same(integer, coalescing.Type);
+            var target = Assert.IsType<PropertyReferenceExpression>(coalescing.Target);
+            Assert.Same(f.Spare, target.Property);
+            Assert.Same(f.Fragments.Built.Interner.GetOrCreateUnionType([integer, f.Fragments.Built.Type("Void")]), target.Type);
+            Assert.True(f.Spare.Getter!.IsAuto);
+            Assert.True(f.Spare.Setter is { IsInit: true, IsAuto: true });
             AssertLiteral(coalescing.Value, integer, 1);
         }
     }
@@ -307,6 +313,9 @@ public sealed partial class AccessorUseBindingTests
 
         BodyBinder.BindAccessors(property.Getter, setter, new(type), [], isStatic: false, property, property.Scope!, f.Fragments.Builder);
 
+        var getter = Assert.IsType<PropertyAccessor>(property.Getter);
+        Assert.False(getter.IsAuto);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(Assert.IsType<Block>(getter.Body).Statements));
         var initBody = Assert.IsType<Block>(setter.Body);
         Assert.Empty(f.Fragments.Diagnostics.ToImmutableArray());
         var write = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(initBody.Statements[0]).Expression);
@@ -314,11 +323,17 @@ public sealed partial class AccessorUseBindingTests
         Assert.True(f.Size.Setter!.IsInit);
         if(derived)
         {
+            Assert.Same(f.Size, Assert.IsType<PropertyReferenceExpression>(returned.Value).Property);
             Assert.Same(type, Assert.IsType<LocalReferenceExpression>(write.Value).Type);
             Assert.Equal("value", Assert.IsType<LocalReferenceExpression>(write.Value).Local.Name);
         }
         else
         {
+            var product = Assert.IsType<BinaryExpression>(returned.Value);
+            Assert.Equal(BinaryOperatorKind.Multiply, product.OperatorKind);
+            Assert.Same(type, product.Type);
+            Assert.Same(f.Size, Assert.IsType<PropertyReferenceExpression>(product.Left).Property);
+            AssertLiteral(product.Right, type, 2);
             var division = Assert.IsType<BinaryExpression>(write.Value);
             Assert.Equal(BinaryOperatorKind.Divide, division.OperatorKind);
             var input = Assert.IsType<LocalReferenceExpression>(division.Left);

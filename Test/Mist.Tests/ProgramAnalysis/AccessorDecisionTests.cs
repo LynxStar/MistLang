@@ -144,6 +144,39 @@ public sealed class AccessorDecisionTests
     }
 
     [Theory]
+    [InlineData("jar")]
+    [InlineData("crate")]
+    public void AnInstanceConstructorCanWriteItsInitProperties(string name)
+    {
+        var jar = HandBuiltModel.Class("Jar");
+        var size = Property(jar, "Size", getter: true, auto: true, setter: new PropertyAccessor { IsInit = true, IsAuto = true });
+        var node = HandBuiltModel.Node();
+        var bareSize = new PropertyReferenceExpression(node, size);
+        var derived = name == "crate";
+        var owner = derived ? HandBuiltModel.Class("Crate", jar) : jar;
+        var explicitSize = Access(new ThisExpression(node, owner), size);
+        Block body;
+        if(derived)
+        {
+            body = HandBuiltModel.Block(
+                Evaluate(Assign(explicitSize, h.Literal(20))),
+                Evaluate(Assign(bareSize, h.Literal(21))));
+        }
+        else
+        {
+            var spare = Property(jar, "Spare", getter: true, auto: true, setter: new PropertyAccessor { IsInit = true, IsAuto = true }, optional: true);
+            var coalescing = new AssignmentExpression(node, new PropertyReferenceExpression(node, spare), h.Literal(1), h.Int, isCoalescing: true);
+            body = HandBuiltModel.Block(
+                Evaluate(Assign(bareSize, h.Literal(3))),
+                Evaluate(Assign(explicitSize, h.Literal(4))),
+                Evaluate(coalescing));
+        }
+
+        var constructor = new Constructor(owner.Name, owner, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body };
+        Check(body, owner, constructor);
+    }
+
+    [Theory]
     [InlineData("stamped")]
     [InlineData("jar with size and spare")]
     [InlineData("jar with computed init")]
@@ -184,10 +217,6 @@ public sealed class AccessorDecisionTests
         {
             CheckInitBody(derived, depth, HandBuiltModel.Block(
                 Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), size), Local(h.Int, "value")))));
-            var writes = HandBuiltModel.Block(
-                Evaluate(Assign(Access(new ThisExpression(HandBuiltModel.Node(), derived), size), h.Literal(20))),
-                Evaluate(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), size), h.Literal(21))));
-            Check(writes, derived, new Constructor("Crate", derived, [], default) { DeclaringType = derived, Body = writes });
         }
     }
 

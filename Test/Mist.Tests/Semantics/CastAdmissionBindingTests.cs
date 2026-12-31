@@ -2,10 +2,8 @@ using Mist.Generated;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Types;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -15,7 +13,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
-public sealed class CastAdmissionBindingTests
+public sealed partial class CastAdmissionBindingTests
 {
     [Theory]
     [InlineData("Priority? fromUnderlying = (Priority)x;", "Int32", "Priority", "Int32", "x")]
@@ -31,12 +29,10 @@ public sealed class CastAdmissionBindingTests
         string statement, string operand, string target, string? parameter, object written)
     {
         var f = new BindingFragments();
-        var fixture = new CastAdmissionModel(f.Built);
-        f.Register(fixture.Type(target));
+        var fixture = new WrittenCasts(f);
         var operandType = fixture.Type(operand);
         var rival = (EnumType)fixture.Type("Rival");
         var variant = Assert.Single(rival.MembersList);
-        f.Register(rival);
         LocalVariable? local = null;
         if(operand == "Byte")
         {
@@ -49,7 +45,7 @@ public sealed class CastAdmissionBindingTests
         }
         else if(written is string name && operand is not ("Rival" or "String"))
         {
-            local = Declare(f, name, operandType);
+            local = fixture.BindPreambleLocal(name, operandType);
         }
 
         var declaration = Bind(f, statement);
@@ -67,6 +63,7 @@ public sealed class CastAdmissionBindingTests
             var member = Assert.IsType<MemberAccessExpression>(cast.Operand);
             Assert.Same(rival, Assert.IsType<TypeReferenceExpression>(member.Receiver).ReferencedType);
             Assert.Same(variant, Assert.IsType<EnumMemberResult>(member.Member).Member);
+            Assert.Equal(1, Assert.IsType<LiteralExpression>(variant.Value).Value);
         }
         else
         {
@@ -90,13 +87,10 @@ public sealed class CastAdmissionBindingTests
     public void CoalescingAnEnumLookupKeepsThePresentEnumAsItsResult()
     {
         var f = new BindingFragments();
-        var fixture = new CastAdmissionModel(f.Built);
+        var fixture = new WrittenCasts(f);
         var priority = (EnumType)fixture.Type("Priority");
-        var integer = fixture.Type("Int32");
-        var variant = new EnumMember("Low", false, HandBuiltModel.Literal(integer, 1));
-        priority.MembersList.Add(variant);
-        f.Register(priority);
-        var source = Declare(f, "x", integer);
+        var variant = Assert.Single(priority.MembersList, member => member.Name == "Low");
+        var source = fixture.BindPreambleLocal("x", fixture.Type("Int32"));
         var declaration = Bind(f, "Priority narrowedByCoalescing = (Priority)x ?? Priority.Low;");
         var coalescing = Assert.IsType<CoalesceExpression>(declaration.Initializer);
         var cast = Assert.IsType<CastExpression>(coalescing.Left);
@@ -121,14 +115,9 @@ public sealed class CastAdmissionBindingTests
         string statement, string operand, string target, string parameter, string? implicitResult, object written)
     {
         var f = new BindingFragments();
-        var fixture = new CastAdmissionModel(f.Built);
-        if(target != "Int64")
-        {
-            f.Register(fixture.Type(target));
-        }
-
+        var fixture = new WrittenCasts(f);
         var operandType = fixture.Type(operand);
-        var local = written is string name ? Declare(f, name, operandType) : null;
+        var local = written is string name ? fixture.BindPreambleLocal(name, operandType) : null;
         var declaration = Bind(f, statement);
         var cast = Assert.IsType<CastExpression>(declaration.Initializer);
         var source = cast.Operand;
@@ -216,11 +205,6 @@ public sealed class CastAdmissionBindingTests
         var literal = Assert.IsType<LiteralExpression>(negated.Operand);
         Assert.Same(integer, literal.Type);
         Assert.Equal(1, literal.Value);
-    }
-
-    private static LocalVariable Declare(BindingFragments f, string name, IMistType type)
-    {
-        return Assert.IsType<LocalReferenceExpression>(f.Local(name, type)).Local;
     }
 
     private static LocalDeclarationStatement Bind(BindingFragments f, string statement)

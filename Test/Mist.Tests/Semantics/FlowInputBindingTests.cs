@@ -1,6 +1,8 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -43,10 +45,16 @@ public sealed class FlowInputBindingTests
         };
         text.PropertiesList.Add(length);
         var mixed = f.Built.Interner.GetOrCreateUnionType([integer, text]);
-        var dog = HandBuiltModel.Class("Dog");
-        dog.FieldsList.Add(new Field("Name", text, default, DeclarationFragments.Public) { DeclaringType = dog });
-        dog.ConstructorsList.Add(new Constructor("Dog", dog, [], DeclarationFragments.Public) { DeclaringType = dog });
+        var dogDeclaration = ParsedSyntax.Parse("""public class Dog { public string Name = "d"; }""",
+            MistParser.WithPositions.ParseTypeDeclaration);
+        var dog = new ClassType("Dog", "Probe", f.Types, null, dogDeclaration);
         f.Register(dog);
+        new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(dog);
+        MemberBinder.BindAll([dog], f.Builder);
+        var name = Assert.Single(dog.FieldsList);
+        var initializer = Assert.IsType<LiteralExpression>(name.Initializer);
+        Assert.Same(text, initializer.Type);
+        Assert.Equal("d", initializer.Value);
         var console = HandBuiltModel.Class("Console");
         var writeLine = new Method("WriteLine", f.Built.Type("Void"), [new Parameter("value", integer)],
             DeclarationFragments.Public with { IsStatic = true })
@@ -209,7 +217,10 @@ public sealed class FlowInputBindingTests
                 var propertyBranch = Assert.IsType<IfStatement>(block.Statements[1]);
                 var source = Assert.IsType<LocalDeclarationStatement>(block.Statements[0]);
                 Assert.True(propertyBranch.ConditionBinds);
-                Assert.Same(dog, Assert.IsType<NewExpression>(source.Initializer).Type);
+                var construction = Assert.IsType<NewExpression>(source.Initializer);
+                Assert.Same(dog, construction.Type);
+                Assert.Null(construction.Constructor);
+                Assert.Empty(construction.Arguments);
                 var match = Assert.IsType<IsPatternExpression>(propertyBranch.Condition);
                 Assert.Same(source.Local, Assert.IsType<LocalReferenceExpression>(match.Scrutinee).Local);
                 Assert.Same(property, match.Pattern);
@@ -223,10 +234,20 @@ public sealed class FlowInputBindingTests
                 break;
         }
 
+        void assertPrint(InvocationExpression print)
+        {
+            Assert.Same(writeLine, print.Method);
+            Assert.Same(f.Built.Type("Void"), print.Type);
+            Assert.Same(integer, Assert.Single(print.ParameterTypes!));
+            var callee = Assert.IsType<MemberAccessExpression>(print.Receiver);
+            Assert.Same(console, Assert.IsType<TypeReferenceExpression>(callee.Receiver).ReferencedType);
+            Assert.Equal(writeLine.Name, callee.MemberName);
+        }
+
         void writeLineReads(Expression expression, LocalVariable? storage)
         {
             var print = Assert.IsType<InvocationExpression>(expression);
-            Assert.Same(writeLine, print.Method);
+            assertPrint(print);
             var read = Assert.IsType<LocalReferenceExpression>(Assert.Single(print.Arguments));
             Assert.Same(storage, read.Local);
             Assert.Same(integer, read.Type);
@@ -242,14 +263,14 @@ public sealed class FlowInputBindingTests
         void assertPrintLiteral(Statement statement, int expected)
         {
             var print = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(statement).Expression);
-            Assert.Same(writeLine, print.Method);
+            assertPrint(print);
             assertLiteral(Assert.Single(print.Arguments), expected);
         }
 
         InvocationExpression assertNestedCall(Statement statement)
         {
             var print = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(statement).Expression);
-            Assert.Same(writeLine, print.Method);
+            assertPrint(print);
             var call = Assert.IsType<InvocationExpression>(Assert.Single(print.Arguments));
             Assert.Same(integer, call.Type);
             assertLiteral(Assert.Single(call.Arguments), 1);

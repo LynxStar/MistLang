@@ -354,18 +354,19 @@ public sealed partial class RefinementInputBindingTests
     {
         var f = new BindingFragments();
         var type = f.Built.Type("Double");
-        var input = Assert.IsType<LocalReferenceExpression>(f.Local("input", type));
         var refined = RegisterRefinement(f, "Positive", "Double");
-        var body = Bind(f, "if(input >= 0.0) { Positive value = input; }");
+        var (check, body) = BindCheck(f, "if(input >= 0.0) { Positive value = input; }");
+        var input = check.ParametersList[0];
         var branch = Assert.IsType<IfStatement>(Assert.Single(body.Statements));
         var comparison = Assert.IsType<BinaryExpression>(branch.Condition);
 
         Assert.Equal(BinaryOperatorKind.GreaterThanOrEqual, comparison.OperatorKind);
-        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(comparison.Left).Local);
+        var tested = Assert.IsType<LocalReferenceExpression>(comparison.Left);
+        Assert.Same(input, tested.Local.Parameter);
         AssertLiteral(comparison.Right, type, 0.0);
         var destination = Assert.IsType<LocalDeclarationStatement>(Assert.Single(branch.ThenBranch.Statements));
         Assert.Same(refined, destination.Local.Type);
-        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(destination.Initializer).Local);
+        Assert.Same(tested.Local, Assert.IsType<LocalReferenceExpression>(destination.Initializer).Local);
     }
 
     private static BinaryExpression EqualityGuard(Expression condition, bool equal, bool negated)
@@ -450,6 +451,17 @@ public sealed partial class RefinementInputBindingTests
         Assert.Same(fixture.Integer, access.Type);
     }
 
+    private static (Method Method, Block Body) BindCheck(BindingFragments f, string statements)
+    {
+        var syntax = ParsedSyntax.Parse($"public static void Check(double input, string inputText, bool flag) {{ {statements} }}",
+            MistParser.WithPositions.ParseMethodDeclaration);
+        var (method, body) = BindGuard(f, syntax);
+        Assert.True(method.Modifiers.IsStatic);
+        Assert.Equal(new[] { f.Built.Type("Double"), f.Built.Type("String"), f.Built.Type("Boolean") },
+            method.ParametersList.Select(parameter => parameter.Type));
+        return (method, body);
+    }
+
     private static (Method Method, Block Body) BindGuard(BindingFragments f, MethodDeclarationNode declaration)
     {
         var owner = new ClassType("Guarded", "Probe", f.Types, null, null);
@@ -471,8 +483,7 @@ public sealed partial class RefinementInputBindingTests
         var f = new BindingFragments();
         var text = f.Built.Type("String");
         var refined = RegisterRefinement(f, "Apostrophe", "String");
-        var flag = Assert.IsType<LocalReferenceExpression>(f.Local("flag", f.Built.Type("Boolean")));
-        var body = Bind(f, """string stored = "a\'"; if(flag) { stored = "a'"; } Apostrophe value = stored;""");
+        var (check, body) = BindCheck(f, """string stored = "a\'"; if(flag) { stored = "a'"; } Apostrophe value = stored;""");
         var stored = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
         var branch = Assert.IsType<IfStatement>(body.Statements[1]);
         var write = Assert.IsType<ExpressionStatement>(Assert.Single(branch.ThenBranch.Statements));
@@ -481,7 +492,7 @@ public sealed partial class RefinementInputBindingTests
 
         AssertLiteral(stored.Initializer, text, @"a\'");
         AssertLiteral(assignment.Value, text, "a'");
-        Assert.Same(flag.Local, Assert.IsType<LocalReferenceExpression>(branch.Condition).Local);
+        Assert.Same(check.ParametersList[2], Assert.IsType<LocalReferenceExpression>(branch.Condition).Local.Parameter);
         Assert.Same(stored.Local, Assert.IsType<LocalReferenceExpression>(assignment.Target).Local);
         Assert.Same(stored.Local, Assert.IsType<LocalReferenceExpression>(value.Initializer).Local);
         Assert.Same(refined, value.Local.Type);
@@ -563,8 +574,13 @@ public sealed partial class RefinementInputBindingTests
 
         Assert.Same(type, refined.BaseType);
         Assert.Same(type, value.Local.Type);
+        Assert.Same(type, call.Type);
         Assert.Same(function.Function, call.Method);
+        Assert.Same(function.Function, Assert.IsType<MethodReferenceExpression>(call.Receiver).Method);
         Assert.Same(refined, Assert.Single(call.ParameterTypes!));
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements));
+        Assert.Same(type, returned.TargetType);
+        Assert.Same(Assert.Single(function.Parameters), Assert.IsType<LocalReferenceExpression>(returned.Value).Local);
         AssertValue(Assert.Single(call.Arguments), type, argument, negated);
     }
 

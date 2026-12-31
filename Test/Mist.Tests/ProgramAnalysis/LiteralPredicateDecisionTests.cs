@@ -112,10 +112,10 @@ public sealed class LiteralPredicateDecisionTests
         var h = new HandBuiltRefinements();
         var target = Predicate(h, name, anonymous: form == "parameter predicate");
         var site = HandBuiltModel.Node(40);
-        var flag = Local(h.Bool, "flag");
-        var input = Local(h.Double, "input");
+        var flag = parameter("flag", h.Bool);
+        var input = parameter("input", h.Double);
         var value = raw is null ? input : Value(h, raw, 40);
-        var stored = Local(target.BaseType, "stored");
+        var stored = Local(target.BaseType, form == "join with same apostrophe" ? "stored" : "number");
         var copied = Local(target.BaseType, "copy", 40);
         var refined = Local(target, "first", 40);
         var findings = h.Built.Analyze(new RefinementAnalyzer(), body());
@@ -151,12 +151,21 @@ public sealed class LiteralPredicateDecisionTests
                     return HandBuiltModel.Block(Give(stored, value), If(flag, Evaluate(Assign(Read(stored.Local), other))),
                         Need(Read(stored.Local, 40), target));
                 case "refined copy":
-                    return HandBuiltModel.Block(Give(refined, value), Need(refined, target));
+                    return HandBuiltModel.Block(Give(refined, value), Need(Read(refined.Local, 40), target));
                 case "negated refined local":
                     return HandBuiltModel.Block(Give(refined, value), Need(negate(refined), target));
                 case "argument":
                 case "parameter predicate":
-                    return HandBuiltModel.Block(Evaluate(h.Call(value, target)));
+                    var slot = new Parameter("p", target);
+                    var inputSlot = new LocalVariable("p", target) { Parameter = slot };
+                    var take = new Method("Take", target.BaseType, [slot], default)
+                    {
+                        Body = HandBuiltModel.Block(new ReturnStatement(Read(inputSlot), target.BaseType)),
+                    };
+                    var invocation = new InvocationExpression(site, new MethodReferenceExpression(site, take), [value],
+                        target.BaseType, take, [target]);
+                    return HandBuiltModel.Block(new LocalFunctionStatement(take, [inputSlot]),
+                        Give(Local(target.BaseType, "value"), invocation));
                 case "return":
                 case "refined return and copy":
                 case "unknown function result":
@@ -167,8 +176,12 @@ public sealed class LiteralPredicateDecisionTests
                     };
                     var function = new LocalFunctionStatement(method, []);
                     var call = new InvocationExpression(site, new MethodReferenceExpression(site, method), [], returns, method, []);
-                    var result = form == "refined return and copy" ? Local(target, "result", 40) : copied;
-                    return form == "return" ? HandBuiltModel.Block(function) : HandBuiltModel.Block(function, Give(result, call), Need(result, target));
+                    return form switch
+                    {
+                        "return" => HandBuiltModel.Block(function),
+                        "refined return and copy" => HandBuiltModel.Block(function, Need(call, target)),
+                        _ => HandBuiltModel.Block(function, Give(stored, call), Need(Read(stored.Local, 40), target)),
+                    };
                 case "reassignment":
                     return HandBuiltModel.Block(Give(stored, value), Evaluate(Assign(Read(stored.Local), Value(h, -1.0))),
                         Need(Read(stored.Local, 40), target));
@@ -192,6 +205,11 @@ public sealed class LiteralPredicateDecisionTests
                 default:
                     return HandBuiltModel.Block(If(h.Binary(input, BinaryOperatorKind.GreaterThanOrEqual, h.Literal(0.0)), Need(Read(input.Local, 40), target)));
             }
+        }
+
+        LocalReferenceExpression parameter(string name, ProgramModel.Contracts.Types.IMistType type)
+        {
+            return Read(new LocalVariable(name, type) { Parameter = new Parameter(name, type) });
         }
 
         UnaryExpression negate(Expression operand)

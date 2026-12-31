@@ -1,3 +1,5 @@
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -9,7 +11,8 @@ namespace Mist.Tests.Helpers;
 
 internal sealed class ClonableCastModel
 {
-    public ClonableCastModel(string family, string? closing = null, BindingFragments? fragments = null)
+    public ClonableCastModel(string family, string? closing = null, BindingFragments? fragments = null, string? declaration = null,
+        BodyTypeTypeDeclarationNode? sourceDeclaration = null)
     {
         Built = fragments?.Built ?? new HandBuiltModel();
         var parentScope = fragments?.Types;
@@ -25,28 +28,56 @@ internal sealed class ClonableCastModel
             "Puma" => "Lion",
             _ => throw new ArgumentOutOfRangeException(nameof(family)),
         };
-        Source = new ClassType(sourceName, "Probe", parentScope, null, null);
-        var cloneScope = new CloneScope(parentScope, Source, parentScope ?? Source.Scope);
-        Clone = new ClassType(family is "Celled" or "Twig" ? family + "<>" : family, "Probe", cloneScope, null, null)
+        Source = new ClassType(sourceName, "Probe", parentScope, null, sourceDeclaration);
+        var cloneName = family is "Celled" or "Twig" ? family + "<>" : family;
+        var syntax = declaration is null ? null : ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseNewtypeDeclaration);
+        var placeholder = syntax is null ? null : new Newtype(cloneName, "Probe", parentScope, null, syntax);
+        var cloneScope = new CloneScope(parentScope, Source, placeholder?.Scope ?? parentScope ?? Source.Scope);
+        Clone = new ClassType(cloneName, "Probe", cloneScope, null, sourceDeclaration)
         {
             CloneSource = Source,
         };
         if(sourceName.EndsWith("<>", StringComparison.Ordinal))
         {
-            Source.TypeParametersList.Add(new TypeParameter("T", 0, Source.Scope, Source));
-            if(family != "IntCell")
+            if(sourceDeclaration is null)
+            {
+                Source.TypeParametersList.Add(new TypeParameter("T", 0, Source.Scope, Source));
+            }
+            else
+            {
+                TypeParameterPopulator.Populate(Source, Source.Scope, Source, sourceDeclaration.TypeBody.TypeParams, fragments!.Diagnostics);
+            }
+
+            if(placeholder is null && family != "IntCell")
             {
                 Clone.TypeParametersList.Add(new TypeParameter(family == "Celled" ? "C" : "T", 0, Clone.Scope, Clone));
             }
         }
 
+        if(placeholder is not null)
+        {
+            TypeParameterPopulator.Populate(placeholder, placeholder.Scope, placeholder, syntax!.TypeParams, fragments!.Diagnostics);
+            Clone.TypeParametersList.AddRange(placeholder.TypeParametersList);
+            Clone.NewtypeDeclaration = syntax;
+        }
+
         SourceType = closing is null ? Source : Close(Source, closing);
         CloneType = closing is null || Clone.TypeParametersList.Count == 0 ? Clone : Close(Clone, closing);
-        Clone.CloneSourceType = Source.TypeParametersList.Count == 0 ? Source
-            : family == "IntCell" ? Close(Source, "Int32") : Built.Interner.GetOrCreateConstructedType(Source, Clone.TypeParametersList);
-
         cloneScope.Clone = Clone;
-        cloneScope.BindRoot(Clone.CloneSourceType);
+        fragments?.Register(Source);
+        fragments?.Register(Clone);
+        if(placeholder is null)
+        {
+            Clone.CloneSourceType = Source.TypeParametersList.Count == 0 ? Source
+                : family == "IntCell" ? Close(Source, "Int32") : Built.Interner.GetOrCreateConstructedType(Source, Clone.TypeParametersList);
+            cloneScope.BindRoot(Clone.CloneSourceType);
+        }
+        else
+        {
+            NewtypeCloner.BindSources([Clone], fragments!.Builder);
+            Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+        }
+
         if(family == "Step")
         {
             Source.Modifiers = Source.Modifiers with { IsReadonly = true };
@@ -64,9 +95,6 @@ internal sealed class ClonableCastModel
             Source.BaseType = HandBuiltModel.Class("Feline");
             Clone.BaseType = Source.BaseType;
         }
-
-        fragments?.Register(Source);
-        fragments?.Register(Clone);
     }
 
     public HandBuiltModel Built { get; }

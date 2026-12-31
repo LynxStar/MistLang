@@ -1,5 +1,7 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -27,11 +29,47 @@ public sealed class IntrinsicIndexBindingTests
     [InlineData("Char", null, "'a'")]
     public void IntrinsicReadsAndWritesRecordTheParameterForTheWrittenIndex(string source, string? declaration, string index = "i")
     {
-        var f = new Fixture();
-        var enumType = HandBuiltModel.Enum("Color", f.Fragments.Built.Type("Byte"));
-        var green = new EnumMember("Green", false, HandBuiltModel.Literal(f.Fragments.Built.Type("Byte"), (byte)1));
-        enumType.MembersList.Add(green);
+        var f = new Fixture(declareReceivers: false);
+        f.RegisterSpanAlias("Span");
+        f.RegisterSpanAlias("ReadOnlySpan");
+        var declarations = f.BindBody("""
+            int[3] array = [10, 20, 30];
+            int[] unsized = [10, 20, 30];
+            Span<int> span = stackalloc int[3];
+            ReadOnlySpan<int> readOnlySpan = stackalloc int[3];
+            string word = "abc";
+            """);
+        var receivers = declarations.Statements.Cast<LocalDeclarationStatement>().ToDictionary(local => local.Local.Name, StringComparer.Ordinal);
+        foreach(var name in new[] { "array", "unsized" })
+        {
+            var array = Assert.IsType<ArrayLiteralExpression>(receivers[name].Initializer);
+            Assert.Equal(3, array.Elements.Count);
+            for(var i = 0; i < array.Elements.Count; i++)
+            {
+                AssertLiteral(array.Elements[i], f.Integer, 10 * (i + 1));
+            }
+
+            Assert.Equal(3L, Assert.IsType<LiftedType>(Assert.IsType<ConstructedType>(array.Type).TypeArguments[1]).Value);
+        }
+
+        foreach(var name in new[] { "span", "readOnlySpan" })
+        {
+            var allocation = Assert.IsType<StackallocExpression>(receivers[name].Initializer);
+            var storage = Assert.IsType<ConstructedType>(receivers[name].Local.Type);
+            var known = Assert.IsType<ConstructedType>(allocation.Type);
+            Assert.Same(storage.Definition, known.Definition);
+            Assert.Equal(3L, Assert.IsType<LiftedType>(known.TypeArguments[1]).Value);
+        }
+
+        AssertLiteral(receivers["word"].Initializer, f.String, "abc");
+        var enumDeclaration = ParsedSyntax.Parse("public enum Color : byte { Red, Green }", MistParser.WithPositions.ParseEnumDeclaration);
+        var enumType = new EnumType("Color", "Probe", f.Fragments.Types, null, enumDeclaration);
         f.Fragments.Register(enumType);
+        new EnumTypeBuilder(f.Fragments.Builder, f.Fragments.Builder.Resolver).Build(enumType);
+        EnumMemberBinder.BindAll(enumType, f.Fragments.Builder);
+        Assert.Same(f.Fragments.Built.Type("Byte"), enumType.UnderlyingType);
+        var green = Assert.Single(enumType.MembersList, member => member.Name == "Green");
+        AssertLiteral(green.Value, f.Fragments.Built.Type("Byte"), (byte)1);
         var (counter, conversion) = Counter(f);
         var input = source switch
         {
@@ -84,7 +122,7 @@ public sealed class IntrinsicIndexBindingTests
             Assert.Equal(parameter, access.ParameterType?.FullyQualifiedName);
             Assert.Same(receiver == "word" ? f.Character : f.Integer, access.Type);
             var storage = Assert.IsType<LocalReferenceExpression>(access.Receiver);
-            Assert.Equal(receiver, storage.Local.Name);
+            Assert.Same(receivers[receiver].Local, storage.Local);
             if(receiver == "word")
             {
                 Assert.Same(f.String, storage.Type);
@@ -98,11 +136,17 @@ public sealed class IntrinsicIndexBindingTests
                 Assert.Same(f.Integer, bound.BaseType);
                 if(receiver == "array")
                 {
-                    Assert.Equal(3, Assert.IsType<LiftedType>(sequence.TypeArguments[1]).Value);
+                    var length = Assert.IsType<LiftedType>(sequence.TypeArguments[1]);
+                    Assert.Same(f.Integer, length.Type);
+                    Assert.Equal(3L, Assert.IsType<long>(length.Value));
+                }
+                else if(receiver == "unsized")
+                {
+                    Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(sequence.TypeArguments[1]).Domain);
                 }
                 else
                 {
-                    Assert.Same(f.Integer, Assert.IsType<UnknownValueType>(sequence.TypeArguments[1]).Domain);
+                    Assert.Same(UnknownType.Instance, sequence.TypeArguments[1]);
                 }
             }
 
@@ -212,10 +256,23 @@ public sealed class IntrinsicIndexBindingTests
 
     private static (ClassType Counter, CastOperator Conversion) Counter(Fixture fixture)
     {
-        var counter = HandBuiltModel.Class("Counter");
-        counter.ConstructorsList.Add(new Constructor("Counter", counter, [], DeclarationFragments.Public) { DeclaringType = counter });
-        fixture.Fragments.Register(counter);
-        return (counter, HandBuiltModel.Conversion(counter, counter, fixture.Integer));
+        var f = fixture.Fragments;
+        var declaration = ParsedSyntax.Parse("""
+            public class Counter
+            {
+                public Counter() { }
+
+                public static implicit operator int(Counter c) { return 1; }
+            }
+            """, MistParser.WithPositions.ParseTypeDeclaration);
+        var counter = new ClassType("Counter", "Probe", f.Types, null, declaration);
+        f.Register(counter);
+        new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(counter);
+        var conversion = Assert.Single(counter.CastOperatorsList);
+        Assert.True(conversion.IsImplicit);
+        Assert.Same(counter, conversion.SourceParameter.Type);
+        Assert.Same(fixture.Integer, conversion.TargetType);
+        return (counter, conversion);
     }
 
     private static void AssertLiteral(Expression? expression, IMistType type, object value)
@@ -286,7 +343,7 @@ public sealed class IntrinsicIndexBindingTests
             ("word", "w", "Standard.Int32"),
         ];
 
-        public Fixture(bool declaresArrayIndexer = true)
+        public Fixture(bool declaresArrayIndexer = true, bool declareReceivers = true)
         {
             Fragments.Register(Character);
             Fragments.Register(Fragments.Built.Type("Range"));
@@ -303,11 +360,26 @@ public sealed class IntrinsicIndexBindingTests
                 Scope = String.Scope,
             };
             String.MethodsList.Add(ToCharArray);
-            _ = Fragments.Local("word", String);
-            _ = Fragments.Local("array", Construct(array));
-            _ = Fragments.Local("unsized", Fragments.Built.Interner.GetOrCreateConstructedType(array, [Integer, unknown]));
-            _ = Fragments.Local("span", Fragments.Built.Interner.GetOrCreateConstructedType(span, [Integer, unknown]));
-            _ = Fragments.Local("readOnlySpan", Fragments.Built.Interner.GetOrCreateConstructedType(readOnly, [Integer, unknown]));
+            if(declareReceivers)
+            {
+                _ = Fragments.Local("word", String);
+                _ = Fragments.Local("array", Construct(array));
+                _ = Fragments.Local("unsized", Fragments.Built.Interner.GetOrCreateConstructedType(array, [Integer, unknown]));
+                _ = Fragments.Local("span", Fragments.Built.Interner.GetOrCreateConstructedType(span, [Integer, unknown]));
+                _ = Fragments.Local("readOnlySpan", Fragments.Built.Interner.GetOrCreateConstructedType(readOnly, [Integer, unknown]));
+            }
+        }
+
+        public void RegisterSpanAlias(string name)
+        {
+            var text = $"public type {name}<T> = {name}<T, unknown>;";
+            var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeAliasDeclaration);
+            var scope = new FileScope(Fragments.Types, Fragments.Built.Model, Fragments.Diagnostics);
+            var alias = new TypeAlias(name + "<>", "Probe", scope, null, declaration);
+            var slot = DeclarationFragments.Parameter(alias, scope, "T");
+            scope.DeclareTopLevelType(slot.Name, slot);
+            Fragments.Register(alias);
+            new TypeAliasBuilder(Fragments.Builder, Fragments.Builder.Resolver).Build(alias);
         }
 
         public Expression Bind(string source)

@@ -1,6 +1,9 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -107,14 +110,15 @@ public sealed class LocalFunctionBindingTests
     [InlineData("var r = Twice(2); int Twice(int x) { return x * 2; } var s = r;", "Twice", "Twice")]
     [InlineData("int Fact(int n) { if(n <= 1) { return 1; } return n * Fact(n - 1); } var r = Fact(3);", "Fact", "Fact,Fact")]
     [InlineData("bool IsEven(int n) { if(n == 0) { return true; } return IsOdd(n - 1); } bool IsOdd(int n) { if(n == 0) { return false; } return IsEven(n - 1); } var r = IsEven(2);", "IsEven,IsOdd", "IsOdd,IsEven,IsEven")]
-    [InlineData("public static int Sq(int x) { return x * x; } var r = Sq(2);", "Sq", "Sq")]
-    [InlineData("private int Sq(int x) { return x * x; } var r = Sq(2);", "Sq", "Sq")]
-    [InlineData("static int Sq(int x) { return x * x; } var r = Sq(2);", "Sq", "Sq")]
+    [InlineData("public static int Sq(int x) { return x * x; } var r = Sq(2);", "Sq", "Sq", Accessibility.Public, true)]
+    [InlineData("private int Sq(int x) { return x * x; } var r = Sq(2);", "Sq", "Sq", Accessibility.Private)]
+    [InlineData("static int Sq(int x) { return x * x; } var r = Sq(2);", "Sq", "Sq", Accessibility.Internal, true)]
     [InlineData("int Outer(int x) { int Inner(int y) { return y + x; } return Inner(1); } var r = Outer(1);", "Outer,Inner", "Inner,Outer")]
     [InlineData("func<int, int> g = v => { int L(int w) { return w * 3; } return L(v); }; var r = g(1);", "L", "L")]
     [InlineData("int Twice(int x) { func<int, int> d = y => y * x; return d(2); } var r = Twice(3);", "Twice", "Twice")]
     [InlineData("var n = 1; { int n(int q) { return q; } var r = n(2); } var s = n;", "n", "n")]
-    public void AShapeTheSpecAdmits_BindsItsLocalFunctions(string statements, string functions, string calls)
+    public void AShapeTheSpecAdmits_BindsItsLocalFunctions(
+        string statements, string functions, string calls, Accessibility? accessibility = null, bool isStatic = false)
     {
         var f = new BindingFragments();
         var body = Bind(statements, f);
@@ -133,6 +137,13 @@ public sealed class LocalFunctionBindingTests
             Assert.Same(parameter.Type, Assert.Single(call.ParameterTypes!));
             Assert.Same(function.Function.ReturnType, call.Type);
             Assert.Same(function.Function, Assert.IsType<MethodReferenceExpression>(call.Receiver).Method);
+        }
+
+        if(accessibility is not null)
+        {
+            var modifiers = Assert.Single(declared).Function.Modifiers;
+            Assert.Equal(isStatic, modifiers.IsStatic);
+            Assert.Equal(accessibility, modifiers.Accessibility);
         }
 
         if(functions == "n")
@@ -277,26 +288,44 @@ public sealed class LocalFunctionBindingTests
     public void ALocalFunctionReadsItsEnclosingReceiver()
     {
         var fragments = new BindingFragments();
-        var counter = HandBuiltModel.Class("Counter");
-        var count = new Field("count", fragments.Built.Type("Int32"), default, DeclarationFragments.Public) { DeclaringType = counter };
-        counter.FieldsList.Add(count);
-        fragments.Register(counter);
-        var body = Bind("int Peek() { return count + this.count; } return Peek();", fragments, counter);
+        var declaration = ParsedSyntax.Parse("""
+            public class Counter
+            {
+                public int count = 1;
 
+                public int Read()
+                {
+                    int Peek()
+                    {
+                        return count + this.count;
+                    }
+
+                    return Peek();
+                }
+            }
+            """, MistParser.WithPositions.ParseTypeDeclaration);
+        var counter = new ClassType("Counter", "Probe", fragments.Types, null, declaration);
+        fragments.Register(counter);
+        new ConcreteTypeBuilder(fragments.Builder, fragments.Builder.Resolver).Build(counter);
+        MemberBinder.BindAll([counter], fragments.Builder);
+
+        var integer = fragments.Built.Type("Int32");
+        var count = Assert.Single(counter.FieldsList);
+        AssertLiteral(count.Initializer, integer, 1);
+        var read = Assert.Single(counter.MethodsList);
+        var body = read.Body!;
         var peek = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
-        var value = Assert.IsType<BinaryExpression>(Assert.IsType<ReturnStatement>(Assert.Single(peek.Body.Statements)).Value);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(peek.Body.Statements));
+        var value = Assert.IsType<BinaryExpression>(returned.Value);
+        Assert.Equal(BinaryOperatorKind.Add, value.OperatorKind);
+        Assert.Same(integer, value.Type);
         Assert.Same(count, Assert.IsType<FieldReferenceExpression>(value.Left).Field);
         var member = Assert.IsType<MemberAccessExpression>(value.Right);
         Assert.Same(count, Assert.IsType<FieldResult>(member.Member).Field);
         Assert.Same(counter, Assert.IsType<ThisExpression>(member.Receiver).Type);
+        var nested = Assert.IsType<InvocationExpression>(Assert.IsType<ReturnStatement>(body.Statements[1]).Value);
+        Assert.Same(peek.Function, nested.Method);
 
-        var read = new Method("Read", fragments.Built.Type("Int32"), [], DeclarationFragments.Public)
-        {
-            DeclaringType = counter,
-            Body = body,
-        };
-        counter.MethodsList.Add(read);
-        counter.ConstructorsList.Add(new Constructor("Counter", counter, [], DeclarationFragments.Public) { DeclaringType = counter });
         var caller = Bind("var r = new Counter().Read();", fragments);
         var call = Initializer<InvocationExpression>(caller, "r");
         Assert.Same(read, call.Method);
@@ -342,7 +371,7 @@ public sealed class LocalFunctionBindingTests
         return Assert.IsType<T>(body.Statements.OfType<LocalDeclarationStatement>().Single(local => local.Local.Name == name).Initializer);
     }
 
-    private static Block Bind(string statements, BindingFragments? f = null, ClassType? owner = null)
+    private static Block Bind(string statements, BindingFragments? f = null)
     {
         f ??= new BindingFragments();
         var task = f.Built.Type("Task<>");
@@ -360,9 +389,8 @@ public sealed class LocalFunctionBindingTests
         }
 
         var syntax = ParsedSyntax.Block("{ " + statements + " }");
-        var scope = owner is null ? f.Scope : new BodyScope(new MethodScope(owner.Scope));
-        var enclosing = new BindingContext(scope, owner is null ? f.Built.Type("Void") : f.Built.Type("Int32"));
-        var body = BodyBinder.BindStatementList(syntax, syntax.Statements, scope, enclosing, f.Builder);
+        var enclosing = new BindingContext(f.Scope, f.Built.Type("Void"));
+        var body = BodyBinder.BindStatementList(syntax, syntax.Statements, f.Scope, enclosing, f.Builder);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         return body;
     }

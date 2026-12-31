@@ -4,6 +4,7 @@ using Mist.Common.Source;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -221,6 +222,93 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         var cast = fixture.Cast(toSource, operand: constructs ? fixture.ConstructOperand(toSource) : null);
 
         Assert.Empty(fixture.Built.Analyze(new CastAnalyzer(), cast));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Chain", false)]
+    [InlineData("Chain", true)]
+    [InlineData("Twig", false)]
+    [InlineData("Twig", true)]
+    [InlineData("Step", false)]
+    [InlineData("Step", true)]
+    public void ACloneOfTheOperandWithinAConversion_IsThatConversionAndIsNotJudgedAgainstItself(string family, bool toSource)
+    {
+        var fixture = new ClonableCastModel(family);
+        var built = fixture.Built;
+        var node = HandBuiltModel.Node(40);
+        var source = toSource ? fixture.Clone : fixture.Source;
+        var target = toSource ? fixture.Source : fixture.Clone;
+        var pattern = family == "Twig";
+        var sourceType = ownType(source);
+        var targetType = ownType(target);
+        var copy = new Method("Clone", targetType, [], DeclarationFragments.Public) { DeclaringType = target };
+        var into = new CastOperator(targetType, new Parameter("value", sourceType), false, DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = fixture.Clone,
+            ClonesThrough = copy,
+        };
+        var operand = optional(sourceType);
+        var result = optional(targetType);
+        var element = pattern ? (IMistType)Assert.Single(source.TypeParametersList) : built.Type("Int32");
+        var targetElement = pattern ? Assert.Single(target.TypeParametersList) : element;
+        var self = new ThisExpression(node, sourceType);
+        var item = readSlot("Item", element);
+        var next = readSlot("Next", operand);
+        var bound = new LocalVariable("next", sourceType) { IsPatternBound = true };
+        var recursive = new CastExpression(node, pattern ? new LocalReferenceExpression(node, bound) : next,
+            targetType, [new ConversionFunction(into, sourceType, targetType)], pattern ? targetType : result)
+        {
+            IsConditional = !pattern,
+        };
+        var constructor = new Constructor(target.Name, targetType, [new Parameter("item", targetElement), new Parameter("next", result)], DeclarationFragments.Public)
+        {
+            DeclaringType = target,
+        };
+        var copied = construct(recursive);
+        var end = new LocalVariable("end", result);
+        var body = pattern
+            ? HandBuiltModel.Block(new IfStatement(
+                new IsPatternExpression(node, next, new TypeTestPattern(node, sourceType, bound), built.Type("Boolean")),
+                HandBuiltModel.Block(copied), null, conditionBinds: true),
+                new LocalDeclarationStatement(end, new VoidLiteralExpression(node, VoidReading.Absence, result)),
+                construct(new LocalReferenceExpression(node, end)))
+            : HandBuiltModel.Block(copied);
+
+        Assert.Empty(built.Analyze(new CastAnalyzer(), body, owner: fixture.Clone, member: into));
+
+        IMistType ownType(ClassType owner)
+        {
+            return pattern ? built.Interner.GetOrCreateConstructedType(owner, owner.TypeParametersList) : owner;
+        }
+
+        IMistType optional(IMistType type)
+        {
+            return built.Interner.GetOrCreateUnionType([type, built.Type("Void")]);
+        }
+
+        ReturnStatement construct(Expression tail)
+        {
+            return new ReturnStatement(new NewExpression(node, targetType, [item, tail], constructor, [], [targetElement, result]), targetType);
+        }
+
+        MemberAccessExpression readSlot(string name, IMistType type)
+        {
+            if(family == "Step")
+            {
+                var property = new Property(name, type, DeclarationFragments.Public)
+                {
+                    DeclaringType = source,
+                    Getter = new PropertyAccessor { IsAuto = true },
+                };
+                source.PropertiesList.Add(property);
+                return new MemberAccessExpression(node, self, name, type, member: new PropertyResult(property, sourceType, []));
+            }
+
+            var field = new Field(name, type, default, DeclarationFragments.Public) { DeclaringType = source };
+            source.FieldsList.Add(field);
+            return new MemberAccessExpression(node, self, name, type, member: new FieldResult(field, sourceType, []));
+        }
     }
 
     [Theory]

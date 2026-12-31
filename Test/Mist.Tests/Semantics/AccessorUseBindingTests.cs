@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,7 +30,11 @@ public sealed partial class AccessorUseBindingTests
     {
         var fixture = new Fixture("ReadWrite");
         var f = fixture.Fragments;
-        var rw = Assert.IsType<LocalReferenceExpression>(f.Local("rw", fixture.Shelf));
+        var preamble = fixture.BindBody("var rw = new ReadWrite();");
+        var rw = Assert.IsType<LocalDeclarationStatement>(Assert.Single(preamble.Statements));
+        var construction = Assert.IsType<NewExpression>(rw.Initializer);
+        Assert.Same(fixture.Shelf, construction.Type);
+        Assert.Empty(construction.Arguments);
         var body = fixture.BindBody(statements);
         var assignment = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(body.Statements[0]).Expression);
 
@@ -57,7 +62,13 @@ public sealed partial class AccessorUseBindingTests
             if(member is "index" or "key")
             {
                 var access = Assert.IsType<IndexExpression>(expression);
-                Assert.Same(member == "index" ? fixture.ByIndex : fixture.ByName, access.Indexer);
+                var selected = member == "index" ? fixture.ByIndex : fixture.ByName;
+                Assert.Same(selected, access.Indexer);
+                Assert.Same(selected.ParametersList[0].Type, access.ParameterType);
+                Assert.Equal(Accessibility.Public, selected.Getter!.Accessibility);
+                Assert.Equal(Accessibility.Public, selected.Setter!.Accessibility);
+                Assert.False(selected.Getter.IsAuto);
+                Assert.False(selected.Setter.IsAuto);
                 Assert.Same(rw.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
                 AssertLiteral(access.Index, member == "index" ? f.Built.Type("Int32") : f.Built.Type("String"),
                     member == "index" ? index : "k");
@@ -65,7 +76,12 @@ public sealed partial class AccessorUseBindingTests
             else
             {
                 var access = Assert.IsType<MemberAccessExpression>(expression);
-                Assert.Same(member == "Level" ? fixture.Level : fixture.Spare, Assert.IsType<PropertyResult>(access.Member).Property);
+                var selected = Assert.IsType<PropertyResult>(access.Member).Property;
+                Assert.Same(member == "Level" ? fixture.Level : fixture.Spare, selected);
+                Assert.Equal(Accessibility.Public, selected.Getter!.Accessibility);
+                Assert.Equal(Accessibility.Public, selected.Setter!.Accessibility);
+                Assert.False(selected.Getter.IsAuto);
+                Assert.False(selected.Setter.IsAuto);
                 Assert.Same(rw.Local, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
             }
         }
@@ -76,7 +92,7 @@ public sealed partial class AccessorUseBindingTests
     [InlineData("""var counter = new Counter(); counter["a"] = "b";""", "Counter", true)]
     public void TheWriteSelectsTheSiblingWithTheWrittenParameter(string statements, string owner, bool privateSetter)
     {
-        var fixture = new Fixture(owner, defaultSetter: false, writeIndex: privateSetter ? new PropertyAccessor { Accessibility = Accessibility.Private } : null);
+        var fixture = new Fixture(owner);
         var body = fixture.BindBody(statements);
         var instance = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
         var bound = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(body.Statements[1]).Expression);
@@ -94,7 +110,7 @@ public sealed partial class AccessorUseBindingTests
     [InlineData("var setOnly = new SetOnly(); setOnly[0] = 1;", "SetOnly", false)]
     public void AnIndexCanBeSelectedForItsOnlyAccessor(string statements, string owner, bool read)
     {
-        var fixture = new Fixture(owner, readIndex: read, defaultSetter: !read);
+        var fixture = new Fixture(owner);
         var body = fixture.BindBody(statements);
         var storage = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]).Local;
         var integer = fixture.Fragments.Built.Type("Int32");
@@ -106,6 +122,10 @@ public sealed partial class AccessorUseBindingTests
         Assert.Same(storage, Assert.IsType<LocalReferenceExpression>(access.Receiver).Local);
         Assert.Equal(read, fixture.ByIndex.Getter is not null);
         Assert.Equal(!read, fixture.ByIndex.Setter is not null);
+        var accessor = read ? fixture.ByIndex.Getter! : fixture.ByIndex.Setter!;
+        Assert.False(accessor.IsAuto);
+        Assert.Equal(Accessibility.Public, accessor.Accessibility);
+        Assert.Same(integer, access.ParameterType);
         AssertLiteral(access.Index, integer, 0);
         if(!read)
         {
@@ -120,7 +140,7 @@ public sealed partial class AccessorUseBindingTests
     [InlineData("var jar = new Jar(); bool three = jar is { Size: 3 };", "init pattern")]
     public void APropertyReadOrPatternRetainsItsSelectedAccessor(string statements, string form)
     {
-        var fixture = new Fixture(form == "init pattern" ? "Jar" : "Counter", writeIndex: new PropertyAccessor { Accessibility = Accessibility.Private });
+        var fixture = new Fixture(form == "init pattern" ? "Jar" : "Counter");
         var body = fixture.BindBody(statements);
         var receiver = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]).Local;
         var value = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]).Initializer;
@@ -192,7 +212,10 @@ public sealed partial class AccessorUseBindingTests
             var expected = type.PropertiesList.Single(property => property.Name == name);
             var selected = Assert.IsType<PropertyResult>(entry.Member).Property;
             Assert.Same(expected, selected);
-            Assert.True(selected.Setter!.IsInit);
+            var automatic = name is "Serial" or "Size" or "Spare";
+            Assert.Equal(automatic, selected.Getter!.IsAuto);
+            Assert.Equal(automatic, selected.Setter!.IsAuto);
+            Assert.True(selected.Setter.IsInit);
             Assert.Same(selected.Type, entry.TargetType);
             AssertLiteral(entry.Value, fixture.Fragments.Built.Type("Int32"), literal);
             return selected;
@@ -200,34 +223,34 @@ public sealed partial class AccessorUseBindingTests
     }
 
     [Theory]
-    [InlineData("Size = 3", false, false, 3)]
-    [InlineData("this.Size = 4", false, false, 4)]
-    [InlineData("Spare ??= 1", false, false, 1)]
-    [InlineData("this.Size = 20", true, false, 20)]
-    [InlineData("Size = 21", true, false, 21)]
-    [InlineData("Count = 3", false, false, 3)]
-    [InlineData("this.Count = 4", false, false, 4)]
-    [InlineData("Made = 1", false, true, 1)]
-    public void SelfWritesRetainWhetherTheReceiverIsExplicitAndStatic(string syntax, bool derived, bool statics, int value)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConstructorsBindExplicitAndImplicitWritesToTheSameInitProperty(bool derived)
     {
         var f = new Fixture();
         var owner = derived ? f.Derived : f.Shelf;
-        var scope = new BodyScope(new MethodScope(owner.Scope) { IsStatic = statics });
-        var bound = Assert.IsType<AssignmentExpression>(f.Bind(syntax, new BindingContext(scope, f.Fragments.Built.Type("Void"))));
-        var property = syntax.StartsWith("this.", StringComparison.Ordinal)
-            ? Assert.IsType<PropertyResult>(Assert.IsType<MemberAccessExpression>(bound.Target).Member).Property
-            : Assert.IsType<PropertyReferenceExpression>(bound.Target).Property;
+        var constructor = f.BindConstructor(derived
+            ? "public Crate() { this.Size = 20; Size = 21; }"
+            : "public Jar() { Size = 3; this.Size = 4; Spare ??= 1; }", owner);
 
-        Assert.Same(f.Shelf, property.DeclaringType);
-        AssertLiteral(bound.Value, f.Fragments.Built.Type("Int32"), value);
-        Assert.Equal(statics, property.Modifiers.IsStatic);
-        Assert.Equal(syntax.Contains("??=", StringComparison.Ordinal), bound.IsCoalescing);
-        if(!statics && syntax.StartsWith("this.", StringComparison.Ordinal))
+        var body = constructor.Body!;
+        var implicitWrite = Assignment(body, derived ? 1 : 0);
+        var explicitWrite = Assignment(body, derived ? 0 : 1);
+        Assert.Same(f.Size, Assert.IsType<PropertyReferenceExpression>(implicitWrite.Target).Property);
+        Assert.Same(f.Size, SelectedProperty(explicitWrite.Target));
+        Assert.Same(owner, Assert.IsType<ThisExpression>(Assert.IsType<MemberAccessExpression>(explicitWrite.Target).Receiver).Type);
+        Assert.True(f.Size.Setter!.IsInit);
+        var integer = f.Fragments.Built.Type("Int32");
+        AssertLiteral(implicitWrite.Value, integer, derived ? 21 : 3);
+        AssertLiteral(explicitWrite.Value, integer, derived ? 20 : 4);
+        if(!derived)
         {
-            Assert.Same(owner, Assert.IsType<ThisExpression>(Assert.IsType<MemberAccessExpression>(bound.Target).Receiver).Type);
+            var coalescing = Assignment(body, 2);
+            Assert.True(coalescing.IsCoalescing);
+            Assert.Same(f.Spare, Assert.IsType<PropertyReferenceExpression>(coalescing.Target).Property);
+            Assert.True(f.Spare.Setter!.IsInit);
+            AssertLiteral(coalescing.Value, integer, 1);
         }
-
-        Assert.Equal(syntax.Contains("Count", StringComparison.Ordinal) || statics, property.Setter is null);
     }
 
     [Theory]
@@ -319,19 +342,17 @@ public sealed partial class AccessorUseBindingTests
 
         public Indexer ByName { get; }
 
-        public Fixture(string name = "Jar", bool readIndex = true, bool defaultSetter = true, PropertyAccessor? writeIndex = null)
+        public Fixture(string name = "Jar")
         {
             Shelf = new ClassType(name, "Probe", Fragments.Types, null, null) { Modifiers = DeclarationFragments.Public };
-            var number = Fragments.Built.Type("Int32");
-            var word = Fragments.Built.Type("String");
-            var optional = Fragments.Built.Interner.GetOrCreateUnionType([number, Fragments.Built.Type("Void")]);
-            var writable = new PropertyAccessor { Accessibility = Accessibility.Private };
-            Derived = new ClassType("Crate", "Probe", Fragments.Types, null, null) { BaseType = Shelf };
-            Level = Add("Level", number, new PropertyAccessor());
+            var inheritance = ParsedSyntax.Parse($"public class Crate : {name} {{ }}", MistParser.WithPositions.ParseTypeDeclaration);
+            Derived = new ClassType("Crate", "Probe", Fragments.Types, null, inheritance);
+            Level = BuildProperty(Shelf, "public int Level { get { return stored; } set { stored = value; } }");
             Size = BuildProperty(Shelf, "public int Size { get; init; }");
-            Spare = name == "ReadWrite" ? Add("Spare", optional, new PropertyAccessor())
-                : BuildProperty(Shelf, "public int? Spare { get; init; }");
-            Count = Add("Count", number, name == "Counter" ? writable : null);
+            Spare = BuildProperty(Shelf, name == "ReadWrite"
+                ? "public int? Spare { get { return spare; } set { spare = value; } }"
+                : "public int? Spare { get; init; }");
+            Count = BuildProperty(Shelf, name == "Counter" ? "public int Count { get; private set; }" : "public int Count { get; }");
             _ = BuildProperty(Shelf, "public int Serial { get; init; }");
             _ = BuildProperty(Shelf, """
                 public int Twice
@@ -349,17 +370,31 @@ public sealed partial class AccessorUseBindingTests
                 """);
             if(name != "Counter")
             {
-                _ = Add("Made", number, null, statics: true);
+                _ = BuildProperty(Shelf, "public static int Made { get; }");
             }
 
-            ByIndex = Indexer(number, number, readIndex, writeIndex ?? (defaultSetter ? new PropertyAccessor() : null));
-            ByName = Indexer(word, name is "Counter" or "Catalog" ? word : optional, true, new PropertyAccessor());
+            ByIndex = BuildIndexer(name switch
+            {
+                "ReadWrite" => "public int this[int slot] { get { return stored + slot; } set { stored = value; } }",
+                "GetOnly" or "Catalog" => "public int this[int slot] { get { return slot; } }",
+                "SetOnly" => "public int this[int slot] { set { last = value; } }",
+                "Counter" => "public int this[int slot] { get { return Count + slot; } private set { Count = value; } }",
+                _ => "public int this[int slot] { get { return slot; } }",
+            });
+            ByName = BuildIndexer(name switch
+            {
+                "Catalog" => "public string this[string key] { get { return title; } set { title = value; } }",
+                "Counter" => """public string this[string key] { get { return ""; } set { Count = 0; } }""",
+                _ => "public int? this[string key] { get { return spare; } set { spare = value; } }",
+            });
             foreach(var type in new[] { Shelf, Derived })
             {
                 type.ConstructorsList.Add(new Constructor(type.Name, type, [], DeclarationFragments.Public) { DeclaringType = type });
                 Fragments.Register(type);
             }
 
+            Fragments.Builder.Bases.Resolve(inheritance, Derived);
+            Assert.Same(Shelf, Derived.BaseType);
             _ = Fragments.Local("shelf", Shelf);
         }
 
@@ -387,29 +422,30 @@ public sealed partial class AccessorUseBindingTests
             return owner.PropertiesList[^1];
         }
 
-        private Property Add(string name, IMistType type, PropertyAccessor? setter, bool statics = false)
+        private Indexer BuildIndexer(string text)
         {
-            var property = new Property(name, type, DeclarationFragments.Public with { IsStatic = statics })
-            {
-                DeclaringType = Shelf,
-                Getter = new PropertyAccessor { IsAuto = true },
-                Setter = setter,
-            };
-            Shelf.PropertiesList.Add(property);
-            return property;
+            var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseIndexerDeclaration);
+            var builder = Fragments.Builder;
+            var resolver = builder.Resolver;
+            var parameters = new ParameterBuilder(resolver, builder.Attributes, Fragments.Diagnostics);
+            new IndexerBuilder(builder, resolver, new AccessorBuilder(builder), parameters, new ConstraintResolver(builder, resolver))
+                .Resolve(declaration, Shelf);
+            return Shelf.IndexersList[^1];
         }
 
-        private Indexer Indexer(IMistType key, IMistType result,
-            bool read, PropertyAccessor? write)
+        public Constructor BindConstructor(string text, ClassType? owner = null)
         {
-            var indexer = new Indexer(result, [new Parameter("key", key)], DeclarationFragments.Public)
-            {
-                DeclaringType = Shelf,
-                Getter = read ? new PropertyAccessor() : null,
-                Setter = write,
-            };
-            Shelf.IndexersList.Add(indexer);
-            return indexer;
+            owner ??= Shelf;
+            var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseConstructorDeclaration);
+            var builder = Fragments.Builder;
+            var resolver = builder.Resolver;
+            var parameters = new ParameterBuilder(resolver, builder.Attributes, Fragments.Diagnostics);
+            new ConstructorBuilder(builder, new DelegateResolver(builder, parameters, resolver), new ConstraintResolver(builder, resolver))
+                .Resolve(declaration, owner);
+            var constructor = owner.ConstructorsList[^1];
+            BodyBinder.BindDelegate(constructor, builder);
+            Assert.Empty(Fragments.Diagnostics.ToImmutableArray());
+            return constructor;
         }
     }
 }

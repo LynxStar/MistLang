@@ -82,12 +82,13 @@ public sealed partial class RefinementInputBindingTests
     public void AnUnknownSourceRemainsAReferenceAtTheRefinedDestination(string statement, string name, string baseType, string inputName)
     {
         var f = ValueFixture();
-        var input = Assert.IsType<LocalReferenceExpression>(f.Local(inputName, f.Built.Type(baseType)));
         var refined = RegisterRefinement(f, name, baseType);
-        var value = Assert.IsType<LocalDeclarationStatement>(Assert.Single(Bind(f, statement).Statements));
+        var (check, body) = BindCheck(f, statement);
+        var input = Assert.Single(check.ParametersList, parameter => parameter.Name == inputName);
+        var value = Assert.IsType<LocalDeclarationStatement>(Assert.Single(body.Statements));
 
         Assert.Same(refined, value.Local.Type);
-        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(value.Initializer).Local);
+        Assert.Same(input, Assert.IsType<LocalReferenceExpression>(value.Initializer).Local.Parameter);
         Assert.Same(input.Type, value.Initializer!.Type);
     }
 
@@ -142,8 +143,7 @@ public sealed partial class RefinementInputBindingTests
     {
         var f = ValueFixture();
         var refined = RegisterRefinement(f, "Unit", "Double");
-        var flag = Assert.IsType<LocalReferenceExpression>(f.Local("flag", f.Built.Type("Boolean")));
-        var block = Bind(f, statements);
+        var (check, block) = BindCheck(f, statements);
         var storage = Assert.IsType<LocalDeclarationStatement>(block.Statements[0]);
         var branch = Assert.IsType<IfStatement>(block.Statements[1]);
         var write = Assert.IsType<ExpressionStatement>(Assert.Single(branch.ThenBranch.Statements));
@@ -151,7 +151,7 @@ public sealed partial class RefinementInputBindingTests
         var value = Assert.IsType<LocalDeclarationStatement>(block.Statements[2]);
 
         AssertValue(storage.Initializer, refined.BaseType, 0.5);
-        Assert.Same(flag.Local, Assert.IsType<LocalReferenceExpression>(branch.Condition).Local);
+        Assert.Same(check.ParametersList[2], Assert.IsType<LocalReferenceExpression>(branch.Condition).Local.Parameter);
         Assert.Same(storage.Local, Assert.IsType<LocalReferenceExpression>(assignment.Target).Local);
         AssertValue(assignment.Value, refined.BaseType, written, negated);
         Assert.Same(refined, value.Local.Type);
@@ -208,15 +208,15 @@ public sealed partial class RefinementInputBindingTests
     {
         var f = ValueFixture();
         var positive = RegisterRefinement(f, "Positive", "Double");
-        var input = Assert.IsType<LocalReferenceExpression>(f.Local("input", positive.BaseType));
-        var block = Bind(f, "double Special() { return input; } var number = Special(); Positive value = number;");
+        var (check, block) = BindCheck(f, "double Special() { return input; } var number = Special(); Positive value = number;");
+        var input = check.ParametersList[0];
         var function = Assert.IsType<LocalFunctionStatement>(block.Statements[0]);
         var number = Assert.IsType<LocalDeclarationStatement>(block.Statements[1]);
         var call = Assert.IsType<InvocationExpression>(number.Initializer);
         var value = Assert.IsType<LocalDeclarationStatement>(block.Statements[2]);
         var returned = Assert.IsType<ReturnStatement>(Assert.Single(function.Body.Statements));
 
-        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(returned.Value).Local);
+        Assert.Same(input, Assert.IsType<LocalReferenceExpression>(returned.Value).Local.Parameter);
         Assert.Same(input.Type, returned.TargetType);
         Assert.Same(function.Function, call.Method);
         Assert.Same(input.Type, call.Type);

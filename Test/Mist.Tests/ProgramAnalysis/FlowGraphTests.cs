@@ -18,6 +18,18 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class FlowGraphTests
 {
     private readonly HandBuiltRefinements h = new();
+    private readonly Method writeLine;
+
+    public FlowGraphTests()
+    {
+        var console = HandBuiltModel.Class("Console");
+        writeLine = new Method("WriteLine", h.Built.Type("Void"), [new Parameter("value", h.Int)],
+            DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = console,
+        };
+        console.MethodsList.Add(writeLine);
+    }
 
     [Theory]
     [InlineData("if and assignment")]
@@ -303,7 +315,10 @@ public sealed class FlowGraphTests
 
     private ExpressionStatement Print(Expression expression)
     {
-        return Evaluate(h.Call(expression, expression.Type));
+        var node = HandBuiltModel.Node();
+        var callee = new MemberAccessExpression(node, new TypeReferenceExpression(node, writeLine.DeclaringType!),
+            writeLine.Name, writeLine.ReturnType, member: new MethodGroupResult([writeLine]));
+        return Evaluate(new InvocationExpression(node, callee, [expression], writeLine.ReturnType, writeLine, [h.Int]));
     }
 
     private static LocalVariable PatternLocal(IMistType type, string name)

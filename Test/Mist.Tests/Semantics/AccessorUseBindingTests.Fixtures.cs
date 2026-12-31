@@ -1,4 +1,9 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,8 +34,28 @@ public sealed partial class AccessorUseBindingTests
         var property = Assert.IsType<PropertyResult>(made.Member).Property;
         Assert.Equal("Made", property.Name);
         Assert.True(property.Modifiers.IsStatic);
-        Assert.Null(property.Setter);
-        Assert.Null(fixture.Count.Setter);
+        foreach(var selected in new[] { fixture.Count, property })
+        {
+            Assert.Null(selected.Setter);
+            Assert.True(selected.Getter!.IsAuto);
+            Assert.Equal(Accessibility.Public, selected.Getter.Accessibility);
+            Assert.Same(f.Built.Type("Int32"), selected.Type);
+        }
+
+        var instance = fixture.BindConstructor("public Seeded() { Count = 3; this.Count = 4; }");
+        var statics = fixture.BindConstructor("static Seeded() { Made = 1; }");
+        Assert.False(instance.Modifiers.IsStatic);
+        Assert.True(statics.Modifiers.IsStatic);
+        var implicitWrite = Assignment(instance.Body!, 0);
+        var explicitWrite = Assignment(instance.Body!, 1);
+        var staticWrite = Assignment(statics.Body!, 0);
+        Assert.Same(fixture.Count, Assert.IsType<PropertyReferenceExpression>(implicitWrite.Target).Property);
+        Assert.Same(fixture.Count, SelectedProperty(explicitWrite.Target));
+        Assert.Same(fixture.Shelf, Assert.IsType<ThisExpression>(Assert.IsType<MemberAccessExpression>(explicitWrite.Target).Receiver).Type);
+        Assert.Same(property, Assert.IsType<PropertyReferenceExpression>(staticWrite.Target).Property);
+        AssertLiteral(implicitWrite.Value, f.Built.Type("Int32"), 3);
+        AssertLiteral(explicitWrite.Value, f.Built.Type("Int32"), 4);
+        AssertLiteral(staticWrite.Value, f.Built.Type("Int32"), 1);
         Assert.Same(f.Built.Type("Int32"), sum.Type);
     }
 
@@ -69,46 +94,76 @@ public sealed partial class AccessorUseBindingTests
     [InlineData(true, """var framed = new Framed<int, string>(7, "z"); int both = framed.Both();""")]
     public void ASpreadProjectionUsesItsGetOnlyAggregate(bool fixedArity, string statements)
     {
-        var fixture = new Fixture();
-        var f = fixture.Fragments;
+        var types = new TypeResolutionFragments();
+        _ = types.RegisterArray();
+        var f = types.Binding;
         var integer = f.Built.Type("Int32");
         var text = f.Built.Type("String");
-        ConcreteType owner = fixedArity ? HandBuiltModel.Struct("Framed<>") : HandBuiltModel.Class("Row<>");
-        var pack = new TypeParameter(fixedArity ? "TParts" : "TArgs", 0, owner.Scope, owner)
-        {
-            PackKind = TypePackKind.Unbracketed,
-            PackLength = fixedArity ? 2 : null,
-            Domain = f.Built.Type("TypeArray"),
-        };
-        owner.TypeParametersList.Add(pack);
+        var declaration = Assert.IsType<BodyTypeTypeDeclarationNode>(ParsedSyntax.Parse(fixedArity ? """
+            public struct Framed<Type[2]:TParts>
+            {
+                public TParts... Part { get; }
+
+                public Framed(params TParts parts) { Part... = parts...; }
+
+                public int Both()
+                {
+                    var first = Part1;
+                    var second = Part2;
+                    return 2;
+                }
+            }
+            """ : """
+            public class Row<params TArgs>
+            {
+                public TArgs... Slot { get; }
+
+                public Row(params TArgs values) { Slot... = values...; }
+            }
+            """, MistParser.WithPositions.ParseTypeDeclaration));
+        ConcreteType owner = fixedArity ? new StructType("Framed<>", "Probe", f.Types, null, declaration)
+            : new ClassType("Row<>", "Probe", f.Types, null, declaration);
+        TypeParameterPopulator.Populate(owner, owner.Scope, owner, declaration.TypeBody.TypeParams, f.Diagnostics, f.Builder.Domains);
         f.Register(owner);
-        var packed = new TupleType([new SpreadType(pack)]);
-        var slot = new Property(fixedArity ? "Part" : "Slot", packed, DeclarationFragments.Public)
-        {
-            DeclaringType = owner,
-            Getter = new PropertyAccessor { IsAuto = true },
-        };
-        owner.PropertiesList.Add(slot);
-        owner.ConstructorsList.Add(new Constructor(fixedArity ? "Framed" : "Row", owner,
-            [new Parameter("first", integer), new Parameter("second", text)], DeclarationFragments.Public)
-        { DeclaringType = owner });
-        var both = BindingFragments.Member(owner, "Both", integer);
-        var body = fixture.BindBody(statements);
+        new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(owner);
+        MemberBinder.BindInOrder([owner], [], f.Builder);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+
+        var pack = Assert.Single(owner.TypeParametersList);
+        Assert.Equal(TypePackKind.Unbracketed, pack.PackKind);
+        Assert.Equal(fixedArity ? 2 : null, pack.PackLength);
+        var slot = Assert.Single(owner.PropertiesList);
+        Assert.True(slot.Getter!.IsAuto);
+        Assert.Equal(Accessibility.Public, slot.Getter.Accessibility);
+        Assert.Null(slot.Setter);
+        var constructor = Assert.Single(owner.ConstructorsList);
+        var write = Assignment(constructor.Body!, 0);
+        var parameter = Assert.Single(constructor.ParametersList);
+        var target = Assert.IsType<SpreadExpression>(write.Target);
+        Assert.Same(slot, Assert.IsType<PropertyReferenceExpression>(target.Operand).Property);
+        var spread = Assert.IsType<SpreadExpression>(write.Value);
+        Assert.Same(parameter, Assert.IsType<LocalReferenceExpression>(spread.Operand).Local.Parameter);
+
+        var syntax = ParsedSyntax.Block("{ " + statements + " }");
+        var body = BodyBinder.BindStatementList(syntax, syntax.Statements, f.Scope, f.Binding, f.Builder);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
         var instance = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
         var read = Assert.IsType<LocalDeclarationStatement>(body.Statements[1]);
         var creation = Assert.IsType<NewExpression>(instance.Initializer);
         Assert.Same(owner, Assert.IsType<ConstructedType>(creation.Type).Definition);
+        Assert.Same(constructor, creation.Constructor);
         AssertLiteral(creation.Arguments[0], integer, 7);
         AssertLiteral(creation.Arguments[1], text, "z");
 
         if(fixedArity)
         {
             var call = Assert.IsType<InvocationExpression>(read.Initializer);
+            var both = Assert.Single(owner.MethodsList);
             Assert.Same(both, call.Method);
-            assertProjection(fixture.Bind("framed.Part1"), 0, integer);
-            assertProjection(fixture.Bind("framed.Part2"), 1, text);
-            var context = new BindingContext(new BodyScope(new MethodScope(owner.Scope)), integer);
-            var bothBody = fixture.BindBody("var first = Part1; var second = Part2; return 2;", context);
+            assertProjection(ExpressionBinder.BindExpression(ParsedSyntax.Expression("framed.Part1"), f.Binding, f.Builder), 0, integer);
+            assertProjection(ExpressionBinder.BindExpression(ParsedSyntax.Expression("framed.Part2"), f.Binding, f.Builder), 1, text);
+            var bothBody = both.Body!;
+            AssertLiteral(Assert.IsType<ReturnStatement>(bothBody.Statements[2]).Value, integer, 2);
             assertOpenProjection(0);
             assertOpenProjection(1);
 
@@ -142,7 +197,7 @@ public sealed partial class AccessorUseBindingTests
     [Fact]
     public void APrivateSetterIsBoundInItsTypeAndTheNestedHelper()
     {
-        var fixture = new Fixture("Counter", writeIndex: new PropertyAccessor { Accessibility = Accessibility.Private });
+        var fixture = new Fixture("Counter");
         var f = fixture.Fragments;
         var owner = fixture.Shelf;
         var integer = f.Built.Type("Int32");
@@ -151,27 +206,40 @@ public sealed partial class AccessorUseBindingTests
             Modifiers = DeclarationFragments.Public,
         };
         owner.NestedTypes.Add(helper);
-        var bump = BindingFragments.Member(owner, "Bump", f.Built.Type("Void"));
-        var made = StaticMethod(owner, "Made", owner);
-        var poke = StaticMethod(helper, "Poke", f.Built.Type("Void"), new Parameter("counter", owner));
-        var self = new BindingContext(new BodyScope(new MethodScope(owner.Scope)), f.Built.Type("Void"));
-        var statics = new BindingContext(new BodyScope(new MethodScope(owner.Scope) { IsStatic = true }), owner);
-        var nested = new BindingContext(new BodyScope(new MethodScope(helper.Scope) { IsStatic = true }), f.Built.Type("Void"));
-        nested.Scope.DeclareLocal(new ProgramModel.Model.LocalVariable("counter", owner),
-            HandBuiltModel.Node(), f.Diagnostics);
-        var bumped = fixture.BindBody("""
-            Count = Count + 1;
-            this.Count = this.Count + 1;
-            this[0] = this[0] + 1;
-            func<int> later = () => { Count = 5; return Count; };
-            """, self);
-        var constructed = fixture.BindBody("""
-            var made = new Counter { Count = 40 };
-            made.Count = made.Count + 1;
-            made[1] = 2;
-            return made;
-            """, statics);
-        var poked = fixture.BindBody("counter.Count = counter.Count + 100; counter[2] = 3;", nested);
+        var bump = BindMethod(f, owner, """
+            public void Bump()
+            {
+                Count = Count + 1;
+                this.Count = this.Count + 1;
+                this[0] = this[0] + 1;
+                func<int> later = () => { Count = 5; return Count; };
+            }
+            """);
+        var made = BindMethod(f, owner, """
+            public static Counter Made()
+            {
+                var made = new Counter { Count = 40 };
+                made.Count = made.Count + 1;
+                made[1] = 2;
+                return made;
+            }
+            """);
+        var poke = BindMethod(f, helper, """
+            public static void Poke(Counter counter)
+            {
+                counter.Count = counter.Count + 100;
+                counter[2] = 3;
+            }
+            """);
+        Assert.False(bump.Modifiers.IsStatic);
+        Assert.True(made.Modifiers.IsStatic);
+        Assert.True(poke.Modifiers.IsStatic);
+        Assert.Same(owner, made.ReturnType);
+        Assert.Same(owner, Assert.Single(poke.ParametersList).Type);
+        Assert.Same(owner, poke.DeclaringType!.DeclaringType);
+        var bumped = bump.Body!;
+        var constructed = made.Body!;
+        var poked = poke.Body!;
         var called = fixture.BindBody("var made = Counter.Made(); made.Bump(); Counter.Helper.Poke(made);");
 
         Assert.Same(made, Assert.IsType<InvocationExpression>(Assert.IsType<LocalDeclarationStatement>(called.Statements[0]).Initializer).Method);
@@ -219,10 +287,17 @@ public sealed partial class AccessorUseBindingTests
         }
     }
 
-    private static Method StaticMethod(MemberType owner, string name, IMistType result, params Parameter[] parameters)
+    private static Method BindMethod(BindingFragments f, ClassType owner, string text)
     {
-        var method = new Method(name, result, [.. parameters], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = owner };
-        owner.MethodsList.Add(method);
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseMethodDeclaration);
+        var builder = f.Builder;
+        var resolver = builder.Resolver;
+        var parameters = new ParameterBuilder(resolver, builder.Attributes, f.Diagnostics);
+        new MethodBuilder(builder, resolver, new DelegateResolver(builder, parameters, resolver), new ConstraintResolver(builder, resolver))
+            .Resolve(declaration, owner);
+        var method = owner.MethodsList[^1];
+        BodyBinder.BindDelegate(method, builder);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
         return method;
     }
 

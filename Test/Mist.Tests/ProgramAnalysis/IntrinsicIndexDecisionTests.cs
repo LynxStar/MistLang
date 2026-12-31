@@ -184,7 +184,7 @@ public sealed class IntrinsicIndexDecisionTests
             var length = new TypeParameter("Length", 1, definition.Scope, definition) { IsDependent = true, Domain = h.Built.Type("Int32") };
             definition.TypeParametersList.AddRange([element, length]);
             var known = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, new LiftedType(h.Int, 3L)]);
-            var erased = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, h.Built.Interner.GetOrCreateUnknownValue(h.Int)]);
+            var erased = h.Built.Interner.GetOrCreateConstructedType(definition, [h.Int, UnknownType.Instance]);
             return (known, erased);
         }
     }

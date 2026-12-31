@@ -12,7 +12,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-public sealed class ClonableConversionBindingTests
+public sealed partial class ClonableConversionBindingTests
 {
     [Theory]
     [Trait("Tier", "2")]
@@ -32,13 +32,13 @@ public sealed class ClonableConversionBindingTests
     public void AClosedCastRecordsTheCorrectSidesOwnCopy(string family, string? argument, bool toSource, string statement, string? variable)
     {
         var f = new BindingFragments();
-        var fixture = new ClonableCastModel(family, argument, f);
-        var (source, clone) = DeclareCopies(fixture, "{ return this; }");
+        var fixture = WrittenClone(f, family, argument);
+        var (source, clone) = SignatureCopies(fixture);
         NewtypeConversions.Synthesize(fixture.Clone, f.Built.Interner);
         Assert.Null(fixture.Clone.UnheldCopy);
         var expectedOperand = toSource ? fixture.CloneType : fixture.SourceType;
-        var constructor = variable is null ? fixture.AddOperandConstructor(toSource) : null;
-        var local = variable is null ? null : Assert.IsType<LocalReferenceExpression>(f.Local(variable, expectedOperand)).Local;
+        var constructor = variable is null ? Assert.Single((toSource ? fixture.Clone : fixture.Source).ConstructorsList) : null;
+        var local = variable is null ? null : BindOriginalOperand(f, variable, expectedOperand).Local;
 
         var declaration = BindLocal(f, statement);
         var cast = Assert.IsType<CastExpression>(declaration.Initializer);
@@ -99,16 +99,16 @@ public sealed class ClonableConversionBindingTests
     public void ConversionSelectionKeepsDifferentSourceArgumentsDistinct(bool toSource, string statement, string variable)
     {
         var f = new BindingFragments();
-        var fixture = new ClonableCastModel("Celled", "String", f);
-        var (_, cloneCopy) = DeclareCopies(fixture, "{ return this; }");
+        var fixture = WrittenClone(f, "Celled", "String");
+        var (_, cloneCopy) = SignatureCopies(fixture);
         NewtypeConversions.Synthesize(fixture.Clone, f.Built.Interner);
         var integers = fixture.Close(fixture.Source, "Int32");
         var operand = toSource ? fixture.CloneType : integers;
         var target = toSource ? integers : fixture.CloneType;
-        var local = Assert.IsType<LocalReferenceExpression>(f.Local(variable, operand));
+        var local = BindOriginalOperand(f, variable, operand).Local;
         var cast = Assert.IsType<CastExpression>(BindLocal(f, statement).Initializer);
 
-        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
+        Assert.Same(local, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
         Assert.Same(operand, cast.Operand.Type);
         Assert.Equal(target.FullyQualifiedName, cast.TargetType.FullyQualifiedName);
         if(toSource)
@@ -131,16 +131,16 @@ public sealed class ClonableConversionBindingTests
         string family, string? closing, bool toSource, string statement, string variable)
     {
         var f = new BindingFragments();
-        var fixture = new ClonableCastModel(family, closing, f);
-        _ = DeclareCopies(fixture, "{ return this; }");
+        var fixture = WrittenClone(f, family, closing);
+        _ = SignatureCopies(fixture);
         NewtypeConversions.Synthesize(fixture.Clone, f.Built.Interner);
         var operand = toSource ? fixture.CloneType : fixture.SourceType;
         var destination = toSource ? fixture.SourceType : fixture.CloneType;
-        var local = Assert.IsType<LocalReferenceExpression>(f.Local(variable, operand));
+        var local = BindOriginalOperand(f, variable, operand).Local;
         var declaration = BindLocal(f, statement);
 
         Assert.Equal(destination.FullyQualifiedName, declaration.Local.Type.FullyQualifiedName);
-        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(declaration.Initializer).Local);
+        Assert.Same(local, Assert.IsType<LocalReferenceExpression>(declaration.Initializer).Local);
         Assert.Same(operand, declaration.Initializer!.Type);
     }
 
@@ -153,17 +153,12 @@ public sealed class ClonableConversionBindingTests
         string family, string statement, string? variable, bool toSource)
     {
         var f = new BindingFragments();
-        var fixture = new ClonableCastModel(family, fragments: f);
-        if(fixture.Source.BaseType is ClassType parent)
-        {
-            _ = DeclareCopy(parent, fixture.Built, "{ return this; }");
-        }
-
+        var fixture = WrittenClone(f, family);
         NewtypeConversions.Synthesize(fixture.Clone, f.Built.Interner);
         var target = toSource ? fixture.Source : fixture.Clone;
         var operand = toSource ? fixture.Clone : fixture.Source;
-        var constructor = variable is null ? fixture.AddOperandConstructor(toSource) : null;
-        var local = variable is null ? null : Assert.IsType<LocalReferenceExpression>(f.Local(variable, operand)).Local;
+        var constructor = variable is null ? Assert.Single(fixture.Clone.ConstructorsList) : null;
+        var local = variable is null ? null : BindOriginalOperand(f, variable, operand).Local;
 
         var cast = Assert.IsType<CastExpression>(BindLocal(f, statement).Initializer);
         Assert.Same(target, cast.TargetType);
@@ -206,17 +201,40 @@ public sealed class ClonableConversionBindingTests
     public void ACastToAConstructedSource_RunsItsCloneWithTheArgumentsInPlace()
     {
         var f = new BindingFragments();
-        var fixture = new ClonableCastModel("IntCell", "Int32", f);
-        var (source, _) = DeclareCopies(fixture, "{ return new Cell<T>(); }");
-        Constructor(fixture.Source, fixture.SourceType);
-        NewtypeConversions.Synthesize(fixture.Clone, f.Built.Interner);
-        NewtypeConversions.Bind(fixture.Clone, f.Builder);
-        var conversion = Assert.Single(fixture.Clone.CastOperatorsList, operation => operation.ClonesThrough == source);
-        var copy = Assert.IsType<ReturnStatement>(Assert.Single(conversion.Body!.Statements)).Value;
+        var fixture = WrittenClone(f, "IntCell", "Int32");
+        var clone = fixture.Clone;
+        Assert.Same(fixture.SourceType, clone.CloneSourceType);
 
+        var sourceType = OwnType(fixture.Source, f.Built);
+        var integer = f.Built.Type("Int32");
+        var counter = Assert.Single(fixture.Source.FieldsList, field => field.Name == "made");
+        var content = Assert.Single(clone.FieldsList, field => field.Name == "content");
+        var constructor = Assert.Single(fixture.Source.ConstructorsList);
+        Assert.Same(Assert.Single(fixture.Source.TypeParametersList), Assert.Single(constructor.ParametersList).Type);
+        var copyMethod = Assert.Single(fixture.Source.MethodsList, method => method.Name == "Clone");
+        Assert.Same(sourceType, copyMethod.ReturnType);
+        NewtypeConversions.Synthesize(clone, f.Built.Interner);
+        NewtypeConversions.Bind(clone, f.Builder);
+
+        var input = BindLocal(f, "var intCell = new IntCell(2);");
+        var cast = Assert.IsType<CastExpression>(BindLocal(f, "var leftForAConstruction = (Cell<int>)intCell;").Initializer);
+        var conversion = Assert.IsType<CastOperator>(cast.Operator);
+        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
+        Assert.Same(copyMethod, conversion.ClonesThrough);
+        Assert.Null(conversion.BindingFailure);
         Assert.Same(fixture.SourceType, conversion.TargetType);
-        Assert.Equal("Probe.Cell<Int32>", conversion.TargetType.FullyQualifiedName);
-        Assert.Same(fixture.SourceType, Assert.IsType<NewExpression>(copy).Type);
+        Assert.Same(fixture.SourceType, cast.Type);
+        Assert.Same(clone, cast.ParameterType);
+
+        var body = conversion.Body!;
+        var increment = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(body.Statements[0]).Expression);
+        Assert.Same(counter, Assert.IsType<FieldReferenceExpression>(increment.Target).Field);
+        var returned = Assert.IsType<ReturnStatement>(body.Statements[1]);
+        var copy = Assert.IsType<NewExpression>(returned.Value);
+        Assert.Same(fixture.SourceType, copy.Type);
+        Assert.Same(constructor, copy.Constructor);
+        Assert.Same(integer, Assert.Single(copy.ParameterTypes!));
+        Assert.Same(content, Assert.IsType<FieldReferenceExpression>(Assert.Single(copy.Arguments)).Field);
     }
 
     [Theory]
@@ -231,31 +249,13 @@ public sealed class ClonableConversionBindingTests
     {
         var f = new BindingFragments();
         var pattern = family == "Twig";
-        var fixture = new ClonableCastModel(family, pattern ? "Int32" : null, f);
+        var fixture = WrittenClone(f, family, pattern ? "Int32" : null);
         var source = fixture.Source;
         var clone = fixture.Clone;
-        var targetName = toSource ? source.Name : clone.Name;
-        var targetSpelling = pattern ? targetName[..^2] + "<T>" : targetName;
-        var body = family switch
-        {
-            "Twig" => $$"""{ if(this.Next is {{targetSpelling}} next) { return new {{targetSpelling}}(1, next.Clone()); } return new {{targetSpelling}}(1, void); }""",
-            "Step" => $$"""{ return new {{targetSpelling}}(this.Item, this.Next?.Clone()); }""",
-            _ => $$"""{ return new {{targetSpelling}}(1, this.Next?.Clone()); }""",
-        };
-        var (sourceMethod, cloneMethod) = DeclareCopies(fixture, body);
-        var sourceType = OwnType(source, f.Built);
-        var cloneType = OwnType(clone, f.Built);
-        var sourceNext = optional(sourceType);
-        var cloneNext = optional(cloneType);
-        if(family != "Step")
-        {
-            source.FieldsList.Add(new Field("Next", sourceNext, default, DeclarationFragments.Public) { DeclaringType = source });
-            clone.FieldsList.Add(new Field("Next", cloneNext, default, DeclarationFragments.Public) { DeclaringType = clone });
-        }
-
-        var element = f.Built.Type("Int32");
-        Constructor(source, sourceType, element, sourceNext);
-        Constructor(clone, cloneType, element, cloneNext);
+        var sourceMethod = Assert.Single(source.MethodsList, method => method.Name == "Clone");
+        var cloneMethod = Assert.Single(clone.MethodsList, method => method.Name == "Clone");
+        var sourceNext = optional(OwnType(source, f.Built));
+        var cloneNext = optional(OwnType(clone, f.Built));
         NewtypeConversions.Synthesize(clone, f.Built.Interner);
         NewtypeConversions.Bind(clone, f.Builder);
         var into = Assert.Single(clone.CastOperatorsList, operation => operation.ClonesThrough == (toSource ? sourceMethod : cloneMethod));
@@ -270,11 +270,31 @@ public sealed class ClonableConversionBindingTests
         Assert.Equal(!pattern, cast.IsConditional);
         Assert.Same(into.TargetType, cast.TargetType);
 
+        var operandType = toSource ? clone : source;
+        var destination = toSource ? source : clone;
+        Assert.Same(Assert.Single(destination.ConstructorsList), construction.Constructor);
+        Assert.Same(into.TargetType, construction.Type);
+        Assert.Equal(2, construction.Arguments.Count);
+        var itemRead = Assert.IsType<MemberAccessExpression>(construction.Arguments[0]);
+        Assert.Equal("Item", itemRead.MemberName);
+        Assert.Same(into.SourceParameter.Type, Assert.IsType<ThisExpression>(itemRead.Receiver).Type);
+        Assert.Same(into.SourceParameter.Type, cast.ParameterType);
+
+        if(family == "Chain")
+        {
+            var next = Assert.IsType<MemberAccessExpression>(cast.Operand);
+            Assert.Same(operandType.FieldsList.Single(field => field.Name == "Next"), Assert.IsType<FieldResult>(next.Member).Field);
+            Assert.Same(operandType.FieldsList.Single(field => field.Name == "Item"), Assert.IsType<FieldResult>(itemRead.Member).Field);
+            Assert.Same(operandType, Assert.IsType<ThisExpression>(next.Receiver).Type);
+            Assert.Same(toSource ? cloneNext : sourceNext, next.Type);
+            Assert.Same(toSource ? sourceNext : cloneNext, cast.Type);
+            Assert.Equal(new[] { f.Built.Type("Int32"), toSource ? sourceNext : cloneNext }, construction.ParameterTypes);
+        }
+
         if(family == "Step")
         {
             var next = Assert.IsType<MemberAccessExpression>(cast.Operand);
             var property = Assert.IsType<PropertyResult>(next.Member).Property;
-            var operandType = toSource ? clone : source;
             Assert.Same(operandType.PropertiesList.Single(slot => slot.Name == "Next"), property);
             Assert.Same(operandType, Assert.IsType<ThisExpression>(next.Receiver).Type);
             Assert.Same(operandType, OptionalUnion.InnerType(next.Type));
@@ -294,22 +314,18 @@ public sealed class ClonableConversionBindingTests
     public void ACopyBodyRetainsTheRenamedMateDestination(bool toSource, string statement, string variable)
     {
         var f = new BindingFragments();
-        var fixture = new ClonableCastModel("Puma", fragments: f);
+        var fixture = WrittenClone(f, "Puma");
         var result = toSource ? fixture.Source : fixture.Clone;
         var operand = toSource ? fixture.Clone : fixture.Source;
-        var (sourceClone, renamedClone) = DeclareCopies(fixture, $"{{ return new {result.Name} {{ Mate = Mate }}; }}");
-        fixture.Source.FieldsList.Add(mate(fixture.Source));
-        fixture.Clone.FieldsList.Add(mate(fixture.Clone));
-        Constructor(fixture.Source, fixture.Source);
-        Constructor(fixture.Clone, fixture.Clone);
+        var (sourceClone, renamedClone) = SignatureCopies(fixture);
         NewtypeConversions.Synthesize(fixture.Clone, f.Built.Interner);
         NewtypeConversions.Bind(fixture.Clone, f.Builder);
         var called = Assert.Single(fixture.Clone.CastOperatorsList, cast => cast.ClonesThrough == (toSource ? sourceClone : renamedClone));
 
-        var local = Assert.IsType<LocalReferenceExpression>(f.Local(variable, operand));
+        var local = BindOriginalOperand(f, variable, operand).Local;
         var cast = Assert.IsType<CastExpression>(BindLocal(f, statement).Initializer);
         Assert.Same(called, cast.Operator);
-        Assert.Same(local.Local, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
+        Assert.Same(local, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
         Assert.Same(result, cast.TargetType);
         Assert.Null(called.BindingFailure);
         var returned = Assert.IsType<ReturnStatement>(Assert.Single(called.Body!.Statements));
@@ -318,14 +334,68 @@ public sealed class ClonableConversionBindingTests
         Assert.Same(result, Assert.IsType<FieldResult>(assignment.Member).Field.DeclaringType);
         Assert.Same(operand, Assert.IsType<FieldReferenceExpression>(assignment.Value).Field.DeclaringType);
         Assert.Same(f.Built.Interner.GetOrCreateUnionType([result, f.Built.Type("Void")]), assignment.TargetType);
+    }
 
-        Field mate(ClassType owner)
+    private static LocalDeclarationStatement BindOriginalOperand(BindingFragments f, string variable, IMistType expectedType)
+    {
+        (string Statement, string? Absence, object? Literal) written = variable switch
         {
-            return new Field("Mate", f.Built.Interner.GetOrCreateUnionType([owner, f.Built.Type("Void")]), default, DeclarationFragments.Public)
-            {
-                DeclaringType = owner,
-            };
+            "tiger" => ("""var tiger = new Tiger("Shere", 3);""", null, "Shere"),
+            "jaguar" => ("""var jaguar = new Jaguar("Bagheera", 4);""", null, "Bagheera"),
+            "lion" => ("var lion = new Lion();", null, null),
+            "puma" => ("var puma = new Puma();", null, null),
+            "ocelot" => ("var ocelot = new Ocelot();", null, null),
+            "entity" => ("var entity = new Entity();", null, null),
+            "cell" => ("var cell = new Cell<int>(1);", null, 1),
+            "intCell" => ("var intCell = new IntCell(2);", null, 2),
+            "celled" => ("""var celled = new Celled<string>("c");""", null, "c"),
+            "link" => ("var link = new Link(1, noLink);", "Link? noLink = void;", 1),
+            "branch" => ("var branch = new Branch<int>(1, noBranch);", "Branch<int>? noBranch = void;", 1),
+            "rung" => ("var rung = new Rung(1, noRung);", "Rung? noRung = void;", 1),
+            "step" => ("var step = new Step(1, void);", null, 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(variable)),
+        };
+        var (statement, absence, literal) = written;
+        var none = absence is null ? null : BindLocal(f, absence);
+        var local = BindLocal(f, statement);
+        var construction = Assert.IsType<NewExpression>(local.Initializer);
+        var type = Assert.IsAssignableFrom<ConcreteType>((expectedType as ConstructedType)?.Definition ?? expectedType);
+        Assert.Same(expectedType, local.Local.Type);
+        Assert.Same(expectedType, construction.Type);
+        Assert.Same(Assert.Single(type.ConstructorsList), construction.Constructor);
+
+        if(literal is not null)
+        {
+            var first = Assert.IsType<LiteralExpression>(construction.Arguments[0]);
+            Assert.Same(literal is string ? f.Built.Type("String") : f.Built.Type("Int32"), first.Type);
+            Assert.Equal(literal, first.Value);
         }
+        else
+        {
+            Assert.Empty(construction.Arguments);
+        }
+
+        if(none is not null)
+        {
+            Assert.Equal(VoidReading.Absence, Assert.IsType<VoidLiteralExpression>(none.Initializer).Reading);
+            Assert.Same(expectedType, OptionalUnion.InnerType(none.Local.Type));
+            Assert.Same(none.Local, Assert.IsType<LocalReferenceExpression>(construction.Arguments[1]).Local);
+        }
+
+        if(variable is "tiger" or "jaguar")
+        {
+            var stripes = Assert.IsType<LiteralExpression>(construction.Arguments[1]);
+            Assert.Same(f.Built.Type("Int32"), stripes.Type);
+            Assert.Equal(variable == "tiger" ? 3 : 4, stripes.Value);
+        }
+        else if(variable == "step")
+        {
+            var absent = Assert.IsType<VoidLiteralExpression>(construction.Arguments[1]);
+            Assert.Equal(VoidReading.Absence, absent.Reading);
+            Assert.Same(expectedType, OptionalUnion.InnerType(absent.Type));
+        }
+
+        return local;
     }
 
     private static LocalDeclarationStatement BindLocal(BindingFragments f, string statement)
@@ -335,38 +405,10 @@ public sealed class ClonableConversionBindingTests
         return Assert.IsType<LocalDeclarationStatement>(bound);
     }
 
-    private static (Method Source, Method Clone) DeclareCopies(ClonableCastModel fixture, string body)
+    private static (Method Source, Method Clone) SignatureCopies(ClonableCastModel fixture)
     {
-        var source = DeclareCopy(fixture.Source, fixture.Built, body);
-        var clone = new Method("Clone", OwnType(fixture.Clone, fixture.Built), [], DeclarationFragments.Public)
-        {
-            DeclaringType = fixture.Clone,
-            Scope = fixture.Clone.Scope,
-            Body = source.Body,
-            DeclarationNode = source.DeclarationNode,
-        };
-        fixture.Clone.MethodsList.Add(clone);
-
-        if(fixture.Clone.Name == "Step")
-        {
-            foreach(var owner in new[] { fixture.Source, fixture.Clone })
-            {
-                var next = fixture.Built.Interner.GetOrCreateUnionType([owner, fixture.Built.Type("Void")]);
-                AddGetOnlyProperty(owner, "Item", fixture.Built.Type("Int32"));
-                AddGetOnlyProperty(owner, "Next", next);
-            }
-        }
-
-        return (source, clone);
-    }
-
-    private static void AddGetOnlyProperty(ClassType owner, string name, IMistType type)
-    {
-        owner.PropertiesList.Add(new Property(name, type, DeclarationFragments.Public)
-        {
-            DeclaringType = owner,
-            Getter = new PropertyAccessor { IsAuto = true },
-        });
+        return (Assert.Single(fixture.Source.MethodsList, method => method.Name == "Clone"),
+            Assert.Single(fixture.Clone.MethodsList, method => method.Name == "Clone"));
     }
 
     private static Method DeclareCopy(ClassType owner, HandBuiltModel model, string body)
@@ -391,13 +433,4 @@ public sealed class ClonableConversionBindingTests
         return type.TypeParametersList.Count == 0 ? type : model.Interner.GetOrCreateConstructedType(type, type.TypeParametersList);
     }
 
-    private static void Constructor(ClassType owner, IMistType returns, params IMistType[] parameters)
-    {
-        owner.ConstructorsList.Add(new Constructor(owner.Name, returns,
-            parameters.Select((type, i) => new Parameter($"p{i}", type)).ToList(), DeclarationFragments.Public)
-        {
-            DeclaringType = owner,
-            Scope = owner.Scope,
-        });
-    }
 }

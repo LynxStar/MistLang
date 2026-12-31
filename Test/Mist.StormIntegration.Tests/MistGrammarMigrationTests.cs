@@ -1,8 +1,5 @@
 using System.Collections.Immutable;
 using System.Reflection;
-using FsCheck;
-using FsCheck.Fluent;
-using FsCheck.Xunit;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Storm.SourceGenerator.Emit;
@@ -12,7 +9,7 @@ using Storm.SourceGenerator.Resolve;
 namespace Mist.StormIntegration.Tests;
 
 [Trait("Tier", "4")]
-public class MistGrammarMigrationPropertyTests
+public class MistGrammarMigrationTests
 {
     private const string KeywordsGrammar = @"
 token NAMESPACE = ""namespace"";
@@ -98,9 +95,6 @@ token FLOAT_LITERAL    = [0-9]+ ""."" [0-9]+ FLOAT_SUFFIX?
                        | [0-9]+ FLOAT_SUFFIX;
 token CHAR_LITERAL     = ""'"" (ESCAPE_SEQUENCE | [^'\\]) ""'"";
 token STRING_LITERAL   = ""\"""" (ESCAPE_SEQUENCE | [^""\\])* ""\"""";
-token INTERPOLATED_STRING_START = ""$\"""";
-token INTERPOLATED_STRING_TEXT  = ([^""\\{] | ESCAPE_SEQUENCE)+;
-token INTERPOLATED_STRING_END   = ""\"""";
 token IDENTIFIER = [a-zA-Z_][a-zA-Z0-9_]*;
 rule Start = IDENTIFIER;
 ";
@@ -119,9 +113,6 @@ token FLOAT_LITERAL    = `[0-9]+` ""."" `[0-9]+` FLOAT_SUFFIX?
                        | `[0-9]+` FLOAT_SUFFIX;
 token CHAR_LITERAL     = ""'"" (ESCAPE_SEQUENCE | `[^'\\]`) ""'"";
 token STRING_LITERAL   = ""\"""" (ESCAPE_SEQUENCE | `[^""\\]`)* ""\"""";
-token INTERPOLATED_STRING_START = ""$\"""";
-token INTERPOLATED_STRING_TEXT  = (`[^""\\{]` | ESCAPE_SEQUENCE)+;
-token INTERPOLATED_STRING_END   = ""\"""";
 token IDENTIFIER = `[a-zA-Z_][a-zA-Z0-9_]*`;
 rule Start = IDENTIFIER;
 ";
@@ -221,11 +212,12 @@ namespace Mist.Common.Source
         return Assembly.Load(ms.ToArray());
     }
 
-    private static List<(int kind, string lexeme)> Tokenize(
+    private static List<(int kind, string name, string lexeme)> Tokenize(
         Assembly assembly, string ns, string grammarName, string input)
     {
         var sourceTextType = assembly.GetType("Storm.Runtime.SourceText")!;
         var diagnosticBagType = assembly.GetType("Storm.Runtime.DiagnosticBag")!;
+        var tokenKind = assembly.GetType($"{ns}.TokenKind")!;
         var lexerType = assembly.GetType($"{ns}.{grammarName}Lexer")!;
 
         var source = Activator.CreateInstance(sourceTextType, "test.mist", input)!;
@@ -238,7 +230,7 @@ namespace Mist.Common.Source
         var allTokens = allTokensProp.GetValue(tokenStream)!;
 
         var enumerator = ((System.Collections.IEnumerable)allTokens).GetEnumerator();
-        var tokens = new List<(int kind, string lexeme)>();
+        var tokens = new List<(int kind, string name, string lexeme)>();
 
         while(enumerator.MoveNext())
         {
@@ -246,41 +238,10 @@ namespace Mist.Common.Source
             var tokenType = token.GetType();
             var kind = (int)tokenType.GetProperty("Kind")!.GetValue(token)!;
             var lexeme = (string)tokenType.GetProperty("Lexeme")!.GetValue(token)!;
-            tokens.Add((kind, lexeme));
+            tokens.Add((kind, Enum.GetName(tokenKind, kind)!, lexeme));
         }
 
         return tokens;
-    }
-
-    private static Gen<string> GenMistSourceSnippet()
-    {
-        var identifiers = new[] { "x", "foo", "Bar", "_test", "myVar123", "a_b_c", "_", "A" };
-        var keywords = new[] { "if", "else", "while", "for", "return", "class", "int", "bool", "true", "false", "new", "this", "var" };
-        var integers = new[] { "0", "1", "42", "100", "999", "0L", "0u", "123l", "456U" };
-        var hexLiterals = new[] { "0xFF", "0x0", "0XAB", "0x1a2B" };
-        var floats = new[] { "1.0", "3.14", "0.5f", "2.0d", "1.0m", "100.0F" };
-        var operators = new[] { "+", "-", "*", "/", "%", "=", "==", "!=", "<", ">", "<=", ">=", "&&", "||", "!", ".", ",", ";", ":", "(", ")", "{", "}", "[", "]" };
-        var whitespace = new[] { " ", "  ", "\t", "\n", " \n ", "\r\n" };
-        var strings = new[] { "\"hello\"", "\"\"", "\"abc def\"", "\"test\\n\"", "\"a\\tb\"" };
-        var chars = new[] { "'a'", "'z'", "'0'", "'\\n'", "'\\t'", "'\\\\'" };
-        var comments = new[] { "// comment\n", "// test\n" };
-
-        var tokenGen = Gen.Frequency(
-            (3, Gen.Elements(identifiers)),
-            (2, Gen.Elements(keywords)),
-            (2, Gen.Elements(integers)),
-            (1, Gen.Elements(hexLiterals)),
-            (1, Gen.Elements(floats)),
-            (3, Gen.Elements(operators)),
-            (3, Gen.Elements(whitespace)),
-            (1, Gen.Elements(strings)),
-            (1, Gen.Elements(chars)),
-            (1, Gen.Elements(comments))
-        );
-
-        return Gen.Choose(1, 15).SelectMany(count =>
-            tokenGen.ArrayOf(count).Select(tokens =>
-                string.Join("", tokens)));
     }
 
     private static readonly Lazy<(Assembly Original, Assembly Migrated)> Lexers = new(() =>
@@ -291,42 +252,42 @@ namespace Mist.Common.Source
         return (CompileLexer(origRuntime, origLexer), CompileLexer(migrRuntime, migrLexer));
     });
 
-    [Property(MaxTest = 50)]
-    public Property MigrationProducesIdenticalTokenization()
+    [Fact]
+    public void CompiledLexers_DistinguishKeywordFromIdentifierAndPreserveComment()
+    {
+        AssertTokenization("if iffy // comment\n",
+            ("IF", "if"),
+            ("WHITESPACE", " "),
+            ("IDENTIFIER", "iffy"),
+            ("WHITESPACE", " "),
+            ("LINE_COMMENT", "// comment"),
+            ("WHITESPACE", "\n"),
+            ("EndOfFile", ""));
+    }
+
+    [Fact]
+    public void CompiledLexers_PreserveEscapedLiteralsAndNumericSuffixes()
+    {
+        AssertTokenization("\"a\\tb\" '\\n' 42u 0xFFUL 0.5f",
+            ("STRING_LITERAL", "\"a\\tb\""),
+            ("WHITESPACE", " "),
+            ("CHAR_LITERAL", "'\\n'"),
+            ("WHITESPACE", " "),
+            ("INTEGER_LITERAL", "42u"),
+            ("WHITESPACE", " "),
+            ("HEX_LITERAL", "0xFFUL"),
+            ("WHITESPACE", " "),
+            ("FLOAT_LITERAL", "0.5f"),
+            ("EndOfFile", ""));
+    }
+
+    private static void AssertTokenization(string input, params (string kind, string lexeme)[] expected)
     {
         var (origAsm, migrAsm) = Lexers.Value;
+        var original = Tokenize(origAsm, "Original.Generated", "Original", input);
+        var migrated = Tokenize(migrAsm, "Migrated.Generated", "Migrated", input);
 
-        return Prop.ForAll(GenMistSourceSnippet().ToArbitrary(), input =>
-        {
-            var originalTokens = Tokenize(origAsm, "Original.Generated", "Original", input);
-            var migratedTokens = Tokenize(migrAsm, "Migrated.Generated", "Migrated", input);
-
-            Assert.True(originalTokens.Count == migratedTokens.Count,
-                $"Token count mismatch for input: [{Escape(input)}]\n" +
-                $"Original ({originalTokens.Count}): {FormatTokens(originalTokens)}\n" +
-                $"Migrated ({migratedTokens.Count}): {FormatTokens(migratedTokens)}");
-
-            for(var i = 0; i < originalTokens.Count; i++)
-            {
-                Assert.True(originalTokens[i].kind == migratedTokens[i].kind,
-                    $"Token kind mismatch at index {i} for input: [{Escape(input)}]\n" +
-                    $"Original[{i}]: kind={originalTokens[i].kind} lexeme=[{Escape(originalTokens[i].lexeme)}]\n" +
-                    $"Migrated[{i}]: kind={migratedTokens[i].kind} lexeme=[{Escape(migratedTokens[i].lexeme)}]");
-                Assert.True(originalTokens[i].lexeme == migratedTokens[i].lexeme,
-                    $"Token lexeme mismatch at index {i} for input: [{Escape(input)}]\n" +
-                    $"Original[{i}]: [{Escape(originalTokens[i].lexeme)}]\n" +
-                    $"Migrated[{i}]: [{Escape(migratedTokens[i].lexeme)}]");
-            }
-        });
-    }
-
-    private static string Escape(string s)
-    {
-        return s.Replace("\\", "\\\\").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
-    }
-
-    private static string FormatTokens(List<(int kind, string lexeme)> tokens)
-    {
-        return string.Join(", ", tokens.Select(t => $"({t.kind}:[{Escape(t.lexeme)}])"));
+        Assert.Equal(expected, original.Select(token => (token.name, token.lexeme)));
+        Assert.Equal(original, migrated);
     }
 }

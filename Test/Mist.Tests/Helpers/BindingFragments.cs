@@ -230,22 +230,6 @@ internal sealed class BindingFragments
         return parameter;
     }
 
-    public static ExpressionLambdaLambdaExpressionNode Lambda(ExpressionNode result, string? statedType = null)
-    {
-        var node = At<ExpressionLambdaLambdaExpressionNode>();
-        node.Params = statedType is null
-            ? new SingleImplicitParamLambdaParameterListNode { Name = Token("x") }
-            : new ParenthesizedLambdaParamsLambdaParameterListNode
-            {
-                Params = new LambdaParamListNode
-                {
-                    LambdaParam = new TypedLambdaParamLambdaParamNode { Name = Token("x"), Type = TypeName(statedType) },
-                },
-            };
-        node.Body = result;
-        return node;
-    }
-
     public Expression Bind(PrimaryNode primary, params PostfixSuffixNode[] suffixes)
     {
         return PostfixBinder.BindPostfix(new PostfixNode { Target = primary, Suffix = [.. suffixes] }, Binding, Builder);

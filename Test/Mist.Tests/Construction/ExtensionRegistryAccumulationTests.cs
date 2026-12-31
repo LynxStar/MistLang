@@ -49,11 +49,8 @@ public sealed class ExtensionRegistryAccumulationTests
 
     private static ExtensionBlockDeclarationNode Declaration(string receiverType, int offset)
     {
-        var node = BindingFragments.At<ExtensionBlockDeclarationNode>(offset);
-        node.ReceiverType = BindingFragments.TypeName(receiverType);
-        node.ReceiverName = BindingFragments.Token("self");
-        node.Members = [];
-        return node;
+        var text = new string(' ', offset) + $"extension({receiverType} self) {{ }}";
+        return ParsedSyntax.Parse(text, MistParser.WithPositions.ParseExtensionBlockDeclaration, "Extensions.mist");
     }
 
     private sealed class ReceiverScopeStub(ClassType receiver, ClassType otherReceiver) : Scope(null)

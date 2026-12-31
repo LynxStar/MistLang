@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -19,11 +18,7 @@ public sealed class UnknownElementAllocationBindingTests
         array.TypeParametersList.Add(new TypeParameter("TValue", 0, array.Scope, array));
         array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true, Domain = int32 });
         fragments.Register(array);
-        var size = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        size.IntegerLiteral = BindingFragments.Token("3");
-        var node = BindingFragments.At<ArrayCreationExpressionPrimaryNode>();
-        node.Type = new UnknownElementTypeRefElementTypeRefNode();
-        node.Size = BindingFragments.Expression(size);
+        var node = ParsedSyntax.Primary("new unknown[3]");
 
         var allocation = Assert.IsType<ArrayCreationExpression>(ExpressionBinder.BindPrimary(node, fragments.Binding, fragments.Builder));
 

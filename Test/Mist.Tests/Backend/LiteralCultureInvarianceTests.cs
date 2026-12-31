@@ -3,7 +3,6 @@
 // Swedish: both write the decimal separator as a comma, and German writes a period between groups.
 
 using System.Globalization;
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
@@ -77,8 +76,8 @@ public sealed class LiteralCultureInvarianceTests
     {
         var fragments = new BindingFragments();
 
-        _ = Assert.IsType<ErrorExpression>(LiteralBinder.BindFloatLiteral(
-            BindingFragments.At<FloatLiteralExpressionPrimaryNode>(), "79228162514264337593543950336.0m", fragments.Builder));
+        const string lexeme = "79228162514264337593543950336.0m";
+        _ = Assert.IsType<ErrorExpression>(LiteralBinder.BindFloatLiteral(ParsedSyntax.Primary(lexeme), lexeme, fragments.Builder));
         Assert.Equal("MIST0377", Assert.Single(fragments.Diagnostics.ToImmutableArray()).Number.Value);
     }
 

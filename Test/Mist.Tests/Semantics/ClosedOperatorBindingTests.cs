@@ -9,7 +9,6 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -39,7 +38,7 @@ public sealed class ClosedOperatorBindingTests
         var closed = Of(tag, Integer);
         _ = f.Local("t", closed);
 
-        var bound = Assert.IsType<BinaryExpression>(Bind(MistAstGenerator.MakeAdditive(Name("t"), Name("t"))));
+        var bound = Assert.IsType<BinaryExpression>(Bind(ParsedSyntax.Expression("t + t")));
 
         Assert.Same(plus, bound.Operator);
         Assert.Same(Integer, bound.Type);
@@ -58,7 +57,7 @@ public sealed class ClosedOperatorBindingTests
         var closed = Of(tag, Integer);
         _ = f.Local("t", closed);
 
-        var bound = Assert.IsType<UnaryExpression>(Bind(MistAstGenerator.MakeNegate(Name("t"))));
+        var bound = Assert.IsType<UnaryExpression>(Bind(ParsedSyntax.Expression("-t")));
 
         Assert.Same(negate, bound.Operator);
         Assert.Same(closed, bound.Type);
@@ -236,17 +235,8 @@ public sealed class ClosedOperatorBindingTests
         }
 
         _ = f.Local("m", money);
-        var one = MistAstGenerator.WrapPrimary(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") });
-
         var statement = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
-            new VariableDeclarationStatementStatementNode
-            {
-                VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
-                {
-                    Name = BindingFragments.Token("result"),
-                    Initializer = MistAstGenerator.MakeAdditive(Name("m"), one),
-                },
-            }, f.Binding, f.Builder));
+            ParsedSyntax.Statement("var result = m + 1;"), f.Binding, f.Builder));
 
         Assert.Same(exact, Assert.IsType<BinaryExpression>(statement.Initializer).Operator);
         Assert.Same(Integer, statement.Local.Type);
@@ -262,7 +252,7 @@ public sealed class ClosedOperatorBindingTests
         _ = f.Local("t", closed);
         _ = f.Local("m", meters);
 
-        var bound = Assert.IsType<BinaryExpression>(Bind(MistAstGenerator.MakeAdditive(Name("t"), Name("m"))));
+        var bound = Assert.IsType<BinaryExpression>(Bind(ParsedSyntax.Expression("t + m")));
 
         Assert.Same(plus, bound.Operator);
         _ = Assert.IsType<LocalReferenceExpression>(bound.Left);
@@ -282,7 +272,7 @@ public sealed class ClosedOperatorBindingTests
         _ = f.Local("l", left);
         _ = f.Local("r", right);
 
-        var bound = Assert.IsType<BinaryExpression>(Bind(MistAstGenerator.MakeAdditive(Name("l"), Name("r"))));
+        var bound = Assert.IsType<BinaryExpression>(Bind(ParsedSyntax.Expression("l + r")));
 
         _ = Assert.IsType<ErrorType>(bound.Type);
         Assert.Null(bound.Operator);
@@ -299,7 +289,7 @@ public sealed class ClosedOperatorBindingTests
         _ = f.Local("broken", ErrorType.Instance, failed: true);
         _ = f.Local("t", Of(tag, Integer));
 
-        var bound = Assert.IsType<BinaryExpression>(Bind(MistAstGenerator.MakeAdditive(Name("broken"), Name("t"))));
+        var bound = Assert.IsType<BinaryExpression>(Bind(ParsedSyntax.Expression("broken + t")));
 
         _ = Assert.IsType<ErrorType>(bound.Type);
         Assert.Null(bound.Operator);
@@ -311,11 +301,6 @@ public sealed class ClosedOperatorBindingTests
     private Expression Bind(ExpressionNode expression)
     {
         return ExpressionBinder.BindExpression(expression, f.Binding, f.Builder);
-    }
-
-    private static ExpressionNode Name(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
     }
 
     private ConstructedType Of(ClassType definition, params IMistType[] arguments)

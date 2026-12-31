@@ -19,19 +19,17 @@ namespace Mist.Tests.Construction;
 [Trait("Tier", "2")]
 public sealed class CastOperatorConstructionTests
 {
-    private const int CastOffset = 40;
-
     private readonly BindingFragments f = new();
 
     [Fact]
     public void ACastOperatorWithoutStaticIsRefusedAndStillRecorded()
     {
-        var holder = Build(Cast(isStatic: false, "value"));
+        var holder = Build("implicit operator Int32(Int32 value) { }");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0333", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(CastOffset + 1, diagnostic.Position().Start.Column);
+        Assert.Equal(16, diagnostic.Position().Start.Column);
         var recorded = Assert.Single(holder.CastOperatorsList);
         Assert.False(recorded.Modifiers.IsStatic);
         Assert.Equal("value", recorded.SourceParameter.Name);
@@ -40,12 +38,12 @@ public sealed class CastOperatorConstructionTests
     [Fact]
     public void ACastOperatorWithNoParameterIsRefusedAndNotRecorded()
     {
-        var holder = Build(Cast(isStatic: true));
+        var holder = Build("static implicit operator Int32() { }");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0331", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(CastOffset + 1, diagnostic.Position().Start.Column);
+        Assert.Equal(16, diagnostic.Position().Start.Column);
         Assert.Empty(holder.CastOperatorsList);
     }
 
@@ -54,32 +52,32 @@ public sealed class CastOperatorConstructionTests
     [InlineData(3)]
     public void ACastOperatorWithExtraParametersIsRefusedOnceAndConvertsFromTheFirst(int count)
     {
-        var names = Enumerable.Range(0, count).Select(i => $"p{i}").ToArray();
+        var parameters = string.Join(", ", Enumerable.Range(0, count).Select(i => $"Int32 p{i}"));
 
-        var holder = Build(Cast(isStatic: true, names));
+        var holder = Build($"static implicit operator Int32({parameters}) {{ }}");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0332", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(CastOffset + 1, diagnostic.Position().Start.Column);
+        Assert.Equal(16, diagnostic.Position().Start.Column);
         Assert.Equal("p0", Assert.Single(holder.CastOperatorsList).SourceParameter.Name);
     }
 
     [Fact]
     public void ANonStaticCastOperatorWithNoParameterIsRefusedForBoth()
     {
-        var holder = Build(Cast(isStatic: false));
+        var holder = Build("implicit operator Int32() { }");
 
         var refusals = f.Diagnostics.ToImmutableArray();
         Assert.Equal(["MIST0331", "MIST0333"], refusals.Select(diagnostic => diagnostic.Number.Value).Order());
-        Assert.All(refusals, diagnostic => Assert.Equal(CastOffset + 1, diagnostic.Position().Start.Column));
+        Assert.All(refusals, diagnostic => Assert.Equal(16, diagnostic.Position().Start.Column));
         Assert.Empty(holder.CastOperatorsList);
     }
 
     [Fact]
     public void AStaticCastOperatorWithOneParameterIsAdmitted()
     {
-        var holder = Build(Cast(isStatic: true, "value"));
+        var holder = Build("static implicit operator Int32(Int32 value) { }");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         var recorded = Assert.Single(holder.CastOperatorsList);
@@ -150,40 +148,11 @@ public sealed class CastOperatorConstructionTests
         }
     }
 
-    private ClassType Build(CastOperatorDeclarationNode cast)
+    private ClassType Build(string cast)
     {
-        var body = BindingFragments.At<TypeBodyDeclarationNode>(10);
-        body.Name = BindingFragments.Token("Holder");
-        body.Keyword = new ClassKeywordTypeKeywordNode();
-        body.Members = [new CastOperatorMemberMemberDeclarationNode { CastOperator = cast }];
-
-        var holder = new ClassType("Holder", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body });
+        var declaration = ParsedSyntax.Parse($"class Holder {{ {cast} }}", MistParser.WithPositions.ParseTypeDeclaration);
+        var holder = new ClassType("Holder", "Probe", f.Types, null, declaration);
         new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(holder);
         return holder;
-    }
-
-    private static CastOperatorDeclarationNode Cast(bool isStatic, params string[] parameters)
-    {
-        var cast = BindingFragments.At<CastOperatorDeclarationNode>(CastOffset);
-        cast.Modifiers = isStatic ? [new StaticModifierModifierNode()] : [];
-        cast.CastKind = new ImplicitCastCastOperatorKindNode();
-        cast.TargetType = BindingFragments.TypeName("Int32");
-        cast.Parameters = Parameters(parameters);
-        cast.Body = new CallableBlockBodyCallableBodyNode { Block = new BlockNode() };
-        return cast;
-    }
-
-    private static ParameterListNode? Parameters(string[] names)
-    {
-        if(names.Length == 0)
-        {
-            return null;
-        }
-
-        var parameters = names
-            .Select(name => new ParameterNode { Type = BindingFragments.TypeName("Int32"), Name = BindingFragments.Token(name) })
-            .ToList();
-
-        return new ParameterListNode { Parameter = parameters[0], Parameters = [.. parameters.Skip(1)] };
     }
 }

@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using Storm.Runtime;
 using DiagnosticBag = Mist.Common.Diagnostics.DiagnosticBag;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
@@ -37,8 +36,9 @@ public sealed class QualifiedDependentDomainTests
         var scope = enclosingNamespace is null
             ? (Scope)f.File
             : new NamespaceScope(f.File, enclosingNamespace, f.Model);
-        var annotation = Named("N", spelling);
-        var owner = f.Populate(scope, List(annotation));
+        var annotations = ParsedSyntax.Parse($"<N: {spelling}>", MistParser.WithPositions.ParseTypeParameterList);
+        var annotation = (NamedConstraintDependentTypeParameterTypeParameterNode)annotations.TypeParameter;
+        var owner = f.Populate(scope, annotations);
         var parameter = Assert.Single(owner.TypeParametersList);
 
         Assert.True(parameter.IsDependent);
@@ -60,7 +60,7 @@ public sealed class QualifiedDependentDomainTests
         var scope = new NamespaceScope(f.File, "Measures", f.Model);
         var outer = f.Class("Measures", "Outer", scope);
         var expected = f.Alias("Measures", "Small", f.Primitive("Int32"), outer);
-        var owner = f.Populate(scope, List(Named("N", spelling)));
+        var owner = f.Populate(scope, ParsedSyntax.Parse($"<N: {spelling}>", MistParser.WithPositions.ParseTypeParameterList));
 
         Assert.Same(expected, Assert.Single(owner.TypeParametersList).Domain);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -87,8 +87,8 @@ public sealed class QualifiedDependentDomainTests
         var f = new Domains();
         var refined = f.Alias("Measures", "Small", HandBuiltModel.Refined(f.Primitive(primitive)));
         var expected = f.Alias("Measures", "Range", refined);
-        var annotation = Named("N", "Measures.Range");
-        var owner = f.Populate(f.File, List(annotation));
+        var annotations = ParsedSyntax.Parse("<N: Measures.Range>", MistParser.WithPositions.ParseTypeParameterList);
+        var owner = f.Populate(f.File, annotations);
 
         Assert.Same(expected, Assert.Single(owner.TypeParametersList).Domain);
 
@@ -100,8 +100,8 @@ public sealed class QualifiedDependentDomainTests
         {
             var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
             Assert.Equal("MIST0407", diagnostic.Number.Value);
-            Assert.Equal("hand-built.mist", diagnostic.Location.Path);
-            Assert.Equal(31, diagnostic.Position().Start.Column);
+            Assert.Equal("fragment.mist", diagnostic.Location.Path);
+            Assert.Equal(5, diagnostic.Position().Start.Column);
         }
     }
 
@@ -118,7 +118,7 @@ public sealed class QualifiedDependentDomainTests
         setting.Modifiers = new MemberModifiers { IsReadonly = true };
         setting.FieldsList.Add(new Field("Level", level, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = setting });
         _ = f.Alias("Measures", "Chosen", setting);
-        _ = f.Populate(f.File, List(Named("V", "Measures.Chosen")));
+        _ = f.Populate(f.File, ParsedSyntax.Parse("<V: Measures.Chosen>", MistParser.WithPositions.ParseTypeParameterList));
         f.Context.Domains.Settle();
         Assert.Empty(f.Diagnostics.ToImmutableArray());
 
@@ -135,7 +135,7 @@ public sealed class QualifiedDependentDomainTests
     {
         var f = new Domains();
         _ = f.Model.GetOrAddNamespace("Measures");
-        var owner = f.Populate(f.File, List(Named("N", spelling)));
+        var owner = f.Populate(f.File, ParsedSyntax.Parse($"<N: {spelling}>", MistParser.WithPositions.ParseTypeParameterList));
         var parameter = Assert.Single(owner.TypeParametersList);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
 
@@ -145,8 +145,8 @@ public sealed class QualifiedDependentDomainTests
         Assert.Equal(spelling, parameter.DomainTypeName);
         Assert.Equal("MIST0298", diagnostic.Number.Value);
         Assert.Contains(spelling, diagnostic.Message, StringComparison.Ordinal);
-        Assert.Equal("hand-built.mist", diagnostic.Location.Path);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(5, diagnostic.Position().Start.Column);
         Assert.Empty(f.Model.TypeNamings.Namings);
     }
 
@@ -158,14 +158,14 @@ public sealed class QualifiedDependentDomainTests
         _ = f.Alias("Right.Ranges", "Small", f.Primitive("Int32"));
         f.File.DeclareImport("Left");
         f.File.DeclareImport("Right");
-        var owner = f.Populate(f.File, List(Named("N", "Ranges.Small")));
+        var owner = f.Populate(f.File, ParsedSyntax.Parse("<N: Ranges.Small>", MistParser.WithPositions.ParseTypeParameterList));
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
 
         Assert.Null(Assert.Single(owner.TypeParametersList).Domain);
         Assert.Equal("MIST0299", diagnostic.Number.Value);
         Assert.Contains("Ranges.Small", diagnostic.Message, StringComparison.Ordinal);
-        Assert.Equal("hand-built.mist", diagnostic.Location.Path);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(5, diagnostic.Position().Start.Column);
     }
 
     [Theory]
@@ -175,21 +175,26 @@ public sealed class QualifiedDependentDomainTests
     public void DeferredResolutionAnchorsEachDomainWithinItsDeclaration(string declarationKind)
     {
         var f = new Domains();
-        var first = Named("N", "Missing.First", offset: 20);
-        var second = Named("M", "Missing.Second", offset: 40);
-        var parameters = List(first, second);
-        var owner = f.Populate(f.File, parameters, resolve: false);
-        SyntaxNode declaration = declarationKind switch
+        const string annotations = "<N: Missing.First, M: Missing.Second>";
+        var text = declarationKind switch
         {
-            "alias" => new TypeAliasDeclarationNode { TypeParams = parameters },
-            "newtype" => new NewtypeDeclarationNode { TypeParams = parameters },
-            _ => new BodyTypeTypeDeclarationNode { TypeBody = new TypeBodyDeclarationNode { TypeParams = parameters } },
+            "alias" => $"type Box{annotations} = Int32;",
+            "newtype" => $"type Box{annotations} = new Int32;",
+            _ => $"class Box{annotations} {{ }}",
         };
+        var (declaration, parameters) = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeDeclaration) switch
+        {
+            TypeAliasTypeTypeDeclarationNode alias => ((Storm.Runtime.SyntaxNode)alias.TypeAliasDeclaration, alias.TypeAliasDeclaration.TypeParams!),
+            NewtypeTypeTypeDeclarationNode newtype => (newtype.NewtypeDeclaration, newtype.NewtypeDeclaration.TypeParams!),
+            BodyTypeTypeDeclarationNode body => (body, body.TypeBody.TypeParams!),
+            _ => throw new ArgumentOutOfRangeException(nameof(declarationKind)),
+        };
+        var owner = f.Populate(f.File, parameters, resolve: false);
 
         f.Context.Domains.Resolve(owner.TypeParametersList, declaration);
 
         var diagnostics = f.Diagnostics.ToImmutableArray();
-        Assert.Equal([21, 41], diagnostics.Select(diagnostic => diagnostic.Position().Start.Column));
+        Assert.Equal(declarationKind == "type" ? [14, 32] : new[] { 13, 31 }, diagnostics.Select(diagnostic => diagnostic.Position().Start.Column));
         Assert.All(diagnostics, diagnostic => Assert.Equal("MIST0298", diagnostic.Number.Value));
         Assert.All(owner.TypeParametersList, parameter => Assert.Null(parameter.Domain));
     }
@@ -200,8 +205,9 @@ public sealed class QualifiedDependentDomainTests
         var f = new Domains();
         var outer = f.Class("Measures", "Outer", f.File);
         var expected = f.Alias("Measures", "Small", f.Primitive("Int32"), outer, Accessibility.Private);
-        var annotation = Named("N", "Measures.Outer.Small");
-        var owner = f.Populate(f.File, List(annotation));
+        var annotations = ParsedSyntax.Parse("<N: Measures.Outer.Small>", MistParser.WithPositions.ParseTypeParameterList);
+        var annotation = (NamedConstraintDependentTypeParameterTypeParameterNode)annotations.TypeParameter;
+        var owner = f.Populate(f.File, annotations);
         var naming = Assert.Single(f.Model.TypeNamings.Namings);
 
         Assert.Same(expected, Assert.Single(owner.TypeParametersList).Domain);
@@ -210,24 +216,6 @@ public sealed class QualifiedDependentDomainTests
         Assert.Same(f.Model.SelfAssembly, naming.Assembly);
         Assert.Same(annotation.ConstraintName, naming.Node);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-    }
-
-    private static NamedConstraintDependentTypeParameterTypeParameterNode Named(string parameterName, string domainName, int offset = 30)
-    {
-        var parts = domainName.Split('.');
-        var name = BindingFragments.At<QualifiedIdentifierNode>(offset);
-        name.IDENTIFIER = BindingFragments.Token(parts[0]);
-        name.IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)];
-        return new NamedConstraintDependentTypeParameterTypeParameterNode
-        {
-            Name = BindingFragments.Token(parameterName),
-            ConstraintName = name,
-        };
-    }
-
-    private static TypeParameterListNode List(TypeParameterNode first, params TypeParameterNode[] rest)
-    {
-        return new TypeParameterListNode { TypeParameter = first, TypeParameters = [.. rest] };
     }
 
     private sealed class Domains

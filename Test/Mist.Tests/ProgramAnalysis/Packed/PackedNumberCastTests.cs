@@ -45,8 +45,8 @@ public sealed class PackedNumberCastTests
         fragments.Fragments.Register(word);
         _ = fragments.Fragments.Local("refined", refinements.Between(fragments.Integer, 0L, 100000L));
 
-        var plain = fragments.Bind(FlagsFragments.Cast("Word", FlagsFragments.Local("number")));
-        var refined = fragments.Bind(FlagsFragments.Cast("Word", FlagsFragments.Local("refined")));
+        var plain = fragments.Bind(ParsedSyntax.Expression("(Word)number"));
+        var refined = fragments.Bind(ParsedSyntax.Expression("(Word)refined"));
 
         Assert.Same(fragments.Optional(word), plain.Type);
         Assert.Same(plain.Type, refined.Type);

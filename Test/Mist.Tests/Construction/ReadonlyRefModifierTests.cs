@@ -28,15 +28,10 @@ public sealed class ReadonlyRefModifierTests
             _ => throw new ArgumentOutOfRangeException(nameof(site)),
         };
 
-        var node = BindingFragments.At<MethodDeclarationNode>();
-        var read = new ReadonlyModifierModifierNode();
-        var reference = new RefModifierModifierNode();
         var isStatic = site == "static struct method";
-        node.Modifiers = readonlyFirst ? [read, reference] : [reference, read];
-        if(isStatic)
-        {
-            node.Modifiers = [new StaticModifierModifierNode(), .. node.Modifiers];
-        }
+        var prefix = isStatic ? "static " : "";
+        var written = readonlyFirst ? "readonly ref" : "ref readonly";
+        var node = ParsedSyntax.Parse($"{prefix}{written} Int32 Read();", MistParser.WithPositions.ParseMethodDeclaration);
 
         var diagnostics = new DiagnosticBag();
 
@@ -52,8 +47,7 @@ public sealed class ReadonlyRefModifierTests
     [Fact]
     public void APureClassDoesNotCallTheReadonlyOfAReadonlyRefReturnImpliedByPure()
     {
-        var node = BindingFragments.At<MethodDeclarationNode>();
-        node.Modifiers = [new ReadonlyModifierModifierNode(), new RefModifierModifierNode()];
+        var node = ParsedSyntax.Parse("readonly ref Int32 Read();", MistParser.WithPositions.ParseMethodDeclaration);
         var pure = HandBuiltModel.Class("Box");
         pure.Modifiers = new MemberModifiers { IsPure = true };
         var diagnostics = new DiagnosticBag();
@@ -67,8 +61,7 @@ public sealed class ReadonlyRefModifierTests
     [Fact]
     public void APureClassStillCallsAPlainReadonlyMemberImpliedByPure()
     {
-        var node = BindingFragments.At<MethodDeclarationNode>();
-        node.Modifiers = [new ReadonlyModifierModifierNode()];
+        var node = ParsedSyntax.Parse("readonly Int32 Read();", MistParser.WithPositions.ParseMethodDeclaration);
         var pure = HandBuiltModel.Class("Box");
         pure.Modifiers = new MemberModifiers { IsPure = true };
         var diagnostics = new DiagnosticBag();
@@ -82,8 +75,7 @@ public sealed class ReadonlyRefModifierTests
     [Fact]
     public void TheStructInstanceSpellingRemainsAmbiguous()
     {
-        var node = BindingFragments.At<MethodDeclarationNode>();
-        node.Modifiers = [new ReadonlyModifierModifierNode(), new RefModifierModifierNode()];
+        var node = ParsedSyntax.Parse("readonly ref Int32 Read();", MistParser.WithPositions.ParseMethodDeclaration);
         var diagnostics = new DiagnosticBag();
 
         var modifiers = ModifierBuilder.ForMember(node, diagnostics, HandBuiltModel.Struct("Cell"));

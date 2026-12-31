@@ -18,17 +18,7 @@ public sealed class LocalBindingContractBinderTests
         var integer = f.Built.Type("Int32");
         var bar = f.Function("Bar", integer, integer);
         f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), bar, f.Diagnostics);
-        var call = BindingFragments.Expression(BindingFragments.Identifier("Bar"),
-            new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("missing"))) });
-        var syntax = new ForeachStatementStatementNode
-        {
-            ForeachStatement = new VarForeachForeachStatementNode
-            {
-                Name = BindingFragments.Token("i"),
-                Collection = call,
-                Body = new BlockNode { Statements = [] },
-            },
-        };
+        var syntax = ParsedSyntax.Statement("foreach(var i in Bar(missing)) { }");
 
         _ = StatementBinder.BindStatement(syntax, f.Binding, f.Builder);
 
@@ -69,9 +59,8 @@ public sealed class LocalBindingContractBinderTests
 
         var conversion = HandBuiltModel.Conversion(target, source, target, isIntrinsic: kind == "numeric");
         _ = f.Local("source", source);
-        var initializer = BindingFragments.Expression(BindingFragments.Identifier("source"));
-        var ordinary = BindLocal(f, "ordinary", BindingFragments.TypeName(target.Name), initializer);
-        var counted = BindFor(f, "counted", BindingFragments.TypeName(target.Name), initializer);
+        var ordinary = BindLocal(f, "ordinary", target.Name, "source");
+        var counted = BindFor(f, "counted", target.Name, "source");
 
         if(kind == "declared")
         {
@@ -96,11 +85,10 @@ public sealed class LocalBindingContractBinderTests
         var f = new BindingFragments();
         var function = f.Function("Next", f.Built.Type("Int32"));
         f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), function, f.Diagnostics);
-        var call = BindingFragments.Expression(BindingFragments.Identifier("Next"), new InvocationSuffixPostfixSuffixNode());
-        var type = typed ? BindingFragments.TypeName("Int32") : null;
-        var first = BindLocal(f, "_", type, call);
-        var second = BindLocal(f, "_", type, call);
-        var counted = BindFor(f, "_", type, call);
+        var type = typed ? "Int32" : "var";
+        var first = BindLocal(f, "_", type, "Next()");
+        var second = BindLocal(f, "_", type, "Next()");
+        var counted = BindFor(f, "_", type, "Next()");
 
         Assert.True(first.Local.IsDiscard);
         Assert.True(second.Local.IsDiscard);
@@ -123,7 +111,7 @@ public sealed class LocalBindingContractBinderTests
         var f = new BindingFragments();
         _ = Target(f, shape);
         f.Binding.TargetType = f.Built.Type("Int32");
-        var counted = BindFor(f, "_", null, Value(shape));
+        var counted = BindFor(f, "_", "var", Value(shape));
 
         Assert.True(counted.Local.IsFailed);
         Assert.Equal(diagnostic, Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -137,7 +125,7 @@ public sealed class LocalBindingContractBinderTests
     public void AFailedDeclaredTargetKeepsOneRootComplaint(string shape)
     {
         var f = new BindingFragments();
-        var counted = BindFor(f, "x", BindingFragments.TypeName("Missing"), Value(shape));
+        var counted = BindFor(f, "x", "Missing", Value(shape));
 
         Assert.True(counted.Local.IsFailed);
         Assert.True(PriorFailure.Of(counted.Initializer!));
@@ -228,20 +216,7 @@ public sealed class LocalBindingContractBinderTests
         var f = new BindingFragments();
         var array = f.Built.Type("Array<,>");
         _ = f.Local("x", f.Built.Interner.GetOrCreateConstructedType(array, [f.Built.Type("Int32")]));
-        var body = new BlockNode
-        {
-            Statements = [Declare("x", null, Integer(2)), Read("x"),
-                new BlockStatementStatementNode { BlockStatement = new BlockNode { Statements = [Declare("x", null, Integer(3)), Read("x")] } }],
-        };
-        var syntax = new ForeachStatementStatementNode
-        {
-            ForeachStatement = new VarForeachForeachStatementNode
-            {
-                Name = BindingFragments.Token("x"),
-                Collection = BindingFragments.Expression(BindingFragments.Identifier("x")),
-                Body = body,
-            },
-        };
+        var syntax = ParsedSyntax.Statement("foreach(var x in x) { var x = 2; x; { var x = 3; x; } }");
         var bound = Assert.IsType<ForEachStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
         var shadow = Assert.IsType<LocalDeclarationStatement>(bound.Body.Statements[0]).Local;
         var nested = Assert.IsType<Block>(bound.Body.Statements[2]);
@@ -277,40 +252,32 @@ public sealed class LocalBindingContractBinderTests
         Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
-    private static TypeReferenceNode Target(BindingFragments f, string shape)
+    private static string Target(BindingFragments f, string shape)
     {
         if(shape == "new")
         {
             f.Register(HandBuiltModel.Class("Thing"));
-            return BindingFragments.TypeName("Thing");
+            return "Thing";
         }
 
         if(shape == "array")
         {
             f.Register(f.Built.Type("Array<,>"));
-            var type = BindingFragments.TypeName("Int32");
-            ((NamedSingleTypeRefSingleTypeRefNode)type.First).ArrayRank = new UnsizedArrayRankArrayRankSuffixNode();
-            return type;
+            return "Int32[]";
         }
 
-        return BindingFragments.TypeName("Int32");
+        return "Int32";
     }
 
-    private static ExpressionNode Value(string shape)
+    private static string Value(string shape)
     {
-        PrimaryNode primary = shape switch
+        return shape switch
         {
-            "new" => BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(),
-            "default" => BindingFragments.At<DefaultLiteralExpressionPrimaryNode>(),
-            "array" => BindingFragments.At<ArrayLiteralExpressionPrimaryNode>(),
+            "new" => "new()",
+            "default" => "default",
+            "array" => "[]",
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
-        return BindingFragments.Expression(primary);
-    }
-
-    private static ExpressionNode Integer(int value)
-    {
-        return BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token(value.ToString(System.Globalization.CultureInfo.InvariantCulture)) });
     }
 
     private static ExpressionStatementStatementNode Read(string name)
@@ -318,30 +285,16 @@ public sealed class LocalBindingContractBinderTests
         return new ExpressionStatementStatementNode { ExpressionStatement = new ExpressionStatementNode { Expression = BindingFragments.Expression(BindingFragments.Identifier(name)) } };
     }
 
-    private static VariableDeclarationStatementStatementNode Declare(string name, TypeReferenceNode? type, ExpressionNode value)
+    private static LocalDeclarationStatement BindLocal(BindingFragments f, string name, string type, string value)
     {
-        return new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = type is null
-                ? new InferredVariableDeclarationVariableDeclarationStatementNode { Name = BindingFragments.Token(name), Initializer = value }
-                : new TypedVariableDeclarationVariableDeclarationStatementNode { Name = BindingFragments.Token(name), Type = type, Initializer = value },
-        };
+        var syntax = ParsedSyntax.Statement($"{type} {name} = {value};");
+        return Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
     }
 
-    private static LocalDeclarationStatement BindLocal(BindingFragments f, string name, TypeReferenceNode? type, ExpressionNode value)
+    private static LocalDeclarationStatement BindFor(BindingFragments f, string name, string type, string value)
     {
-        return Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(Declare(name, type, value), f.Binding, f.Builder));
-    }
-
-    private static LocalDeclarationStatement BindFor(BindingFragments f, string name, TypeReferenceNode? type, ExpressionNode value)
-    {
-        ForInitializerNode initializer = type is null
-            ? new ForInitializerVarDeclarationForInitializerNode { Name = BindingFragments.Token(name), Initializer = value }
-            : new ForInitializerVariableDeclarationForInitializerNode { Name = BindingFragments.Token(name), VariableDeclaration = type, Initializer = value };
-        var loop = Assert.IsType<ForStatement>(StatementBinder.BindStatement(new ForStatementStatementNode
-        {
-            ForStatement = new ForStatementNode { Initializer = initializer, Body = new BlockNode() },
-        }, f.Binding, f.Builder));
+        var syntax = ParsedSyntax.Statement($"for({type} {name} = {value};;) {{ }}");
+        var loop = Assert.IsType<ForStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
         return Assert.IsType<LocalDeclarationStatement>(loop.Initializer);
     }
 }

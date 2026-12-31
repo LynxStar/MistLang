@@ -19,10 +19,7 @@ internal sealed partial class PurityFragments
         _ = HandBuiltModel.Conversion(flag, flag, bound.Built.Type("Boolean"));
         bound.Register(flag);
         _ = bound.Local("f", flag);
-        var node = BindingFragments.At<IfStatementNode>();
-        node.Condition = BindingFragments.Expression(BindingFragments.Identifier("f"));
-        node.ThenBranch = BindingFragments.At<BlockNode>();
-        var statement = new IfStatementStatementNode { IfStatement = node };
+        var statement = ParsedSyntax.Statement("if(f) { }");
         return (StatementBinder.BindStatement(statement, bound.Binding, bound.Builder) as IfStatement)?.Condition;
     }
 
@@ -33,9 +30,7 @@ internal sealed partial class PurityFragments
         _ = HandBuiltModel.Conversion(meters, meters, bound.Built.Type("Int32"));
         bound.Register(meters);
         _ = bound.Local("m", meters);
-        var node = BindingFragments.At<ArrayCreationExpressionPrimaryNode>();
-        node.Type = new PrimitiveElementTypeRefElementTypeRefNode { PrimitiveType = new IntTypePrimitiveTypeNode() };
-        node.Size = BindingFragments.Expression(BindingFragments.Identifier("m"));
+        var node = ParsedSyntax.Primary("new int[m]");
         return (ExpressionBinder.BindPrimary(node, bound.Binding, bound.Builder) as ArrayCreationExpression)?.Size;
     }
 
@@ -45,13 +40,7 @@ internal sealed partial class PurityFragments
         var tier = HandBuiltModel.Enum("Tier", bound.Built.Type("Int32"));
         tier.MembersList.Add(new EnumMember("Gold", false, null));
         bound.Register(tier);
-        var named = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token("Tier"), IDENTIFIERs = [BindingFragments.Token("Gold")] };
-        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
-        primary.Type = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = named } };
-        var pattern = new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
+        var pattern = ParsedSyntax.Parse("Tier.Gold", MistParser.WithPositions.ParsePattern);
         return (PatternBinder.Bind(pattern, tier, bound.Binding, bound.Builder) as ComparisonPattern)?.Bound;
     }
 

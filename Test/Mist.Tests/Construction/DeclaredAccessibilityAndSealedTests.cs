@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Members;
@@ -27,26 +26,11 @@ public sealed class DeclaredAccessibilityAndSealedTests
         string keyword, string written, bool nested, Accessibility accessibility, bool isSealed)
     {
         var diagnostics = new DiagnosticBag();
-        var node = BindingFragments.At<TypeBodyDeclarationNode>();
-        node.Keyword = keyword == "struct" ? new StructKeywordTypeKeywordNode() : new ClassKeywordTypeKeywordNode();
-        node.Modifiers = written.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Modifier).ToImmutableArray();
+        var node = ParsedSyntax.Parse($"{written} {keyword} Probe {{ }}", MistParser.WithPositions.ParseTypeBodyDeclaration);
 
         var modifiers = ModifierBuilder.Build(node, diagnostics, nested ? HandBuiltModel.Class("Outer") : null);
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal((accessibility, isSealed), (modifiers.Accessibility, modifiers.IsSealed));
-    }
-
-    private static ModifierNode Modifier(string written)
-    {
-        return written switch
-        {
-            "public" => new PublicModifierModifierNode(),
-            "private" => new PrivateModifierModifierNode(),
-            "protected" => new ProtectedModifierModifierNode(),
-            "internal" => new InternalModifierModifierNode(),
-            "sealed" => new SealedModifierModifierNode(),
-            _ => throw new ArgumentOutOfRangeException(nameof(written), written, "Not a modifier this test spells."),
-        };
     }
 }

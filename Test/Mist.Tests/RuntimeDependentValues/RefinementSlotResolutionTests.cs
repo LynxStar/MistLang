@@ -110,8 +110,7 @@ public sealed class RefinementSlotResolutionTests
         f.Register(f.Built.Type("Small"));
         _ = f.Local("Small", f.Built.Type("Int32"));
         var values = new Recording();
-        var qualified = BindingFragments.Name("Probe");
-        qualified.IDENTIFIERs = [BindingFragments.Token("Small")];
+        var qualified = ParsedSyntax.Parse("Probe.Small", MistParser.WithPositions.ParseQualifiedIdentifier);
 
         Assert.Null(f.Builder.Resolver.WithValues(values, () => f.Builder.Resolver.SlotValue(qualified, qualified, Slot(), f.Scope, returnParameters: null)));
         Assert.Null(Resolve("Range", values));
@@ -125,7 +124,7 @@ public sealed class RefinementSlotResolutionTests
 
     private IMistType? Resolve(string name, ISlotValueBinder values)
     {
-        var written = BindingFragments.Name(name);
+        var written = ParsedSyntax.Parse(name, MistParser.WithPositions.ParseQualifiedIdentifier);
 
         return f.Builder.Resolver.WithValues(values, () => f.Builder.Resolver.SlotValue(written, written, Slot(), f.Scope, returnParameters: null));
     }

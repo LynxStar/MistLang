@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Enums;
@@ -41,8 +42,9 @@ public sealed class StatedReadingTests
 
         var node = HandBuiltModel.Node();
         var group = new MethodGroupExpression(node, null, "Pick", [byValue, byType], null);
+        var arguments = ParsedSyntax.Parse($"<{named.Name}>", MistParser.WithPositions.ParseTypeArgumentList);
         var bound = Assert.IsType<MethodGroupExpression>(
-            StatedMethodArguments.Bind(group, BindingFragments.TypeArguments(named.Name), "Pick", node, ctx, f.Builder));
+            StatedMethodArguments.Bind(group, arguments, "Pick", node, ctx, f.Builder));
 
         Assert.Equal(2, bound.Candidates.Count);
         _ = Assert.Single(bound.StatedCapturesFor(byValue));

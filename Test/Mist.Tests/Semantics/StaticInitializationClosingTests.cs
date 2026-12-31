@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -59,9 +58,6 @@ public sealed class StaticInitializationClosingTests
 
     private static UnresolvedExpression OpenConstruction()
     {
-        var initialization = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        initialization.Type = BindingFragments.Name("Cell");
-        initialization.TypeArgs = BindingFragments.TypeArguments("T");
-        return new UnresolvedExpression(BindingFragments.Expression(initialization));
+        return new UnresolvedExpression(ParsedSyntax.Expression("new Cell<T>()"));
     }
 }

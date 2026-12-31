@@ -18,8 +18,7 @@ public sealed class ReadonlyTypeMemberModifierTests
     {
         var type = kind == "class" ? HandBuiltModel.Class("Money") : (MemberType)HandBuiltModel.Struct("Money");
         type.Modifiers = new MemberModifiers { IsReadonly = readonlyType };
-        var node = BindingFragments.At<BlockPropertyPropertyDeclarationNode>();
-        node.Modifiers = [new PublicModifierModifierNode()];
+        var node = (BlockPropertyPropertyDeclarationNode)ParsedSyntax.Parse("public Int32 Value { get; }", MistParser.WithPositions.ParsePropertyDeclaration);
         var diagnostics = new DiagnosticBag();
 
         var modifiers = ModifierBuilder.ForMember(node, diagnostics, type);

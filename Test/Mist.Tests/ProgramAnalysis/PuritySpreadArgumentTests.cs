@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -65,7 +64,7 @@ public sealed class PuritySpreadArgumentTests
         var field = new Field("N", numbers, OwnershipKind.Unrestricted, Public with { IsReadonly = stable }) { DeclaringType = hold };
         hold.FieldsList.Add(field);
         var add = new Method("Add", integer, [new Parameter("a", integer), new Parameter("b", integer)], Pure with { IsStatic = true }) { DeclaringType = hold };
-        var spread = BindingFragments.At<SpreadSuffixPostfixSuffixNode>();
+        var spread = ParsedSyntax.Postfix("N...").Suffix.Single();
         var operand = new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var elements = numbers.PositionalFields.Select(element =>
             new MemberAccessExpression(spread, operand, element.Name, element.Type, member: new FieldResult(element, numbers, []))).ToList();

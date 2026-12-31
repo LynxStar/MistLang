@@ -84,7 +84,7 @@ internal sealed class ClonableCastModel
         return Built.Interner.GetOrCreateConstructedType(type, [Built.Type(argument)]);
     }
 
-    public CastExpression Cast(bool toSource, bool select = true, IMistType? operandType = null, IMistType? target = null)
+    public CastExpression Cast(bool toSource, bool select = true, IMistType? operandType = null, IMistType? target = null, Expression? operand = null)
     {
         var parameter = toSource ? CloneType : SourceType;
         var result = toSource ? SourceType : CloneType;
@@ -100,7 +100,55 @@ internal sealed class ClonableCastModel
             Clone.CastOperatorsList.Add(op);
         }
 
-        return new CastExpression(HandBuiltModel.Node(40), Local(operandType ?? parameter, offset: 40), target ?? result,
+        return new CastExpression(HandBuiltModel.Node(40), operand ?? Local(operandType ?? parameter, offset: 40), target ?? result,
             select ? [new ConversionFunction(op, parameter, result)] : [], target ?? result);
+    }
+
+    public Constructor AddOperandConstructor(bool toSource)
+    {
+        var owner = toSource ? Clone : Source;
+        var slot = owner.TypeParametersList.SingleOrDefault();
+        var ownType = slot is null ? (IMistType)owner : Built.Interner.GetOrCreateConstructedType(owner, [slot]);
+        var parameters = owner.Name switch
+        {
+            "Cell<>" => new List<Parameter> { new("content", slot!) },
+            "Chain" or "Twig<>" =>
+            [
+                new("item", slot ?? (IMistType)Built.Type("Int32")),
+                new("next", Built.Interner.GetOrCreateUnionType([ownType, Built.Type("Void")])),
+            ],
+            "Actor" => [],
+            _ => throw new InvalidOperationException($"No cast operand constructs {owner.Name}."),
+        };
+        var constructor = new Constructor(owner.Name, ownType, parameters, DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+        };
+        owner.ConstructorsList.Add(constructor);
+        return constructor;
+    }
+
+    public NewExpression ConstructOperand(bool toSource)
+    {
+        var type = toSource ? CloneType : SourceType;
+        var constructor = AddOperandConstructor(toSource);
+        var node = HandBuiltModel.Node(40);
+        if(Clone.Name == "Actor")
+        {
+            return new NewExpression(node, type, [], constructor, [], []);
+        }
+
+        if(Clone.Name == "Celled<>")
+        {
+            var word = Built.Type("String");
+            return new NewExpression(node, type, [new LiteralExpression(node, "s", word)], constructor, [], [word]);
+        }
+
+        var integer = Built.Type("Int32");
+        var optional = Built.Interner.GetOrCreateUnionType([type, Built.Type("Void")]);
+        return new NewExpression(node, type,
+            [new LiteralExpression(node, 1, integer), new VoidLiteralExpression(node, VoidReading.Absence, optional)],
+            constructor, [], [integer, optional]);
     }
 }

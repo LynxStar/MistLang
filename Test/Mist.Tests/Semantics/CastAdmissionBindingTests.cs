@@ -1,9 +1,12 @@
+using Mist.Generated;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -164,16 +167,34 @@ public sealed class CastAdmissionBindingTests
         var f = new BindingFragments();
         var fixture = new CastAdmissionModel(f.Built);
         f.Register(fixture.Type("UInt64"));
-        f.Register(fixture.Type("SmallAdult"));
+        var targetType = target == "SmallAdult" ? BindSmallAdultAlias(f) : fixture.Type(target);
         var declaration = Bind(f, statement);
         var cast = Assert.IsType<CastExpression>(declaration.Initializer);
         var literal = Assert.IsType<LiteralExpression>(cast.Operand);
 
         Assert.Same(fixture.Type(operand), literal.Type);
         Assert.Equal(value, literal.Value);
-        Assert.Equal(fixture.Type(target).FullyQualifiedName, cast.TargetType.FullyQualifiedName);
+        Assert.Same(targetType, cast.TargetType);
         Assert.Same(cast.Type, declaration.Local.Type);
         Assert.Null(cast.Operator);
+    }
+
+    private static RefinedType BindSmallAdultAlias(BindingFragments f)
+    {
+        var declaration = ParsedSyntax.Parse("type SmallAdult = byte >= 18;", MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var alias = new TypeAlias("SmallAdult", "Probe", f.Types, null, declaration);
+        f.Register(alias);
+        new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
+        PredicateBinder.BindAll(f.Built.Model, f.Builder);
+
+        var refined = Assert.IsType<RefinedType>(alias.AliasedType);
+        Assert.Same(f.Built.Type("Byte"), refined.BaseType);
+        var comparison = Assert.IsType<ComparisonPattern>(refined.Predicate);
+        Assert.Equal(ComparisonKind.GreaterThanOrEqual, comparison.Kind);
+        var bound = Assert.IsType<LiteralExpression>(comparison.Bound);
+        Assert.Same(f.Built.Type("Int32"), bound.Type);
+        Assert.Equal(18, bound.Value);
+        return refined;
     }
 
     [Fact]

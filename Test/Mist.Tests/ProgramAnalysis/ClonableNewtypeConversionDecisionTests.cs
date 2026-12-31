@@ -207,18 +207,18 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
     [InlineData("IntCell", "Int32", false)]
     [InlineData("IntCell", "Int32", true)]
     [InlineData("Celled", "Int32", false)]
-    [InlineData("Celled", "String", false)]
+    [InlineData("Celled", "String", false, true)]
     [InlineData("Celled", "String", true)]
     [InlineData("Chain", null, false)]
-    [InlineData("Chain", null, true)]
+    [InlineData("Chain", null, true, true)]
     [InlineData("Twig", "Int32", false)]
-    [InlineData("Twig", "Int32", true)]
+    [InlineData("Twig", "Int32", true, true)]
     [InlineData("Step", null, false)]
     [InlineData("Step", null, true)]
-    public void ACastRunningAClonableSourcesClone_IsAdmittedEitherWay(string family, string? closing, bool toSource)
+    public void ACastRunningAClonableSourcesClone_IsAdmittedEitherWay(string family, string? closing, bool toSource, bool constructs = false)
     {
         var fixture = new ClonableCastModel(family, closing);
-        var cast = fixture.Cast(toSource);
+        var cast = fixture.Cast(toSource, operand: constructs ? fixture.ConstructOperand(toSource) : null);
 
         Assert.Empty(fixture.Built.Analyze(new CastAnalyzer(), cast));
     }
@@ -243,12 +243,12 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("Actor", false)]
-    [InlineData("Actor", true)]
+    [InlineData("Actor", true, true)]
     [InlineData("Margay", false)]
-    public void ASourceWithoutItsOwnCopyCannotBeCast(string family, bool toSource)
+    public void ASourceWithoutItsOwnCopyCannotBeCast(string family, bool toSource, bool constructs = false)
     {
         var fixture = new ClonableCastModel(family);
-        var cast = fixture.Cast(toSource, select: false);
+        var cast = fixture.Cast(toSource, select: false, operand: constructs ? fixture.ConstructOperand(toSource) : null);
 
         var finding = Assert.Single(fixture.Built.Analyze(new CastAnalyzer(), cast));
 

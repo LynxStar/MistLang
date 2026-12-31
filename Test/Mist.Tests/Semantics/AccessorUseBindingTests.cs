@@ -1,5 +1,7 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -229,19 +231,23 @@ public sealed partial class AccessorUseBindingTests
     }
 
     [Theory]
-    [InlineData("Twice", "{ Size = value / 2; this.Spare = value; }", false)]
-    [InlineData("Depth", "{ Size = value; }", true)]
-    public void AnInitAccessorBindsABareWriteToItsOwnOrInheritedInitProperty(string name, string body, bool derived)
+    [InlineData("Twice", false)]
+    [InlineData("Depth", true)]
+    public void AnInitAccessorBindsABareWriteToItsOwnOrInheritedInitProperty(string name, bool derived)
     {
         var f = new Fixture();
         var owner = derived ? f.Derived : f.Shelf;
         var type = f.Fragments.Built.Type("Int32");
-        var initBody = new Block(ParsedSyntax.Block(body));
-        var setter = new PropertyAccessor { IsInit = true, Body = initBody };
-        var property = new Property(name, type, DeclarationFragments.Public) { DeclaringType = owner, Setter = setter };
+        var property = Assert.Single(owner.PropertiesList, property => property.Name == name);
+        var setter = Assert.IsType<PropertyAccessor>(property.Setter);
+        Assert.True(setter.IsInit);
+        Assert.False(setter.IsAuto);
+        Assert.Same(type, property.Type);
+        Assert.Same(owner, property.DeclaringType);
 
-        BodyBinder.BindAccessors(null, setter, new(type), [], isStatic: false, property, owner.Scope, f.Fragments.Builder);
+        BodyBinder.BindAccessors(property.Getter, setter, new(type), [], isStatic: false, property, property.Scope!, f.Fragments.Builder);
 
+        var initBody = Assert.IsType<Block>(setter.Body);
         Assert.Empty(f.Fragments.Diagnostics.ToImmutableArray());
         var write = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(initBody.Statements[0]).Expression);
         Assert.Same(f.Size, Assert.IsType<PropertyReferenceExpression>(write.Target).Property);
@@ -320,20 +326,27 @@ public sealed partial class AccessorUseBindingTests
             var word = Fragments.Built.Type("String");
             var optional = Fragments.Built.Interner.GetOrCreateUnionType([number, Fragments.Built.Type("Void")]);
             var writable = new PropertyAccessor { Accessibility = Accessibility.Private };
-            var initialize = new PropertyAccessor { IsInit = true };
-            Derived = HandBuiltModel.Class("Crate", Shelf);
+            Derived = new ClassType("Crate", "Probe", Fragments.Types, null, null) { BaseType = Shelf };
             Level = Add("Level", number, new PropertyAccessor());
-            Size = Add("Size", number, initialize);
-            Spare = Add("Spare", optional, name == "ReadWrite" ? new PropertyAccessor() : initialize);
+            Size = BuildProperty(Shelf, "public int Size { get; init; }");
+            Spare = name == "ReadWrite" ? Add("Spare", optional, new PropertyAccessor())
+                : BuildProperty(Shelf, "public int? Spare { get; init; }");
             Count = Add("Count", number, name == "Counter" ? writable : null);
-            _ = Add("Serial", number, initialize);
-            _ = Add("Twice", number, initialize);
-            Derived.PropertiesList.Add(new Property("Depth", number, DeclarationFragments.Public)
-            {
-                DeclaringType = Derived,
-                Getter = new PropertyAccessor(),
-                Setter = initialize,
-            });
+            _ = BuildProperty(Shelf, "public int Serial { get; init; }");
+            _ = BuildProperty(Shelf, """
+                public int Twice
+                {
+                    get { return Size * 2; }
+                    init { Size = value / 2; this.Spare = value; }
+                }
+                """);
+            _ = BuildProperty(Derived, """
+                public int Depth
+                {
+                    get { return Size; }
+                    init { Size = value; }
+                }
+                """);
             if(name != "Counter")
             {
                 _ = Add("Made", number, null, statics: true);
@@ -364,6 +377,14 @@ public sealed partial class AccessorUseBindingTests
             var body = BodyBinder.BindStatementList(syntax, syntax.Statements, context.Scope, context, Fragments.Builder);
             Assert.Empty(Fragments.Diagnostics.ToImmutableArray());
             return body;
+        }
+
+        private Property BuildProperty(ClassType owner, string text)
+        {
+            var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParsePropertyDeclaration);
+            var builder = Fragments.Builder;
+            new PropertyBuilder(builder, builder.Resolver, new AccessorBuilder(builder)).Resolve(declaration, owner);
+            return owner.PropertiesList[^1];
         }
 
         private Property Add(string name, IMistType type, PropertyAccessor? setter, bool statics = false)

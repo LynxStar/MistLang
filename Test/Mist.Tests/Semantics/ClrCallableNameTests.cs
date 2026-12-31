@@ -123,7 +123,8 @@ public sealed class ClrCallableNameResolutionTests
 
     private ProgramModel.Contracts.Types.IMistType Resolve(string name, params string[] arguments)
     {
-        var qualifiedName = ParsedSyntax.Parse(name, MistParser.WithPositions.ParseQualifiedIdentifier);
+        // A dotted name in one token exercises the CLR callable lookup without entering dotted-type resolution.
+        var qualifiedName = BindingFragments.Name(name);
         var typeArguments = arguments.Length == 0 ? null
             : ParsedSyntax.Parse($"<{string.Join(", ", arguments)}>", MistParser.WithPositions.ParseTypeArgumentList);
         return fragments.Builder.Resolver.ResolveNamed(qualifiedName, typeArguments, fragments.Scope, HandBuiltModel.Node());

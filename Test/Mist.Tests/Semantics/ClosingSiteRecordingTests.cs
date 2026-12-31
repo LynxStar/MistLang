@@ -90,12 +90,13 @@ public sealed class ClosingSiteRecordingTests
             qualifier = "Alias";
         }
 
-        var at = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse($"{qualifier}<Widget>.Nested<Widget>",
+        var syntax = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse($"{qualifier}<Widget>.Nested<Widget>",
             MistParser.WithPositions.ParseSingleTypeRef);
+        var at = BindingFragments.At<BaseTypeRefNode>();
         programModel.ConstructorConstraintClosures.MarkSite(at, ClosingSite.ImplementsList, widget);
 
         var type = Assert.IsType<ConstructedType>(resolver.ResolveNestedGeneric(
-            at.Outer, at.OuterArgs, at.Nested, at.TypeArgs, scope, at));
+            syntax.Outer, syntax.OuterArgs, syntax.Nested, syntax.TypeArgs, scope, at));
         Assert.Same(nested, type.Definition);
 
         Assert.Collection(programModel.ConstructorConstraintClosures.Closings, outer =>
@@ -124,11 +125,12 @@ public sealed class ClosingSiteRecordingTests
         box.NestedTypes.Add(nested);
         var second = HandBuiltModel.Class("Second");
         _ = programModel.RegisterType(second);
-        var node = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse("Box<Widget>.Pair<Second>",
+        var syntax = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse("Box<Widget>.Pair<Second>",
             MistParser.WithPositions.ParseSingleTypeRef);
+        var node = BindingFragments.At<BaseTypeRefNode>();
 
         var tuple = Assert.IsType<TupleType>(resolver.ResolveNestedGeneric(
-            node.Outer, node.OuterArgs, node.Nested, node.TypeArgs, scope, node));
+            syntax.Outer, syntax.OuterArgs, syntax.Nested, syntax.TypeArgs, scope, node));
 
         Assert.Collection(tuple.ElementTypes, first => Assert.Same(widget, first), last => Assert.Same(second, last));
         var closing = Assert.Single(programModel.ConstructorConstraintClosures.Closings, item => ReferenceEquals(inner, item.Parameter));
@@ -193,9 +195,10 @@ public sealed class ClosingSiteRecordingTests
         };
         box.NestedTypes.Add(alias);
 
-        var node = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse("Box<Widget>.Alias<Marker>",
+        var syntax = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse("Box<Widget>.Alias<Marker>",
             MistParser.WithPositions.ParseSingleTypeRef);
-        var resolved = resolver.ResolveNestedGeneric(node.Outer, node.OuterArgs, node.Nested, node.TypeArgs, scope, node);
+        var resolved = resolver.ResolveNestedGeneric(syntax.Outer, syntax.OuterArgs, syntax.Nested, syntax.TypeArgs,
+            scope, BindingFragments.At<BaseTypeRefNode>());
 
         Assert.Same(expected == "Widget" ? widget : marker, resolved);
     }
@@ -419,7 +422,7 @@ public sealed class ClosingSiteRecordingTests
         _ = f.Local("receiver", receiver);
         _ = f.Local("value", methodArgument);
         var syntax = ParsedSyntax.Postfix(writesArguments ? "receiver.Inspect<String>(value)" : "receiver.Inspect(value)");
-        var call = Assert.Single(syntax.Suffix);
+        var call = syntax.Suffix[0];
         var bound = PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder);
 
         Assert.Same(method, Assert.IsType<InvocationExpression>(bound).Method);

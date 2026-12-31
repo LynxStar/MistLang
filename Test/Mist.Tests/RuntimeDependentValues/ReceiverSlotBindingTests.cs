@@ -1,8 +1,12 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using BodyBinder = Mist.ProgramModel.Construction.Binding.BodyBinder;
 
 namespace Mist.Tests.RuntimeDependentValues;
 
@@ -10,62 +14,38 @@ namespace Mist.Tests.RuntimeDependentValues;
 /// An indexer or a method group reached through a value is given its closing by
 /// <see cref="ProgramModel.Construction.Binding.ReceiverSlots"/> (runtime-dependent-values Requirement 7.6).
 /// </summary>
-[Trait("Tier", "3")]
-public sealed class ReceiverSlotBindingTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class ReceiverSlotBindingTests
 {
+    private readonly RuntimeSlotFragments fixture = new();
+
     public ReceiverSlotBindingTests()
-        : base("MistReceiverSlots_")
     {
+        var (array, _) = fixture.Array();
+        var keyed = fixture.Class("Keyed<>");
+        var capacity = fixture.Slot(keyed, "Capacity");
+        fixture.Constrain(capacity, ComparisonKind.GreaterThanOrEqual, 0);
+        var items = fixture.Close(array, fixture.Int, capacity);
+        keyed.IndexersList.Add(new Indexer(items, [new Parameter("key", items)], DeclarationFragments.Public)
+        {
+            DeclaringType = keyed,
+            Getter = new PropertyAccessor(),
+        });
+        _ = RuntimeSlotFragments.Method(keyed, "Load", false, fixture.Binding.Built.Type("Void"), items);
+        _ = RuntimeSlotFragments.Method(keyed, "Copy", false, fixture.Close(keyed, capacity));
+
+        var n = BodyBinder.ParameterLocal(new Parameter("n", fixture.Int));
+        var m = BodyBinder.ParameterLocal(new Parameter("m", fixture.Int));
+        fixture.Binding.Scope.DeclareLocal(n, HandBuiltModel.Node(), fixture.Binding.Diagnostics);
+        fixture.Binding.Scope.DeclareLocal(m, HandBuiltModel.Node(), fixture.Binding.Diagnostics);
+        var capture = new SlotCapture(n.Name, capacity.ValueContract!, fixture.Int, HandBuiltRefinements.Read(n), 0);
+        _ = fixture.Binding.Local("q", fixture.Close(keyed, capture.Value));
     }
 
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
-
-    private const string Source = """
-        namespace Probe;
-
-        public class Keyed<Capacity:int> where Capacity >= 0
-        {
-            public int[Capacity] this[int[Capacity] key]
-            {
-                get { return key; }
-            }
-
-            public void Load(int[Capacity] items)
-            {
-            }
-
-            public Keyed<Capacity> Copy()
-            {
-                Keyed<Capacity> copy = this;
-                return copy;
-            }
-        }
-
-        public class Probe
-        {
-            public static void Run(int n, int m)
-            {
-                Keyed<n> q = new Keyed<m>();
-                var plain = q[new int[m]];
-                var copied = q.Copy()[new int[m]];
-                func<int[m], void> grouped = q.Load;
-                func<int[m], void> copiedGroup = q.Copy().Load;
-            }
-        }
-        """;
-
-    private Expression? Initializer(string name)
+    private Expression? Initializer(string text)
     {
-        var model = Build(Source, out _);
-        var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run");
-        return run.Body!.Statements.OfType<LocalDeclarationStatement>().Single(statement => statement.Local.Name == name).Initializer;
-    }
-
-    private IndexExpression Indexed(string name)
-    {
-        return Assert.IsType<IndexExpression>(Initializer(name));
+        var statement = Assert.Single(fixture.Binding.BindStatements(text).Statements);
+        return Assert.IsType<LocalDeclarationStatement>(statement).Initializer;
     }
 
     private static IMistType Length(IMistType? array)
@@ -76,7 +56,7 @@ public sealed class ReceiverSlotBindingTests : ProgramModelProbe
     [Fact]
     public void AnIndexerThroughAPlainReadTakesAndReturnsTheReceiversOwnSlot()
     {
-        var index = Indexed("plain");
+        var index = Assert.IsType<IndexExpression>(Initializer("var plain = q[new int[m]];"));
         var own = Assert.Single(index.Captures);
         var read = Assert.IsType<MemberAccessExpression>(own.Initializer);
 
@@ -89,7 +69,7 @@ public sealed class ReceiverSlotBindingTests : ProgramModelProbe
     [Fact]
     public void AnIndexerThroughACallsResultKeepsTheTypesClosing()
     {
-        var index = Indexed("copied");
+        var index = Assert.IsType<IndexExpression>(Initializer("var copied = q.Copy()[new int[m]];"));
         var receiver = Assert.IsType<ConstructedType>(index.Receiver.Type);
 
         Assert.Empty(index.Captures);
@@ -99,7 +79,7 @@ public sealed class ReceiverSlotBindingTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupThroughAPlainReadTakesTheReceiversOwnSlotAndOwnsItsCapture()
     {
-        var reference = Assert.IsType<FunctionReferenceExpression>(Initializer("grouped"));
+        var reference = Assert.IsType<FunctionReferenceExpression>(Initializer("func<int[m], void> grouped = q.Load;"));
         var own = Assert.Single(reference.Captures);
         var read = Assert.IsType<MemberAccessExpression>(own.Initializer);
 
@@ -111,7 +91,7 @@ public sealed class ReceiverSlotBindingTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupThroughACallsResultKeepsTheTypesClosing()
     {
-        var reference = Assert.IsType<FunctionReferenceExpression>(Initializer("copiedGroup"));
+        var reference = Assert.IsType<FunctionReferenceExpression>(Initializer("func<int[m], void> copiedGroup = q.Copy().Load;"));
         var receiver = Assert.IsType<ConstructedType>(reference.Receiver?.Type);
 
         Assert.Empty(reference.Captures);

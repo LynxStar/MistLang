@@ -34,10 +34,10 @@ internal static class ParsedBinding
         return StatementBinder.BindStatement(ParsedSyntax.Statement(text), InBody(fragments), fragments.Builder);
     }
 
-    public static Block BindStatements(this BindingFragments fragments, string text)
+    public static Block BindStatements(this BindingFragments fragments, string text, Scope? parent = null)
     {
         var block = ParsedSyntax.Parse($"{{ {text} }}", MistParser.WithPositions.ParseBlock);
-        return BodyBinder.BindStatementList(block, block.Statements, new BodyScope(fragments.Scope),
+        return BodyBinder.BindStatementList(block, block.Statements, new BodyScope(parent ?? fragments.Scope),
             fragments.Binding, fragments.Builder);
     }
 

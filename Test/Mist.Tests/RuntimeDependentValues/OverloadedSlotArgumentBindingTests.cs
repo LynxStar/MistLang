@@ -1,7 +1,11 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -9,51 +13,102 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.RuntimeDependentValues;
 
-[Trait("Tier", "3")]
-public sealed class OverloadedSlotArgumentBindingTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class OverloadedSlotArgumentBindingTests
 {
-    public OverloadedSlotArgumentBindingTests()
-        : base("MistOverloadedSlots_")
+    private static BindingFragments Meter(bool hasPack, bool hasBoxInput)
     {
+        var fixture = new RuntimeSlotFragments();
+        var f = fixture.Binding;
+        var meter = fixture.Class("Meter");
+        var box = fixture.Class("Box<>");
+        _ = fixture.Slot(box, "N");
+        var integer = fixture.Int;
+        var text = f.Built.Type("String");
+        var types = f.Built.Type("Type");
+        var packDomain = fixture.Close(fixture.Array().Type, types, new UnknownValueType(integer));
+
+        Method member(string name, bool isStatic, params IMistType[] inputs)
+        {
+            return RuntimeSlotFragments.Method(meter, name, isStatic, integer, inputs);
+        }
+
+        TypeParameter dependent(string name, bool isStatic, IMistType input)
+        {
+            return fixture.MethodSlot(member(name, isStatic, input));
+        }
+
+        void pack(string name, bool isStatic)
+        {
+            var slot = Parameter(member(name, isStatic, text), "Ts", packDomain);
+            slot.IsDependent = true;
+            slot.PackKind = TypePackKind.Unbracketed;
+        }
+
+        _ = dependent("Foo", false, integer);
+        _ = member("Foo", false, integer, integer);
+        _ = dependent("Bar", true, integer);
+        _ = member("Bar", true, integer, integer);
+        fixture.Constrain(dependent("Pos", false, integer), ComparisonKind.GreaterThanOrEqual, 1);
+        _ = member("Pos", false, integer, integer);
+        fixture.Constrain(dependent("Neg", true, integer), ComparisonKind.LessThanOrEqual, -1);
+        _ = member("Neg", true, integer, integer);
+
+        foreach(var (name, isStatic) in new[] { ("Pick", false), ("Choose", true) })
+        {
+            var method = member(name, isStatic);
+            var slot = Parameter(method, "T", types);
+            method.ParametersList.Add(new Parameter("x", slot));
+            _ = dependent(name, isStatic, integer);
+        }
+
+        foreach(var (name, isStatic) in new[] { ("Baz", false), ("Qux", true) })
+        {
+            _ = dependent(name, isStatic, integer);
+            _ = dependent(name, isStatic, text);
+        }
+
+        foreach(var (name, isStatic) in new[] { ("Spread", false), ("Fan", true) })
+        {
+            pack(name, isStatic);
+            _ = dependent(name, isStatic, integer);
+        }
+
+        foreach(var (name, isStatic) in new[] { ("Wide", false), ("Broad", true) })
+        {
+            _ = dependent(name, isStatic, integer);
+            pack(name, isStatic);
+        }
+
+        _ = f.Local("n", integer);
+        _ = f.Local("p", integer);
+        _ = f.Local("s", text);
+        _ = f.Local("m", meter);
+        if(hasBoxInput)
+        {
+            _ = f.Local("q", fixture.Close(box, fixture.Literal(3)));
+        }
+
+        if(hasPack)
+        {
+            f.Types.DeclareTopLevelType("Ts", new TypeParameter("Ts", 0, f.Types, null)
+            {
+                IsDependent = true,
+                PackKind = TypePackKind.Unbracketed,
+                Domain = packDomain,
+            });
+        }
+
+        return f;
     }
 
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
-
-    private const string Meter = """
-        public class Box<N:int>
-        {
-        }
-
-        public class Meter
-        {
-            public int Foo<N:int>(int x) { return N + x; }
-            public int Foo(int a, int x) { return a * 100 + x; }
-            public static int Bar<N:int>(int x) { return N + x; }
-            public static int Bar(int a, int x) { return a * 100 + x; }
-            public int Pick<T>(T x) { return 1; }
-            public int Pick<N:int>(int x) { return 2; }
-            public static int Choose<T>(T x) { return 1; }
-            public static int Choose<N:int>(int x) { return 2; }
-            public int Baz<N:int>(int x) { return 1; }
-            public int Baz<N:int>(string x) { return 2; }
-            public static int Qux<N:int>(int x) { return 1; }
-            public static int Qux<N:int>(string x) { return 2; }
-            public int Pos<N:int>(int x) where N >= 1 { return N; }
-            public int Pos(int a, int x) { return a; }
-            public static int Neg<N:int>(int x) where N <= -1 { return N; }
-            public static int Neg(int a, int x) { return a; }
-            public int Spread<params Ts>(string x) { return 1; }
-            public int Spread<N:int>(int x) { return 2; }
-            public static int Fan<params Ts>(string x) { return 1; }
-            public static int Fan<N:int>(int x) { return 2; }
-            public int Wide<N:int>(int x) { return N + x; }
-            public int Wide<params Ts>(string x) { return 0; }
-            public static int Broad<N:int>(int x) { return N + x; }
-            public static int Broad<params Ts>(string x) { return 0; }
-        }
-        """;
+    private static TypeParameter Parameter(Method method, string name, MistType domain)
+    {
+        var slot = BindingFragments.Parameter(method, name);
+        slot.Domain = domain;
+        slot.DeclaringMethod = method;
+        return slot;
+    }
 
     [Fact]
     public void AStatedValueBindsTheSlottedOverloadBesideOneThatTakesNoList()
@@ -152,7 +207,7 @@ public sealed class OverloadedSlotArgumentBindingTests : ProgramModelProbe
     [Fact]
     public void ASpreadBesideASlottedOverloadFillsOnlyAPackSlot()
     {
-        var calls = Calls("var a = m.Spread<Ts...>(s); var b = Meter.Fan<Ts...>(s);", out var diagnostics, "Run<params Ts>(int p)");
+        var calls = Calls("var a = m.Spread<Ts...>(s); var b = Meter.Fan<Ts...>(s);", out var diagnostics, hasPack: true);
 
         Assert.Empty(Errors(diagnostics));
         Assert.All(calls, call => Assert.True(call.Method!.TypeParametersList[0].IsPack));
@@ -162,7 +217,7 @@ public sealed class OverloadedSlotArgumentBindingTests : ProgramModelProbe
     [Fact]
     public void ASpreadInAFixedSlotBesideASlottedOverloadIsRefusedAsWithoutIt()
     {
-        var bound = Initializers("var a = m.Pick<Ts...>(1); var b = Meter.Choose<Ts...>(1);", out var diagnostics, "Run<params Ts>(int p)");
+        var bound = Initializers("var a = m.Pick<Ts...>(1); var b = Meter.Choose<Ts...>(1);", out var diagnostics, hasPack: true);
 
         Assert.Equal(
             ["MIST0421 Pick", "MIST0421 Choose"],
@@ -173,7 +228,7 @@ public sealed class OverloadedSlotArgumentBindingTests : ProgramModelProbe
     [Fact]
     public void AnOrdinarySlotBesideASlottedOverloadReadsANestedLiteralAsAType()
     {
-        var calls = Calls("var a = m.Pick<Box<3>>(q); var b = Meter.Choose<Box<3>>(q);", out var diagnostics, "Run(int p, Box<3> q)");
+        var calls = Calls("var a = m.Pick<Box<3>>(q); var b = Meter.Choose<Box<3>>(q);", out var diagnostics, hasBoxInput: true);
 
         Assert.Empty(Errors(diagnostics));
         Assert.All(calls, call => Assert.False(call.Method!.TypeParametersList[0].IsDependent));
@@ -183,7 +238,7 @@ public sealed class OverloadedSlotArgumentBindingTests : ProgramModelProbe
     [Fact]
     public void AnOrdinarySlotBesideASlottedOverloadCapturesANestedValueAsWithoutIt()
     {
-        var calls = Calls("var a = m.Pick<Box<n>>(q); var b = Meter.Choose<Box<n>>(q);", out var diagnostics, "Run(int p, Box<3> q)");
+        var calls = Calls("var a = m.Pick<Box<n>>(q); var b = Meter.Choose<Box<n>>(q);", out var diagnostics, hasBoxInput: true);
 
         Assert.Empty(Errors(diagnostics));
         Assert.All(calls, call => Assert.False(call.Method!.TypeParametersList[0].IsDependent));
@@ -228,34 +283,17 @@ public sealed class OverloadedSlotArgumentBindingTests : ProgramModelProbe
         Assert.All(bound[4..], expression => Assert.True(Assert.IsType<InvocationExpression>(expression).Method!.TypeParametersList[0].IsDependent));
     }
 
-    private List<InvocationExpression> Calls(string statements, out ImmutableArray<Diagnostic> diagnostics, string signature = "Run(int p)")
+    private static List<InvocationExpression> Calls(string statements, out ImmutableArray<Diagnostic> diagnostics, bool hasPack = false, bool hasBoxInput = false)
     {
-        return [.. Initializers(statements, out diagnostics, signature).Select(Assert.IsType<InvocationExpression>)];
+        return [.. Initializers(statements, out diagnostics, hasPack, hasBoxInput).Select(Assert.IsType<InvocationExpression>)];
     }
 
-    private List<Expression> Initializers(string statements, out ImmutableArray<Diagnostic> diagnostics, string signature = "Run(int p)")
+    private static List<Expression> Initializers(string statements, out ImmutableArray<Diagnostic> diagnostics, bool hasPack = false, bool hasBoxInput = false)
     {
-        var model = Build(
-            $$"""
-            namespace Probe;
-
-            {{Meter}}
-
-            public class Probe
-            {
-                public static void {{signature}}
-                {
-                    var n = 3;
-                    var s = "s";
-                    var m = new Meter();
-                    {{statements}}
-                }
-            }
-            """,
-            out diagnostics);
-
-        return [.. Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run").Body!
-            .Statements.OfType<LocalDeclarationStatement>().Skip(3).Select(declaration => declaration.Initializer!)];
+        var fragments = Meter(hasPack, hasBoxInput);
+        var bound = fragments.BindStatements(statements);
+        diagnostics = fragments.Diagnostics.ToImmutableArray();
+        return [.. bound.Statements.Cast<LocalDeclarationStatement>().Select(declaration => declaration.Initializer!)];
     }
 
     private static SlotCapture CaptureOf(InvocationExpression call)

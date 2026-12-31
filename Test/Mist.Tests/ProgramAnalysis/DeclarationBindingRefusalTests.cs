@@ -102,13 +102,13 @@ public sealed class DeclarationBindingRefusalTests
     [InlineData("intrinsic-reserved-for-standard", "MIST0327", 1)]
     [InlineData("stampable-modifier-on-a-class", "MIST0317", 1)]
     [InlineData("stampable-modifier-on-a-member", "MIST0317", 1)]
-    [InlineData("static-property-with-an-init-accessor", "MIST0315", 1)]
+    [InlineData("static-property-with-an-init-accessor", "MIST0315", 31)]
     [InlineData("operator-on-abstract", "MIST0335", 18)]
     [InlineData("newtype-over-an-enum", "MIST0419", 1)]
     [InlineData("newtype-over-a-class-with-a-target-supplied-member", "MIST0419", 1)]
-    [InlineData("enum-variant-omitted-over-an-inferred-union", "MIST0398", 1)]
+    [InlineData("enum-variant-omitted-over-an-inferred-union", "MIST0398", 31)]
     [InlineData("conformance-mapping-signature-mismatch", "MIST0402", 1)]
-    [InlineData("newtype-clone-passes-itself-as-its-source", "MIST0418", 1)]
+    [InlineData("newtype-clone-passes-itself-as-its-source", "MIST0418", 31)]
     public void DeclarationBuilderReportsItsRefusal(string refusal, string diagnosticId, int column)
     {
         var f = new BindingFragments();
@@ -133,8 +133,7 @@ public sealed class DeclarationBindingRefusalTests
                 break;
             case "static-property-with-an-init-accessor":
                 var setter = new AccessorBuilder(f.Builder).BuildInitAccessor(null, null,
-                    new AccessorSite("P", new MemberModifiers { IsStatic = true }, null, IsAbstract: false),
-                    ParsedSyntax.Parse("init;", MistParser.WithPositions.ParseAccessorDeclaration),
+                    new AccessorSite("P", new MemberModifiers { IsStatic = true }, null, IsAbstract: false), HandBuiltModel.Node(30),
                     isAuto: true, body: null, expression: null);
                 Assert.NotNull(setter);
                 Assert.False(setter.IsInit);
@@ -160,7 +159,7 @@ public sealed class DeclarationBindingRefusalTests
                 var mixed = new EnumType("Mixed", "Probe", f.Types, null, null);
                 mixed.MembersList.AddRange([new EnumMember("Num", false, HandBuiltModel.Literal(f.Built.Type("Int32"), 1L)),
                     new EnumMember("Text", false, HandBuiltModel.Literal(f.Built.Type("String"), "x")),
-                    new EnumMember("Other", false, null, ParsedSyntax.Parse("Other", MistParser.WithPositions.ParseEnumMember))]);
+                    new EnumMember("Other", false, null, BindingFragments.At<EnumMemberNode>())]);
                 EnumMemberBinder.BindAll(mixed, f.Builder);
                 _ = Assert.IsType<UnionType>(mixed.UnderlyingType);
                 Assert.NotNull(mixed.MembersList[0].Value);
@@ -197,7 +196,7 @@ public sealed class DeclarationBindingRefusalTests
         var puma = HandBuiltModel.Class("Puma");
         puma.CloneSource = lion;
         puma.CloneSourceType = lion;
-        puma.NewtypeDeclaration = ParsedSyntax.Parse("type Puma = new Lion;", MistParser.WithPositions.ParseNewtypeDeclaration);
+        puma.NewtypeDeclaration = BindingFragments.At<NewtypeDeclarationNode>();
         var original = Assert.Single(f.Diagnostics.Withhold(() =>
             f.Diagnostics.ReportAtNode(ProgramAnalysisDiagnostics.NoImplicitConversion, HandBuiltModel.Node(40), null, "Puma", "Lion")).Occurrences);
         Assert.Empty(f.Diagnostics.ToImmutableArray());

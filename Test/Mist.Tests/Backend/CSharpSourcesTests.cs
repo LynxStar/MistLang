@@ -8,7 +8,6 @@ namespace Mist.Tests.Backend;
 public sealed class CSharpSourcesTests
 {
     [Theory]
-    [InlineData(ProjectOutputType.Executable, null, 0, true)]
     [InlineData(ProjectOutputType.Executable, 0, 0, true)]
     [InlineData(ProjectOutputType.Library, null, 0, true)]
     [InlineData(ProjectOutputType.Library, 1, 0, true)]

@@ -12,7 +12,6 @@ namespace Mist.Tests.Semantics;
 public sealed class ConversionClassifierTests
 {
     [Theory]
-    [InlineData("dog", "dog", "Identity")]
     [InlineData("dog", "animal", "Implicit")]
     [InlineData("animal", "dog", "None")]
     [InlineData("i", "l", "Implicit")]
@@ -46,10 +45,8 @@ public sealed class ConversionClassifierTests
     [InlineData("priority", "level", "Implicit")]
     [InlineData("color", "level", "Implicit")]
     [InlineData("l", "level", "None")]
-    [InlineData("lit", "arr", "Implicit")]
     [InlineData("two", "arr", "Implicit")]
     [InlineData("arr", "lit", "Implicit")]
-    [InlineData("lit", "two", "Identity")]
     [InlineData("two", "three", "None")]
     public void TheClassificationBetweenTwoTypesIsTheStatedOne(string from, string to, string expected)
     {

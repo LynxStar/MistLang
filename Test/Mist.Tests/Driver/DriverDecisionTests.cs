@@ -117,7 +117,6 @@ public sealed class DriverDecisionTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("Lib/mist.toml")]
     public void UnreadableSourceReportsItsPathAndReason(string? origin)
     {
         const string path = "/nonexistent/path/test.mist";

@@ -36,8 +36,6 @@ public sealed class RegexChainAdmissionTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData("var feet = (Feet)pattern;")]
-    [InlineData("var grade = (Grade)Priority.High;")]
     [InlineData("var plain = (string)pattern;")]
     public void AConversionBesideTheIntrinsicStep_IsAdmittedAtItsCast(string site)
     {

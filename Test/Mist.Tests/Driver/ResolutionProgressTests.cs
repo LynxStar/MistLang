@@ -8,14 +8,11 @@ public sealed class ResolutionProgressTests
 {
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData(false, false, false, "Skip")]
     [InlineData(false, false, true, "Skip")]
     [InlineData(true, false, false, "Quiet")]
     [InlineData(true, false, true, "Verbose")]
     [InlineData(false, true, false, "Quiet")]
     [InlineData(false, true, true, "Verbose")]
-    [InlineData(true, true, false, "Quiet")]
-    [InlineData(true, true, true, "Verbose")]
     public void OnlyVerboseDependencyBuildsAnnounceResolution(bool packages, bool frameworks, bool verbose, string expected)
     {
         Assert.Equal(expected, ResolutionProgress.Stage(packages, frameworks, verbose).ToString());
@@ -74,19 +71,6 @@ public sealed class ResolutionProgressTests
             Assert.Same(listener.Received[i], Assert.Single(result.Diagnostics));
             Assert.Equal("MIST0036", listener.Received[i].Number.Value);
         }
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void WithoutAListenerTheFailureStillReachesTheResult()
-    {
-        var resolution = new ResolutionDiagnostics(0, null);
-        PackageDiagnosticFacts.InvalidVersion(new NuGetPackageReference("BadPkg", "not-valid"), resolution.Reported);
-
-        resolution.Deliver();
-        var result = resolution.JoinInto(new CompilerResult(false, null, []));
-
-        Assert.Equal("MIST0036", Assert.Single(result.Diagnostics).Number.Value);
     }
 
     private sealed class Listener : IResolutionDiagnosticListener

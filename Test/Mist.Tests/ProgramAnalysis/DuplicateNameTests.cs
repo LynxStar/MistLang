@@ -213,13 +213,14 @@ public sealed class DuplicateNameTests
     public void ANestedNewtypeIsPlacedAtItsOwnDeclaration()
     {
         var type = fragment.Class("Der");
-        var newtype = DeclarationFragments.At<NewtypeDeclarationNode>(50);
-        var body = DeclarationFragments.At<TypeBodyDeclarationNode>(10);
-        var nested = new ClassType("A<>", "Refusal", type.Scope, type, new BodyTypeTypeDeclarationNode { TypeBody = body })
+        var newtype = ParsedSyntax.Parse("type A<T> = new Base<T>;", MistParser.WithPositions.ParseNewtypeDeclaration);
+        var declaration = (BodyTypeTypeDeclarationNode)ParsedSyntax.Parse("class Other<T> {}", MistParser.WithPositions.ParseTypeDeclaration);
+        var body = declaration.TypeBody;
+        var nested = new ClassType("A<>", "Refusal", type.Scope, type, declaration)
         {
             NewtypeDeclaration = newtype,
         };
-        var generic = new ClassType("Other<>", "Refusal", type.Scope, type, new BodyTypeTypeDeclarationNode { TypeBody = body });
+        var generic = new ClassType("Other<>", "Refusal", type.Scope, type, declaration);
         type.NestedTypes.AddRange([nested, generic]);
 
         Assert.Equal(

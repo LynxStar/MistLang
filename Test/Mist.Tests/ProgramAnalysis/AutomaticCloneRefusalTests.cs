@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -69,9 +70,7 @@ public sealed class AutomaticCloneRefusalTests
         var binding = new BindingFragments();
         var card = new ClassType("Card", "Probe", binding.Scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
         _ = binding.Local("c", card);
-        var callNode = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        callNode.Name = BindingFragments.Token("Clone");
-        var call = binding.Bind(BindingFragments.Identifier("c"), callNode);
+        var call = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("c.Clone()"), binding.Binding, binding.Builder);
 
         Assert.Empty(binding.Diagnostics.ToImmutableArray());
         var access = Assert.IsType<MemberAccessExpression>(Assert.IsType<InvocationExpression>(call).Receiver);

@@ -24,16 +24,12 @@ public sealed class GeneralUnionLambdaBindingTests
     public void ADeclaredGeneralUnionTypesItsSoleCallableArm(bool block, bool includesVoid, bool pure)
     {
         var f = new BindingFragments();
-        var (syntax, target, signature) = Target(f, includesVoid, pure);
-        var statement = StatementBinder.BindStatement(new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-            {
-                Type = syntax,
-                Name = BindingFragments.Token("transform"),
-                Initializer = OptionalLambdaFragments.Lambda(block),
-            },
-        }, f.Binding, f.Builder);
+        var lambdaText = block ? "x => { return x; }" : "x => x";
+        var syntax = (VariableDeclarationStatementStatementNode)ParsedSyntax.Statement(
+            $"{UnionTypeText(includesVoid, pure)} transform = {lambdaText};");
+        var type = ((TypedVariableDeclarationVariableDeclarationStatementNode)syntax.VariableDeclaration).Type;
+        var (target, signature) = Target(f, includesVoid, pure, type);
+        var statement = StatementBinder.BindStatement(syntax, f.Binding, f.Builder);
 
         var local = Assert.IsType<LocalDeclarationStatement>(statement);
         var lambda = Assert.IsType<LambdaExpression>(local.Initializer);
@@ -51,18 +47,11 @@ public sealed class GeneralUnionLambdaBindingTests
     public void AConstructedAliasToTheGeneralUnionSuppliesTheSameSignature()
     {
         var f = new BindingFragments();
-        var (_, target, signature) = Target(f, includesVoid: false, pure: false);
+        var (target, signature) = Target(f, includesVoid: false, pure: false);
         var alias = new TypeAlias("MixedTransform", "Probe", f.Types, null, new TypeAliasDeclarationNode()) { AliasedType = target };
         f.Register(alias);
-        var statement = StatementBinder.BindStatement(new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-            {
-                Type = BindingFragments.TypeName("MixedTransform"),
-                Name = BindingFragments.Token("transform"),
-                Initializer = OptionalLambdaFragments.Lambda(false),
-            },
-        }, f.Binding, f.Builder);
+        var statement = StatementBinder.BindStatement(
+            ParsedSyntax.Statement("MixedTransform transform = x => x;"), f.Binding, f.Builder);
 
         var local = Assert.IsType<LocalDeclarationStatement>(statement);
         var lambda = Assert.IsType<LambdaExpression>(local.Initializer);
@@ -81,7 +70,7 @@ public sealed class GeneralUnionLambdaBindingTests
         f.Binding.TargetType = new UnionType([first, second]);
 
         _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindExpression(
-            OptionalLambdaFragments.Lambda(false, BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode())),
+            ParsedSyntax.Expression("x => true"),
             f.Binding, f.Builder));
 
         Assert.Equal("MIST0360", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -97,10 +86,7 @@ public sealed class GeneralUnionLambdaBindingTests
             new FunctionType([f.Built.Type("Int32")], f.Built.Type("Int32")),
         ]);
         f.Binding.TargetType = target;
-        var syntax = new LambdaFormExpressionNode
-        {
-            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x")), "String"),
-        };
+        var syntax = ParsedSyntax.Expression("(String x) => x");
 
         var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder));
 
@@ -113,11 +99,11 @@ public sealed class GeneralUnionLambdaBindingTests
     public void ALocalLambdaStillConflictsWithThePureArm()
     {
         var f = new BindingFragments();
-        var (_, target, signature) = Target(f, includesVoid: false, pure: true);
+        var (target, signature) = Target(f, includesVoid: false, pure: true);
         f.Binding.TargetType = target;
 
         var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(
-            OptionalLambdaFragments.Lambda(false, local: true), f.Binding, f.Builder));
+            ParsedSyntax.Expression("local x => x"), f.Binding, f.Builder));
 
         Assert.Same(signature, lambda.Type);
         Assert.True(lambda.IsLocal);
@@ -136,7 +122,7 @@ public sealed class GeneralUnionLambdaBindingTests
         _ = BindingFragments.Member(api, "Apply", f.Built.Type("Boolean"),
             new UnionType([new FunctionType([input], f.Built.Type("Boolean")), f.Built.Type("Int32")]));
 
-        var call = Assert.IsType<InvocationExpression>(Call(f, OptionalLambdaFragments.Lambda(false)));
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix("api.Apply(x => x)"), f.Binding, f.Builder));
 
         Assert.Same(chosen, call.Method);
         var lambda = Assert.IsType<LambdaExpression>(Assert.Single(call.Arguments));
@@ -158,9 +144,8 @@ public sealed class GeneralUnionLambdaBindingTests
         method.TypeParametersList.Add(t);
         method.TypeParametersList.Add(r);
 
-        var call = Assert.IsType<InvocationExpression>(Call(f,
-            BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"seed\"") }),
-            OptionalLambdaFragments.Lambda(false)));
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(
+            ParsedSyntax.Postfix("""api.Apply("seed", x => x)"""), f.Binding, f.Builder));
 
         Assert.Same(method, call.Method);
         Assert.Same(f.Built.Type("String"), call.Type);
@@ -175,45 +160,26 @@ public sealed class GeneralUnionLambdaBindingTests
     public void AGeneralUnionValueIsNotCalledThroughItsCallableArm()
     {
         var f = new BindingFragments();
-        var (_, target, _) = Target(f, includesVoid: false, pure: false);
+        var (target, _) = Target(f, includesVoid: false, pure: false);
         _ = f.Local("transform", target);
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(BindingFragments.Identifier("transform"),
-            new InvocationSuffixPostfixSuffixNode
-            {
-                Arguments = BindingFragments.Arguments(BindingFragments.Expression(new StringLiteralExpressionPrimaryNode
-                {
-                    StringLiteral = BindingFragments.Token("\"seed\""),
-                })),
-            }));
+        _ = Assert.IsType<ErrorExpression>(PostfixBinder.BindPostfix(
+            ParsedSyntax.Postfix("""transform("seed")"""), f.Binding, f.Builder));
 
         Assert.Equal("MIST0363", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
-    private static (TypeReferenceNode Syntax, IMistType Target, FunctionType Signature) Target(BindingFragments f, bool includesVoid, bool pure)
+    private static (IMistType Target, FunctionType Signature) Target(
+        BindingFragments f, bool includesVoid, bool pure, TypeReferenceNode? syntax = null)
     {
         var signature = f.Built.Interner.GetOrCreateFunctionType([f.Built.Type("String")], f.Built.Type("String"), pure);
-        var syntax = new TypeReferenceNode
-        {
-            First = new FuncSingleTypeRefSingleTypeRefNode
-            {
-                TypeArgs = BindingFragments.TypeArguments("String", "String"),
-                Pure = pure ? BindingFragments.Token("pure") : null,
-            },
-            SingleTypeRefs = includesVoid
-                ? [BindingFragments.TypeName("Boolean").First, new VoidSingleTypeRefSingleTypeRefNode()]
-                : [BindingFragments.TypeName("Boolean").First],
-        };
+        syntax ??= ParsedSyntax.Parse(UnionTypeText(includesVoid, pure), MistParser.WithPositions.ParseTypeReference);
         var target = f.Builder.Resolver.Resolve(syntax, f.Scope);
-        return (syntax, target, signature);
+        return (target, signature);
     }
 
-    private static Expression Call(BindingFragments f, params ExpressionNode[] arguments)
+    private static string UnionTypeText(bool includesVoid, bool pure)
     {
-        return f.Bind(BindingFragments.Identifier("api"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token("Apply"),
-            Arguments = BindingFragments.Arguments(arguments),
-        });
+        return $"{(pure ? "pure " : "")}func<String, String> | Boolean{(includesVoid ? " | void" : "")}";
     }
 }

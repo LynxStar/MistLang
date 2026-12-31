@@ -38,11 +38,8 @@ public sealed class CloneAnalysisIsolationTests
     [Trait("Tier", "1")]
     public void SyntaxMembershipIncludesChildrenWithoutParentLinks()
     {
-        var child = new AssignmentFormExpressionNode();
-        var syntax = new ParenthesizedExpressionPrimaryNode
-        {
-            Inner = child,
-        };
+        var syntax = (ParenthesizedExpressionPrimaryNode)ParsedSyntax.Parse("(true)", MistParser.WithPositions.ParsePrimary);
+        var child = syntax.Inner;
         var boundary = new AnalysisBoundary([syntax]);
 
         Assert.True(boundary.Contains(child));

@@ -27,7 +27,7 @@ public sealed class DeclarationBindingRefusalTests
             IsFailed = true,
         });
 
-        Assert.True(PriorFailure.Of(f.Bind(BindingFragments.Identifier("Broken"))));
+        Assert.True(PriorFailure.Of(PostfixBinder.BindPostfix(ParsedSyntax.Postfix("Broken"), f.Binding, f.Builder)));
     }
 
     [Theory]
@@ -51,7 +51,7 @@ public sealed class DeclarationBindingRefusalTests
             f.Register(alias);
         }
 
-        var node = BindingFragments.Identifier("Broken");
+        var node = ParsedSyntax.Parse("Broken", MistParser.WithPositions.ParsePrimary);
         Expression qualifier = nested ? new TypeReferenceExpression(node, owner) : new NamespaceReferenceExpression(node, "Probe");
 
         Assert.True(PriorFailure.Of(PostfixBinder.BindMemberAccess(node, qualifier, "Broken", f.Binding, f.Builder)));
@@ -61,22 +61,17 @@ public sealed class DeclarationBindingRefusalTests
     public void RefusedNewtypeDoesNotOfferSourceConstructors()
     {
         var f = new BindingFragments();
-        var supplied = BindingFragments.At<MethodDeclarationNode>();
-        supplied.Modifiers = [new IntrinsicModifierModifierNode()];
-        var written = Body();
-        written.Members = [new MethodMemberMemberDeclarationNode { Method = supplied }];
-        var source = new ClassType("Crate", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = written });
+        var written = ParsedSyntax.Parse("class Probe { intrinsic Int32 Supply(); }", MistParser.WithPositions.ParseTypeDeclaration);
+        var source = new ClassType("Crate", "Probe", f.Types, null, written);
         source.ConstructorsList.Add(new Constructor("Crate", source, [], default));
         f.Register(source);
-        var declaration = BindingFragments.At<NewtypeDeclarationNode>();
-        declaration.Name = BindingFragments.Token("Wrapped");
-        declaration.SourceType = BindingFragments.TypeName("Crate");
+        var declaration = ParsedSyntax.Parse("type Wrapped = new Crate;", MistParser.WithPositions.ParseNewtypeDeclaration);
         var wrapper = new Newtype("Wrapped", "Probe", f.Types, null, declaration);
         new NewtypeBuilder(f.Builder, f.Builder.Resolver).Build(wrapper);
 
         using(f.Binding.PushTargetType(wrapper))
         {
-            Assert.True(PriorFailure.Of(f.Bind(BindingFragments.At<TargetTypedNewExpressionPrimaryNode>())));
+            Assert.True(PriorFailure.Of(PostfixBinder.BindPostfix(ParsedSyntax.Postfix("new()"), f.Binding, f.Builder)));
         }
 
         Assert.Equal("MIST0419", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -95,15 +90,7 @@ public sealed class DeclarationBindingRefusalTests
         loop.SourceType = loop;
         new NewtypeBuilder(f.Builder, f.Builder.Resolver).RejectCycles([loop]);
         _ = f.Local("items", loop);
-        var syntax = new ForeachStatementStatementNode
-        {
-            ForeachStatement = new VarForeachForeachStatementNode
-            {
-                Name = BindingFragments.Token("item"),
-                Collection = BindingFragments.Expression(BindingFragments.Identifier("items")),
-                Body = new BlockNode(),
-            },
-        };
+        var syntax = ParsedSyntax.Statement("foreach (var item in items) {}");
 
         _ = StatementBinder.BindStatement(syntax, f.Binding, f.Builder);
 
@@ -111,84 +98,69 @@ public sealed class DeclarationBindingRefusalTests
     }
 
     [Theory]
-    [InlineData("duplicate-type-name", "MIST0295")]
-    [InlineData("intrinsic-reserved-for-standard", "MIST0327")]
-    [InlineData("stampable-modifier-on-a-class", "MIST0317")]
-    [InlineData("stampable-modifier-on-a-member", "MIST0317")]
-    [InlineData("static-property-with-an-init-accessor", "MIST0315")]
-    [InlineData("operator-on-abstract", "MIST0335")]
-    [InlineData("newtype-over-an-enum", "MIST0419")]
-    [InlineData("newtype-over-a-class-with-a-target-supplied-member", "MIST0419")]
-    [InlineData("enum-variant-omitted-over-an-inferred-union", "MIST0398")]
-    [InlineData("conformance-mapping-signature-mismatch", "MIST0402")]
-    [InlineData("newtype-clone-passes-itself-as-its-source", "MIST0418")]
-    public void DeclarationBuilderReportsItsRefusal(string refusal, string diagnosticId)
+    [InlineData("duplicate-type-name", "MIST0295", 19)]
+    [InlineData("intrinsic-reserved-for-standard", "MIST0327", 1)]
+    [InlineData("stampable-modifier-on-a-class", "MIST0317", 1)]
+    [InlineData("stampable-modifier-on-a-member", "MIST0317", 1)]
+    [InlineData("static-property-with-an-init-accessor", "MIST0315", 1)]
+    [InlineData("operator-on-abstract", "MIST0335", 18)]
+    [InlineData("newtype-over-an-enum", "MIST0419", 1)]
+    [InlineData("newtype-over-a-class-with-a-target-supplied-member", "MIST0419", 1)]
+    [InlineData("enum-variant-omitted-over-an-inferred-union", "MIST0398", 1)]
+    [InlineData("conformance-mapping-signature-mismatch", "MIST0402", 1)]
+    [InlineData("newtype-clone-passes-itself-as-its-source", "MIST0418", 1)]
+    public void DeclarationBuilderReportsItsRefusal(string refusal, string diagnosticId, int column)
     {
         var f = new BindingFragments();
         switch(refusal)
         {
             case "duplicate-type-name":
-                var first = BindingFragments.At<TypeAliasDeclarationNode>(10);
-                first.Name = BindingFragments.Token("Dup");
-                var later = BindingFragments.At<TypeAliasDeclarationNode>();
-                later.Name = BindingFragments.Token("Dup");
-                _ = new TypeBuilder(f.Builder).Build(f.Types, "Probe", new CompilationUnitNode
-                {
-                    Items = [new TypeItemTopLevelItemNode { TypeDeclaration = new TypeAliasTypeTypeDeclarationNode { TypeAliasDeclaration = first } },
-                        new TypeItemTopLevelItemNode { TypeDeclaration = new TypeAliasTypeTypeDeclarationNode { TypeAliasDeclaration = later } }],
-                }, MistAssembly.Synthetic);
+                var unit = ParsedSyntax.Parse("type Dup = Int32; type Dup = Int32;", MistParser.WithPositions.ParseCompilationUnit);
+                _ = new TypeBuilder(f.Builder).Build(f.Types, "Probe", unit, MistAssembly.Synthetic);
                 break;
             case "stampable-modifier-on-a-class":
-                var stampableClass = Body(new StampableModifierModifierNode());
+                var stampableClass = ParsedSyntax.Parse("stampable class Probe {}", MistParser.WithPositions.ParseTypeBodyDeclaration);
                 _ = ModifierBuilder.Build(stampableClass, f.Diagnostics, declaringType: null);
                 break;
             case "stampable-modifier-on-a-member":
-                var member = BindingFragments.At<MethodDeclarationNode>();
-                member.Modifiers = [new StampableModifierModifierNode()];
+                var member = ParsedSyntax.Parse("stampable Int32 M();", MistParser.WithPositions.ParseMethodDeclaration);
                 _ = ModifierBuilder.Build(member, f.Diagnostics, declaringType: HandBuiltModel.Struct("Token"));
                 break;
             case "intrinsic-reserved-for-standard":
                 var intrinsic = new ClassType("Ghost", "Probe", f.Types, null,
-                    new BodyTypeTypeDeclarationNode { TypeBody = Body(new IntrinsicModifierModifierNode()) });
+                    ParsedSyntax.Parse("intrinsic class Probe {}", MistParser.WithPositions.ParseTypeDeclaration));
                 new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(intrinsic);
                 break;
             case "static-property-with-an-init-accessor":
                 var setter = new AccessorBuilder(f.Builder).BuildInitAccessor(null, null,
-                    new AccessorSite("P", new MemberModifiers { IsStatic = true }, null, IsAbstract: false), HandBuiltModel.Node(30),
+                    new AccessorSite("P", new MemberModifiers { IsStatic = true }, null, IsAbstract: false),
+                    ParsedSyntax.Parse("init;", MistParser.WithPositions.ParseAccessorDeclaration),
                     isAuto: true, body: null, expression: null);
                 Assert.NotNull(setter);
                 Assert.False(setter.IsInit);
                 break;
             case "operator-on-abstract":
-                var body = Body();
-                body.Keyword = new AbstractKeywordTypeKeywordNode();
-                body.Members = [BindingFragments.At<OperatorMemberMemberDeclarationNode>()];
-                var abstraction = new AbstractType("Shape", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body });
+                var body = ParsedSyntax.Parse("abstract Probe { Int32 operator +(Int32 left, Int32 right); }",
+                    MistParser.WithPositions.ParseTypeDeclaration);
+                var abstraction = new AbstractType("Shape", "Probe", f.Types, null, body);
                 new AbstractTypeBuilder(f.Builder, f.Builder.Resolver).Build(abstraction);
                 break;
             case "newtype-over-an-enum":
                 f.Register(HandBuiltModel.Enum("Color", f.Built.Type("Int32")));
-                var declaration = BindingFragments.At<NewtypeDeclarationNode>();
-                declaration.Name = BindingFragments.Token("Tint");
-                declaration.SourceType = BindingFragments.TypeName("Color");
+                var declaration = ParsedSyntax.Parse("type Tint = new Color;", MistParser.WithPositions.ParseNewtypeDeclaration);
                 new NewtypeBuilder(f.Builder, f.Builder.Resolver).Build(new Newtype("Tint", "Probe", f.Types, null, declaration));
                 break;
             case "newtype-over-a-class-with-a-target-supplied-member":
-                var supplied = BindingFragments.At<MethodDeclarationNode>();
-                supplied.Modifiers = [new IntrinsicModifierModifierNode()];
-                var written = Body();
-                written.Members = [new MethodMemberMemberDeclarationNode { Method = supplied }];
-                f.Register(new ClassType("Crate", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = written }));
-                var wrapper = BindingFragments.At<NewtypeDeclarationNode>();
-                wrapper.Name = BindingFragments.Token("Wrapped");
-                wrapper.SourceType = BindingFragments.TypeName("Crate");
+                var written = ParsedSyntax.Parse("class Probe { intrinsic Int32 Supply(); }", MistParser.WithPositions.ParseTypeDeclaration);
+                f.Register(new ClassType("Crate", "Probe", f.Types, null, written));
+                var wrapper = ParsedSyntax.Parse("type Wrapped = new Crate;", MistParser.WithPositions.ParseNewtypeDeclaration);
                 new NewtypeBuilder(f.Builder, f.Builder.Resolver).Build(new Newtype("Wrapped", "Probe", f.Types, null, wrapper));
                 break;
             case "enum-variant-omitted-over-an-inferred-union":
                 var mixed = new EnumType("Mixed", "Probe", f.Types, null, null);
                 mixed.MembersList.AddRange([new EnumMember("Num", false, HandBuiltModel.Literal(f.Built.Type("Int32"), 1L)),
                     new EnumMember("Text", false, HandBuiltModel.Literal(f.Built.Type("String"), "x")),
-                    new EnumMember("Other", false, null, BindingFragments.At<EnumMemberNode>())]);
+                    new EnumMember("Other", false, null, ParsedSyntax.Parse("Other", MistParser.WithPositions.ParseEnumMember))]);
                 EnumMemberBinder.BindAll(mixed, f.Builder);
                 _ = Assert.IsType<UnionType>(mixed.UnderlyingType);
                 Assert.NotNull(mixed.MembersList[0].Value);
@@ -201,10 +173,7 @@ public sealed class DeclarationBindingRefusalTests
                 _ = BindingFragments.Member(contract, "Describe", f.Built.Type("String"));
                 f.Register(conformer);
                 f.Register(contract);
-                var mapping = BindingFragments.At<WithDeclarationNode>();
-                mapping.TypeName = BindingFragments.Token("Card");
-                mapping.AbstractName = BindingFragments.Token("Described");
-                mapping.Mappings = [new MemberMappingNode { SourceName = BindingFragments.Token("Text"), TargetName = BindingFragments.Token("Describe") }];
+                var mapping = ParsedSyntax.Parse("with Card : Described { Text as Describe; }", MistParser.WithPositions.ParseWithDeclaration);
                 f.Builder.PendingConformances.Add(new PendingConformance(mapping, f.Types, "Probe"));
                 new ConformanceBuilder(f.Builder, f.Builder.Resolver).BuildAll();
                 _ = Assert.Single(conformer.ConformancesList);
@@ -219,19 +188,7 @@ public sealed class DeclarationBindingRefusalTests
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
-    }
-
-    private static TypeBodyDeclarationNode Body(params ModifierNode[] modifiers)
-    {
-        var body = BindingFragments.At<TypeBodyDeclarationNode>();
-        body.Name = BindingFragments.Token("Probe");
-        body.Keyword = new ClassKeywordTypeKeywordNode();
-        body.Modifiers = [.. modifiers];
-        body.Members = [];
-        body.Attributes = [];
-        body.Constraints = [];
-        return body;
+        Assert.Equal(column, diagnostic.Position().Start.Column);
     }
 
     private static void RefuseClone(BindingFragments f)
@@ -240,7 +197,7 @@ public sealed class DeclarationBindingRefusalTests
         var puma = HandBuiltModel.Class("Puma");
         puma.CloneSource = lion;
         puma.CloneSourceType = lion;
-        puma.NewtypeDeclaration = BindingFragments.At<NewtypeDeclarationNode>();
+        puma.NewtypeDeclaration = ParsedSyntax.Parse("type Puma = new Lion;", MistParser.WithPositions.ParseNewtypeDeclaration);
         var original = Assert.Single(f.Diagnostics.Withhold(() =>
             f.Diagnostics.ReportAtNode(ProgramAnalysisDiagnostics.NoImplicitConversion, HandBuiltModel.Node(40), null, "Puma", "Lion")).Occurrences);
         Assert.Empty(f.Diagnostics.ToImmutableArray());

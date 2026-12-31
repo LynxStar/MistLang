@@ -21,11 +21,23 @@ public sealed class AsyncModifierPlacementTests
     {
         var f = new BindingFragments();
 
-        _ = Declare(f, Member(declaration));
+        var member = declaration switch
+        {
+            "operator" => "static async Int32 operator +(Int32 left, Int32 right) {}",
+            "implicit-cast-operator" => "static async implicit operator Int32(Int32 value) {}",
+            "explicit-cast-operator" => "static async explicit operator Int32(Int32 value) {}",
+            "constructor" => "async Host() {}",
+            "field" => "async Int32 count;",
+            "block-property" => "async Int32 Count { get; }",
+            "expression-bodied-property" => "async Int32 Count => count;",
+            "indexer" => "async Int32 this[Int32 slot] { get {} }",
+            _ => throw new ArgumentException("Unknown declaration", nameof(declaration)),
+        };
+        _ = Declare(f, member);
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0323", diagnostic.Number.Value);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(14, diagnostic.Position().Start.Column);
     }
 
     [Fact]
@@ -33,115 +45,17 @@ public sealed class AsyncModifierPlacementTests
     {
         var f = new BindingFragments();
 
-        var host = Declare(f, Member("method"));
+        var host = Declare(f, "async Int32 Compute() {}");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.True(Assert.Single(host.MethodsList).Modifiers.IsAsync);
     }
 
-    private static ClassType Declare(BindingFragments f, MemberDeclarationNode member)
+    private static ClassType Declare(BindingFragments f, string member)
     {
-        var body = BindingFragments.At<TypeBodyDeclarationNode>(10);
-        body.Name = BindingFragments.Token("Host");
-        body.Keyword = new ClassKeywordTypeKeywordNode();
-        body.Members = [member];
-
-        var host = new ClassType("Host", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body });
+        var declaration = ParsedSyntax.Parse($"class Host {{ {member} }}", MistParser.WithPositions.ParseTypeDeclaration);
+        var host = new ClassType("Host", "Probe", f.Types, null, declaration);
         new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(host);
         return host;
-    }
-
-    private static MemberDeclarationNode Member(string declaration)
-    {
-        ModifierNode[] written = [new AsyncModifierModifierNode()];
-        ModifierNode[] onOperator = [new StaticModifierModifierNode(), .. written];
-
-        switch(declaration)
-        {
-            case "operator":
-                var op = BindingFragments.At<OperatorDeclarationNode>();
-                op.Modifiers = [.. onOperator];
-                op.ReturnType = BindingFragments.TypeName("Int32");
-                op.Symbol = new PlusOpOperatorSymbolNode();
-                op.Parameters = Parameters("left", "right");
-                op.Body = Body();
-                return new OperatorMemberMemberDeclarationNode { Operator = op };
-
-            case "implicit-cast-operator":
-            case "explicit-cast-operator":
-                var cast = BindingFragments.At<CastOperatorDeclarationNode>();
-                cast.Modifiers = [.. onOperator];
-                cast.CastKind = declaration == "implicit-cast-operator" ? new ImplicitCastCastOperatorKindNode() : new ExplicitCastCastOperatorKindNode();
-                cast.TargetType = BindingFragments.TypeName("Int32");
-                cast.Parameters = Parameters("value");
-                cast.Body = Body();
-                return new CastOperatorMemberMemberDeclarationNode { CastOperator = cast };
-
-            case "constructor":
-                var constructor = BindingFragments.At<ConstructorDeclarationNode>();
-                constructor.Modifiers = [.. written];
-                constructor.Name = BindingFragments.Token("Host");
-                constructor.Body = Body();
-                return new ConstructorMemberMemberDeclarationNode { Constructor = constructor };
-
-            case "field":
-                var field = BindingFragments.At<FieldDeclarationNode>();
-                field.Modifiers = [.. written];
-                field.Type = BindingFragments.TypeName("Int32");
-                field.Name = BindingFragments.Token("count");
-                return new FieldMemberMemberDeclarationNode { Field = field };
-
-            case "block-property":
-                var blockProperty = BindingFragments.At<BlockPropertyPropertyDeclarationNode>();
-                blockProperty.Modifiers = [.. written];
-                blockProperty.Type = BindingFragments.TypeName("Int32");
-                blockProperty.Name = BindingFragments.Token("Count");
-                blockProperty.Accessors = [new AutoGetAccessorAccessorDeclarationNode()];
-                return new PropertyMemberMemberDeclarationNode { Property = blockProperty };
-
-            case "expression-bodied-property":
-                var expressionProperty = BindingFragments.At<ExpressionBodiedPropertyPropertyDeclarationNode>();
-                expressionProperty.Modifiers = [.. written];
-                expressionProperty.Type = BindingFragments.TypeName("Int32");
-                expressionProperty.Name = BindingFragments.Token("Count");
-                expressionProperty.Body = BindingFragments.Expression(BindingFragments.Identifier("count"));
-                return new PropertyMemberMemberDeclarationNode { Property = expressionProperty };
-
-            case "indexer":
-                var indexer = BindingFragments.At<IndexerDeclarationNode>();
-                indexer.Modifiers = [.. written];
-                indexer.Type = BindingFragments.TypeName("Int32");
-                indexer.Parameters = Parameters("slot");
-                indexer.Body = new BlockIndexerBodyIndexerBodyNode
-                {
-                    Accessors = [new BlockGetAccessorAccessorDeclarationNode { Body = new BlockNode() }],
-                };
-                return new IndexerMemberMemberDeclarationNode { Indexer = indexer };
-
-            case "method":
-                var method = BindingFragments.At<MethodDeclarationNode>();
-                method.Modifiers = [.. written];
-                method.ReturnType = BindingFragments.TypeName("Int32");
-                method.Name = BindingFragments.Token("Compute");
-                method.Body = Body();
-                return new MethodMemberMemberDeclarationNode { Method = method };
-
-            default:
-                throw new ArgumentException("Unknown declaration", nameof(declaration));
-        }
-    }
-
-    private static ParameterListNode Parameters(params string[] names)
-    {
-        var parameters = names
-            .Select(name => new ParameterNode { Type = BindingFragments.TypeName("Int32"), Name = BindingFragments.Token(name) })
-            .ToList();
-
-        return new ParameterListNode { Parameter = parameters[0], Parameters = [.. parameters.Skip(1)] };
-    }
-
-    private static CallableBodyNode Body()
-    {
-        return new CallableBlockBodyCallableBodyNode { Block = new BlockNode() };
     }
 }

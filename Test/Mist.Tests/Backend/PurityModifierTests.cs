@@ -1,30 +1,17 @@
-// Tier 3 (Component): what the binder records for a purity spelling, read off the real model builder
-// because a member's record combines its own spelling with its type's and, for an accessor, its
-// declaration's -- the builder's chain rather than one decision.
-
-using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "3")]
-public sealed class PurityModifierTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class PurityModifierTests
 {
-    public PurityModifierTests()
-        : base("MistPurityModifier_")
-    {
-    }
-
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
-
     [Fact]
     public void ProgramModel_APureTypeMakesEveryMemberPureAndReadonly()
     {
-        var type = TypeIn("public pure class Box { public Box() { } public int M() { return 1; } public static int S() { return 1; } public int P { get { return 1; } } public int this[int i] { get { return i; } } }");
+        var type = BuildClass("public pure class Box { public Box() { } public int M() { return 1; } public static int S() { return 1; } public int P { get { return 1; } } public int this[int i] { get { return i; } } }");
 
         MemberModifiers[] members =
         [
@@ -45,7 +32,10 @@ public sealed class PurityModifierTests : ProgramModelProbe
     [Fact]
     public void ProgramModel_APureStructsMembersArePure()
     {
-        var type = TypeIn("public pure struct Box { public int M() { return 1; } public int P { get { return 1; } } }");
+        var fragments = new BindingFragments();
+        var type = fragments.BuildStruct("Box", "public pure struct Box { public int M() { return 1; } public int P { get { return 1; } } }");
+
+        Assert.Empty(fragments.Errors());
 
         Assert.True(MethodNamed(type, "M").Modifiers.IsPure);
         Assert.True(MethodNamed(type, "M").Modifiers.IsReadonly);
@@ -55,7 +45,7 @@ public sealed class PurityModifierTests : ProgramModelProbe
     [Fact]
     public void ProgramModel_ALocalTypeMakesItsInstanceMembersLocalAndNothingElse()
     {
-        var type = TypeIn("public local class Box { public Box() { } public int M() { return 1; } public static int S() { return 1; } public int P { get { return 1; } } public int this[int i] { get { return i; } } }");
+        var type = BuildClass("public local class Box { public Box() { } public int M() { return 1; } public static int S() { return 1; } public int P { get { return 1; } } public int this[int i] { get { return i; } } }");
 
         Assert.True(type.Modifiers.IsLocal);
         Assert.True(MethodNamed(type, "M").Modifiers.IsLocal);
@@ -70,7 +60,7 @@ public sealed class PurityModifierTests : ProgramModelProbe
     [Fact]
     public void ProgramModel_ALocalReadonlyTypeMakesItsInstanceMembersLocalReadonly()
     {
-        var type = TypeIn("public local readonly class Box { public int M() { return 1; } public static int S() { return 1; } }");
+        var type = BuildClass("public local readonly class Box { public int M() { return 1; } public static int S() { return 1; } }");
 
         Assert.True(type.Modifiers.IsLocal);
         Assert.True(type.Modifiers.IsReadonly);
@@ -84,20 +74,22 @@ public sealed class PurityModifierTests : ProgramModelProbe
     public void ProgramModel_APureTypesFieldIsReadonlyAndPromisesNothing()
     {
         var declaration = "public pure class Box { public readonly int Item; public int Other; public pure Box() { Item = 1; Other = 2; } }";
-        Assert.Empty(BuildRun("", declaration));
+        var fragments = new BindingFragments();
+        var type = fragments.BuildClass("Box", declaration);
+        BodyBinder.BindDelegate(Assert.Single(type.ConstructorsList), fragments.Builder);
 
-        var type = TypeIn(declaration);
+        Assert.Empty(fragments.Diagnostics.Admitted);
 
         Assert.All(type.FieldsList, field => Assert.True(field.Modifiers.IsReadonly));
         Assert.All(type.FieldsList, field => Assert.False(field.Modifiers.IsPure));
     }
 
-    private ConcreteType TypeIn(string declaration)
+    private static ClassType BuildClass(string declaration)
     {
-        var model = BuildModel("", declaration, "", out var diagnostics);
-        Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-
-        return Assert.IsAssignableFrom<ConcreteType>(model.TypesByFQN["Probe.Box"]);
+        var fragments = new BindingFragments();
+        var type = fragments.BuildClass("Box", declaration);
+        Assert.Empty(fragments.Errors());
+        return type;
     }
 
     private static Method MethodNamed(ConcreteType type, string name)

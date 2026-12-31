@@ -126,6 +126,27 @@ public sealed class CompilationUnitConstructionTests
         Assert.Equal("Outer.Kept", Assert.Single(Assert.Single(assembly.CompilationUnits).Types).FullyQualifiedName);
     }
 
+    [Theory]
+    [InlineData("namespace Foo { public class A { } } var x = 1; namespace Baz { public class B { } } namespace Baz { public class C { } }", true, "Foo,Baz,Baz")]
+    [InlineData("namespace Outer; namespace Inner { public class A { } } namespace Inner { namespace Deep { public class B { } } } var x = 1;", true, "Inner,Inner")]
+    [InlineData("namespace Outer.Place; var x = 1; public class A { }", true, "")]
+    [InlineData("var x = 1; public class A { }", true, "")]
+    [InlineData("namespace Foo.Bar { public class A { } }", false, "Foo.Bar")]
+    public void TheOutermostBlockNamespacesOfEveryFileAreRecordedByDeclaredNameInDeclarationOrder(
+        string source, bool hasStatements, string blockNamespaces)
+    {
+        var model = new Model();
+        var assembly = model.AddSelfAssembly("Probe");
+        var diagnostics = new DiagnosticBag();
+        var builder = new CompilationUnitBuilder(new BuilderContext(model, diagnostics, NullAmbientTypeProvider.Instance));
+        var ast = ParsedSyntax.Parse(source, MistParser.WithPositions.ParseCompilationUnit);
+
+        Assert.NotNull(builder.Build(new DriverUnit(new SourceText("fragment.mist", source), "Probe", "") { Ast = ast }));
+        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var unit = Assert.Single(assembly.CompilationUnits);
+        Assert.Equal((hasStatements, blockNamespaces), (unit.HasTopLevelStatements, string.Join(",", unit.BlockNamespaces)));
+    }
+
     private static DriverUnit Unit(CompilationUnitNode ast)
     {
         var folder = Path.Combine(Root, "User");

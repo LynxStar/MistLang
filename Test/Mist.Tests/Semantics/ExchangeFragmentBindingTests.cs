@@ -99,6 +99,14 @@ public sealed class ExchangeFragmentBindingTests
     }
 
     [Fact]
+    public void AnExchangeWidensItsLocalOperandForWhatFollows()
+    {
+        _ = fragments.BindStatements("Node? cur = holder; cur ??= new Node(0, void); cur := cur.Next; var after = cur.Next;");
+
+        Assert.Equal("MIST0301", Assert.Single(fragments.Errors()).Number.Value);
+    }
+
+    [Fact]
     public void AReplaceIsAValueWhereverAnExpressionStands()
     {
         var created = Assert.IsType<NewExpression>(

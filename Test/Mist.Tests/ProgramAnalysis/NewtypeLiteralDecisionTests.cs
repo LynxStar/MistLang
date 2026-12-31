@@ -1,8 +1,3 @@
-// Tier 3 (Component): where a literal enters a newtype without a cast (newtypes spec Requirement 9). Every
-// slot Requirement 9.2 names is admitted and recorded as the cast it stands for; every other position is
-// refused, a call argument above all. Built over the real Standard sources, the only sources a literal fits.
-
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -12,39 +7,11 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.ProgramAnalysis;
 
 public sealed class NewtypeLiteralDecisionTests
 {
-    private const string Types = """
-        public type Age = new int;
-        public type Years = new Age;
-        public type Meters = new double;
-        public type Label = new string;
-        public type Small = new byte;
-        public type Id<T> = new int;
-
-        public class Person
-        {
-            public Age Years = 18;
-            public Label Name { get; set; } = "anon";
-            public Meters Height => 1;
-
-            public static Age Default() { return 21; }
-
-            default {
-                Years = 19
-            }
-        }
-
-        public class Sink
-        {
-            public static void Take(Age age) { }
-        }
-        """;
-
     [Trait("Tier", "1")]
     [Theory]
     [InlineData("argument", "Int32", false, "MIST0158")]
@@ -149,42 +116,5 @@ public sealed class NewtypeLiteralDecisionTests
 
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
         Assert.Equal(30, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-    }
-
-    // A newtype over an intrinsic newtype is the intrinsic's contract renamed twice: it wraps the one backing
-    // value, while its conversions answer to the newtype it names (newtypes spec Requirements 2.4 and 3.8).
-    [Fact]
-    [Trait("Tier", "3")]
-    public void ANewtypeOverAnIntrinsicNewtype_WrapsTheBackingValueAndConvertsWithItsImmediateSource()
-    {
-        var model = Build("Years years = 30;", out var diagnostics);
-        Assert.Empty(Errors(diagnostics));
-
-        var years = Assert.IsAssignableFrom<ConcreteType>(model.TypesByFQN["Probe.Years"]);
-        var admitted = Assert.IsType<CastExpression>(LastLocal(model).Initializer);
-
-        Assert.Equal("Standard.Int32", years.FieldsList.Single(field => field.Name == "Value").Type.FullyQualifiedName);
-        Assert.All(
-            years.CastOperatorsList.Where(castOperator => castOperator.CopiesClone),
-            castOperator => Assert.Contains("Probe.Age", new[] { castOperator.TargetType.FullyQualifiedName, castOperator.SourceParameter.Type.FullyQualifiedName }));
-        Assert.Equal("Probe.Years", admitted.Type.FullyQualifiedName);
-        Assert.Equal("Probe.Age", Assert.IsType<CastExpression>(admitted.Operand).Type.FullyQualifiedName);
-    }
-
-    private static ProgramModelClass Build(string statement, out ImmutableArray<Diagnostic> diagnostics)
-    {
-        return StandardModelProbe.Build(statement, out diagnostics, Types);
-    }
-
-    private static LocalDeclarationStatement LastLocal(ProgramModelClass model)
-    {
-        var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run");
-
-        return run.Body!.Statements.OfType<LocalDeclarationStatement>().Last();
-    }
-
-    private static IEnumerable<Diagnostic> Errors(IEnumerable<Diagnostic> diagnostics)
-    {
-        return diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 }

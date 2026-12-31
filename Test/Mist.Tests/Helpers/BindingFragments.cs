@@ -153,10 +153,10 @@ internal sealed class BindingFragments
         return type;
     }
 
-    public ClassType BuildClass(string name, string declaration)
+    public ClassType BuildClass(string name, string declaration, MistAssembly? assembly = null)
     {
         var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeDeclaration);
-        return BuildConcrete(new ClassType(name, "Probe", Types, null, node));
+        return BuildConcrete(new ClassType(name, "Probe", Types, null, node) { Assembly = assembly ?? MistAssembly.Synthetic });
     }
 
     public StructType BuildStruct(string name, string declaration)

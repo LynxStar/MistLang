@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -10,78 +9,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.RuntimeDependentValues;
 
-[Trait("Tier", "3")]
-public sealed class SlotReadBindingTests : ProgramModelProbe
-{
-    public SlotReadBindingTests()
-        : base("MistSlotReads_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Ring<Capacity:int>
-        {
-        }
-
-        public class Bounded<Capacity:int> where Capacity >= 1
-        {
-        }
-
-        public abstract ISized<N:int>
-        {
-        }
-
-        public abstract INarrow<M:int> : ISized<M>
-        {
-        }
-
-        public class Both : ISized<1>, ISized<2>
-        {
-        }
-
-        public class One : ISized<1>
-        {
-        }
-
-        public class Api
-        {
-            public static Ring<N> Zeroes<N:int>() { return new Ring<N>(); }
-            public static int Size<N:int>(Ring<N> r) { return 0; }
-            public static INarrow<unknown> Narrow() { return Narrow(); }
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
-    [Fact]
-    public void TheSlotOfAnAbstractIsReadThroughUnknownAndTwoClosingsOfOneAbstractBuild()
-    {
-        var both = BuildRun("var both = new Both(); ISized<1> one = both; var n = one.N;");
-        var some = BuildRun("ISized<unknown> some = new One(); var n = some.N;");
-
-        Assert.DoesNotContain(both, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-        Assert.DoesNotContain(some, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-    }
-
-    [Theory]
-    [InlineData("new Ring<4>()", "Capacity", "Capacity")]
-    [InlineData("new One()", "N", "N")]
-    [InlineData("Api.Narrow()", "N", "M")]
-    public void APropertyPatternBindsTheSlotADirectReadBinds(string value, string name, string slot)
-    {
-        var statements = BodyIn($"var held = {value}; var read = held.{name}; var hit = held is {{ {name}: 1 }};")
-            .Statements.OfType<LocalDeclarationStatement>().ToList();
-        var read = Assert.IsType<TypeResult>(Assert.IsType<MemberAccessExpression>(statements[1].Initializer).Member);
-        var pattern = Assert.IsType<PropertyPattern>(Assert.IsType<IsPatternExpression>(statements[2].Initializer).Pattern);
-        var subpattern = Assert.Single(pattern.Subpatterns);
-
-        Assert.False(pattern.IsFailed);
-        Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, subpattern.MemberType.FullyQualifiedName);
-        Assert.Equal(slot, Assert.IsType<TypeParameter>(read.Type).Name);
-        Assert.Same(read.Type, Assert.IsType<TypeResult>(subpattern.Member).Type);
-    }
-}
-
 [Trait("Tier", "2")]
 public sealed class SlotReadFragmentBindingTests
 {
@@ -91,6 +18,48 @@ public sealed class SlotReadFragmentBindingTests
     public SlotReadFragmentBindingTests()
     {
         ring = fixture.Ring();
+    }
+
+    [Fact]
+    public void TheSlotOfAnAbstractIsReadThroughUnknownAndTwoClosingsOfOneAbstractBuild()
+    {
+        var sized = Sized();
+        var one = One(sized);
+        var both = fixture.Class("Both");
+        both.BaseAbstractTypes.AddRange([Assert.Single(one.BaseAbstractTypes), fixture.Close(sized, fixture.Literal(2))]);
+
+        _ = fixture.Binding.BindStatements("var both = new Both(); ISized<1> one = both; var n = one.N;");
+        Assert.Empty(fixture.Binding.Errors());
+
+        _ = fixture.Binding.BindStatements("ISized<unknown> some = new One(); var n = some.N;");
+        Assert.Empty(fixture.Binding.Errors());
+    }
+
+    [Theory]
+    [InlineData("new Ring<4>()", "Capacity", "Capacity")]
+    [InlineData("new One()", "N", "N")]
+    [InlineData("Api.Narrow()", "N", "M")]
+    public void APropertyPatternBindsTheSlotADirectReadBinds(string value, string name, string slot)
+    {
+        var sized = Sized();
+        _ = One(sized);
+        var narrow = new AbstractType("INarrow<>", "Probe", fixture.Binding.Types, null, null);
+        var m = fixture.Slot(narrow, "M");
+        narrow.BaseAbstractTypes.Add(fixture.Close(sized, m));
+        fixture.Binding.Register(narrow);
+        var api = fixture.Class("Api");
+        _ = RuntimeSlotFragments.Method(api, "Narrow", true, fixture.Close(narrow, UnknownType.Instance));
+
+        var statements = fixture.Binding.BindStatements($"var held = {value}; var read = held.{name}; var hit = held is {{ {name}: 1 }};")
+            .Statements.OfType<LocalDeclarationStatement>().ToList();
+        var read = Assert.IsType<TypeResult>(Assert.IsType<MemberAccessExpression>(statements[1].Initializer).Member);
+        var pattern = Assert.IsType<PropertyPattern>(Assert.IsType<IsPatternExpression>(statements[2].Initializer).Pattern);
+        var subpattern = Assert.Single(pattern.Subpatterns);
+
+        Assert.False(pattern.IsFailed);
+        Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, subpattern.MemberType.FullyQualifiedName);
+        Assert.Equal(slot, Assert.IsType<TypeParameter>(read.Type).Name);
+        Assert.Same(read.Type, Assert.IsType<TypeResult>(subpattern.Member).Type);
     }
 
     [Fact]
@@ -213,5 +182,20 @@ public sealed class SlotReadFragmentBindingTests
         Assert.IsNotType<RefinedType>(read.Type);
         Assert.IsNotType<RefinedType>(statements[0].Local.Type);
         Assert.Equal(WellKnownTypes.Int32.FullyQualifiedName, statements[0].Local.Type.FullyQualifiedName);
+    }
+
+    private AbstractType Sized()
+    {
+        var sized = new AbstractType("ISized<>", "Probe", fixture.Binding.Types, null, null);
+        _ = fixture.Slot(sized, "N");
+        fixture.Binding.Register(sized);
+        return sized;
+    }
+
+    private ClassType One(AbstractType sized)
+    {
+        var one = fixture.Class("One");
+        one.BaseAbstractTypes.Add(fixture.Close(sized, fixture.Literal(1)));
+        return one;
     }
 }

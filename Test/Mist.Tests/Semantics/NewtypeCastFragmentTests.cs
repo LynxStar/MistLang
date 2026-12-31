@@ -1,7 +1,9 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -91,6 +93,67 @@ public sealed class NewtypeCastFragmentTests
 
         Assert.True(conversion.Operator?.CopiesClone);
         Assert.Equal("Probe.Money", conversion.Type.FullyQualifiedName);
+    }
+
+    [Fact]
+    public void ACloneOfAClone_ConvertsWithItsImmediateSourceByEachSidesOwnClone()
+    {
+        var fragments = new BindingFragments();
+        fragments.Register(new CloneFragments().Clonable);
+        _ = fragments.BuildClass("Tiger", """
+            public class Tiger : IClonable<Tiger>
+            {
+                public Tiger() { }
+                public Tiger Clone() { return new Tiger(); }
+            }
+            """);
+        var lynx = Assert.IsType<ClassType>(
+            NewtypeFragments.Clone(fragments, "type Lynx = new Jaguar;", "type Jaguar = new Tiger;"));
+        var jaguar = Assert.IsType<ClassType>(lynx.CloneSourceType);
+        NewtypeConversions.Synthesize(jaguar, fragments.Built.Interner);
+        NewtypeConversions.Synthesize(lynx, fragments.Built.Interner);
+        NewtypeConversions.Bind(lynx, fragments.Builder);
+
+        Assert.Empty(fragments.Errors());
+        var into = lynx.CastOperatorsList.Single(conversion => conversion.TargetType.FullyQualifiedName == "Probe.Lynx");
+        var outOf = lynx.CastOperatorsList.Single(conversion => conversion.TargetType.FullyQualifiedName == "Probe.Jaguar");
+
+        Assert.Equal("Probe.Jaguar", lynx.CloneSourceType?.FullyQualifiedName);
+        Assert.Equal("Probe.Tiger", lynx.CloneSource?.FullyQualifiedName);
+        Assert.Equal(2, lynx.CastOperatorsList.Count);
+        Assert.Equal("Probe.Jaguar", into.SourceParameter.Type.FullyQualifiedName);
+        Assert.Equal("Probe.Lynx", into.ClonesThrough?.DeclaringType?.FullyQualifiedName);
+        Assert.Equal("Probe.Jaguar", outOf.ClonesThrough?.DeclaringType?.FullyQualifiedName);
+        Assert.Equal("Probe.Jaguar", Assert.IsType<ReturnStatement>(outOf.Body!.Statements[^1]).Value!.Type.FullyQualifiedName);
+    }
+
+    [Fact]
+    public void ANewtypeOverAnIntrinsicNewtype_WrapsTheBackingValueAndConvertsWithItsImmediateSource()
+    {
+        var fragments = new BindingFragments();
+        var declaration = ParsedSyntax.Parse("intrinsic public readonly owned struct Int32 { }",
+            MistParser.WithPositions.ParseTypeDeclaration);
+        var integer = new StructType("Int32", "Standard", fragments.Types, null, declaration)
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true, IsOwned = true },
+        };
+        fragments.Built.Model.ReplaceType(fragments.Built.Type("Int32"), integer);
+
+        var years = NewtypeFragments.Clone(fragments, "type Years = new Age;", "type Age = new int;");
+        var age = Assert.IsType<StructType>(years.CloneSourceType);
+        NewtypeConversions.Synthesize(age, fragments.Built.Interner);
+        NewtypeConversions.Synthesize(years, fragments.Built.Interner);
+        var admitted = Assert.IsType<CastExpression>(NewtypeFragments.BindLocal(fragments, "Years years = 30;").Initializer);
+
+        Assert.Equal("Standard.Int32", years.FieldsList.Single(field => field.Name == "Value").Type.FullyQualifiedName);
+        var enter = Assert.Single(years.CastOperatorsList, conversion => conversion.CopiesClone && !conversion.IsImplicit);
+        var leave = Assert.Single(years.CastOperatorsList, conversion => conversion.CopiesClone && conversion.IsImplicit);
+        Assert.Same(age, enter.SourceParameter.Type);
+        Assert.Same(years, enter.TargetType);
+        Assert.Same(years, leave.SourceParameter.Type);
+        Assert.Same(age, leave.TargetType);
+        Assert.Equal("Probe.Years", admitted.Type.FullyQualifiedName);
+        Assert.Equal("Probe.Age", Assert.IsType<CastExpression>(admitted.Operand).Type.FullyQualifiedName);
     }
 
     private static BindingFragments AgainFamily()

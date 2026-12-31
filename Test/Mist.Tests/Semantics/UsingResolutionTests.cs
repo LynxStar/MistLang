@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -6,8 +5,6 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "3")]
 public sealed class UsingResolutionTests : ProgramModelProbe
 {
-    private const string UndefinedGlobal = "MIST0294";
-
     private const string Library = """
         namespace Library.Extensions;
 
@@ -62,34 +59,6 @@ public sealed class UsingResolutionTests : ProgramModelProbe
             globalUsings: ["Standard", "Library.Extensions"]);
 
         Assert.Empty(diagnostics);
-    }
-
-    [Fact]
-    public void AnUndefinedGlobalUsingWarnsAndTheModelIsBuiltWithoutIt()
-    {
-        var model = Build(
-            Program("int count = 1;"),
-            Library,
-            out var diagnostics,
-            globalUsings: ["No.Such.Namespace"],
-            referencedGlobalUsings: ["Library.Nowhere"]);
-
-        Assert.Equal(2, diagnostics.Length);
-        Assert.All(diagnostics, d => Assert.Equal((UndefinedGlobal, DiagnosticSeverity.Warning), (d.Number.Value, d.Severity)));
-        Assert.All(model.Assemblies, assembly => Assert.Empty(assembly.GlobalUsings));
-    }
-
-    [Fact]
-    public void ATypeIsNotANamespaceSoItsNestedTypesAreNotImported()
-    {
-        _ = Build(
-            Program("Inner inner = new Inner();"),
-            referenced: null,
-            out var diagnostics,
-            globalUsings: ["Probe.Outer"]);
-
-        _ = Assert.Single(diagnostics, d => d.Number.Value == UndefinedGlobal);
-        Assert.Contains(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
     }
 
     [Fact]

@@ -9,25 +9,29 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.RuntimeDependentValues;
 
-[Trait("Tier", "3")]
-public sealed class SlotArgumentBindingTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class SlotArgumentFragmentBindingTests
 {
-    public SlotArgumentBindingTests()
-        : base("MistSlotArguments_")
-    {
-    }
-
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
+    private readonly RuntimeSlotFragments fixture = new();
 
     [Fact]
     public void ACaptureIsNamedByItsWholeSizeExpressionAndNoCommonTypeNamesItAsWritten()
     {
-        var model = StandardModelProbe.Build(
-            """
-            ZeroOrPositiveInt n = 4;
-            ZeroOrPositiveInt m = 5;
+        var (_, domain) = fixture.Array();
+        var span = new StructType("Span<,>", "Standard", fixture.Binding.Types, null, null)
+        {
+            Modifiers = DeclarationFragments.Public with { IsRef = true, IsIntrinsic = true },
+        };
+        _ = DeclarationFragments.Parameter(span, span.Scope, "T");
+        span.TypeParametersList.Add(new TypeParameter("Length", 1, span.Scope, span) { IsDependent = true, Domain = domain });
+        fixture.Binding.Register(span);
+
+        var sizes = fixture.Class("Sizes");
+        _ = RuntimeSlotFragments.Method(sizes, "Next", true, domain);
+        _ = fixture.Binding.Local("n", domain);
+        _ = fixture.Binding.Local("m", domain);
+
+        var statements = fixture.Binding.BindStatements("""
             int[] source = [1, 2];
             var read = new int[source.Length];
             var called = new int[Sizes.Next()];
@@ -36,32 +40,14 @@ public sealed class SlotArgumentBindingTests : ProgramModelProbe
             var c = new int[m];
             var jag = [a, c];
             var picked = n switch { 1 => a, _ => c };
-            """,
-            out var diagnostics,
-            extraTypes: """
-            public class Sizes
-            {
-                public static ZeroOrPositiveInt Next()
-                {
-                    return 3;
-                }
-            }
-            """);
-        var statements = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run").Body!
-            .Statements.OfType<LocalDeclarationStatement>().ToList();
+            """).Statements.OfType<LocalDeclarationStatement>().ToList();
 
-        Assert.Equal("int[source.Length]", TypeDisplay.Mist(statements[3].Local.Type));
-        Assert.Equal("int[Sizes.Next()]", TypeDisplay.Mist(statements[4].Local.Type));
-        Assert.Equal("source.Length", Assert.Single(Assert.IsType<StackallocExpression>(statements[5].Initializer).Captures).Name);
-        Assert.Contains("('int[n]' and 'int[m]')", Assert.Single(Errors(diagnostics, "MIST0376")).Message, StringComparison.Ordinal);
-        Assert.Contains("('int[n]' and 'int[m]')", Assert.Single(Errors(diagnostics, "MIST0347")).Message, StringComparison.Ordinal);
+        Assert.Equal("int[source.Length]", TypeDisplay.Mist(statements[1].Local.Type));
+        Assert.Equal("int[Sizes.Next()]", TypeDisplay.Mist(statements[2].Local.Type));
+        Assert.Equal("source.Length", Assert.Single(Assert.IsType<StackallocExpression>(statements[3].Initializer).Captures).Name);
+        Assert.Contains("('int[n]' and 'int[m]')", Assert.Single(fixture.Binding.Errors("MIST0376")).Message, StringComparison.Ordinal);
+        Assert.Contains("('int[n]' and 'int[m]')", Assert.Single(fixture.Binding.Errors("MIST0347")).Message, StringComparison.Ordinal);
     }
-}
-
-[Trait("Tier", "2")]
-public sealed class SlotArgumentFragmentBindingTests
-{
-    private readonly RuntimeSlotFragments fixture = new();
 
     [Fact]
     public void ANameIsAValueInADependentSlotAndATypeInATypeSlot()

@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -23,46 +24,6 @@ public sealed class EntryPointRecordingTests : ProgramModelProbe
     protected override string Preamble { get; } = "";
 
     [Fact]
-    public void EveryMethodAnEntryPointCanBeIsRecordedAndNoneIsRefused()
-    {
-        var model = Build(
-            """
-            namespace Probe;
-
-            public class A
-            {
-                public static void Main() { }
-
-                public static void Main(string[] args) { }
-            }
-
-            public class B
-            {
-                public static int Main() { return 0; }
-            }
-
-            public class NotOne
-            {
-                public void Main() { }
-
-                public static void Main(int first, int second) { }
-
-                public static string Main(string[] args) { return ""; }
-
-                public static void Run() { }
-            }
-            """,
-            out var diagnostics,
-            outputType: ProjectOutputType.Executable);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.Equal(
-            ["Probe.A()", "Probe.A(args)", "Probe.B()"],
-            model.SelfAssembly!.EntryPoints.Select(method =>
-                $"{method.DeclaringType!.FullyQualifiedName}({string.Join(", ", method.ParametersList.Select(parameter => parameter.Name))})"));
-    }
-
-    [Fact]
     public void EachProjectsManifestReachesItsOwnAssembly()
     {
         var model = Build(
@@ -77,22 +38,6 @@ public sealed class EntryPointRecordingTests : ProgramModelProbe
         var library = Assert.Single(model.Assemblies, assembly => assembly.Name == "Library");
         Assert.Equal(("Probe.A", true), (model.SelfAssembly!.EntryPointSetting, model.SelfAssembly.IsLibrary));
         Assert.Equal(("top-level", false), (library.EntryPointSetting, library.IsLibrary));
-    }
-
-    [Theory]
-    [InlineData("namespace Foo { public class A { } } var x = 1; namespace Baz { public class B { } } namespace Baz { public class C { } }", true, "Foo,Baz,Baz")]
-    [InlineData("namespace Outer; namespace Inner { public class A { } } namespace Inner { namespace Deep { public class B { } } } var x = 1;", true, "Inner,Inner")]
-    [InlineData("namespace Outer.Place; var x = 1; public class A { }", true, "")]
-    [InlineData("var x = 1; public class A { }", true, "")]
-    [InlineData("namespace Foo.Bar { public class A { } }", false, "Foo.Bar")]
-    public void TheOutermostBlockNamespacesOfEveryFileAreRecordedByDeclaredNameInDeclarationOrder(
-        string source, bool hasStatements, string blockNamespaces)
-    {
-        var model = Build(source, out var diagnostics, outputType: ProjectOutputType.Executable);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        var unit = Assert.Single(model.SelfAssembly!.CompilationUnits);
-        Assert.Equal((hasStatements, blockNamespaces), (unit.HasTopLevelStatements, string.Join(",", unit.BlockNamespaces)));
     }
 
     [Fact]
@@ -111,5 +56,51 @@ public sealed class EntryPointRecordingTests : ProgramModelProbe
             model.Assemblies
                 .SelectMany(assembly => assembly.CompilationUnits)
                 .Select(unit => Assert.IsType<LocalDeclarationStatement>(Assert.Single(unit.TopLevelMethod!.Body!.Statements)).Local.Name));
+    }
+}
+
+[Trait("Tier", "2")]
+public sealed class EntryPointDeclarationFragmentTests
+{
+    [Fact]
+    public void EveryMethodAnEntryPointCanBeIsRecordedAndNoneIsRefused()
+    {
+        var types = new TypeResolutionFragments();
+        _ = types.RegisterArray();
+        var fragments = types.Binding;
+        var assembly = fragments.Built.Model.AddSelfAssembly("Probe");
+        var a = fragments.BuildClass("A", """
+            public class A
+            {
+                public static void Main() { }
+
+                public static void Main(string[] args) { }
+            }
+            """, assembly);
+        var b = fragments.BuildClass("B", """
+            public class B
+            {
+                public static int Main() { return 0; }
+            }
+            """, assembly);
+        var notOne = fragments.BuildClass("NotOne", """
+            public class NotOne
+            {
+                public void Main() { }
+
+                public static void Main(int first, int second) { }
+
+                public static string Main(string[] args) { return ""; }
+
+                public static void Run() { }
+            }
+            """, assembly);
+        MemberBinder.BindAll([a, b, notOne], fragments.Builder);
+
+        Assert.Empty(fragments.Errors());
+        Assert.Equal(
+            ["Probe.A()", "Probe.A(args)", "Probe.B()"],
+            assembly.EntryPoints.Select(method =>
+                $"{method.DeclaringType!.FullyQualifiedName}({string.Join(", ", method.ParametersList.Select(parameter => parameter.Name))})"));
     }
 }

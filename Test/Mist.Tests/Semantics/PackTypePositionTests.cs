@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,57 +9,26 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 3: what a pack resolves to in the type positions that are not a bare spread (variadics
-// Requirements 6.4 to 6.6, 7.7, 7.8 and 9.4). `(TArgs...)` is the one-slot tuple of the pack wherever a
-// type is written, so a parameter declared with it takes one tuple and never a flat argument list;
-// `TArgs[i]` is one element, and only of a pack whose declared size holds the index.
-[Trait("Tier", "3")]
-public sealed class PackTypePositionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class PackTypePositionTests
 {
-    public PackTypePositionTests()
-        : base("MistPackTypePosition_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Plain<params TArgs>
-        {
-            public (TArgs...) Whole((TArgs...) kept)
-            {
-                (TArgs...) copy = kept;
-                return copy;
-            }
-
-            public int Take((TArgs...) whole) { return TArgs.Length; }
-            public int Both(params TArgs flat, (TArgs...) whole) { return TArgs.Length; }
-            public int Relay(params TArgs args) { return this.Take(args...); }
-        }
-
-        public class Indexed<Type[2]:TArgs>
-        {
-            public TArgs[0] First;
-            public TArgs[1] Second;
-
-            public Indexed(TArgs[0] first, TArgs[1] second) { First = first; Second = second; }
-
-            public TArgs[1] Copy()
-            {
-                TArgs[1] copy = Second;
-                return copy;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var plain = new Plain<int, string>();
-        var indexed = new Indexed<int, string>(7, "x");
-        """;
-
     [Fact]
     public void AParenthesizedSpread_IsTheTupleOfThePackInEveryTypePosition()
     {
-        var plain = Declared();
-        var whole = plain.MethodsList.Single(method => method.Name == "Whole");
+        var f = new PackFragments();
+        var plain = f.Binding.BuildClass("Plain<>", """
+            public class Plain<params TArgs>
+            {
+                public (TArgs...) Whole((TArgs...) kept)
+                {
+                    (TArgs...) copy = kept;
+                    return copy;
+                }
+            }
+            """);
+        var whole = Assert.Single(plain.MethodsList);
+        BodyBinder.BindDelegate(whole, f.Binding.Builder);
+        Assert.Empty(f.Binding.Errors());
         var pack = plain.TypeParametersList[0];
         var copy = Assert.Single(whole.Body!.Statements.OfType<LocalDeclarationStatement>()).Local;
 
@@ -73,12 +41,27 @@ public sealed class PackTypePositionTests : ProgramModelProbe
     [Fact]
     public void AnIndexIntoAFixedSizePack_IsOneElementTypeInEveryTypePosition()
     {
-        var model = BuildModel("", "", "", out var diagnostics);
-        var indexed = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Indexed<>"]);
-        var copy = indexed.MethodsList.Single(method => method.Name == "Copy");
+        var f = new PackFragments();
+        var indexed = f.Binding.BuildClass("Indexed<>", """
+            public class Indexed<Type[2]:TArgs>
+            {
+                public TArgs[0] First;
+                public TArgs[1] Second;
+
+                public Indexed(TArgs[0] first, TArgs[1] second) { First = first; Second = second; }
+
+                public TArgs[1] Copy()
+                {
+                    TArgs[1] copy = Second;
+                    return copy;
+                }
+            }
+            """);
+        MemberBinder.BindAll([indexed], f.Binding.Builder);
+        var copy = Assert.Single(indexed.MethodsList);
         var second = Assert.IsType<PackElementType>(indexed.FieldsList[1].Type);
 
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(f.Binding.Errors());
         Assert.Same(indexed.TypeParametersList[0], second.Pack);
         Assert.Equal(1, second.Index);
         Assert.Same(second, indexed.ConstructorsList[0].ParametersList[1].Type);
@@ -92,15 +75,6 @@ public sealed class PackTypePositionTests : ProgramModelProbe
         var element = Assert.Single(Assert.IsType<TupleType>(type).ElementTypes);
 
         Assert.Same(pack, Assert.IsType<SpreadType>(element).Operand);
-    }
-
-    private ClassType Declared()
-    {
-        var model = BuildModel("", "", "", out var diagnostics);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        return Assert.IsType<ClassType>(model.TypesByFQN["Probe.Plain<>"]);
     }
 }
 

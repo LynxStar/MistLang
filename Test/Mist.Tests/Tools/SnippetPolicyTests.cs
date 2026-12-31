@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 using SnippetEmitter;
 
 namespace Mist.Tests.Tools;
@@ -78,30 +79,16 @@ public sealed class SnippetPolicyTests
     [Fact]
     public void MainAndTopLevelStatementsKeepExecutableValidation()
     {
-        Assert.True(SnippetOutputKind.MayStart(MistProgramGenerator.MakeProgram([])));
-        Assert.True(SnippetOutputKind.MayStart(new CompilationUnitNode
-        {
-            Items = [new StatementItemTopLevelItemNode()],
-        }));
+        Assert.True(SnippetOutputKind.MayStart(
+            ParsedSyntax.Parse("class Program { public static void Main() {} }", MistParser.WithPositions.ParseCompilationUnit)));
+        Assert.True(SnippetOutputKind.MayStart(
+            ParsedSyntax.Parse("return;", MistParser.WithPositions.ParseCompilationUnit)));
     }
 
     [Fact]
     public void DeclarationOnlyTreeDoesNotRequireAnExecutableAttempt()
     {
-        var method = new MethodDeclarationNode { Name = MistTypeGenerator.MakeToken("RunDemo") };
-        var root = new CompilationUnitNode
-        {
-            Items = [new TypeItemTopLevelItemNode
-            {
-                TypeDeclaration = new BodyTypeTypeDeclarationNode
-                {
-                    TypeBody = new TypeBodyDeclarationNode
-                    {
-                        Members = [new MethodMemberMemberDeclarationNode { Method = method }],
-                    },
-                },
-            }],
-        };
+        var root = ParsedSyntax.Parse("class Probe { void RunDemo() {} }", MistParser.WithPositions.ParseCompilationUnit);
 
         Assert.False(SnippetOutputKind.MayStart(root));
     }

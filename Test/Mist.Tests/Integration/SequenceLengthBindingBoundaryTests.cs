@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
@@ -13,13 +12,7 @@ public sealed class SequenceLengthBindingBoundaryTests
     {
         var binder = new BindingFragments();
         binder.Register(binder.Built.Type("Array<,>"));
-        static ExpressionNode number(string value)
-        {
-            return BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token(value) });
-        }
-
-        var syntax = BindingFragments.At<ArrayLiteralExpressionPrimaryNode>();
-        syntax.Elements = new ArrayElementListNode { First = number("1"), Expressions = [number("2"), number("3")] };
+        var syntax = ParsedSyntax.Postfix("[1, 2, 3]").Target;
         var literal = Assert.IsType<ArrayLiteralExpression>(binder.Bind(syntax));
         var integer = binder.Built.Type("Int32");
         IndexExpression at(long offset)

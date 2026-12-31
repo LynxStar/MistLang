@@ -9,7 +9,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using SourceSpan = Storm.Runtime.SourceSpan;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Backend.Emitter.Declarations;
@@ -19,17 +18,15 @@ public sealed class ClosingPathTests
 {
     private readonly ClassType host = HandBuiltModel.Class("Host");
     private readonly ClassType box;
-    private readonly TypeBodyDeclarationNode boxDeclaration = new()
-    {
-        Origin = new ParsedOrigin(new SourceText("box.mist", "class Box<T> {}")),
-        Span = new SourceSpan(0, 15),
-    };
+    private readonly TypeBodyDeclarationNode boxDeclaration;
     private readonly Method main;
     private readonly Method grow;
 
     public ClosingPathTests()
     {
-        box = new ClassType("Box<>", "Probe", null, null, new BodyTypeTypeDeclarationNode { TypeBody = boxDeclaration });
+        var syntax = (BodyTypeTypeDeclarationNode)ParsedSyntax.Parse("class Box<T> {}", MistParser.WithPositions.ParseTypeDeclaration);
+        boxDeclaration = syntax.TypeBody;
+        box = new ClassType("Box<>", "Probe", null, null, syntax);
         host.Assembly = box.Assembly = new MistAssembly("Project", MistAssemblyKind.Self);
         _ = DeclarationFragments.Parameter(box, box.Scope, "T");
         main = new Method("Main", host, [], default) { DeclaringType = host };
@@ -93,14 +90,8 @@ public sealed class ClosingPathTests
     public void GrowthThroughOneOrTwoMethodsEndsAtTheRepeatedUse(bool mutual)
     {
         var other = mutual ? Generic("More") : grow;
-        var source = new SourceText("call.mist", "box.Grow<Box<T>>(n)");
-        var site = new MethodCallSuffixPostfixSuffixNode
-        {
-            Origin = new ParsedOrigin(source),
-            Span = new SourceSpan(3, source.Contents.Length - 3),
-            Name = new Storm.Runtime.Token((int)TokenKind.IDENTIFIER, new SourceSpan(4, 4), default, default, Storm.Runtime.TokenChannel.Default, "Grow"),
-            TypeArgs = new TypeArgumentListNode { Span = new SourceSpan(8, 8) },
-        };
+        const string text = "box.Grow<Box<T>>(n)";
+        var site = ParsedSyntax.Postfix(text).Suffix[0];
         var closure = Queue(key => key.Declaration == main ? [new(grow, host, [host])]
             : [new(key.Declaration == grow ? other : grow, host, [Box(key.Arguments[0])])], site: site);
 
@@ -108,7 +99,7 @@ public sealed class ClosingPathTests
 
         Assert.Same(BackendDiagnostics.UnboundedSpecialization, refusal.Descriptor);
         Assert.Equal(new NameValue("Grow<Box<T>>"), refusal.Arguments[1]);
-        Assert.Equal(new SourceRange(new SourceIdentity(source), 4, 12), refusal.Location);
+        Assert.Equal(new SourceRange(new SourceIdentity(new SourceText("fragment.mist", text)), 4, 12), refusal.Location);
         Assert.Equal(new RelatedLocation(RelatedRole.PreviousDeclaration, DiagnosticHelper.ResolveLocation(grow.DeclarationNode!).Location),
             Assert.Single(refusal.Related));
     }
@@ -117,7 +108,7 @@ public sealed class ClosingPathTests
     public void IncreasingWidthIsGrowthEvenWhenNoElementIsNested()
     {
         grow.TypeParametersList[0].PackKind = TypePackKind.Unbracketed;
-        var site = Use("Grow<Host, T...>");
+        var site = ParsedSyntax.Parse("Grow<Host, T...>", MistParser.WithPositions.ParseTypeReference);
         var width = 0;
         var closure = Queue(_ => [new(grow, host, [new LiftedType(host, new TypePackValue([.. Enumerable.Repeat(host, width++)]))])], site: site);
 
@@ -163,11 +154,12 @@ public sealed class ClosingPathTests
     public void ARecursiveFieldIsCheckedEvenBeforeAnyBodyIsQueued()
     {
         var parameter = box.TypeParametersList[0];
-        var site = Use("Box<Box<T>>");
+        var field = ParsedSyntax.Parse("Box<Box<T>> Next;", MistParser.WithPositions.ParseFieldDeclaration);
+        var site = field.Type;
         box.FieldsList.Add(new Field("Next", Box(Box(parameter)), default, default)
         {
             DeclaringType = box,
-            DeclarationNode = new FieldDeclarationNode { Type = site },
+            DeclarationNode = field,
         });
         host.FieldsList.Add(new Field("First", Box(host), default, default) { DeclaringType = host });
         var closure = Queue(_ => []);
@@ -226,15 +218,6 @@ public sealed class ClosingPathTests
         var finding = Assert.Single(diagnostics.Admitted);
         Assert.Equal(PipelineStage.Backend, finding.Stage);
         return finding;
-    }
-
-    private static TypeReferenceNode Use(string spelling)
-    {
-        return new TypeReferenceNode
-        {
-            Origin = new ParsedOrigin(new SourceText("call.mist", $"    {spelling};")),
-            Span = new SourceSpan(4, spelling.Length),
-        };
     }
 
     private static CloseDeclarations Queue(Func<MethodKey, MethodKey[]> calls, EmitterCensus? census = null, SyntaxNode? site = null)

@@ -27,34 +27,6 @@ public sealed class ReturnLengthResolutionTests
         n = new Parameter("n", f.Built.Type("Int32"), new ParameterModifier(IsReadonly: true, IsRef: false, OwnershipKind.Unrestricted));
     }
 
-    private static TypeReferenceNode Sized(string name, bool optional = false)
-    {
-        var rank = BindingFragments.At<NamedSizedArrayRankArrayRankSuffixNode>();
-        rank.Length = BindingFragments.Name(name);
-
-        return new TypeReferenceNode
-        {
-            First = new PrimitiveSingleTypeRefSingleTypeRefNode
-            {
-                PrimitiveType = new IntTypePrimitiveTypeNode(),
-                ArrayRank = rank,
-                Optional = optional ? BindingFragments.Token("?") : null,
-            },
-        };
-    }
-
-    private static TypeReferenceNode Generic(string definition, TypeReferenceNode argument)
-    {
-        return new TypeReferenceNode
-        {
-            First = new NamedSingleTypeRefSingleTypeRefNode
-            {
-                Name = BindingFragments.Name(definition),
-                TypeArgs = new TypeArgumentListNode { TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = argument } },
-            },
-        };
-    }
-
     private IReadOnlyList<string> Numbers()
     {
         return [.. f.Diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Number.Value)];
@@ -63,7 +35,8 @@ public sealed class ReturnLengthResolutionTests
     [Fact]
     public void TheReturnTypesOwnLengthHoldsTheParameter()
     {
-        var returned = Assert.IsType<ConstructedType>(f.Builder.Resolver.ResolveReturnType(Sized("n"), f.Scope, [n]));
+        var syntax = ParsedSyntax.Parse("int[n]", MistParser.WithPositions.ParseTypeReference);
+        var returned = Assert.IsType<ConstructedType>(f.Builder.Resolver.ResolveReturnType(syntax, f.Scope, [n]));
 
         Assert.Same(n, Assert.IsType<ParameterValue>(returned.TypeArguments[1]).Parameter);
         Assert.Equal("int[n]", TypeDisplay.Mist(returned));
@@ -73,7 +46,8 @@ public sealed class ReturnLengthResolutionTests
     [Fact]
     public void ALengthNestedInTheReturnTypeKeepsRefusingTheName()
     {
-        _ = f.Builder.Resolver.ResolveReturnType(Generic("Box", Sized("n")), f.Scope, [n]);
+        var syntax = ParsedSyntax.Parse("Box<int[n]>", MistParser.WithPositions.ParseTypeReference);
+        _ = f.Builder.Resolver.ResolveReturnType(syntax, f.Scope, [n]);
 
         Assert.Equal(["MIST0487"], Numbers());
     }
@@ -81,7 +55,8 @@ public sealed class ReturnLengthResolutionTests
     [Fact]
     public void AnotherTypesSlotInTheReturnTypeKeepsRefusingTheName()
     {
-        _ = f.Builder.Resolver.ResolveReturnType(Generic("Ring", BindingFragments.TypeName("n")), f.Scope, [n]);
+        var syntax = ParsedSyntax.Parse("Ring<n>", MistParser.WithPositions.ParseTypeReference);
+        _ = f.Builder.Resolver.ResolveReturnType(syntax, f.Scope, [n]);
 
         Assert.Equal(["MIST0487"], Numbers());
     }
@@ -89,7 +64,8 @@ public sealed class ReturnLengthResolutionTests
     [Fact]
     public void AnOptionalArrayIsNotAnArrayReturnType()
     {
-        _ = f.Builder.Resolver.ResolveReturnType(Sized("n", optional: true), f.Scope, [n]);
+        var syntax = ParsedSyntax.Parse("int[n]?", MistParser.WithPositions.ParseTypeReference);
+        _ = f.Builder.Resolver.ResolveReturnType(syntax, f.Scope, [n]);
 
         Assert.Equal(["MIST0487"], Numbers());
     }
@@ -97,7 +73,8 @@ public sealed class ReturnLengthResolutionTests
     [Fact]
     public void AParametersTypeKeepsRefusingTheName()
     {
-        _ = f.Builder.Resolver.Resolve(Sized("n"), f.Scope);
+        var syntax = ParsedSyntax.Parse("int[n]", MistParser.WithPositions.ParseTypeReference);
+        _ = f.Builder.Resolver.Resolve(syntax, f.Scope);
 
         Assert.Equal(["MIST0487"], Numbers());
     }

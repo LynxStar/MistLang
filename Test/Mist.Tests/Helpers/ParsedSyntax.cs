@@ -30,7 +30,12 @@ internal static class ParsedSyntax
 
     public static T Parse<T>(string text, Grammar.Rule<T> rule) where T : SyntaxNode
     {
-        var source = new Storm.Runtime.SourceText("fragment.mist", text);
+        return Parse(text, rule, "fragment.mist");
+    }
+
+    public static T Parse<T>(string text, Grammar.Rule<T> rule, string path) where T : SyntaxNode
+    {
+        var source = new Storm.Runtime.SourceText(path, text);
         var diagnostics = new Storm.Runtime.DiagnosticBag();
         var stream = MistLexer.Lex(source, diagnostics);
         var (node, end, farthest) = Grammar.Read(stream, rule, diagnostics);

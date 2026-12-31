@@ -57,9 +57,9 @@ public sealed class WrittenClosingFlowTests
         var caller = HandBuiltModel.Class("Caller<>");
         var length = Slot(caller, "N");
         var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
-        var statement = HandBuiltModel.Node();
-        var written = HandBuiltModel.Node();
-        written.Parent = statement;
+        var statement = ParsedSyntax.Parse("Nonnegative<N> value;", MistParser.WithPositions.ParseUninitializedVariableDeclaration, "hand-built.mist");
+        statement.SetParentLinks();
+        var written = statement.Type.First;
         var local = new LocalVariable("value", slots.Closed(target, length)) { DeclarationNode = statement };
         slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], written, boundIn: new TypeScope(null, caller));
         var guard = slots.Refinements.Binary(Read(length), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
@@ -81,9 +81,10 @@ public sealed class WrittenClosingFlowTests
         Where(minimum, Compare(ComparisonKind.LessThanOrEqual, Read(length)));
         var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
         var closed = slots.Closed(target, length);
-        var node = new LocalFunctionDeclarationNode { ReturnType = new TypeReferenceNode(), Parameters = new ParameterListNode() };
-        var written = HandBuiltModel.Node();
-        written.Parent = returnsClosing ? node.ReturnType : node.Parameters;
+        var node = ParsedSyntax.Parse(returnsClosing ? "Nonnegative<N> Use() {}" : "int Use(Nonnegative<N> x) {}",
+            MistParser.WithPositions.ParseLocalFunctionDeclaration, "hand-built.mist");
+        node.SetParentLinks();
+        var written = returnsClosing ? node.ReturnType.First : node.Parameters!.Parameter.Type.First;
         var scope = new MemberScope(new TypeScope(null, caller));
         var function = new Method("Use", returnsClosing ? closed : slots.Int,
             returnsClosing ? [] : [new Parameter("x", closed, default)], new MemberModifiers())
@@ -118,10 +119,10 @@ public sealed class WrittenClosingFlowTests
 
         var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
         var closed = slots.Closed(target, length);
-        var node = new LocalFunctionDeclarationNode { ReturnType = new TypeReferenceNode(), Parameters = new ParameterListNode() };
-        var parameter = new ParameterNode { Parent = node.Parameters };
-        var written = HandBuiltModel.Node();
-        written.Parent = parameter;
+        var node = ParsedSyntax.Parse("int Use(Nonnegative<N> value) {}", MistParser.WithPositions.ParseLocalFunctionDeclaration, "hand-built.mist");
+        node.SetParentLinks();
+        var parameter = node.Parameters!.Parameter;
+        var written = parameter.Type.First;
         var scope = new MemberScope(new TypeScope(null, caller));
         var guard = slots.Refinements.Binary(Read(minimum), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
         var functionBody = HandBuiltModel.Block();
@@ -162,9 +163,10 @@ public sealed class WrittenClosingFlowTests
         _ = Slot(pair, "Second");
         var zero = slots.Literal(0);
         var closed = slots.Closed(pair, length, otherSlotDiffers ? Slot(caller, "M") : zero);
-        var node = new LocalFunctionDeclarationNode { ReturnType = new TypeReferenceNode() };
-        var written = HandBuiltModel.Node();
-        written.Parent = node.ReturnType;
+        var node = ParsedSyntax.Parse(otherSlotDiffers ? "Pair<N, M> Make() {}" : "Pair<N, 0> Make() {}",
+            MistParser.WithPositions.ParseLocalFunctionDeclaration, "hand-built.mist");
+        node.SetParentLinks();
+        var written = node.ReturnType.First;
         var scope = new MemberScope(new TypeScope(null, caller));
         var function = new Method("Make", closed, [], new MemberModifiers())
         {
@@ -218,9 +220,11 @@ public sealed class WrittenClosingFlowTests
         var pair = HandBuiltModel.Class("Pair<,>");
         pair.TypeParametersList.Add(new TypeParameter("First", 0, pair.Scope, pair));
         pair.TypeParametersList.Add(new TypeParameter("Second", 1, pair.Scope, pair));
-        var node = new MethodDeclarationNode { ReturnType = new TypeReferenceNode() };
-        var written = HandBuiltModel.Node();
-        written.Parent = node.ReturnType;
+        var node = ParsedSyntax.Parse(nested ? "Pair<Nonnegative<N>, Nonnegative<1>> Make<N: int>() {}" : "Nonnegative<N> Make<N: int>() {}",
+            MistParser.WithPositions.ParseMethodDeclaration, "hand-built.mist");
+        node.SetParentLinks();
+        var returned = (NamedSingleTypeRefSingleTypeRefNode)node.ReturnType.First;
+        var written = nested ? ((TypeReferenceTypeArgumentTypeArgumentNode)returned.TypeArgs!.TypeArgument).Type.First : returned;
         var method = new Method("Make", nested ? slots.Closed(pair, open, closed) : open, [], new MemberModifiers())
         {
             DeclarationNode = node,
@@ -329,9 +333,9 @@ public sealed class WrittenClosingFlowTests
         var target = HandBuiltSlots.Generic(HandBuiltModel.Class("ExactZero<>"), "Length", slots.Int);
         Where(target.TypeParametersList[0], Compare(ComparisonKind.Equal, 0));
         var closed = slots.Closed(target, length);
-        var declaration = new MethodDeclarationNode { ReturnType = new TypeReferenceNode() };
-        var written = HandBuiltModel.Node();
-        written.Parent = declaration.ReturnType;
+        var declaration = ParsedSyntax.Parse("ExactZero<N> Make() {}", MistParser.WithPositions.ParseMethodDeclaration, "hand-built.mist");
+        declaration.SetParentLinks();
+        var written = declaration.ReturnType.First;
         var value = new NewExpression(HandBuiltModel.Node(4), slots.Closed(target, slots.Literal(0)), [], null, [], null);
         var method = new Method("Make", closed, [], new MemberModifiers())
         {
@@ -412,8 +416,10 @@ public sealed class WrittenClosingFlowTests
         var scope = new MethodScope(new TypeScope(null, owner)) { Parameters = [minimum] };
         var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
         var closed = slots.Closed(target, length);
-        var node = new MethodDeclarationNode { ReturnType = new TypeReferenceNode() };
-        var written = HandBuiltModel.Node();
+        var node = ParsedSyntax.Parse(nested ? "int Read(int minimum) {}" : "Nonnegative<N> Read(int minimum) {}",
+            MistParser.WithPositions.ParseMethodDeclaration, "hand-built.mist");
+        node.SetParentLinks();
+        var written = nested ? HandBuiltModel.Node() : node.ReturnType.First;
         Scope closingScope = scope;
         var body = HandBuiltModel.Block();
 
@@ -427,10 +433,6 @@ public sealed class WrittenClosingFlowTests
                 Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(creation)),
             };
             body = HandBuiltModel.Block(new LocalFunctionStatement(local, []));
-        }
-        else
-        {
-            written.Parent = node.ReturnType;
         }
 
         var method = new Method("Read", nested ? slots.Int : closed, [minimum], new MemberModifiers())

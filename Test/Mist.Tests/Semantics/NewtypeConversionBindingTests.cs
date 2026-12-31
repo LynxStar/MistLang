@@ -76,30 +76,36 @@ public sealed class NewtypeConversionBindingTests
 
         Assert.Empty(binding.Diagnostics.ToImmutableArray());
         Assert.True(ReferenceEquals(f[to], declaration.Local.Type) || ConversionRelation.IsIdentity(f[to], declaration.Local.Type));
-        if(to.EndsWith('?'))
-        {
-            _ = Assert.IsType<LocalReferenceExpression>(declaration.Initializer);
-        }
-
+        var source = declaration.Initializer;
         if((from, to) is ("Position", "Point|Entity") or ("Kept<int>", "Held<int>|Entity"))
         {
-            var copy = Assert.IsType<ImplicitConversionExpression>(declaration.Initializer);
+            var copy = Assert.IsType<ImplicitConversionExpression>(source);
             var target = to == "Point|Entity" ? f["Point"] : f["Held<int>"];
             Assert.True(copy.Operator?.CopiesClone);
+            Assert.True(ConversionRelation.IsIdentity(f[from], copy.ParameterType!));
             Assert.True(ConversionRelation.IsIdentity(target, copy.Type));
+            source = copy.Operand;
+        }
+        else if(to == "Wrapper")
+        {
+            var conversion = Assert.IsType<ImplicitConversionExpression>(source);
+            Assert.Same(Assert.Single(Definition(f[to]).CastOperatorsList), conversion.Operator);
+            Assert.True(ConversionRelation.IsIdentity(f["Held<int>"], conversion.ParameterType!));
+            Assert.Same(f[to], conversion.Type);
+            source = conversion.Operand;
         }
 
-        var source = declaration.Initializer is ImplicitConversionExpression conversion ? conversion.Operand : declaration.Initializer;
         Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(source).Local);
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("(Position)point", "point", "Point", "Position", "Point")]
-    [InlineData("(Cash)money", "money", "Money", "Cash", "Money")]
-    [InlineData("(Coord)position", "position", "Position", "Coord", "Point")]
-    [InlineData("(Position)reading", "reading", "Reading", "Position", "Point")]
-    [InlineData("(IntPair)pair", "pair", "Pair<int,string>", "IntPair", "Pair<int,string>")]
+    [InlineData("Position entersByCast = (Position)point;", "point", "Point", "Position", "Point")]
+    [InlineData("Cash entersAReadonlyClassByCast = (Cash)money;", "money", "Money", "Cash", "Money")]
+    [InlineData("Coord crossesThroughTheSource = (Coord)position;", "position", "Position", "Coord", "Point")]
+    [InlineData("Position entersThroughADeclaredImplicit = (Position)reading;", "reading", "Reading", "Position", "Point")]
+    [InlineData("IntPair entersAConstructedSourceByCast = (IntPair)pair;", "pair", "Pair<int,string>", "IntPair", "Pair<int,string>")]
+    [InlineData("var entered = (Position)point;", "point", "Point", "Position", "Point")]
     public void AParsedCopyCastRecordsTheActualOperandAndClosedOperator(
         string text, string name, string from, string to, string parameter)
     {
@@ -107,21 +113,25 @@ public sealed class NewtypeConversionBindingTests
         binding.Register(f[to]);
         var input = Assert.IsType<LocalReferenceExpression>(binding.Local(name, f[from]));
 
-        var cast = Assert.IsType<CastExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression(text), binding.Binding, binding.Builder));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), binding.Binding, binding.Builder));
+        var cast = Assert.IsType<CastExpression>(declaration.Initializer);
 
         Assert.Empty(binding.Diagnostics.ToImmutableArray());
         var operand = cast.Operand;
         if(from == "Reading")
         {
             var conversion = Assert.IsType<ImplicitConversionExpression>(operand);
-            Assert.True(conversion.Operator?.IsImplicit);
-            Assert.Same(f["Point"], conversion.Type);
+            var reading = Assert.IsType<ClassType>(f[from]);
+            Assert.Same(Assert.Single(reading.CastOperatorsList), conversion.Operator);
+            Assert.Same(reading, conversion.ParameterType);
+            Assert.Same(f[parameter], conversion.Type);
             operand = conversion.Operand;
         }
 
         Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(operand).Local);
         Assert.Same(f[to], cast.Type);
+        Assert.Same(f[to], declaration.Local.Type);
         Assert.NotNull(cast.ParameterType);
         Assert.True(ConversionRelation.IsIdentity(f[parameter], cast.ParameterType));
         var definition = Assert.IsAssignableFrom<ConcreteType>(f[to]);
@@ -134,13 +144,17 @@ public sealed class NewtypeConversionBindingTests
     [InlineData("Kept<int> entersAGenericCloneByCast = (Kept<int>)new Held<int>(4);", "Held<int>", "Kept<int>", "Held<int>", "copy")]
     [InlineData("Kept<string> entersAtAnotherInstance = (Kept<string>)new Held<string>(\"s\");", "Held<string>", "Kept<string>", "Held<string>", "copy")]
     [InlineData("Swapped<int, string> entersAPermutedStructByCast = (Swapped<int, string>)new Pair<string, int>(\"d\", 4);", "Pair<string,int>", "Swapped<int,string>", "Pair<string,int>", "copy")]
+    [InlineData("var entered = (Swapped<int, string>)new Pair<string, int>(\"d\", 4);", "Pair<string,int>", "Swapped<int,string>", "Pair<string,int>", "copy")]
     [InlineData("Kept<int> entersAGenericCloneWithoutACast = new Held<int>(4);", "Held<int>", "Kept<int>", null, "plain")]
     [InlineData("Kept<int> entersFromAnotherInstance = (Kept<int>)new Held<string>(\"s\");", "Held<string>", "Kept<int>", "Held<int>", "copy")]
     [InlineData("Crated<Entity> entersAnInstanceThatCannotBeCopied = (Crated<Entity>)new Crate<Entity>(entity);", "Crate<Entity>", "Crated<Entity>", "Crate<Entity>", "copy")]
     [InlineData("Crate<Entity> leavesAnInstanceThatCannotBeCopied = (Crate<Entity>)new Crated<Entity>(entity);", "Crated<Entity>", "Crate<Entity>", "Crated<Entity>", "copy")]
     [InlineData("Chain<int> aSelfTypedSlotCopiesNothing = (Chain<int>)new Node<int>(1);", "Node<int>", "Chain<int>", null, "uncopyable")]
+    [InlineData("Chain<int> intoTheNewtype = (Chain<int>)new Node<int>(1);", "Node<int>", "Chain<int>", null, "uncopyable")]
     [InlineData("IntChain aSelfTypedSlotCopiesNothingWhenClosed = (IntChain)new Node<int>(1);", "Node<int>", "IntChain", null, "uncopyable")]
+    [InlineData("IntChain intoAClosedNewtype = (IntChain)new Node<int>(1);", "Node<int>", "IntChain", null, "uncopyable")]
     [InlineData("Node<int> aSelfTypedSlotLeavesNothingEither = new Chain<int>(1);", "Chain<int>", "Node<int>", null, "plain")]
+    [InlineData("Node<int> outOfTheNewtype = new Chain<int>(1);", "Chain<int>", "Node<int>", null, "plain")]
     [InlineData("Packed<int, string> aPackConvertsNothing = (Packed<int, string>)new Tagged<int, string>(1);", "Tagged<int,string>", "Packed<int,string>", null, "uncopyable")]
     public void AConstructorOperandKeepsItsTypeThroughCopyBinding(string text, string from, string to, string? parameter, string form)
     {
@@ -188,7 +202,8 @@ public sealed class NewtypeConversionBindingTests
         else if(form == "conversion")
         {
             var conversion = Assert.IsType<ImplicitConversionExpression>(operand);
-            Assert.True(conversion.Operator?.IsImplicit);
+            Assert.Same(Assert.Single(source.CastOperatorsList), conversion.Operator);
+            Assert.Same(source, conversion.ParameterType);
             Assert.Same(f["Position"], conversion.Type);
             operand = conversion.Operand;
         }
@@ -196,6 +211,29 @@ public sealed class NewtypeConversionBindingTests
         var created = Assert.IsType<NewExpression>(operand);
         Assert.Same(constructor, created.Constructor);
         Assert.True(ConversionRelation.IsIdentity(f[from], created.Type));
+        switch(from)
+        {
+            case "Gauge":
+                Assert.Empty(created.Arguments);
+                break;
+            case "Crate<Entity>" or "Crated<Entity>":
+                Assert.Same(binding.Scope.Locals["entity"], Assert.IsType<LocalReferenceExpression>(Assert.Single(created.Arguments)).Local);
+                break;
+            case "Pair<string,int>":
+                Assert.Collection(created.Arguments, first => assertLiteral(first, "d"), second => assertLiteral(second, 4));
+                break;
+            default:
+                var expected = from is "Held<string>" ? (object)"s" : from is "Held<int>" ? 4 : 1;
+                assertLiteral(Assert.Single(created.Arguments), expected);
+                break;
+        }
+
+        void assertLiteral(Expression expression, object expected)
+        {
+            var literal = Assert.IsType<LiteralExpression>(expression);
+            Assert.Equal(expected, literal.Value);
+            Assert.Same(binding.Built.Type(expected is string ? "String" : "Int32"), literal.Type);
+        }
     }
 
     [Theory]

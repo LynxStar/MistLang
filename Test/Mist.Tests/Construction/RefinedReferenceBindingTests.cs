@@ -3,7 +3,9 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -19,9 +21,11 @@ public sealed class RefinedReferenceBindingTests
     [InlineData("public ref T Make() { return ref held; }", true, "T")]
     [InlineData("public void Fill(ref T value) { }", false, "T")]
     [InlineData("public ref NonNegative Make() { return ref held; }", true, "NonNegative")]
+    [InlineData("public ref Strong Make() { return ref held; }", true, "Strong")]
     [InlineData("public ref int Make() { return ref held; }", true, "int")]
     [InlineData("public void Fill(ref Strong value) { value = 2; }", false, "Strong")]
     [InlineData("public void Fill(ref NonNegative value) { value = 0; }", false, "NonNegative")]
+    [InlineData("public void Fill(ref int value) { value = -1; }", false, "int")]
     public void AWrittenReferenceSignatureKeepsItsStorageType(string text, bool returns, string written)
     {
         var f = new BindingFragments();
@@ -59,6 +63,17 @@ public sealed class RefinedReferenceBindingTests
         {
             Assert.True(method.Modifiers.IsRef);
             Assert.Same(expected, method.ReturnType);
+            var held = new Field("held", expected, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = host };
+            host.FieldsList.Add(held);
+            BodyBinder.BindDelegate(method, f.Builder);
+
+            Assert.Empty(f.Diagnostics.ToImmutableArray());
+            var returned = Assert.IsType<ReturnStatement>(Assert.Single(method.Body!.Statements));
+            Assert.True(returned.IsRef);
+            Assert.Same(expected, returned.TargetType);
+            var slot = Assert.IsType<FieldReferenceExpression>(returned.Value);
+            Assert.Same(held, slot.Field);
+            Assert.Same(expected, slot.Type);
         }
         else
         {
@@ -79,6 +94,18 @@ public sealed class RefinedReferenceBindingTests
                 Assert.True(destination.Local.IsRef);
                 Assert.Same(input, destination.Local.Parameter);
                 Assert.Same(expected, destination.Type);
+                var value = assignment.Value;
+                if(written == "int")
+                {
+                    var negated = Assert.IsType<UnaryExpression>(value);
+                    Assert.Equal(UnaryOperatorKind.Negate, negated.OperatorKind);
+                    Assert.Same(integer, negated.Type);
+                    value = negated.Operand;
+                }
+
+                var literal = Assert.IsType<LiteralExpression>(value);
+                Assert.Same(integer, literal.Type);
+                Assert.Equal(written == "Strong" ? 2 : written == "NonNegative" ? 0 : 1, Assert.IsType<int>(literal.Value));
             }
         }
     }

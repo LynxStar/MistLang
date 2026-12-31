@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -144,22 +145,62 @@ public sealed class LocalBindingContractBinderTests
     }
 
     [Fact]
-    public void AForeachRangeEndpointReadsTheIteratorLocal()
+    public void AForeachRangeEndpointKeepsTheSliceAndElementAccessMetadata()
     {
         var fragments = new BindingFragments();
         var integer = fragments.Built.Type("Int32");
-        var array = fragments.Built.Type("Array<,>");
+        var (array, length, bounds) = HandBuiltRefinements.IndexedArray(fragments.Built);
         fragments.Register(array);
         fragments.Register(fragments.Built.Type("Range"));
-        var syntax = ParsedSyntax.Statement("foreach(var end in [3, 1]) { Range window = 0..end; }");
+        var numbers = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement("int[] numbers = [10, 20, 30, 40, 50];"), fragments.Binding, fragments.Builder));
+        var syntax = ParsedSyntax.Statement("foreach(var end in [3, 1]) { Range window = 0..end; var slice = numbers[window]; var last = slice[0]; }");
 
         var loop = Assert.IsType<ForEachStatement>(StatementBinder.BindStatement(syntax, fragments.Binding, fragments.Builder));
 
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         Assert.Same(integer, loop.Variable.Type);
-        var initializer = Assert.IsType<LocalDeclarationStatement>(Assert.Single(loop.Body.Statements)).Initializer;
-        var range = Assert.IsType<RangeExpression>(initializer);
+        Assert.True(loop.Variable.IsReadonly);
+        Assert.Null(loop.ElementConversion);
+        var collection = Assert.IsType<ArrayLiteralExpression>(loop.Collection);
+        Assert.Same(integer, collection.ElementType);
+        Assert.Collection(collection.Elements, item => assertInteger(item, 3), item => assertInteger(item, 1));
+        Assert.Equal(3, loop.Body.Statements.Count);
+        var window = Assert.IsType<LocalDeclarationStatement>(loop.Body.Statements[0]);
+        var range = Assert.IsType<RangeExpression>(window.Initializer);
+        Assert.Same(fragments.Built.Type("Range"), range.Type);
+        assertInteger(range.Start, 0);
         Assert.Same(loop.Variable, Assert.IsType<LocalReferenceExpression>(range.End).Local);
+
+        var slice = Assert.IsType<LocalDeclarationStatement>(loop.Body.Statements[1]);
+        var slicing = Assert.IsType<IndexExpression>(slice.Initializer);
+        Assert.Same(numbers.Local, Assert.IsType<LocalReferenceExpression>(slicing.Receiver).Local);
+        Assert.Same(window.Local, Assert.IsType<LocalReferenceExpression>(slicing.Index).Local);
+        Assert.Null(slicing.ParameterType);
+        Assert.Null(slicing.Indexer);
+        Assert.Null(slicing.Slice);
+        var slicedType = Assert.IsType<ConstructedType>(slicing.Type);
+        Assert.Same(array, slicedType.Definition);
+        Assert.Same(integer, slicedType.TypeArguments[0]);
+        var erased = Assert.IsType<UnknownValueType>(slicedType.TypeArguments[1]);
+        Assert.Same(integer, erased.Domain);
+
+        var last = Assert.IsType<LocalDeclarationStatement>(loop.Body.Statements[2]);
+        var element = Assert.IsType<IndexExpression>(last.Initializer);
+        Assert.Same(slice.Local, Assert.IsType<LocalReferenceExpression>(element.Receiver).Local);
+        assertInteger(element.Index, 0);
+        Assert.Same(integer, element.Type);
+        Assert.Null(element.Indexer);
+        var parameter = Assert.IsType<RefinedType>(element.ParameterType);
+        Assert.Same(bounds, parameter.Declaration);
+        Assert.Same(erased, parameter.Closing[length]);
+
+        void assertInteger(Expression? value, int expected)
+        {
+            var literal = Assert.IsType<LiteralExpression>(value);
+            Assert.Same(integer, literal.Type);
+            Assert.Equal(expected, Assert.IsType<int>(literal.Value));
+        }
     }
 
     [Fact]

@@ -58,8 +58,8 @@ public sealed class NewtypeLiteralDecisionTests
         var source = built.Type(sourceName);
         var clone = NewtypeFragments.Copy(HandBuiltModel.Struct("Age"), source, source, built.Interner);
         Expression value = site == "operand"
-            ? new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 30L), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer)
-            : HandBuiltModel.Literal(integer, outOfRange ? 300L : 30L);
+            ? new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 30), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1), integer)
+            : HandBuiltModel.Literal(integer, outOfRange ? 300 : 30);
 
         Assert.Equal(diagnostic, Assignability.Judge(value, clone, built.Interner)?.Number.Value);
     }
@@ -77,7 +77,7 @@ public sealed class NewtypeLiteralDecisionTests
         var source = built.Type(sourceName);
         var clone = NewtypeFragments.Copy(HandBuiltModel.Struct("LiteralCopy"), source, source, built.Interner);
         var literalType = sourceName == "String" ? source : built.Type("Int32");
-        var literal = HandBuiltModel.Literal(literalType, sourceName == "String" ? "text" : (long)Math.Abs(number), offset: 30);
+        var literal = HandBuiltModel.Literal(literalType, sourceName == "String" ? "x" : Math.Abs(number), offset: 30);
         Expression operand = number < 0
             ? new UnaryExpression(literal.Node, UnaryOperatorKind.Negate, literal, literalType)
             : literal;
@@ -101,11 +101,11 @@ public sealed class NewtypeLiteralDecisionTests
         var tooLarge = site == "out of range";
         var source = tooLarge ? built.Type("Byte") : integer;
         var target = NewtypeFragments.Copy(HandBuiltModel.Struct("LiteralCopy"), source, source, built.Interner);
-        var value = HandBuiltModel.Literal(integer, tooLarge ? 300L : 30L, offset: 30);
+        var value = HandBuiltModel.Literal(integer, tooLarge ? 300 : 30, offset: 30);
         var signature = built.Interner.GetOrCreateFunctionType([], target);
         var take = new Method("Take", built.Type("Void"), [new Parameter("item", target)], new MemberModifiers { IsStatic = true });
         var reference = new MethodReferenceExpression(HandBuiltModel.Node(20), take);
-        var binary = new BinaryExpression(value.Node, value, BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer);
+        var binary = new BinaryExpression(value.Node, value, BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1), integer);
         var body = site switch
         {
             "argument" => new ExpressionStatement(new InvocationExpression(reference.Node, reference, [value], take.ReturnType, take, [target])),

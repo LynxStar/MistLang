@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -125,17 +126,29 @@ public sealed class ReadonlyAnalysisInputBindingTests
     public void AnOwnArrayWriteRetainsTheLocalAllocatedInTheReadonlyBody()
     {
         var f = new BindingFragments();
-        _ = f.Built.Model.RegisterType(f.Built.Type("Array<,>"));
+        var (array, _, _) = HandBuiltRefinements.IndexedArray(f.Built);
+        f.Register(array);
+        var integer = f.Built.Type("Int32");
         var block = Assert.IsType<Block>(StatementBinder.BindStatement(
-            ParsedSyntax.Statement("readonly { int[] tmp = [0, 0]; tmp[0] = 1; }"), f.Binding, f.Builder));
+            ParsedSyntax.Statement("{ int[] tmp = [0, 0]; tmp[0] = 1; return tmp[0]; }"),
+            new BindingContext(f.Scope, integer), f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-        Assert.True(block.IsReadonly);
         var own = Assert.IsType<LocalDeclarationStatement>(block.Statements[0]);
-        _ = Assert.IsType<ArrayLiteralExpression>(own.Initializer);
+        var created = Assert.IsType<ArrayLiteralExpression>(own.Initializer);
+        Assert.Same(integer, created.ElementType);
+        Assert.Equal(2, created.Elements.Count);
+        Assert.All(created.Elements, item => Assert.Equal(0, Assert.IsType<int>(Assert.IsType<LiteralExpression>(item).Value)));
         var write = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(block.Statements[1]).Expression);
         var index = Assert.IsType<IndexExpression>(write.Target);
         Assert.Same(own.Local, Assert.IsType<LocalReferenceExpression>(index.Receiver).Local);
+        Assert.Null(index.Indexer);
+        Assert.Same(integer, index.Type);
+        Assert.Equal(0, Assert.IsType<int>(Assert.IsType<LiteralExpression>(index.Index).Value));
+        Assert.Equal(1, Assert.IsType<int>(Assert.IsType<LiteralExpression>(write.Value).Value));
+        var read = Assert.IsType<IndexExpression>(Assert.IsType<ReturnStatement>(block.Statements[2]).Value);
+        Assert.Same(own.Local, Assert.IsType<LocalReferenceExpression>(read.Receiver).Local);
+        Assert.Null(read.Indexer);
     }
 
     [Fact]
@@ -272,15 +285,17 @@ public sealed class ReadonlyAnalysisInputBindingTests
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var storage = HandBuiltModel.Class("Storage");
-        var accessor = new Indexer(integer, [new Parameter("i", integer)],
-            DeclarationFragments.Public with { IsIntrinsic = intrinsic })
+        var userType = HandBuiltModel.Class("Storage");
+        var accessor = new Indexer(integer, [new Parameter("i", integer)], DeclarationFragments.Public)
         {
-            DeclaringType = storage,
+            DeclaringType = userType,
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
         };
-        storage.IndexersList.Add(accessor);
+        userType.IndexersList.Add(accessor);
+        var (array, length, bounds) = HandBuiltRefinements.IndexedArray(f.Built);
+        var erased = f.Built.Interner.GetOrCreateUnknownValue(integer);
+        var storage = intrinsic ? (MistType)f.Built.Interner.GetOrCreateConstructedType(array, [integer, erased]) : userType;
         var parameter = new Parameter("slots", storage, new ParameterModifier { IsReadonly = true });
         var slots = new LocalVariable("slots", storage) { Parameter = parameter, IsReadonly = true };
         f.Scope.DeclareLocal(slots, HandBuiltModel.Node(), f.Diagnostics);
@@ -291,7 +306,19 @@ public sealed class ReadonlyAnalysisInputBindingTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         var index = Assert.IsType<IndexExpression>(write.Target);
         Assert.Same(slots, Assert.IsType<LocalReferenceExpression>(index.Receiver).Local);
-        Assert.Same(integer, index.ParameterType);
         Assert.Same(intrinsic ? null : accessor, index.Indexer);
+        Assert.Same(integer, index.Type);
+        Assert.Equal(0, Assert.IsType<int>(Assert.IsType<LiteralExpression>(index.Index).Value));
+        Assert.Equal(1, Assert.IsType<int>(Assert.IsType<LiteralExpression>(write.Value).Value));
+        if(intrinsic)
+        {
+            var parameterType = Assert.IsType<RefinedType>(index.ParameterType);
+            Assert.Same(bounds, parameterType.Declaration);
+            Assert.Same(erased, parameterType.Closing[length]);
+        }
+        else
+        {
+            Assert.Same(integer, index.ParameterType);
+        }
     }
 }

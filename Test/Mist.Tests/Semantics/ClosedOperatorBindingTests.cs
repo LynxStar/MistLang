@@ -60,13 +60,20 @@ public sealed class ClosedOperatorBindingTests
         var money = HandBuiltModel.Struct("Money");
         var boolean = f.Built.Type("Boolean");
         var logicalNot = Declare(money, OperatorKind.Exclamation, boolean, money);
-        _ = f.Local("money", money);
+        var constructor = new Constructor("Money", money, [], DeclarationFragments.Public) { DeclaringType = money };
+        money.ConstructorsList.Add(constructor);
+        f.Register(money);
 
-        var bound = Assert.IsType<UnaryExpression>(Bind(ParsedSyntax.Expression("!money")));
+        var bound = Assert.IsType<UnaryExpression>(Bind(ParsedSyntax.Expression("!new Money()")));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal(UnaryOperatorKind.LogicalNot, bound.OperatorKind);
         Assert.Same(logicalNot, bound.Operator);
         Assert.Same(boolean, bound.Type);
+        Assert.Same(money, Assert.Single(bound.ParameterTypes!));
+        var operand = Assert.IsType<NewExpression>(bound.Operand);
+        Assert.Same(money, operand.Type);
+        Assert.Same(constructor, operand.Constructor);
     }
 
     [Theory]
@@ -120,10 +127,34 @@ public sealed class ClosedOperatorBindingTests
         Assert.Same(resolveType(right), bound.Right.Type);
         Assert.Same(resolveType(result), bound.Type);
         Assert.Same(left == "Money" ? kind == "Add" ? plus : equal : null, bound.Operator);
+        var tokens = text.Split(' ');
+        assertOperand(bound.Left, tokens[0]);
+        assertOperand(bound.Right, tokens[2]);
         if(right == "Color")
         {
             var member = Assert.IsType<EnumMemberResult>(Assert.IsType<MemberAccessExpression>(bound.Right).Member);
             Assert.Same(kind == "Equal" ? red : green, member.Member);
+        }
+
+        void assertOperand(Expression operand, string token)
+        {
+            switch(token)
+            {
+                case "1" or "5":
+                    Assert.Equal(token == "1" ? 1 : 5, Assert.IsType<int>(Assert.IsType<LiteralExpression>(operand).Value));
+                    break;
+                case "false":
+                    Assert.False(Assert.IsType<bool>(Assert.IsType<LiteralExpression>(operand).Value));
+                    break;
+                case "\"b\"":
+                    Assert.Equal("b", Assert.IsType<LiteralExpression>(operand).Value);
+                    break;
+                case "Color.Red" or "Color.Green":
+                    break;
+                default:
+                    Assert.Same(f.Scope.Locals[token], Assert.IsType<LocalReferenceExpression>(operand).Local);
+                    break;
+            }
         }
 
         IMistType resolveType(string name)

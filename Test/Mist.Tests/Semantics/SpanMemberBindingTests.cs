@@ -30,17 +30,21 @@ public sealed class SpanMemberBindingTests
         var read = Assert.IsType<IndexExpression>(Bind(f, "span[2]"));
 
         Assert.Same(integer, read.Type);
+        Assert.Null(read.Indexer);
+        Assert.Equal(2, Assert.IsType<int>(Assert.IsType<LiteralExpression>(read.Index).Value));
         var parameter = Assert.IsType<RefinedType>(read.ParameterType);
         Assert.Same(bounds, parameter.Declaration);
         Assert.Same(three, parameter.Closing[length]);
     }
 
-    [Fact]
-    public void AWritableSpanSliceRecordsItsMethodAndClosedParametersAndErasesItsLength()
+    [Theory]
+    [InlineData("Span")]
+    [InlineData("ReadOnlySpan")]
+    public void ASpanSliceRecordsItsMethodAndClosedParametersAndErasesItsLength(string kind)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var (span, element, length, bounds) = SpanDeclaration(f, "Span");
+        var (span, element, length, bounds) = SpanDeclaration(f, kind);
         var erased = f.Built.Interner.GetOrCreateUnknownValue(length.Domain!);
         var result = f.Built.Interner.GetOrCreateConstructedType(span, [element, erased]);
         var slice = new Method("Slice", result, [new Parameter("start", bounds), new Parameter("length", integer)],
@@ -55,6 +59,7 @@ public sealed class SpanMemberBindingTests
         var call = Assert.IsType<InvocationExpression>(Bind(f, "span.Slice(0, 2)"));
 
         Assert.Same(slice, call.Method);
+        Assert.Collection(call.Arguments, start => assertInteger(start, 0), count => assertInteger(count, 2));
         Assert.NotNull(call.ParameterTypes);
         Assert.Collection(call.ParameterTypes, start =>
         {
@@ -65,6 +70,13 @@ public sealed class SpanMemberBindingTests
         var closedResult = Assert.IsType<ConstructedType>(call.Type);
         Assert.Same(span, closedResult.Definition);
         Assert.Collection(closedResult.TypeArguments, type => Assert.Same(integer, type), size => Assert.Same(erased, size));
+
+        void assertInteger(Expression argument, int expected)
+        {
+            var literal = Assert.IsType<LiteralExpression>(argument);
+            Assert.Same(integer, literal.Type);
+            Assert.Equal(expected, Assert.IsType<int>(literal.Value));
+        }
     }
 
     private static (StructType Span, TypeParameter Element, TypeParameter Length, RefinedType Bounds) SpanDeclaration(BindingFragments f, string kind)

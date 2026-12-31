@@ -15,14 +15,14 @@ public sealed class NewtypeLiteralBindingTests
     private readonly BindingFragments fragments = new();
 
     [Theory]
-    [InlineData("Age declared = 30;", "Age")]
-    [InlineData("Age negative = -5;", "Age")]
-    [InlineData("Age[] elements = [40, 41];", "Age")]
-    [InlineData("Meters widened = 2;", "Meters")]
-    [InlineData("Label text = \"x\";", "Label")]
-    [InlineData("Id<string> generic = 5;", "Id<String>")]
-    [InlineData("Id<string>[] genericElements = [6, 7];", "Id<String>")]
-    public void ALiteralInASlotWhoseNewtypeIsInSight_IsAdmitted(string statement, string targetName)
+    [InlineData("Age declared = 30;", "Age", "Int32", 30)]
+    [InlineData("Age negative = -5;", "Age", "Int32", -5)]
+    [InlineData("Age[] elements = [40, 41];", "Age", "Int32", 40, 41)]
+    [InlineData("Meters widened = 2;", "Meters", "Double", 2)]
+    [InlineData("Label text = \"x\";", "Label", "String", "x")]
+    [InlineData("Id<string> generic = 5;", "Id<String>", "Int32", 5)]
+    [InlineData("Id<string>[] genericElements = [6, 7];", "Id<String>", "Int32", 6, 7)]
+    public void ALiteralInASlotWhoseNewtypeIsInSight_IsAdmitted(string statement, string targetName, string source, object first, int? second = null)
     {
         _ = Declare("Age", "Int32");
         _ = Declare("Meters", "Double");
@@ -34,14 +34,33 @@ public sealed class NewtypeLiteralBindingTests
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         var target = local.Initializer is ArrayLiteralExpression array ? array.ElementType : local.Local.Type;
         Assert.Equal($"Probe.{targetName}", target!.FullyQualifiedName);
+        var sourceType = fragments.Built.Type(source);
         if(local.Initializer is ArrayLiteralExpression elements)
         {
-            Assert.Equal(2, elements.Elements.Count);
-            Assert.All(elements.Elements, element => AssertCopy(element, target));
+            Assert.Collection(elements.Elements,
+                element => AssertInteger(AssertCopy(element, target, sourceType), Assert.IsType<int>(first)),
+                element => AssertInteger(AssertCopy(element, target, sourceType), second!.Value));
         }
         else
         {
-            AssertCopy(local.Initializer, target);
+            var operand = AssertCopy(local.Initializer, target, sourceType);
+            if(first is string value)
+            {
+                var literal = Assert.IsType<LiteralExpression>(operand);
+                Assert.Same(sourceType, literal.Type);
+                Assert.Equal(value, Assert.IsType<string>(literal.Value));
+            }
+            else if(Assert.IsType<int>(first) < 0)
+            {
+                var negative = Assert.IsType<UnaryExpression>(operand);
+                Assert.Equal(UnaryOperatorKind.Negate, negative.OperatorKind);
+                Assert.Same(sourceType, negative.Type);
+                AssertInteger(negative.Operand, -(int)first);
+            }
+            else
+            {
+                AssertInteger(operand, (int)first);
+            }
         }
     }
 
@@ -49,13 +68,14 @@ public sealed class NewtypeLiteralBindingTests
     public void AnAssignmentToAKnownSlotAdmitsTheLiteral()
     {
         var age = Declare("Age", "Int32");
-        _ = fragments.Local("assigned", age);
+        var declared = BindLocal("Age assigned = (Age)1;");
 
         var assignment = Assert.IsType<AssignmentExpression>(BindExpression("assigned = 31"));
 
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+        Assert.Same(declared.Local, Assert.IsType<LocalReferenceExpression>(assignment.Target).Local);
         Assert.Same(age, assignment.Target.Type);
-        AssertCopy(assignment.Value, age);
+        AssertInteger(AssertCopy(assignment.Value, age, fragments.Built.Type("Int32")), 31);
     }
 
     [Fact]
@@ -77,7 +97,10 @@ public sealed class NewtypeLiteralBindingTests
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         var entry = Assert.Single(creation.Initializer);
         Assert.Same(label, entry.TargetType);
-        AssertCopy(entry.Value, label);
+        var text = fragments.Built.Type("String");
+        var literal = Assert.IsType<LiteralExpression>(AssertCopy(entry.Value, label, text));
+        Assert.Same(text, literal.Type);
+        Assert.Equal("Arthur", Assert.IsType<string>(literal.Value));
     }
 
     [Fact]
@@ -96,7 +119,7 @@ public sealed class NewtypeLiteralBindingTests
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         Assert.Same(take, call.Method);
         Assert.Same(age, Assert.Single(call.ParameterTypes!));
-        _ = Assert.IsType<LiteralExpression>(Assert.Single(call.Arguments));
+        AssertInteger(Assert.Single(call.Arguments), 30);
     }
 
     [Fact]
@@ -110,8 +133,9 @@ public sealed class NewtypeLiteralBindingTests
         Assert.Same(age, local.Local.Type);
         var binary = Assert.IsType<BinaryExpression>(local.Initializer);
         Assert.Same(fragments.Built.Type("Int32"), binary.Type);
-        _ = Assert.IsType<LiteralExpression>(binary.Left);
-        _ = Assert.IsType<LiteralExpression>(binary.Right);
+        Assert.Equal(BinaryOperatorKind.Add, binary.OperatorKind);
+        AssertInteger(binary.Left, 30);
+        AssertInteger(binary.Right, 1);
     }
 
     [Theory]
@@ -126,15 +150,16 @@ public sealed class NewtypeLiteralBindingTests
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         Assert.Same(age, Assert.IsAssignableFrom<IFunctionType>(local.Local.Type).ReturnType);
         var lambda = Assert.IsType<LambdaExpression>(local.Initializer);
+        Assert.Same(age, Assert.IsAssignableFrom<IFunctionType>(lambda.Type).ReturnType);
         if(block)
         {
             var exit = Assert.IsType<ReturnStatement>(Assert.Single(lambda.Body!.Statements));
             Assert.Same(age, exit.TargetType);
-            _ = Assert.IsType<LiteralExpression>(exit.Value);
+            AssertInteger(exit.Value, 30);
         }
         else
         {
-            _ = Assert.IsType<LiteralExpression>(lambda.Result);
+            AssertInteger(lambda.Result, 30);
         }
     }
 
@@ -147,7 +172,14 @@ public sealed class NewtypeLiteralBindingTests
 
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         Assert.Same(small, local.Local.Type);
-        _ = Assert.IsType<LiteralExpression>(local.Initializer);
+        AssertInteger(local.Initializer, 300);
+    }
+
+    private void AssertInteger(Expression? expression, int value)
+    {
+        var literal = Assert.IsType<LiteralExpression>(expression);
+        Assert.Same(fragments.Built.Type("Int32"), literal.Type);
+        Assert.Equal(value, Assert.IsType<int>(literal.Value));
     }
 
     private StructType Declare(string name, string sourceName)
@@ -175,10 +207,12 @@ public sealed class NewtypeLiteralBindingTests
             ParsedSyntax.Statement(text), fragments.Binding, fragments.Builder));
     }
 
-    private static void AssertCopy(Expression? value, IMistType target)
+    private static Expression AssertCopy(Expression? value, IMistType target, IMistType source)
     {
         var cast = Assert.IsType<CastExpression>(value);
         Assert.True(cast.Operator is { CopiesClone: true, IsImplicit: false });
         Assert.Same(target, cast.Type);
+        Assert.Same(source, cast.ParameterType);
+        return cast.Operand;
     }
 }

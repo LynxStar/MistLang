@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -163,10 +164,22 @@ public sealed class StoredRangeDecisionTests
     [Trait("Tier", "2")]
     public void AnUnknownForeachBound_ProvidesNoSliceLength()
     {
-        var end = Local(flow.Values.Int, "end");
-        var loop = new ForEachStatement(end.Local, flow.ArrayLiteral(3, 1),
-            HandBuiltModel.Block(Give(flow.Window, flow.To(end)), flow.ReadWindow(0)));
-        var body = flow.WithNumbers(loop);
+        var h = flow.Values;
+        var (array, length, bounds) = IndexedArray(h.Built);
+        var erased = h.Built.Interner.GetOrCreateUnknownValue(h.Int);
+        var sequence = h.Built.Interner.GetOrCreateConstructedType(array, [h.Int, erased]);
+        var end = Read(new LocalVariable("end", h.Int) { IsReadonly = true });
+        var numbers = Local(sequence, "numbers");
+        var slice = Local(sequence, "slice");
+        var last = Local(h.Int, "last");
+        var slicing = new IndexExpression(HandBuiltModel.Node(), numbers, flow.Window, sequence);
+        var element = new IndexExpression(HandBuiltModel.Node(), slice, h.Literal(0), h.Int)
+        {
+            ParameterType = new RefinedType(bounds, bounds.BaseType, new Dictionary<TypeParameter, IMistType> { [length] = erased }),
+        };
+        var loop = new ForEachStatement(end.Local, flow.ArrayLiteral(3, 1), HandBuiltModel.Block(
+            Give(flow.Window, flow.To(end)), Give(slice, slicing), Give(last, element)));
+        var body = HandBuiltModel.Block(Give(numbers, flow.ArrayLiteral(10, 20, 30, 40, 50)), loop);
         var inspected = false;
 
         Solution(body).Replay((state, step) =>

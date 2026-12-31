@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -21,7 +22,6 @@ public sealed class NewtypeConversionRuleTests
     [InlineData("Position", "Point", null)]
     [InlineData("Cash", "Money", null)]
     [InlineData("Position", "unknown", null)]
-    [InlineData("Gauge", "Point", null)]
     [InlineData("IntPair", "Pair<int,string>", null)]
     [InlineData("Kept<int>", "Held<int>", null)]
     [InlineData("Swapped<int,string>", "Pair<string,int>", null)]
@@ -40,12 +40,27 @@ public sealed class NewtypeConversionRuleTests
         Assert.Equal(diagnostic, Assignability.Judge(f[from], f[to], f.Interner)?.Number.Value);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADeclaredImplicitConversionCanBeFollowedByAnImplicitCopy()
+    {
+        var gauge = Assert.IsType<ClassType>(f["Gauge"]);
+        var position = f["Position"];
+        var point = f["Point"];
+        var constructor = new Constructor("Gauge", gauge, [], DeclarationFragments.Public) { DeclaringType = gauge };
+        var operand = new NewExpression(Node(20), gauge, [], constructor, [], []);
+        var converted = new ImplicitConversionExpression(operand.Node, operand, position,
+            [new ConversionFunction(Assert.Single(gauge.CastOperatorsList), gauge, position)]);
+        var declaration = new LocalDeclarationStatement(new LocalVariable("leavesFreeAfterADeclaredImplicit", point), converted);
+
+        Assert.Empty(f.Built.Analyze(new AssignabilityAnalyzer(), declaration));
+    }
+
     [Trait("Tier", "1")]
     [Theory]
     [InlineData("Point", "Position", "Point", null)]
     [InlineData("Money", "Cash", "Money", null)]
     [InlineData("Position", "Coord", "Point", null)]
-    [InlineData("Reading", "Position", "Point", null)]
     [InlineData("Pair<int,string>", "IntPair", "Pair<int,string>", null)]
     [InlineData("Held<int>", "Kept<int>", "Held<int>", null)]
     [InlineData("Held<string>", "Kept<string>", "Held<string>", null)]
@@ -59,6 +74,22 @@ public sealed class NewtypeConversionRuleTests
         var cast = new CastExpression(Node(30), Literal(f[from]), target, selected, target);
 
         Assert.Equal(diagnostic, CastAnalyzer.Judge(cast, f.Interner, CloneConversionRefusals.None)?.Number.Value);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ACopyAcceptsTheResultOfTheSelectedImplicitConversion()
+    {
+        var reading = Assert.IsType<ClassType>(f["Reading"]);
+        var point = f["Point"];
+        var position = f["Position"];
+        var operand = new LocalReferenceExpression(Node(20), new LocalVariable("reading", reading));
+        var conversion = new ImplicitConversionExpression(operand.Node, operand, point,
+            [new ConversionFunction(Assert.Single(reading.CastOperatorsList), reading, point)]);
+        var copy = NewtypeConversionFragments.CopyInto(position, point);
+        var cast = new CastExpression(Node(30), conversion, position, [copy], position);
+
+        Assert.Null(CastAnalyzer.Judge(cast, f.Interner, CloneConversionRefusals.None));
     }
 
     [Fact]

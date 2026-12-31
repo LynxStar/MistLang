@@ -1,5 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -49,6 +51,7 @@ public sealed class RealPredicateBindingTests
             var local = Assert.IsType<LocalDeclarationStatement>(conditional.ThenBranch.Statements[0]);
             Assert.Same(local.Local, initializer.Local);
             var cast = Assert.IsType<CastExpression>(local.Initializer);
+            Assert.Same(target, cast.Type);
             Assert.Same(target, cast.TargetType);
             Assert.Null(cast.Operator);
             Assert.Same(subject.Local, Assert.IsType<LocalReferenceExpression>(cast.Operand).Local);
@@ -61,6 +64,46 @@ public sealed class RealPredicateBindingTests
             var bound = Assert.IsType<LiteralExpression>(comparison.Right);
             Assert.Same(numerical, bound.Type);
             Assert.Equal(value, bound.Value);
+        }
+    }
+
+    [Theory]
+    [InlineData("type FloatTenth = float <= 0.1;", "FloatTenth", "Single", "Double", 0.1, false)]
+    [InlineData("type FloatUnit = float >= 0.0f and <= 1.0f;", "FloatUnit", "Single", "Single", 1.0f, true)]
+    [InlineData("type Unit = double >= 0.0 and <= 1.0;", "Unit", "Double", "Double", 1.0, true)]
+    public void AWrittenRealRefinementRetainsItsDomainAndTypedConstants(
+        string text, string name, string domain, string boundType, object upper, bool interval)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Single"));
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var alias = new TypeAlias(name, "Probe", f.Types, null, declaration);
+
+        new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
+        var refinement = Assert.IsType<RefinedType>(alias.AliasedType);
+        Assert.Same(f.Built.Type(domain), refinement.BaseType);
+        var pattern = PatternBinder.BindRefinement(refinement, f.Binding, f.Builder);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        if(interval)
+        {
+            var conjunction = Assert.IsType<ConjunctionPattern>(pattern);
+            Assert.Collection(conjunction.Operands,
+                lower => check(lower, ComparisonKind.GreaterThanOrEqual, boundType == "Single" ? (object)0.0f : 0.0),
+                limit => check(limit, ComparisonKind.LessThanOrEqual, upper));
+        }
+        else
+        {
+            check(pattern, ComparisonKind.LessThanOrEqual, upper);
+        }
+
+        void check(Pattern? bound, ComparisonKind kind, object expected)
+        {
+            var comparison = Assert.IsType<ComparisonPattern>(bound);
+            Assert.Equal(kind, comparison.Kind);
+            var literal = Assert.IsType<LiteralExpression>(comparison.Bound);
+            Assert.Same(f.Built.Type(boundType), literal.Type);
+            Assert.Equal(expected, literal.Value);
         }
     }
 

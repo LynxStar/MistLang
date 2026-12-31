@@ -2,7 +2,6 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -15,7 +14,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
-public sealed class AnalysisInputBindingTests
+public sealed partial class AnalysisInputBindingTests
 {
     [Theory]
     [InlineData("animal is Dog d", "Animal", "Dog", "d")]
@@ -95,6 +94,7 @@ public sealed class AnalysisInputBindingTests
         Assert.Same(input, bound.Scrutinee.Type);
         var pattern = Assert.IsType<ComparisonPattern>(bound.Pattern);
         Assert.Equal(Enum.Parse<ComparisonKind>(kind), pattern.Kind);
+        Assert.Same(input, pattern.NarrowedType);
         var literal = Assert.IsType<LiteralExpression>(pattern.Bound);
         Assert.Same(integer, literal.Type);
         Assert.Equal(3, Assert.IsType<int>(literal.Value));
@@ -200,8 +200,8 @@ public sealed class AnalysisInputBindingTests
 
     [Theory]
     [InlineData("value is Point", "bare")]
-    [InlineData("value is not Point", "negation")]
-    [InlineData("value switch { Point p => 1, _ => 0 }", "arm")]
+    [InlineData("position is not Point", "negation")]
+    [InlineData("position switch { Point p => 1, _ => 0 }", "arm")]
     [InlineData("maybe is Point", "optional")]
     [InlineData("value is Wrapped<int>", "generic")]
     public void ATypeTestRetainsItsInputAndNamedType(string text, string shape)
@@ -214,7 +214,8 @@ public sealed class AnalysisInputBindingTests
         f.Register(point);
         f.Register(wrapped);
         var optional = f.Built.Interner.GetOrCreateUnionType([position, f.Built.Type("Void")]);
-        var held = Assert.IsType<LocalReferenceExpression>(f.Local("value", position));
+        var name = shape is "negation" or "arm" ? "position" : "value";
+        var held = Assert.IsType<LocalReferenceExpression>(f.Local(name, position));
         var maybe = Assert.IsType<LocalReferenceExpression>(f.Local("maybe", optional));
 
         var bound = Bind(f, text);
@@ -224,14 +225,32 @@ public sealed class AnalysisInputBindingTests
         {
             var selection = Assert.IsType<SwitchExpression>(bound);
             Assert.Same(held.Local, Assert.IsType<LocalReferenceExpression>(selection.Scrutinee).Local);
+            Assert.Same(position, selection.Scrutinee.Type);
+            Assert.Equal(2, selection.Arms.Count);
             pattern = selection.Arms[0].Pattern;
-            Assert.Equal("p", Assert.IsType<TypeTestPattern>(pattern).Binding?.Name);
+            var binding = Assert.IsType<TypeTestPattern>(pattern).Binding;
+            Assert.Equal("p", binding?.Name);
+            Assert.Same(point, binding?.Type);
+            Assert.Null(selection.Arms[0].Guard);
+            _ = Assert.IsType<CatchAllPattern>(selection.Arms[1].Pattern);
+            Assert.Null(selection.Arms[1].Guard);
+            AssertInteger(selection.Arms[0].Result, f.Built.Type("Int32"), 1);
+            AssertInteger(selection.Arms[1].Result, f.Built.Type("Int32"), 0);
         }
         else
         {
             var test = Assert.IsType<IsPatternExpression>(bound);
             Assert.Same(shape == "optional" ? maybe.Local : held.Local, Assert.IsType<LocalReferenceExpression>(test.Scrutinee).Local);
-            pattern = shape == "negation" ? Assert.IsType<NegatedPattern>(test.Pattern).Operand : test.Pattern;
+            if(shape == "negation")
+            {
+                var negated = Assert.IsType<NegatedPattern>(test.Pattern);
+                Assert.Same(position, negated.NarrowedType);
+                pattern = negated.Operand;
+            }
+            else
+            {
+                pattern = test.Pattern;
+            }
         }
 
         var typed = Assert.IsType<TypeTestPattern>(pattern);
@@ -295,9 +314,9 @@ public sealed class AnalysisInputBindingTests
     }
 
     [Theory]
-    [InlineData("subject is { Name: string name }", "Name", "String")]
-    [InlineData("subject is { Age: > 2 }", "Age", "Int32")]
-    [InlineData("subject is Person { Name: var name } p", "Name", "String")]
+    [InlineData("person is { Name: string name }", "Name", "String")]
+    [InlineData("person is { Age: > 2 }", "Age", "Int32")]
+    [InlineData("any is Person { Name: var name } person", "Name", "String")]
     public void APropertySubpatternCarriesTheResolvedMemberAndItsType(string text, string member, string type)
     {
         var f = new BindingFragments();
@@ -306,14 +325,39 @@ public sealed class AnalysisInputBindingTests
         var memberType = f.Built.Type(type);
         var field = new Field(member, memberType, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = person };
         person.FieldsList.Add(field);
-        _ = f.Local("subject", text.Contains("Person", StringComparison.Ordinal) ? UnknownType.Instance : person);
+        var typed = text.StartsWith("any", StringComparison.Ordinal);
+        var input = Assert.IsType<LocalReferenceExpression>(f.Local(typed ? "any" : "person", typed ? UnknownType.Instance : person));
 
         var test = Assert.IsType<IsPatternExpression>(Bind(f, text));
 
+        Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(test.Scrutinee).Local);
         var property = Assert.IsType<PropertyPattern>(test.Pattern);
+        Assert.Same(person, property.NarrowedType);
         var part = Assert.Single(property.Subpatterns);
         Assert.Same(memberType, part.MemberType);
         Assert.Same(field, Assert.IsType<FieldResult>(part.Member).Field);
+        if(typed)
+        {
+            Assert.Same(person, Assert.IsType<TypeTestPattern>(property.TypeTest).NarrowedType);
+            Assert.Equal("person", property.Binding?.Name);
+            Assert.Same(person, property.Binding?.Type);
+            var binding = Assert.IsType<CatchAllPattern>(part.Pattern);
+            Assert.Equal("name", binding.Binding?.Name);
+            Assert.Same(memberType, binding.Binding?.Type);
+        }
+        else if(member == "Age")
+        {
+            Assert.Null(property.TypeTest);
+            AssertComparison(part.Pattern, memberType, ComparisonKind.GreaterThan, 2);
+        }
+        else
+        {
+            Assert.Null(property.TypeTest);
+            var nested = Assert.IsType<TypeTestPattern>(part.Pattern);
+            Assert.Same(memberType, nested.NarrowedType);
+            Assert.Equal("name", nested.Binding?.Name);
+            Assert.Same(memberType, nested.Binding?.Type);
+        }
     }
 
     [Theory]
@@ -347,26 +391,6 @@ public sealed class AnalysisInputBindingTests
         var bound = Assert.IsType<LiteralExpression>(guard.Right);
         Assert.Same(f.Built.Type("Double"), bound.Type);
         Assert.Equal(0.1, bound.Value);
-    }
-
-    [Fact]
-    public void ANestedLambdaKeepsTheOuterParameterDistinctFromAnOutsideCapture()
-    {
-        var f = new BindingFragments();
-        var outside = Assert.IsType<LocalReferenceExpression>(f.Local("outside", f.Built.Type("Int32")));
-        var syntax = ParsedSyntax.Statement("func<int, int> transform = static x => { func<int, int> inner = y => y + x; return inner(outside); };");
-
-        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
-
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
-        var outer = Assert.IsType<LambdaExpression>(declaration.Initializer);
-        Assert.True(outer.IsStatic);
-        var inner = Assert.IsType<LambdaExpression>(Assert.IsType<LocalDeclarationStatement>(outer.Body!.Statements[0]).Initializer);
-        Assert.False(inner.IsStatic);
-        var sum = Assert.IsType<BinaryExpression>(inner.Result);
-        Assert.Same(Assert.Single(outer.Parameters), Assert.IsType<LocalReferenceExpression>(sum.Right).Local);
-        var call = Assert.IsType<InvocationExpression>(Assert.IsType<ReturnStatement>(outer.Body.Statements[1]).Value);
-        Assert.Same(outside.Local, Assert.IsType<LocalReferenceExpression>(Assert.Single(call.Arguments)).Local);
     }
 
     [Theory]
@@ -426,11 +450,13 @@ public sealed class AnalysisInputBindingTests
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
-        var dog = HandBuiltModel.Class("Dog");
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
         f.Register(dog);
-        _ = f.Local("animal", dog);
+        _ = f.Local("animal", animal);
         _ = f.Local("n", integer);
-        _ = f.Local("pair", f.Built.Interner.GetOrCreateTupleType([integer, integer]));
+        var pair = f.Built.Interner.GetOrCreateTupleType([integer, integer]);
+        _ = f.Local("pair", pair);
         var anonymous = new AnonymousType(["X"], [integer]);
         _ = f.Local("box", anonymous);
 
@@ -440,181 +466,73 @@ public sealed class AnalysisInputBindingTests
         {
             case "tuple":
                 var tuple = Assert.IsType<TuplePattern>(bound.Pattern);
-                Assert.Equal(2, tuple.Elements.Count);
-                Assert.All(tuple.Elements, element => Assert.Same(integer, Assert.IsType<TypeTestPattern>(element).NarrowedType));
+                Assert.Same(pair, bound.Scrutinee.Type);
+                Assert.Collection(tuple.Elements, left => checkTupleElement(left, "a"), right => checkTupleElement(right, "b"));
                 break;
             case "anonymous property":
                 var property = Assert.IsType<PropertyPattern>(bound.Pattern);
                 var part = Assert.Single(property.Subpatterns);
                 Assert.Same(anonymous.Fields[0], Assert.IsType<FieldResult>(part.Member).Field);
                 Assert.Same(integer, part.MemberType);
-                Assert.Equal(ComparisonKind.GreaterThan, Assert.IsType<ComparisonPattern>(part.Pattern).Kind);
+                Assert.Same(anonymous, bound.Scrutinee.Type);
+                AssertComparison(part.Pattern, integer, ComparisonKind.GreaterThan, 3);
                 break;
             case "conjunction":
                 var conjunction = Assert.IsType<ConjunctionPattern>(bound.Pattern);
                 Assert.Collection(conjunction.Operands,
-                    lower => Assert.Equal(ComparisonKind.GreaterThan, Assert.IsType<ComparisonPattern>(lower).Kind),
-                    upper => Assert.Equal(ComparisonKind.LessThan, Assert.IsType<ComparisonPattern>(upper).Kind));
+                    lower => AssertComparison(lower, integer, ComparisonKind.GreaterThan, 3),
+                    upper => AssertComparison(upper, integer, ComparisonKind.LessThan, 10));
                 break;
             case "empty typed properties":
                 var empty = Assert.IsType<PropertyPattern>(bound.Pattern);
+                Assert.Same(animal, bound.Scrutinee.Type);
                 Assert.Empty(empty.Subpatterns);
                 Assert.Same(dog, empty.TypeTest?.NarrowedType);
                 Assert.Equal("d", empty.Binding?.Name);
+                Assert.Same(dog, empty.Binding?.Type);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(shape));
         }
-    }
 
-    [Fact]
-    public void OptionalStorageAndItsCoalescingWriteRetainTheirBoundShape()
-    {
-        var f = new BindingFragments();
-        var integer = f.Built.Type("Int32");
-        var declared = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
-            ParsedSyntax.Statement("int? target = 1;"), f.Binding, f.Builder));
-
-        var application = Assert.Single(f.Built.Model.OptionalApplications.Applications);
-        Assert.Same(integer, application.Inner);
-        var write = Assert.IsType<AssignmentExpression>(Bind(f, "target ??= 2"));
-
-        Assert.True(write.IsCoalescing);
-        Assert.Same(declared.Local, Assert.IsType<LocalReferenceExpression>(write.Target).Local);
-        Assert.Same(integer, write.Type);
-    }
-
-    [Theory]
-    [InlineData("maybe?.Name", "optional")]
-    [InlineData("dog?.Name", "plain")]
-    [InlineData("nothing?.Name", "unresolved")]
-    public void ConditionalMemberBindingPreservesTheReceiverAndSelectedField(string text, string receiver)
-    {
-        var f = new BindingFragments();
-        var dog = HandBuiltModel.Class("Dog");
-        dog.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
-        var @string = f.Built.Type("String");
-        var @void = f.Built.Type("Void");
-        var field = new Field("Name", @string, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = dog };
-        dog.FieldsList.Add(field);
-        var optional = f.Built.Interner.GetOrCreateUnionType([dog, @void]);
-        var input = Assert.IsType<LocalReferenceExpression>(f.Local(receiver == "optional" ? "maybe" : "dog",
-            receiver == "optional" ? optional : dog));
-
-        var bound = Assert.IsType<MemberAccessExpression>(ExpressionBinder.BindExpression(
-            ParsedSyntax.Expression(text), f.Binding, f.Builder));
-
-        Assert.True(bound.IsConditional);
-        if(receiver == "unresolved")
+        void checkTupleElement(Pattern pattern, string name)
         {
-            Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
-            Assert.Same(ErrorType.Instance, bound.Receiver.Type);
-        }
-        else
-        {
-            Assert.Empty(f.Diagnostics.ToImmutableArray());
-            Assert.Same(input.Local, Assert.IsType<LocalReferenceExpression>(bound.Receiver).Local);
-        }
-
-        if(receiver == "optional")
-        {
-            Assert.Same(field, Assert.IsType<FieldResult>(bound.Member).Field);
-            Assert.Same(f.Built.Interner.GetOrCreateUnionType([@string, @void]), bound.Type);
-        }
-        else
-        {
-            if(receiver == "unresolved")
-            {
-                _ = Assert.IsType<NotFoundResult>(bound.Member);
-            }
-            else
-            {
-                Assert.Null(bound.Member);
-            }
-
-            Assert.Same(ErrorType.Instance, bound.Type);
+            var test = Assert.IsType<TypeTestPattern>(pattern);
+            Assert.Same(integer, test.NarrowedType);
+            Assert.Equal(name, test.Binding?.Name);
+            Assert.Same(integer, test.Binding?.Type);
         }
     }
 
     [Theory]
-    [InlineData("func<int, int> f = x => x + captured;", false)]
-    [InlineData("func<int, int> f = static x => x + captured;", true)]
-    public void AParsedLambdaKeepsTheOuterCaptureAndItsOwnParameterDistinct(string text, bool isStatic)
-    {
-        var f = new BindingFragments();
-        var captured = Assert.IsType<LocalReferenceExpression>(f.Local("captured", f.Built.Type("Int32")));
-        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
-            ParsedSyntax.Statement(text), f.Binding, f.Builder));
-
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
-        var lambda = Assert.IsType<LambdaExpression>(declaration.Initializer);
-        Assert.Equal(isStatic, lambda.IsStatic);
-        var sum = Assert.IsType<BinaryExpression>(lambda.Result);
-        Assert.Same(Assert.Single(lambda.Parameters), Assert.IsType<LocalReferenceExpression>(sum.Left).Local);
-        Assert.Same(captured.Local, Assert.IsType<LocalReferenceExpression>(sum.Right).Local);
-    }
-
-    [Fact]
-    public void AStaticLambdaBlockBindsItsArithmeticToItsOwnParameter()
-    {
-        var f = new BindingFragments();
-        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
-            ParsedSyntax.Statement("func<int, int> f = static x => { int y = x + 1; return y; };"), f.Binding, f.Builder));
-
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
-        var lambda = Assert.IsType<LambdaExpression>(declaration.Initializer);
-        Assert.True(lambda.IsStatic);
-        var body = Assert.IsType<Block>(lambda.Body);
-        var y = Assert.IsType<LocalDeclarationStatement>(body.Statements[0]);
-        var sum = Assert.IsType<BinaryExpression>(y.Initializer);
-        Assert.Same(Assert.Single(lambda.Parameters), Assert.IsType<LocalReferenceExpression>(sum.Left).Local);
-        Assert.Same(y.Local, Assert.IsType<LocalReferenceExpression>(Assert.IsType<ReturnStatement>(body.Statements[1]).Value).Local);
-    }
-
-    [Fact]
-    public void AParsedAssignmentKeepsItsLocalDestinationAndUnconvertedLiteral()
-    {
-        var f = new BindingFragments();
-        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
-            ParsedSyntax.Statement("int k = 1;"), f.Binding, f.Builder));
-
-        var write = Assert.IsType<AssignmentExpression>(Bind(f, "k = 2"));
-
-        Assert.Same(declaration.Local, Assert.IsType<LocalReferenceExpression>(write.Target).Local);
-        var value = Assert.IsType<LiteralExpression>(write.Value);
-        Assert.Same(f.Built.Type("Int32"), value.Type);
-        Assert.Equal(2, Assert.IsType<int>(value.Value));
-    }
-
-    [Fact]
-    public void AnOrdinaryOptionalAssignmentBindsVoidAsAbsence()
-    {
-        var f = new BindingFragments();
-        var storage = HandBuiltModel.Class("Key");
-        var optional = f.Built.Interner.GetOrCreateUnionType([storage, f.Built.Type("Void")]);
-        _ = f.Local("cause", optional);
-
-        var write = Assert.IsType<AssignmentExpression>(Bind(f, "cause = void"));
-
-        Assert.False(write.IsCoalescing);
-        Assert.Same(optional, write.Type);
-        Assert.Equal(VoidReading.Absence, Assert.IsType<VoidLiteralExpression>(write.Value).Reading);
-    }
-
-    [Theory]
-    [InlineData("Position", "Point")]
-    [InlineData("Point", "Position")]
-    public void AnAsTestOfTheCloneAndSourceRetainsItsRefusal(string from, string to)
+    [InlineData("position as Point", "position", "Position", "Point")]
+    [InlineData("point as Position", "point", "Point", "Position")]
+    public void AnAsTestOfTheCloneAndSourceRetainsItsRefusal(string text, string receiver, string from, string to)
     {
         var f = new BindingFragments();
         var types = new NewtypeConversionFragments();
         f.Register(types[to]);
-        _ = f.Local("value", types[from]);
+        _ = f.Local(receiver, types[from]);
 
-        var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression($"value as {to}"), f.Binding, f.Builder);
+        var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression(text), f.Binding, f.Builder);
 
         _ = Assert.IsType<ErrorExpression>(bound);
         Assert.Equal("MIST0403", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    private static void AssertComparison(Pattern pattern, IMistType type, ComparisonKind kind, int value)
+    {
+        var comparison = Assert.IsType<ComparisonPattern>(pattern);
+        Assert.Same(type, comparison.NarrowedType);
+        Assert.Equal(kind, comparison.Kind);
+        AssertInteger(comparison.Bound, type, value);
+    }
+
+    private static void AssertInteger(Expression? expression, IMistType integer, int expected)
+    {
+        var literal = Assert.IsType<LiteralExpression>(expression);
+        Assert.Same(integer, literal.Type);
+        Assert.Equal(expected, Assert.IsType<int>(literal.Value));
     }
 
     private static Expression Bind(BindingFragments f, string text)

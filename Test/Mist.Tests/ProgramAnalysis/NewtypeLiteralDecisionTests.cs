@@ -5,6 +5,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -85,6 +86,34 @@ public sealed class NewtypeLiteralDecisionTests
         var cast = new CastExpression(operand.Node, operand, clone, [conversion], clone);
 
         Assert.Empty(built.Analyze(new CastAnalyzer(), cast));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Age", 40, 41)]
+    [InlineData("Id<>", 6, 7)]
+    public void RecordedLiteralCopiesAreAdmittedAtArrayElements(string name, int first, int second)
+    {
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var clone = HandBuiltModel.Struct(name);
+        if(name == "Id<>")
+        {
+            clone.TypeParametersList.Add(new TypeParameter("T", 0, clone.Scope, clone));
+        }
+
+        _ = NewtypeFragments.Copy(clone, integer, integer, built.Interner);
+        IMistType element = name == "Id<>" ? built.Interner.GetOrCreateConstructedType(clone, [built.Type("String")]) : clone;
+        var conversion = NewtypeConversionFragments.CopyInto(element, integer);
+        var arrayType = built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [element, built.Interner.LiftLiteral(integer, 2L)]);
+        var elements = new[] { first, second }.Select((number, index) =>
+        {
+            var literal = HandBuiltModel.Literal(integer, number, offset: 30 + index * 4);
+            return new CastExpression(literal.Node, literal, element, [conversion], element);
+        }).ToArray();
+        var array = new ArrayLiteralExpression(HandBuiltModel.Node(), element, elements, arrayType) { IsTargetTyped = true };
+
+        Assert.Empty(built.Analyze(new AssignabilityAnalyzer(), array));
     }
 
     [Theory]

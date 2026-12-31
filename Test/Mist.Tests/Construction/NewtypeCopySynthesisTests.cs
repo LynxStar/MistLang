@@ -8,12 +8,12 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
 
-[Trait("Tier", "1")]
 public sealed class NewtypeCopySynthesisTests
 {
     private readonly HandBuiltModel built = new();
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("struct")]
     [InlineData("readonly class")]
     [InlineData("intrinsic")]
@@ -49,6 +49,7 @@ public sealed class NewtypeCopySynthesisTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(false)]
     [InlineData(true)]
     public void ARecursiveRenamedSlotIsRecordedWithoutCopyOperators(bool closesSource)
@@ -86,6 +87,7 @@ public sealed class NewtypeCopySynthesisTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ATypeDefiningAPackReceivesNoCopyOperators()
     {
         var source = HandBuiltModel.Struct("Tagged<,>");
@@ -104,6 +106,7 @@ public sealed class NewtypeCopySynthesisTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AClassWithADerivedCloneOnlyCopiesExplicitly()
     {
         var source = HandBuiltModel.Class("Cell");

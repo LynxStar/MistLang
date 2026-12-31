@@ -70,7 +70,7 @@ public sealed class LocalBindingContractOriginBindingTests
         var method = new Method("Repeat", f.Built.Type("Void"), parameters, new MemberModifiers())
         {
             Scope = f.Scope,
-            Body = new Block(new BlockNode { Statements = [] }),
+            Body = new Block(ParsedSyntax.Block("{}")),
         };
 
         BodyBinder.BindDelegate(method, f.Builder);

@@ -50,7 +50,7 @@ public sealed class MemberTargetFailureBindingTests
     [InlineData(false)]
     public void SetterValueUsesTheRecordedMemberTypeFailure(bool failed)
     {
-        var syntax = ParsedSyntax.Expression("value = x => x");
+        var syntax = Assert.IsType<AssignmentFormExpressionNode>(ParsedSyntax.Expression("value = x => x"));
         var setter = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(syntax) };
 
         BodyBinder.BindAccessors(null, setter, new(ErrorType.Instance, failed), [], false, null,

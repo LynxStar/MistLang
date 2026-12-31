@@ -1,4 +1,0 @@
-name = "FoldControlLoopTests"
-
-[global_usings]
-namespaces = ["Standard"]

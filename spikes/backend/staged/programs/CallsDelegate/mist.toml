@@ -1,4 +1,0 @@
-name = "CallsDelegate"
-
-[global_usings]
-namespaces = ["Standard"]

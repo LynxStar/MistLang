@@ -1,4 +1,0 @@
-name = "FoldControlObservedSwitch"
-
-[global_usings]
-namespaces = ["Standard"]

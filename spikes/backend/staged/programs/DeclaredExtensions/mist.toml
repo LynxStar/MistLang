@@ -1,4 +1,0 @@
-name = "DeclaredExtensions"
-
-[global_usings]
-namespaces = ["Standard"]

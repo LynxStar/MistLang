@@ -1,4 +1,0 @@
-name = "CallsRefs"
-
-[global_usings]
-namespaces = ["Standard"]

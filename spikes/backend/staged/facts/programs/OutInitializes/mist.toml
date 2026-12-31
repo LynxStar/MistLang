@@ -1,4 +1,0 @@
-name = "OutInitializes"
-
-[global_usings]
-namespaces = ["Standard"]

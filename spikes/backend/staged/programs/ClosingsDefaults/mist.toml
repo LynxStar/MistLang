@@ -1,4 +1,0 @@
-name = "ClosingsDefaults"
-
-[global_usings]
-namespaces = ["Standard"]

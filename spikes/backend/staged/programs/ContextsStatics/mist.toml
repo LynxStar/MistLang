@@ -1,4 +1,0 @@
-name = "ContextsStatics"
-
-[global_usings]
-namespaces = ["Standard"]

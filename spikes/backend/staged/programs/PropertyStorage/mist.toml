@@ -1,4 +1,0 @@
-name = "PropertyStorage"
-
-[global_usings]
-namespaces = ["Standard"]

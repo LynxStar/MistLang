@@ -1,4 +1,0 @@
-name = "EnumClr"
-
-[global_usings]
-namespaces = ["Standard"]

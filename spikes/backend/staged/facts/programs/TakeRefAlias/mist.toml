@@ -1,4 +1,0 @@
-name = "TakeRefAlias"
-
-[global_usings]
-namespaces = ["Standard"]

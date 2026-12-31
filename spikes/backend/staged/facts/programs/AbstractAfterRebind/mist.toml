@@ -1,4 +1,0 @@
-name = "AbstractAfterRebind"
-
-[global_usings]
-namespaces = ["Standard"]

@@ -1,4 +1,0 @@
-name = "ConversionsDeclared"
-
-[global_usings]
-namespaces = ["Standard"]

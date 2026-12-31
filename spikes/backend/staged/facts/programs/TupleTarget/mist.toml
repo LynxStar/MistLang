@@ -1,4 +1,0 @@
-name = "TupleTarget"
-
-[global_usings]
-namespaces = ["Standard"]

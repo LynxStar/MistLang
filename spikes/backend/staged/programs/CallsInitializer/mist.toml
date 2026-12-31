@@ -1,4 +1,0 @@
-name = "CallsInitializer"
-
-[global_usings]
-namespaces = ["Standard"]

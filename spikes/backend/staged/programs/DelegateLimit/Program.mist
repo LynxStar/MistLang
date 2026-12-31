@@ -1,5 +1,0 @@
-public class Program
-{
-    public static void Take(func<int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int> callback) {}
-    public static void Main() {}
-}

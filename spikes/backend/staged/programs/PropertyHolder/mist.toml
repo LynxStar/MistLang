@@ -1,4 +1,0 @@
-name = "PropertyHolder"
-
-[global_usings]
-namespaces = ["Standard"]

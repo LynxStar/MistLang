@@ -1,4 +1,0 @@
-name = "GenericsConstraints"
-
-[global_usings]
-namespaces = ["Standard"]

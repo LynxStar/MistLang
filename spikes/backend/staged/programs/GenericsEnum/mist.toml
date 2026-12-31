@@ -1,4 +1,0 @@
-name = "GenericsEnum"
-
-[global_usings]
-namespaces = ["Standard"]

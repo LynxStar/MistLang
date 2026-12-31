@@ -1,4 +1,0 @@
-name = "ReturnedAfterRebind"
-
-[global_usings]
-namespaces = ["Standard"]

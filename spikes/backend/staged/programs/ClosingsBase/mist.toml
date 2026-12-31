@@ -1,4 +1,0 @@
-name = "ClosingsBase"
-
-[global_usings]
-namespaces = ["Standard"]

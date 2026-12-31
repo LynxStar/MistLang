@@ -1,4 +1,0 @@
-name = "DeclaredOperators"
-
-[global_usings]
-namespaces = ["Standard"]

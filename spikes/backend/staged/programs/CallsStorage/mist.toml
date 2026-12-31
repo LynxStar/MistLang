@@ -1,4 +1,0 @@
-name = "CallsStorage"
-
-[global_usings]
-namespaces = ["Standard"]

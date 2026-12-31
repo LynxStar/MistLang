@@ -1,4 +1,0 @@
-name = "GenericsClosed"
-
-[global_usings]
-namespaces = ["Standard"]

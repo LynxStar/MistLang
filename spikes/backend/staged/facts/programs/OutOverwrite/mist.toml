@@ -1,4 +1,0 @@
-name = "OutOverwrite"
-
-[global_usings]
-namespaces = ["Standard"]

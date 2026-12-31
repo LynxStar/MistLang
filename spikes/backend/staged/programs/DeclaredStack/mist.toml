@@ -1,4 +1,0 @@
-name = "DeclaredStack"
-
-[global_usings]
-namespaces = ["Standard"]

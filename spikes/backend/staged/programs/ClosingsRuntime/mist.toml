@@ -1,4 +1,0 @@
-name = "ClosingsRuntime"
-
-[global_usings]
-namespaces = ["Standard"]

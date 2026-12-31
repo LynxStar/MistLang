@@ -1,4 +1,0 @@
-name = "ContextsRelease"
-
-[global_usings]
-namespaces = ["Standard"]

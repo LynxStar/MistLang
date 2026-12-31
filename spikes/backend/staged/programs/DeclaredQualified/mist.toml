@@ -1,4 +1,0 @@
-name = "DeclaredQualified"
-
-[global_usings]
-namespaces = ["Standard"]

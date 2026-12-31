@@ -1,4 +1,0 @@
-name = "ContextsConstruction"
-
-[global_usings]
-namespaces = ["Standard"]

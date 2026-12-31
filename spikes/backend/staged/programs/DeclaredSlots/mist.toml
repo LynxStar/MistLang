@@ -1,4 +1,0 @@
-name = "DeclaredSlots"
-
-[global_usings]
-namespaces = ["Standard"]

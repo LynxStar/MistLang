@@ -1,4 +1,0 @@
-name = "ContextsTest"
-
-[global_usings]
-namespaces = ["Standard"]

@@ -1,4 +1,0 @@
-name = "PackRefTail"
-
-[global_usings]
-namespaces = ["Standard"]

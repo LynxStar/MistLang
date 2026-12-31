@@ -1,4 +1,0 @@
-name = "IndexerOffset"
-
-[global_usings]
-namespaces = ["Standard"]

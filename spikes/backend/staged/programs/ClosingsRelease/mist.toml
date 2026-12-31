@@ -1,4 +1,0 @@
-name = "ClosingsRelease"
-
-[global_usings]
-namespaces = ["Standard"]

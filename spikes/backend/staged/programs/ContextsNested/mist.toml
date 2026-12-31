@@ -1,4 +1,0 @@
-name = "ContextsNested"
-
-[global_usings]
-namespaces = ["Standard"]

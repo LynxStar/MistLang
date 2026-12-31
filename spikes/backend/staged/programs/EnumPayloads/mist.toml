@@ -1,4 +1,0 @@
-name = "EnumPayloads"
-
-[global_usings]
-namespaces = ["Standard"]

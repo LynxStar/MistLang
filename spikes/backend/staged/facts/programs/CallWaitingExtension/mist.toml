@@ -1,4 +1,0 @@
-name = "CallWaitingExtension"
-
-[references]
-WaitReceiver = { path = "../CallWaitingPattern/Interop/bin/WaitReceiver.dll" }

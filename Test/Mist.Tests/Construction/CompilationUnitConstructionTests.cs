@@ -4,7 +4,6 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using DriverUnit = Mist.Driver.Contracts.CompilationUnit;
 using Model = Mist.ProgramModel.Model.ProgramModel;
@@ -78,17 +77,14 @@ public sealed class CompilationUnitConstructionTests
         var assembly = model.AddSelfAssembly("Application");
         var diagnostics = new DiagnosticBag();
         var context = new BuilderContext(model, diagnostics, NullAmbientTypeProvider.Instance);
-        var ast = new CompilationUnitNode
-        {
-            Usings = [new UsingDeclarationNode { Name = Name("Missing") }],
-            Items =
-            [
-                Namespace(new BlockNamespaceNamespaceDeclarationNode { Name = Name("First"), Body = [TypeIn("Hidden")] }),
-                Namespace(new FileScopedNamespaceNamespaceDeclarationNode { Name = Name("Second"), Body = [TypeIn("Other")] }),
-            ],
-        };
+        var input = Unit("""
+            using Missing;
+            namespace First { class Hidden { } }
+            namespace Second;
+            class Other { }
+            """);
 
-        Assert.Null(new CompilationUnitBuilder(context).Build(Unit(ast)));
+        Assert.Null(new CompilationUnitBuilder(context).Build(input));
         UsingValidation.Run(context);
 
         Assert.Equal("MIST0291", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
@@ -104,23 +100,14 @@ public sealed class CompilationUnitConstructionTests
         var model = new Model();
         var assembly = model.AddSelfAssembly("Application");
         var diagnostics = new DiagnosticBag();
-        var ast = new CompilationUnitNode
-        {
-            Items =
-            [
-                Namespace(new BlockNamespaceNamespaceDeclarationNode
-                {
-                    Name = Name("Outer"),
-                    Body =
-                    [
-                        new MisplacedFileScopeNamespaceBodyItemNode { Header = new FileScopedNamespaceHeaderNode { Name = Name("Inner") } },
-                        TypeIn("Kept"),
-                    ],
-                }),
-            ],
-        };
+        var input = Unit("""
+            namespace Outer {
+                namespace Inner;
+                class Kept { }
+            }
+            """);
 
-        Assert.NotNull(new CompilationUnitBuilder(new BuilderContext(model, diagnostics, NullAmbientTypeProvider.Instance)).Build(Unit(ast)));
+        Assert.NotNull(new CompilationUnitBuilder(new BuilderContext(model, diagnostics, NullAmbientTypeProvider.Instance)).Build(input));
 
         Assert.Equal("MIST0292", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
         Assert.Equal("Outer.Kept", Assert.Single(Assert.Single(assembly.CompilationUnits).Types).FullyQualifiedName);
@@ -147,51 +134,23 @@ public sealed class CompilationUnitConstructionTests
         Assert.Equal((hasStatements, blockNamespaces), (unit.HasTopLevelStatements, string.Join(",", unit.BlockNamespaces)));
     }
 
-    private static DriverUnit Unit(CompilationUnitNode ast)
+    private static DriverUnit Unit(string text)
     {
         var folder = Path.Combine(Root, "User");
-        return new DriverUnit(new SourceText(Path.Combine(folder, "Shapes.mist"), ""), "UserRoot", folder) { Ast = ast };
-    }
-
-    private static NamespaceItemTopLevelItemNode Namespace(NamespaceDeclarationNode declaration)
-    {
-        return new NamespaceItemTopLevelItemNode { NamespaceDeclaration = declaration };
-    }
-
-    private static NamespaceTypeItemNamespaceBodyItemNode TypeIn(string name)
-    {
-        return new NamespaceTypeItemNamespaceBodyItemNode
+        var source = new SourceText(Path.Combine(folder, "Shapes.mist"), text);
+        return new DriverUnit(source, "UserRoot", folder)
         {
-            TypeDeclaration = new BodyTypeTypeDeclarationNode
-            {
-                TypeBody = new TypeBodyDeclarationNode
-                {
-                    Keyword = new ClassKeywordTypeKeywordNode(),
-                    Name = MistTypeGenerator.MakeToken(name),
-                    Members = [],
-                },
-            },
+            Ast = ParsedSyntax.Parse(source, MistParser.WithPositions.ParseCompilationUnit),
         };
-    }
-
-    private static QualifiedIdentifierNode Name(string name)
-    {
-        return new QualifiedIdentifierNode { IDENTIFIER = MistTypeGenerator.MakeToken(name), IDENTIFIERs = [] };
     }
 
     private static DriverUnit Unit(string project, string directory, string namespaceRoot, string typeName)
     {
         var folder = Path.Combine(Root, project);
-        var declaration = new TypeBodyDeclarationNode
+        var source = new SourceText(Path.Combine(folder, directory, "Types.mist"), $"class {typeName} {{ }}");
+        return new DriverUnit(source, namespaceRoot, folder)
         {
-            Keyword = new ClassKeywordTypeKeywordNode(),
-            Name = MistTypeGenerator.MakeToken(typeName),
-            Members = [],
-        };
-        return new DriverUnit(new SourceText(Path.Combine(folder, directory, "Types.mist"), ""), namespaceRoot, folder)
-        {
-            Ast = CompilationUnitNodeExtensions.CreateCompilationUnit(types:
-                [new BodyTypeTypeDeclarationNode { TypeBody = declaration }]),
+            Ast = ParsedSyntax.Parse(source, MistParser.WithPositions.ParseCompilationUnit),
         };
     }
 }

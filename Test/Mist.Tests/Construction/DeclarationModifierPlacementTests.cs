@@ -78,12 +78,8 @@ public sealed class DeclarationModifierPlacementTests
     [Fact]
     public void ARefParameterOnAnOperatorIsNotRefused()
     {
-        var plus = (OperatorDeclarationNode)Declaration("operator");
-        plus.Parameters = new ParameterListNode
-        {
-            Parameter = new ParameterNode { RefModifier = BindingFragments.Token("ref"), Type = BindingFragments.TypeName("Vec"), Name = BindingFragments.Token("left") },
-            Parameters = [new ParameterNode { Type = BindingFragments.TypeName("Vec"), Name = BindingFragments.Token("right") }],
-        };
+        var plus = ParsedSyntax.Parse("Vec operator +(ref Vec left, Vec right) { }",
+            MistParser.WithPositions.ParseOperatorDeclaration);
 
         Assert.Empty(DeclarationModifierPlacement.Refusals(plus, [Modifier("public"), Modifier("static")]));
     }
@@ -131,40 +127,24 @@ public sealed class DeclarationModifierPlacementTests
     {
         return declaration switch
         {
-            "enum" => new EnumDeclarationNode(),
-            "alias" => new TypeAliasDeclarationNode(),
-            "newtype" => new NewtypeDeclarationNode(),
-            "class" => new TypeBodyDeclarationNode { Keyword = new ClassKeywordTypeKeywordNode() },
-            "struct" => new TypeBodyDeclarationNode { Keyword = new StructKeywordTypeKeywordNode() },
-            "abstract" => new TypeBodyDeclarationNode { Keyword = new AbstractKeywordTypeKeywordNode() },
-            "method" => new MethodDeclarationNode(),
-            "local-function" => new LocalFunctionDeclarationNode(),
-            "operator" => new OperatorDeclarationNode { Symbol = new PlusOpOperatorSymbolNode() },
-            "cast-operator" => new CastOperatorDeclarationNode(),
-            "constructor" => new ConstructorDeclarationNode(),
-            "field" => new FieldDeclarationNode(),
-            "property" => new BlockPropertyPropertyDeclarationNode(),
-            "indexer" => new IndexerDeclarationNode(),
+            "enum" => ParsedSyntax.Parse("enum E { }", MistParser.WithPositions.ParseEnumDeclaration),
+            "alias" => ParsedSyntax.Parse("type A = Int32;", MistParser.WithPositions.ParseTypeAliasDeclaration),
+            "newtype" => ParsedSyntax.Parse("type N = new Int32;", MistParser.WithPositions.ParseNewtypeDeclaration),
+            "class" or "struct" or "abstract" => ParsedSyntax.Parse($"{declaration} Vec {{ }}", MistParser.WithPositions.ParseTypeBodyDeclaration),
+            "method" => ParsedSyntax.Parse("Int32 M() { }", MistParser.WithPositions.ParseMethodDeclaration),
+            "local-function" => ParsedSyntax.Parse("Int32 F() { }", MistParser.WithPositions.ParseLocalFunctionDeclaration),
+            "operator" => ParsedSyntax.Parse("Vec operator +() { }", MistParser.WithPositions.ParseOperatorDeclaration),
+            "cast-operator" => ParsedSyntax.Parse("explicit operator Int32() { }", MistParser.WithPositions.ParseCastOperatorDeclaration),
+            "constructor" => ParsedSyntax.Parse("Vec() { }", MistParser.WithPositions.ParseConstructorDeclaration),
+            "field" => ParsedSyntax.Parse("Int32 value;", MistParser.WithPositions.ParseFieldDeclaration),
+            "property" => ParsedSyntax.Parse("Int32 P { get; }", MistParser.WithPositions.ParsePropertyDeclaration),
+            "indexer" => ParsedSyntax.Parse("Int32 this[Int32 slot] { get; }", MistParser.WithPositions.ParseIndexerDeclaration),
             _ => throw new ArgumentException("Unknown declaration", nameof(declaration)),
         };
     }
 
     private static ModifierNode Modifier(string modifier)
     {
-        return modifier switch
-        {
-            "public" => new PublicModifierModifierNode(),
-            "private" => new PrivateModifierModifierNode(),
-            "static" => new StaticModifierModifierNode(),
-            "async" => new AsyncModifierModifierNode(),
-            "readonly" => new ReadonlyModifierModifierNode(),
-            "owned" => new OwnedModifierModifierNode(),
-            "affine" => new AffineModifierModifierNode(),
-            "ref" => new RefModifierModifierNode(),
-            "pure" => new PureModifierModifierNode(),
-            "intrinsic" => new IntrinsicModifierModifierNode(),
-            "sealed" => new SealedModifierModifierNode(),
-            _ => throw new ArgumentException("Unknown modifier", nameof(modifier)),
-        };
+        return ParsedSyntax.Parse(modifier, MistParser.WithPositions.ParseModifier);
     }
 }

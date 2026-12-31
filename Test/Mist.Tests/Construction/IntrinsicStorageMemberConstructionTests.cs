@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Types;
@@ -12,8 +11,8 @@ namespace Mist.Tests.Construction;
 [Trait("Tier", "2")]
 public sealed class IntrinsicStorageMemberConstructionTests
 {
-    private const int MemberOffset = 40;
-    private const int AccessorOffset = 60;
+    private const int MemberColumn = 5;
+    private const int AccessorColumn = 9;
 
     private const string NotIntrinsicType = "Member-level 'intrinsic' is only permitted inside a type that is itself declared 'intrinsic'. Type 'Holder' is not intrinsic.";
     private const string NotPublic = "The 'intrinsic' modifier requires the member to be declared 'public'.";
@@ -31,7 +30,7 @@ public sealed class IntrinsicStorageMemberConstructionTests
     {
         _ = Build(intrinsicHost: true, Member(kind, intrinsic: true, accessibility));
 
-        var diagnostic = AssertRefusedOnce("MIST0329", MemberOffset);
+        var diagnostic = AssertRefusedOnce("MIST0329", MemberColumn);
         Assert.Equal(NotPublic, diagnostic.Message);
     }
 
@@ -42,7 +41,7 @@ public sealed class IntrinsicStorageMemberConstructionTests
     {
         _ = Build(intrinsicHost: false, Member(kind, intrinsic: true, "public"));
 
-        var diagnostic = AssertRefusedOnce("MIST0328", MemberOffset);
+        var diagnostic = AssertRefusedOnce("MIST0328", MemberColumn);
         Assert.Equal(NotIntrinsicType, diagnostic.Message);
     }
 
@@ -61,7 +60,7 @@ public sealed class IntrinsicStorageMemberConstructionTests
     {
         var holder = Build(intrinsicHost: true, Member("expression-property", intrinsic: true, "public"));
 
-        var diagnostic = AssertRefusedOnce("MIST0326", MemberOffset);
+        var diagnostic = AssertRefusedOnce("MIST0326", MemberColumn);
         Assert.Equal(HasBody, diagnostic.Message);
         Assert.True(Assert.Single(holder.PropertiesList).Modifiers.IsIntrinsic);
     }
@@ -83,11 +82,11 @@ public sealed class IntrinsicStorageMemberConstructionTests
     [InlineData("block-set")]
     public void ABodyOnAnIntrinsicBlockPropertysAccessorIsRefusedAtTheAccessor(string accessor)
     {
-        var property = BlockProperty(intrinsic: true, "public", Accessor(accessor));
+        var property = BlockProperty("public intrinsic ", Accessor(accessor));
 
-        _ = Build(intrinsicHost: true, new PropertyMemberMemberDeclarationNode { Property = property });
+        _ = Build(intrinsicHost: true, property);
 
-        var diagnostic = AssertRefusedOnce("MIST0326", AccessorOffset);
+        var diagnostic = AssertRefusedOnce("MIST0326", AccessorColumn);
         Assert.Equal(HasBody, diagnostic.Message);
     }
 
@@ -106,12 +105,12 @@ public sealed class IntrinsicStorageMemberConstructionTests
         Assert.Equal(intrinsic, modifiers.IsIntrinsic);
     }
 
-    private Diagnostic AssertRefusedOnce(string number, int offset)
+    private Diagnostic AssertRefusedOnce(string number, int column)
     {
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(number, diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(offset + 1, diagnostic.Position().Start.Column);
+        Assert.Equal(column, diagnostic.Position().Start.Column);
         return diagnostic;
     }
 
@@ -122,20 +121,21 @@ public sealed class IntrinsicStorageMemberConstructionTests
         Assert.All(refusals, diagnostic =>
         {
             Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-            Assert.Equal(MemberOffset + 1, diagnostic.Position().Start.Column);
+            Assert.Equal(MemberColumn, diagnostic.Position().Start.Column);
         });
     }
 
-    private ClassType Build(bool intrinsicHost, MemberDeclarationNode member)
+    private ClassType Build(bool intrinsicHost, string member)
     {
-        var body = BindingFragments.At<TypeBodyDeclarationNode>(0);
-        body.Modifiers = intrinsicHost ? [new PublicModifierModifierNode(), new IntrinsicModifierModifierNode()] : [new PublicModifierModifierNode()];
-        body.Name = BindingFragments.Token("Holder");
-        body.Keyword = new ClassKeywordTypeKeywordNode();
-        body.Members = [member];
+        var intrinsic = intrinsicHost ? "intrinsic " : "";
+        var declaration = Assert.IsType<BodyTypeTypeDeclarationNode>(ParsedSyntax.Parse($$"""
+            public {{intrinsic}}class Holder {
+                {{member}}
+            }
+            """, MistParser.WithPositions.ParseTypeDeclaration));
 
         // A Standard host, so an intrinsic one is admitted and only the member's own rules report.
-        var holder = new ClassType("Holder", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body })
+        var holder = new ClassType("Holder", "Probe", f.Types, null, declaration)
         {
             Assembly = new MistAssembly(MistAssembly.StandardName, MistAssemblyKind.Standard),
         };
@@ -143,75 +143,34 @@ public sealed class IntrinsicStorageMemberConstructionTests
         return holder;
     }
 
-    private static MemberDeclarationNode Member(string kind, bool intrinsic, string accessibility)
+    private static string Member(string kind, bool intrinsic, string accessibility)
     {
-        switch(kind)
+        var access = accessibility == "unwritten" ? "" : $"{accessibility} ";
+        var modifiers = intrinsic ? $"{access}intrinsic " : access;
+        return kind switch
         {
-            case "field":
-                var field = BindingFragments.At<FieldDeclarationNode>(MemberOffset);
-                field.Modifiers = Modifiers(intrinsic, accessibility);
-                field.Type = BindingFragments.TypeName("Int32");
-                field.Name = BindingFragments.Token("count");
-                return new FieldMemberMemberDeclarationNode { Field = field };
-
-            case "block-property":
-                return new PropertyMemberMemberDeclarationNode
-                {
-                    Property = BlockProperty(intrinsic, accessibility, BindingFragments.At<AutoGetAccessorAccessorDeclarationNode>(AccessorOffset)),
-                };
-
-            default:
-                var expression = BindingFragments.At<ExpressionBodiedPropertyPropertyDeclarationNode>(MemberOffset);
-                expression.Modifiers = Modifiers(intrinsic, accessibility);
-                expression.Type = BindingFragments.TypeName("Int32");
-                expression.Name = BindingFragments.Token("Count");
-                expression.Body = BindingFragments.Expression(BindingFragments.Identifier("count"));
-                return new PropertyMemberMemberDeclarationNode { Property = expression };
-        }
-    }
-
-    private static BlockPropertyPropertyDeclarationNode BlockProperty(bool intrinsic, string accessibility, AccessorDeclarationNode accessor)
-    {
-        var property = BindingFragments.At<BlockPropertyPropertyDeclarationNode>(MemberOffset);
-        property.Modifiers = Modifiers(intrinsic, accessibility);
-        property.Type = BindingFragments.TypeName("Int32");
-        property.Name = BindingFragments.Token("Count");
-        property.Accessors = [accessor];
-        return property;
-    }
-
-    private static AccessorDeclarationNode Accessor(string form)
-    {
-        switch(form)
-        {
-            case "block-get":
-                var blockGet = BindingFragments.At<BlockGetAccessorAccessorDeclarationNode>(AccessorOffset);
-                blockGet.Body = new BlockNode();
-                return blockGet;
-
-            case "expression-get":
-                var expressionGet = BindingFragments.At<ExpressionGetAccessorAccessorDeclarationNode>(AccessorOffset);
-                expressionGet.Expression = BindingFragments.Expression(BindingFragments.Identifier("count"));
-                return expressionGet;
-
-            default:
-                var blockSet = BindingFragments.At<BlockSetAccessorAccessorDeclarationNode>(AccessorOffset);
-                blockSet.Body = new BlockNode();
-                return blockSet;
-        }
-    }
-
-    private static ImmutableArray<ModifierNode> Modifiers(bool intrinsic, string accessibility)
-    {
-        ModifierNode? access = accessibility switch
-        {
-            "public" => new PublicModifierModifierNode(),
-            "private" => new PrivateModifierModifierNode(),
-            "protected" => new ProtectedModifierModifierNode(),
-            "internal" => new InternalModifierModifierNode(),
-            _ => null,
+            "field" => $"{modifiers}Int32 count;",
+            "block-property" => BlockProperty(modifiers, "get;"),
+            _ => $"{modifiers}Int32 Count => count;",
         };
+    }
 
-        return [.. new[] { access, intrinsic ? new IntrinsicModifierModifierNode() : null }.OfType<ModifierNode>()];
+    private static string BlockProperty(string modifiers, string accessor)
+    {
+        return $$"""
+            {{modifiers}}Int32 Count {
+                    {{accessor}}
+                }
+            """;
+    }
+
+    private static string Accessor(string form)
+    {
+        return form switch
+        {
+            "block-get" => "get { }",
+            "expression-get" => "get => count;",
+            _ => "set { }",
+        };
     }
 }

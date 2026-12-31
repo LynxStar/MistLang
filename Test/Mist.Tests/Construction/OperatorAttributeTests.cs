@@ -27,13 +27,8 @@ public sealed class OperatorAttributeTests
     [Fact]
     public void AnAttributeWrittenOnAnOperatorIsDeclaredOnThatOperator()
     {
-        var declaration = BindingFragments.At<OperatorDeclarationNode>();
-        declaration.Attributes = [Marked()];
-        declaration.Modifiers = [new StaticModifierModifierNode()];
-        declaration.ReturnType = BindingFragments.TypeName("Int32");
-        declaration.Symbol = new PlusOpOperatorSymbolNode();
-        declaration.Parameters = new ParameterListNode { Parameter = Written("left"), Parameters = [Written("right")] };
-        declaration.Body = Body();
+        var declaration = ParsedSyntax.Parse("[Mark] static Int32 operator +(Int32 left, Int32 right) { }",
+            MistParser.WithPositions.ParseOperatorDeclaration);
 
         new OperatorBuilder(f.Builder, f.Builder.Resolver, Delegates()).Resolve(declaration, host);
 
@@ -43,13 +38,8 @@ public sealed class OperatorAttributeTests
     [Fact]
     public void AnAttributeWrittenOnACastOperatorIsDeclaredOnThatOperator()
     {
-        var declaration = BindingFragments.At<CastOperatorDeclarationNode>();
-        declaration.Attributes = [Marked()];
-        declaration.Modifiers = [new StaticModifierModifierNode()];
-        declaration.CastKind = new ExplicitCastCastOperatorKindNode();
-        declaration.TargetType = BindingFragments.TypeName("Int32");
-        declaration.Parameters = new ParameterListNode { Parameter = Written("value"), Parameters = [] };
-        declaration.Body = Body();
+        var declaration = ParsedSyntax.Parse("[Mark] static explicit operator Int32(Int32 value) { }",
+            MistParser.WithPositions.ParseCastOperatorDeclaration);
 
         new CastOperatorBuilder(f.Builder, f.Builder.Resolver, Delegates()).Resolve(declaration, host);
 
@@ -68,22 +58,5 @@ public sealed class OperatorAttributeTests
     {
         var resolver = f.Builder.Resolver;
         return new DelegateResolver(f.Builder, new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics), resolver);
-    }
-
-    private static AttributeListNode Marked()
-    {
-        var attribute = BindingFragments.At<AttributeNode>(20);
-        attribute.Name = BindingFragments.Name("Mark");
-        return new AttributeListNode { Attribute = attribute };
-    }
-
-    private static ParameterNode Written(string name)
-    {
-        return new ParameterNode { Type = BindingFragments.TypeName("Int32"), Name = BindingFragments.Token(name) };
-    }
-
-    private static CallableBlockBodyCallableBodyNode Body()
-    {
-        return new CallableBlockBodyCallableBodyNode { Block = new BlockNode() };
     }
 }

@@ -6,7 +6,6 @@ using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
@@ -103,26 +102,10 @@ public sealed class InferredNamespaceFolderTests
 
         public (string Namespace, DeclaredType Type) Build(string path, string projectFolder)
         {
-            var ast = new CompilationUnitNode
-            {
-                Items =
-                [
-                    new TypeItemTopLevelItemNode
-                    {
-                        TypeDeclaration = new BodyTypeTypeDeclarationNode
-                        {
-                            TypeBody = new TypeBodyDeclarationNode
-                            {
-                                Keyword = new ClassKeywordTypeKeywordNode(),
-                                Name = MistTypeGenerator.MakeToken("Value"),
-                                Members = [],
-                            },
-                        },
-                    },
-                ],
-            };
+            var source = new SourceText(path, "class Value { }");
+            var ast = ParsedSyntax.Parse(source, MistParser.WithPositions.ParseCompilationUnit);
             var file = new FileScope(context.ScopeFor(Model.SelfAssembly!), Model, Diagnostics);
-            var fileNamespace = Assert.IsType<string>(new NamespaceBuilder(context).Build(file, ast, new SourceText(path, ""), Root, projectFolder));
+            var fileNamespace = Assert.IsType<string>(new NamespaceBuilder(context).Build(file, ast, source, Root, projectFolder));
             var type = Assert.Single(new TypeBuilder(context).Build(file, fileNamespace, ast, Model.SelfAssembly!).Types);
             Assert.Empty(Diagnostics.ToImmutableArray());
             return (fileNamespace, type);

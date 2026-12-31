@@ -14,12 +14,12 @@ public sealed class ConcreteTypeBodyConstructionTests
     [Fact]
     public void ASlotInAClassIsRefusedAndTheMembersAroundItAreStillBuilt()
     {
-        var holder = Build(Field("before", 10), SlotMember(30), Field("after", 50));
+        var holder = Build(Class("class Holder { Int32 before; type Item; Int32 after; }"));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0336", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(30, diagnostic.Position().Start.Column);
         Assert.Equal(["before", "after"], holder.FieldsList.Select(field => field.Name));
     }
 
@@ -28,13 +28,16 @@ public sealed class ConcreteTypeBodyConstructionTests
     [InlineData(3)]
     public void EveryDefaultBlockAfterTheFirstIsRefusedAndTheFirstIsKept(int count)
     {
-        var blocks = Enumerable.Range(0, count).Select(i => DefaultBlock(10 + i * 20, $"f{i}")).ToArray();
+        var defaults = string.Join("\n", Enumerable.Range(0, count).Select(i => $"    default {{ f{i} = zero }}"));
+        var declaration = Class($"class Holder {{\n{defaults}\n}}");
+        var blocks = declaration.TypeBody.Members.Cast<DefaultBlockMemberMemberDeclarationNode>().Select(member => member.DefaultBlock).ToArray();
 
-        var holder = Build([.. blocks.Select(block => new DefaultBlockMemberMemberDeclarationNode { DefaultBlock = block })]);
+        var holder = Build(declaration);
 
         var refusals = f.Diagnostics.ToImmutableArray();
         Assert.Equal(Enumerable.Repeat("MIST0337", count - 1), refusals.Select(diagnostic => diagnostic.Number.Value));
-        Assert.Equal(Enumerable.Range(1, count - 1).Select(i => 11 + i * 20), refusals.Select(diagnostic => diagnostic.Position().Start.Column));
+        Assert.Equal(Enumerable.Range(3, count - 1).Select(line => (line, 5)),
+            refusals.Select(diagnostic => (diagnostic.Position().Start.Line, diagnostic.Position().Start.Column)));
         Assert.All(refusals, diagnostic =>
         {
             Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
@@ -47,52 +50,25 @@ public sealed class ConcreteTypeBodyConstructionTests
     [Fact]
     public void OneDefaultBlockIsTheTypesDefaultBlock()
     {
-        var block = DefaultBlock(10, "count");
+        var declaration = Class("class Holder { Int32 count; default { count = zero } }");
+        var block = Assert.IsType<DefaultBlockMemberMemberDeclarationNode>(declaration.TypeBody.Members[1]).DefaultBlock;
 
-        var holder = Build(Field("count", 30), new DefaultBlockMemberMemberDeclarationNode { DefaultBlock = block });
+        var holder = Build(declaration);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(block, holder.DefaultBlock!.DeclarationNode);
         Assert.Equal("count", Assert.Single(holder.DefaultBlock.Entries).FieldName);
     }
 
-    private ClassType Build(params MemberDeclarationNode[] members)
+    private ClassType Build(BodyTypeTypeDeclarationNode declaration)
     {
-        var body = BindingFragments.At<TypeBodyDeclarationNode>(0);
-        body.Name = BindingFragments.Token("Holder");
-        body.Keyword = new ClassKeywordTypeKeywordNode();
-        body.Members = [.. members];
-
-        var holder = new ClassType("Holder", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body });
+        var holder = new ClassType("Holder", "Probe", f.Types, null, declaration);
         new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(holder);
         return holder;
     }
 
-    private static FieldMemberMemberDeclarationNode Field(string name, int offset)
+    private static BodyTypeTypeDeclarationNode Class(string text)
     {
-        var field = BindingFragments.At<FieldDeclarationNode>(offset);
-        field.Type = BindingFragments.TypeName("Int32");
-        field.Name = BindingFragments.Token(name);
-        return new FieldMemberMemberDeclarationNode { Field = field };
-    }
-
-    private static AssociatedTypeMemberMemberDeclarationNode SlotMember(int offset)
-    {
-        var slot = BindingFragments.At<AssociatedTypeSlotDeclarationNode>(offset);
-        slot.Name = BindingFragments.Token("Item");
-        var location = BindingFragments.At<AssociatedTypeMemberMemberDeclarationNode>(offset);
-        location.AssociatedType = slot;
-        return location;
-    }
-
-    private static DefaultBlockDeclarationNode DefaultBlock(int offset, string field)
-    {
-        var block = BindingFragments.At<DefaultBlockDeclarationNode>(offset);
-        block.Entries = [new DefaultFieldOverrideDefaultFieldInitializerNode
-        {
-            FieldName = BindingFragments.Token(field),
-            Value = BindingFragments.Expression(BindingFragments.Identifier("zero")),
-        }];
-        return block;
+        return Assert.IsType<BodyTypeTypeDeclarationNode>(ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeDeclaration));
     }
 }

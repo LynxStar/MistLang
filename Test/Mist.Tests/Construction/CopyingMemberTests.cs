@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
@@ -42,30 +41,31 @@ public sealed class CopyingMemberTests
     [InlineData("an ordinary closing under its own condition", false)]
     public void AMemberNeedsACopyOnlyWhereItUsesTheElementAsAnOrdinaryValue(string shape, bool expected)
     {
-        var member = Method("Probed", shape switch
+        var written = shape switch
         {
-            "a parameter closing an ordinary generic" => Closing("Reader"),
-            "a parameter closing a generic that admits an owned element" => Closing("Keeper"),
-            "an ordinary closing under its own condition" => Closing("Reader"),
-            "a parameter of the element" => BindingFragments.TypeName("T"),
-            _ => null,
-        });
-        if(shape.Contains("array result", StringComparison.Ordinal))
-        {
-            var result = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("T"), ArrayRank = new UnsizedArrayRankArrayRankSuffixNode() };
-            member.ReturnType = new TypeReferenceNode { First = result };
-            member.ReturnOwnership = shape.Contains("owned", StringComparison.Ordinal) ? new OwnedSpecifierOwnershipSpecifierNode() : null;
-        }
-        else if(shape.Contains("call", StringComparison.Ordinal))
-        {
-            member.Body = Calls(shape == "a call to a copying method" ? "Copying" : "Plain");
-        }
-        else if(shape.Contains("condition", StringComparison.Ordinal))
-        {
-            member.Constraints = Owned();
-        }
+            "a parameter closing an ordinary generic" => "public Int32 Probed(Reader<T> given) { }",
+            "a parameter closing a generic that admits an owned element" => "public Int32 Probed(Keeper<T> given) { }",
+            "an ordinary closing under its own condition" => "public Int32 Probed(Reader<T> given) where T: owned { }",
+            "a parameter of the element" => "public Int32 Probed(T given) { }",
+            "an ordinary array result" => "public T[] Probed() { }",
+            "an owned array result" => "public T[] Probed() { }",
+            "a call to a copying method" => "public Int32 Probed() { Copying(given); }",
+            _ => "public Int32 Probed() { Plain(); }",
+        };
+        var holder = Holder(OwnershipKind.Unrestricted, false, $$"""
+            class Rack {
+                {{written}}
+                public Int32 Copying(Reader<T> given) { }
+                public Int32 Plain() { }
+            }
+            """);
+        var member = Assert.IsType<MethodMemberMemberDeclarationNode>(((BodyTypeTypeDeclarationNode)holder.DeclarationNode!).TypeBody.Members[0]).Method;
 
-        var holder = Holder(OwnershipKind.Unrestricted, false, member, Method("Copying", Closing("Reader")), Method("Plain", null));
+        if(shape == "an owned array result")
+        {
+            // Modifier* consumes a leading owned before the parser reaches ReturnOwnership.
+            member.ReturnOwnership = ParsedSyntax.Parse("owned", MistParser.WithPositions.ParseOwnershipSpecifier);
+        }
 
         Assert.Equal(expected, CopyingMembers.NeedsCopy(holder, member, f.Builder.Resolver));
     }
@@ -78,8 +78,8 @@ public sealed class CopyingMemberTests
     [InlineData(OwnershipKind.Frozen, false, nameof(CopyAccess.Never))]
     public void AProjectionOffersACopyingMethodAsItsElementAllows(OwnershipKind mode, bool undisciplined, string expected)
     {
-        var copying = Method("Copying", Closing("Reader"));
-        var holder = Holder(mode, undisciplined, copying);
+        var holder = Holder(mode, undisciplined, "class Rack { public Int32 Copying(Reader<T> given) { } }");
+        var copying = Assert.IsType<MethodMemberMemberDeclarationNode>(Assert.Single(((BodyTypeTypeDeclarationNode)holder.DeclarationNode!).TypeBody.Members)).Method;
 
         Resolve(copying, holder);
 
@@ -113,7 +113,7 @@ public sealed class CopyingMemberTests
     public void AnOwnedProjectionConformsOnlyWhereItsElementCanBeCopied(string element, bool expected)
     {
         var shapes = new OwnedTypeArgumentShapes();
-        var holder = Holder(OwnershipKind.Owned, true);
+        var holder = Holder(OwnershipKind.Owned, true, "class Rack { }");
         var copied = CopyingMembers.CopiedSlot(holder);
         var argument = element switch
         {
@@ -134,54 +134,12 @@ public sealed class CopyingMemberTests
         new MethodBuilder(f.Builder, resolver, new DelegateResolver(f.Builder, parameters, resolver), new ConstraintResolver(f.Builder, resolver)).Resolve(declaration, host);
     }
 
-    private ClassType Holder(OwnershipKind mode, bool undisciplined, params MethodDeclarationNode[] methods)
+    private ClassType Holder(OwnershipKind mode, bool undisciplined, string text)
     {
-        var body = new TypeBodyDeclarationNode
-        {
-            Keyword = new ClassKeywordTypeKeywordNode(),
-            Name = BindingFragments.Token("Rack"),
-            Members = [.. methods.Select(method => new MethodMemberMemberDeclarationNode { Method = method })],
-        };
-        var holder = new ClassType("Rack<>", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body })
+        var declaration = Assert.IsType<BodyTypeTypeDeclarationNode>(ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeDeclaration));
+        var holder = new ClassType("Rack<>", "Probe", f.Types, null, declaration)
         { ProjectionMode = mode, IsUndisciplinedProjection = undisciplined };
         holder.TypeParametersList.Add(new TypeParameter("T", 0, holder.Scope, holder) { ProjectedOwnership = mode });
         return holder;
-    }
-
-    private static MethodDeclarationNode Method(string name, TypeReferenceNode? parameter)
-    {
-        var method = BindingFragments.At<MethodDeclarationNode>();
-        method.Modifiers = [new PublicModifierModifierNode()];
-        method.ReturnType = BindingFragments.TypeName("Int32");
-        method.Name = BindingFragments.Token(name);
-        method.Parameters = parameter is null ? null : new ParameterListNode { Parameter = new ParameterNode { Type = parameter, Name = BindingFragments.Token("given") } };
-        method.Body = new CallableBlockBodyCallableBodyNode { Block = new BlockNode() };
-        return method;
-    }
-
-    private static CallableBlockBodyCallableBodyNode Calls(string name)
-    {
-        var arguments = name == "Plain" ? null : new ArgumentListNode { Argument = new ValueArgumentArgumentNode { Expression = BindingFragments.Expression(BindingFragments.Identifier("given")) } };
-        var call = BindingFragments.Expression(BindingFragments.Identifier(name), new InvocationSuffixPostfixSuffixNode { Arguments = arguments });
-        return new CallableBlockBodyCallableBodyNode { Block = new BlockNode { Statements = [new ExpressionStatementStatementNode { ExpressionStatement = new ExpressionStatementNode { Expression = call } }] } };
-    }
-
-    private static TypeReferenceNode Closing(string generic)
-    {
-        return new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name(generic), TypeArgs = Arguments() } };
-    }
-
-    private static TypeArgumentListNode Arguments()
-    {
-        return new TypeArgumentListNode { TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = BindingFragments.TypeName("T") } };
-    }
-
-    private static ImmutableArray<WhereClauseNode> Owned()
-    {
-        return [new GenericConstraintClauseWhereClauseNode
-        {
-            Name = BindingFragments.Token("T"),
-            Constraints = new ConstraintListNode { Constraint = new OwnedConstraintConstraintNode() },
-        }];
     }
 }

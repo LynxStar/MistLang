@@ -42,7 +42,7 @@ public sealed class ConditionalCallBindingTests
     [Fact]
     public void ASyncContext_AwaitsATaskCalledThroughAConditionalAccess()
     {
-        var bound = Call("Later");
+        var bound = Call("maybe?.Later()");
 
         Assert.Same(Optional(integer), bound.Type);
         var dropped = Assert.IsType<InvocationExpression>(TaskResult.Dropped(bound));
@@ -59,7 +59,7 @@ public sealed class ConditionalCallBindingTests
         f.Binding.IsAsyncContext = asyncContext;
         f.Binding.TargetType = asyncContext ? null : Optional(task);
 
-        var bound = Call("Later");
+        var bound = Call("maybe?.Later()");
 
         Assert.Same(Optional(task), bound.Type);
         Assert.Null(TaskResult.Dropped(bound));
@@ -68,12 +68,12 @@ public sealed class ConditionalCallBindingTests
     [Fact]
     public void OutsideABody_AConditionalCallKeepsItsTask()
     {
-        var initializer = BodyBinder.BindInitializer(new UnresolvedExpression(Later()), null, f.Scope, f.Builder)!;
+        var initializer = BodyBinder.BindInitializer(new UnresolvedExpression(ParsedSyntax.Expression("maybe?.Later()")), null, f.Scope, f.Builder)!;
         var constructor = new Constructor("Box", f.Built.Type("Void"), [], DeclarationFragments.Public)
         {
             Scope = f.Scope,
             Body = new Block(new BlockNode()),
-            ChainNode = new ThisChainConstructorChainNode { Arguments = BindingFragments.Arguments(Later()) },
+            ChainNode = ParsedSyntax.Parse(": this(maybe?.Later())", MistParser.WithPositions.ParseConstructorChain),
         };
         BodyBinder.BindDelegate(constructor, f.Builder);
 
@@ -88,7 +88,7 @@ public sealed class ConditionalCallBindingTests
     public void ALambdaOutsideABody_AwaitsAConditionalTask()
     {
         var context = new BindingContext(f.Scope, returnType: null) { IsOutsideBody = true, InLambda = true };
-        var bound = PostfixBinder.BindPostfix(new PostfixNode { Target = BindingFragments.Identifier("maybe"), Suffix = [Suffix("Later")] }, context, f.Builder);
+        var bound = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("maybe?.Later()"), context, f.Builder);
 
         Assert.Same(Optional(integer), bound.Type);
         Assert.NotNull(TaskResult.Dropped(bound));
@@ -97,7 +97,7 @@ public sealed class ConditionalCallBindingTests
     [Fact]
     public void AWrittenDropOfAConditionalTask_ReplacesTheInsertedOne()
     {
-        var bound = f.Bind(BindingFragments.Identifier("maybe"), Suffix("Later"), Suffix("Drop"));
+        var bound = Call("maybe?.Later()?.Drop()");
 
         Assert.Same(Optional(integer), bound.Type);
         Assert.Same(Optional(task), TaskResult.Dropped(bound)?.Type);
@@ -109,7 +109,7 @@ public sealed class ConditionalCallBindingTests
     [InlineData("Start", true)]
     public void AFunctionFieldCalledThroughAConditionalAccess_YieldsItsOptionalResult(string field, bool awaited)
     {
-        var bound = Call(field);
+        var bound = Call($"maybe?.{field}()");
 
         Assert.Same(Optional(integer), bound.Type);
         Assert.Equal(awaited, TaskResult.Dropped(bound) is not null);
@@ -118,21 +118,9 @@ public sealed class ConditionalCallBindingTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    private Expression Call(string name)
+    private Expression Call(string text)
     {
-        return f.Bind(BindingFragments.Identifier("maybe"), Suffix(name));
-    }
-
-    private static ExpressionNode Later()
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier("maybe"), Suffix("Later"));
-    }
-
-    private static OptionalMethodCallSuffixPostfixSuffixNode Suffix(string name)
-    {
-        var suffix = BindingFragments.At<OptionalMethodCallSuffixPostfixSuffixNode>();
-        suffix.Name = BindingFragments.Token(name);
-        return suffix;
+        return PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), f.Binding, f.Builder);
     }
 
     private IMistType Optional(IMistType type)

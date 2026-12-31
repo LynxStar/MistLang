@@ -21,8 +21,7 @@ namespace Mist.Tests.Construction;
 [Trait("Tier", "2")]
 public sealed class MemberBodyConstructionTests
 {
-    private const int MemberOffset = 40;
-    private const int ClauseOffset = 60;
+    private const int MemberColumn = 1;
 
     private readonly BindingFragments f = new();
 
@@ -64,7 +63,7 @@ public sealed class MemberBodyConstructionTests
 
         var refusals = f.Diagnostics.ToImmutableArray();
         Assert.Equal(["MIST0326", "MIST0328"], refusals.Select(diagnostic => diagnostic.Number.Value));
-        Assert.All(refusals, diagnostic => Assert.Equal(MemberOffset + 1, diagnostic.Position().Start.Column));
+        Assert.All(refusals, diagnostic => Assert.Equal(MemberColumn, diagnostic.Position().Start.Column));
     }
 
     [Fact]
@@ -135,7 +134,7 @@ public sealed class MemberBodyConstructionTests
     [InlineData("readonly ref")]
     public void AConstructorThatChoosesTheTierOfThisIsRefusedAndStillRecorded(string tier)
     {
-        var constructor = BuildConstructor([], new ThisTierWithClauseWithClauseNode { Tier = Tier(tier) });
+        var constructor = BuildConstructor(ParsedSyntax.Parse($"Holder() with {tier} {{ }}", MistParser.WithPositions.ParseConstructorDeclaration));
 
         _ = AssertRefusedOnce("MIST0341");
         Assert.NotNull(constructor.Body);
@@ -157,12 +156,11 @@ public sealed class MemberBodyConstructionTests
                 ResolvedReceiverType = Class(intrinsic: false, owned: host == "an extension of an owned class"),
             },
         };
-        var declaration = Method(intrinsic: false, withBody: true);
-        declaration.WithClauses = [RefClause()];
+        var declaration = ParsedSyntax.Parse("public Int32 Compute() with ref { }", MistParser.WithPositions.ParseMethodDeclaration);
 
         var method = Build(resolved, declaration);
 
-        var diagnostic = AssertRefusedOnce("MIST0561", ClauseOffset);
+        var diagnostic = AssertRefusedOnce("MIST0561", 24);
         Assert.Equal($"A 'with ref' clause gives 'this' no tier; {remedy}.", diagnostic.Message);
         Assert.Null(method.DeclaredThisTier);
     }
@@ -170,30 +168,26 @@ public sealed class MemberBodyConstructionTests
     [Fact]
     public void AConstructorWithARefClauseIsRefusedOnceAsGivingNoTier()
     {
-        var constructor = BuildConstructor([], RefClause());
+        var constructor = BuildConstructor(ParsedSyntax.Parse("Holder() with ref { }", MistParser.WithPositions.ParseConstructorDeclaration));
 
-        _ = AssertRefusedOnce("MIST0561", ClauseOffset);
+        _ = AssertRefusedOnce("MIST0561", 10);
         Assert.NotNull(constructor.Body);
     }
 
     [Fact]
     public void AnAsyncConstructorThatChoosesTheTierOfThisIsRefusedForBoth()
     {
-        _ = BuildConstructor(
-            [new AsyncModifierModifierNode()],
-            new ThisTierWithClauseWithClauseNode { Tier = new BorrowedSpecifierOwnershipSpecifierNode() });
+        _ = BuildConstructor(ParsedSyntax.Parse("async Holder() with borrowed { }", MistParser.WithPositions.ParseConstructorDeclaration));
 
         var refusals = f.Diagnostics.ToImmutableArray();
         Assert.Equal(["MIST0323", "MIST0341"], refusals.Select(diagnostic => diagnostic.Number.Value));
-        Assert.All(refusals, diagnostic => Assert.Equal(MemberOffset + 1, diagnostic.Position().Start.Column));
+        Assert.All(refusals, diagnostic => Assert.Equal(MemberColumn, diagnostic.Position().Start.Column));
     }
 
     [Fact]
     public void AConstructorThatRequiresAContextIsAdmitted()
     {
-        var constructor = BuildConstructor(
-            [],
-            new ContextWithClauseWithClauseNode { Type = BindingFragments.TypeName("Int32"), Name = BindingFragments.Token("clock") });
+        var constructor = BuildConstructor(ParsedSyntax.Parse("Holder() with Int32 clock { }", MistParser.WithPositions.ParseConstructorDeclaration));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal("clock", Assert.Single(constructor.ContextBindingsList).Identifier);
@@ -269,12 +263,12 @@ public sealed class MemberBodyConstructionTests
         Assert.False(result.Modifier.IsRef);
     }
 
-    private Diagnostic AssertRefusedOnce(string number, int offset = MemberOffset)
+    private Diagnostic AssertRefusedOnce(string number, int column = MemberColumn)
     {
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(number, diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(offset + 1, diagnostic.Position().Start.Column);
+        Assert.Equal(column, diagnostic.Position().Start.Column);
         return diagnostic;
     }
 
@@ -285,15 +279,6 @@ public sealed class MemberBodyConstructionTests
         new MethodBuilder(f.Builder, resolver, new DelegateResolver(f.Builder, parameters, resolver), new ConstraintResolver(f.Builder, resolver))
             .Resolve(declaration, host);
         return Assert.Single(host.MethodsList);
-    }
-
-    private Constructor BuildConstructor(ModifierNode[] modifiers, WithClauseNode clause)
-    {
-        var declaration = ParsedSyntax.Parse(
-            new string(' ', MemberOffset) + "Holder() { }", MistParser.WithPositions.ParseConstructorDeclaration);
-        declaration.Modifiers = [.. modifiers];
-        declaration.WithClauses = [clause];
-        return BuildConstructor(declaration);
     }
 
     private Constructor BuildConstructor(ConstructorDeclarationNode declaration)
@@ -332,33 +317,8 @@ public sealed class MemberBodyConstructionTests
 
     private static MethodDeclarationNode Method(bool intrinsic, bool withBody, string name = "Compute")
     {
-        var method = BindingFragments.At<MethodDeclarationNode>(MemberOffset);
-        method.Modifiers = intrinsic
-            ? [new PublicModifierModifierNode(), new IntrinsicModifierModifierNode()]
-            : [new PublicModifierModifierNode()];
-        method.ReturnType = BindingFragments.TypeName("Int32");
-        method.Name = BindingFragments.Token(name);
-        method.Body = withBody
-            ? new CallableBlockBodyCallableBodyNode { Block = new BlockNode() }
-            : new CallableNoBodyCallableBodyNode();
-        return method;
-    }
-
-    private static ThisTierWithClauseWithClauseNode RefClause()
-    {
-        var clause = BindingFragments.At<ThisTierWithClauseWithClauseNode>(ClauseOffset);
-        clause.Tier = new RefSpecifierOwnershipSpecifierNode();
-        return clause;
-    }
-
-    private static OwnershipSpecifierNode Tier(string tier)
-    {
-        return tier switch
-        {
-            "owned" => new OwnedSpecifierOwnershipSpecifierNode(),
-            "borrowed" => new BorrowedSpecifierOwnershipSpecifierNode(),
-            "frozen" => new FrozenSpecifierOwnershipSpecifierNode(),
-            _ => new ReadonlyRefSpecifierOwnershipSpecifierNode(),
-        };
+        var modifiers = intrinsic ? "public intrinsic" : "public";
+        var body = withBody ? " { }" : ";";
+        return ParsedSyntax.Parse($"{modifiers} Int32 {name}(){body}", MistParser.WithPositions.ParseMethodDeclaration);
     }
 }

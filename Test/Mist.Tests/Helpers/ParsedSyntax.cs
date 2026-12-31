@@ -50,7 +50,13 @@ internal static class ParsedSyntax
 
     public static T Parse<T>(string text, Grammar.Rule<T> rule, string path) where T : SyntaxNode
     {
-        var source = new Storm.Runtime.SourceText(path, text);
+        return Parse(new SourceText(path, text), rule);
+    }
+
+    public static T Parse<T>(SourceText input, Grammar.Rule<T> rule) where T : SyntaxNode
+    {
+        var text = input.Contents;
+        var source = new Storm.Runtime.SourceText(input.Path, text);
         var diagnostics = new Storm.Runtime.DiagnosticBag();
         var stream = MistLexer.Lex(source, diagnostics);
         var (node, end, farthest) = Grammar.Read(stream, rule, diagnostics);
@@ -68,7 +74,7 @@ internal static class ParsedSyntax
             Assert.Fail($"{message}{Environment.NewLine}{text}");
         }
 
-        SetOrigin(node, new ParsedOrigin(new SourceText(source.Path, text)));
+        SetOrigin(node, new ParsedOrigin(input));
         return node;
     }
 

@@ -5,7 +5,6 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
@@ -134,16 +133,7 @@ public sealed class UsingValidationTests
 
         public void Using(string namespaceName)
         {
-            var parts = namespaceName.Split('.');
-            var directive = new UsingDeclarationNode
-            {
-                Name = new QualifiedIdentifierNode
-                {
-                    IDENTIFIER = MistTypeGenerator.MakeToken(parts[0]),
-                    IDENTIFIERs = [.. parts.Skip(1).Select(part => MistTypeGenerator.MakeToken(part))],
-                },
-            };
-
+            var directive = ParsedSyntax.Parse($"using {namespaceName};", MistParser.WithPositions.ParseUsingDeclaration);
             Context.PendingUsings.Add(new PendingUsing(directive, namespaceName));
         }
 

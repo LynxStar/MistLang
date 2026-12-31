@@ -18,11 +18,11 @@ public sealed class IndexerConstructionTests
     [Fact]
     public void AnAutoAccessorOnAConcreteTypesIndexerIsRefusedAtEachAccessor()
     {
-        var indexer = Build(Class(), [], BindingFragments.At<AutoGetAccessorAccessorDeclarationNode>(40), BindingFragments.At<AutoSetAccessorAccessorDeclarationNode>(50));
+        var indexer = Build(Class(), "Int32 this[Int32 slot] { get; set; }");
 
         var diagnostics = f.Diagnostics.ToImmutableArray();
         Assert.Equal(["MIST0330", "MIST0330"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
-        Assert.Equal([41, 51], diagnostics.Select(diagnostic => diagnostic.Position().Start.Column));
+        Assert.Equal([26, 31], diagnostics.Select(diagnostic => diagnostic.Position().Start.Column));
         Assert.NotNull(indexer.Getter);
         Assert.NotNull(indexer.Setter);
     }
@@ -33,9 +33,11 @@ public sealed class IndexerConstructionTests
     public void AutoAccessorsAreAdmittedOnAnAbstractOrIntrinsicIndexer(string kind)
     {
         MemberType host = kind == "abstract" ? new AbstractType("Shape", "Probe", f.Types, null, null) : Class(intrinsic: true);
-        ModifierNode[] modifiers = kind == "abstract" ? [] : [new PublicModifierModifierNode(), new IntrinsicModifierModifierNode()];
+        var declaration = kind == "abstract"
+            ? "Int32 this[Int32 slot] { get; set; }"
+            : "public intrinsic Int32 this[Int32 slot] { get; set; }";
 
-        var indexer = Build(host, modifiers, BindingFragments.At<AutoGetAccessorAccessorDeclarationNode>(40), BindingFragments.At<AutoSetAccessorAccessorDeclarationNode>(50));
+        var indexer = Build(host, declaration);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.True(indexer.Getter!.IsAuto);
@@ -48,11 +50,11 @@ public sealed class IndexerConstructionTests
     [InlineData("expression")]
     public void AnInitAccessorOnAnIndexerIsRefusedAtTheIndexerAndBuildsNoSetter(string form)
     {
-        var indexer = Build(Class(), [], BlockGet(40), Init(form, 50));
+        var indexer = Build(Class(), $"Int32 this[Int32 slot] {{ get {{ }} {Init(form)} }}");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0312", diagnostic.Number.Value);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
         Assert.NotNull(indexer.Getter);
         Assert.Null(indexer.Setter);
     }
@@ -60,11 +62,11 @@ public sealed class IndexerConstructionTests
     [Fact]
     public void AnIndexerWhoseOnlyAccessorIsInitAlsoHasAnEmptyAccessorList()
     {
-        var indexer = Build(Class(), [], Init("block", 50));
+        var indexer = Build(Class(), "Int32 this[Int32 slot] { init { } }");
 
         var diagnostics = f.Diagnostics.ToImmutableArray();
         Assert.Equal(["MIST0312", "MIST0311"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
-        Assert.All(diagnostics, diagnostic => Assert.Equal(31, diagnostic.Position().Start.Column));
+        Assert.All(diagnostics, diagnostic => Assert.Equal(1, diagnostic.Position().Start.Column));
         Assert.Null(indexer.Getter);
         Assert.Null(indexer.Setter);
     }
@@ -76,39 +78,39 @@ public sealed class IndexerConstructionTests
     [InlineData("expression-set")]
     public void ABodyOnAnIntrinsicIndexersAccessorIsRefusedAtTheAccessor(string accessor)
     {
-        AccessorDeclarationNode written = accessor switch
+        var written = accessor switch
         {
-            "block-get" => BlockGet(40),
-            "expression-get" => WithExpression(BindingFragments.At<ExpressionGetAccessorAccessorDeclarationNode>(40)),
-            "block-set" => WithBody(BindingFragments.At<BlockSetAccessorAccessorDeclarationNode>(40)),
-            _ => WithExpression(BindingFragments.At<ExpressionSetAccessorAccessorDeclarationNode>(40)),
+            "block-get" => "get { }",
+            "expression-get" => "get => slot;",
+            "block-set" => "set { }",
+            _ => "set => slot;",
         };
 
-        _ = Build(Class(intrinsic: true), [new PublicModifierModifierNode(), new IntrinsicModifierModifierNode()], written);
+        _ = Build(Class(intrinsic: true), $"public intrinsic Int32 this[Int32 slot] {{ {written} }}");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0326", diagnostic.Number.Value);
-        Assert.Equal(41, diagnostic.Position().Start.Column);
+        Assert.Equal(43, diagnostic.Position().Start.Column);
     }
 
     [Fact]
     public void AnIntrinsicIndexerOutsideAnIntrinsicTypeIsRefused()
     {
-        _ = Build(Class(), [new PublicModifierModifierNode(), new IntrinsicModifierModifierNode()], BindingFragments.At<AutoGetAccessorAccessorDeclarationNode>(40));
+        _ = Build(Class(), "public intrinsic Int32 this[Int32 slot] { get; }");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0328", diagnostic.Number.Value);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
     }
 
     [Fact]
     public void ANonPublicIntrinsicIndexerIsRefused()
     {
-        _ = Build(Class(intrinsic: true), [new PrivateModifierModifierNode(), new IntrinsicModifierModifierNode()], BindingFragments.At<AutoGetAccessorAccessorDeclarationNode>(40));
+        _ = Build(Class(intrinsic: true), "private intrinsic Int32 this[Int32 slot] { get; }");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0329", diagnostic.Number.Value);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
     }
 
     [Theory]
@@ -133,7 +135,7 @@ public sealed class IndexerConstructionTests
         }
 
         host.TypeParametersList.Add(slot);
-        Resolve(host, "T", [], BlockGet(40));
+        Resolve(host, "T this[Int32 slot] { get { } }");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal(present, host.IndexersList.Count != 0);
@@ -161,7 +163,7 @@ public sealed class IndexerConstructionTests
         var slot = new TypeParameter("T", 0, host.Scope, host) { ProjectedOwnership = OwnershipKind.Owned };
         slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
         host.TypeParametersList.Add(slot);
-        Resolve(host, "T", [], BlockGet(40));
+        Resolve(host, "T this[Int32 slot] { get { } }");
         var closing = new ConstructedType(host, [types.Of(argument)]);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -169,20 +171,15 @@ public sealed class IndexerConstructionTests
         Assert.Empty(Indexability.Indexers(host));
     }
 
-    private Indexer Build(MemberType host, ModifierNode[] modifiers, params AccessorDeclarationNode[] accessors)
+    private Indexer Build(MemberType host, string text)
     {
-        Resolve(host, "Int32", modifiers, accessors);
+        Resolve(host, text);
         return Assert.Single(host.IndexersList);
     }
 
-    private void Resolve(MemberType host, string result, ModifierNode[] modifiers, params AccessorDeclarationNode[] accessors)
+    private void Resolve(MemberType host, string text)
     {
-        var declaration = BindingFragments.At<IndexerDeclarationNode>();
-        declaration.Modifiers = [.. modifiers];
-        declaration.Type = BindingFragments.TypeName(result);
-        declaration.Parameters = new ParameterListNode { Parameter = new ParameterNode { Type = BindingFragments.TypeName("Int32"), Name = BindingFragments.Token("slot") }, Parameters = [] };
-        declaration.Body = new BlockIndexerBodyIndexerBodyNode { Accessors = [.. accessors] };
-
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseIndexerDeclaration);
         var resolver = f.Builder.Resolver;
         new IndexerBuilder(f.Builder, resolver, new AccessorBuilder(f.Builder),
             new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics), new ConstraintResolver(f.Builder, resolver)).Resolve(declaration, host);
@@ -196,55 +193,13 @@ public sealed class IndexerConstructionTests
         };
     }
 
-    private static BlockGetAccessorAccessorDeclarationNode BlockGet(int offset)
-    {
-        return WithBody(BindingFragments.At<BlockGetAccessorAccessorDeclarationNode>(offset));
-    }
-
-    private static AccessorDeclarationNode Init(string form, int offset)
+    private static string Init(string form)
     {
         return form switch
         {
-            "auto" => BindingFragments.At<AutoInitAccessorAccessorDeclarationNode>(offset),
-            "block" => WithBody(BindingFragments.At<BlockInitAccessorAccessorDeclarationNode>(offset)),
-            _ => WithExpression(BindingFragments.At<ExpressionInitAccessorAccessorDeclarationNode>(offset)),
+            "auto" => "init;",
+            "block" => "init { }",
+            _ => "init => slot;",
         };
-    }
-
-    private static T WithBody<T>(T accessor) where T : AccessorDeclarationNode
-    {
-        switch(accessor)
-        {
-            case BlockGetAccessorAccessorDeclarationNode get:
-                get.Body = new BlockNode();
-                break;
-            case BlockSetAccessorAccessorDeclarationNode set:
-                set.Body = new BlockNode();
-                break;
-            case BlockInitAccessorAccessorDeclarationNode init:
-                init.Body = new BlockNode();
-                break;
-        }
-
-        return accessor;
-    }
-
-    private static T WithExpression<T>(T accessor) where T : AccessorDeclarationNode
-    {
-        var expression = BindingFragments.Expression(BindingFragments.Identifier("slot"));
-        switch(accessor)
-        {
-            case ExpressionGetAccessorAccessorDeclarationNode get:
-                get.Expression = expression;
-                break;
-            case ExpressionSetAccessorAccessorDeclarationNode set:
-                set.Expression = expression;
-                break;
-            case ExpressionInitAccessorAccessorDeclarationNode init:
-                init.Expression = expression;
-                break;
-        }
-
-        return accessor;
     }
 }

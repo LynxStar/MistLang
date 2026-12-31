@@ -17,18 +17,17 @@ public sealed class ExplicitIndexerAccessorProjectionTests
     [Fact]
     public void BlockAccessorsRetainTheirOwnSyntaxBlocks()
     {
-        var getterBody = new BlockNode
-        {
-            Statements = [new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = ReadStored() } }],
-        };
-        var setterBody = new BlockNode
-        {
-            Statements = [new ExpressionStatementStatementNode { ExpressionStatement = new ExpressionStatementNode { Expression = WriteStored() } }],
-        };
+        var declaration = ParsedSyntax.Parse("""
+            Int32 this[Int32 slot] {
+                get { return stored; }
+                set { stored = value; }
+            }
+            """, MistParser.WithPositions.ParseIndexerDeclaration);
+        var accessors = Assert.IsType<BlockIndexerBodyIndexerBodyNode>(declaration.Body).Accessors;
+        var getterBody = Assert.IsType<BlockGetAccessorAccessorDeclarationNode>(accessors[0]).Body;
+        var setterBody = Assert.IsType<BlockSetAccessorAccessorDeclarationNode>(accessors[1]).Body;
 
-        var indexer = Build(
-            new BlockGetAccessorAccessorDeclarationNode { Body = getterBody },
-            new BlockSetAccessorAccessorDeclarationNode { Body = setterBody });
+        var indexer = Build(declaration);
 
         var getter = Assert.IsType<PropertyAccessor>(indexer.Getter);
         var setter = Assert.IsType<PropertyAccessor>(indexer.Setter);
@@ -44,12 +43,17 @@ public sealed class ExplicitIndexerAccessorProjectionTests
     [Fact]
     public void ExpressionAccessorsRetainTheirOwnSyntaxExpressions()
     {
-        var getterExpression = ReadStored();
-        var setterExpression = WriteStored();
+        var declaration = ParsedSyntax.Parse("""
+            Int32 this[Int32 slot] {
+                set => stored = value;
+                get => stored;
+            }
+            """, MistParser.WithPositions.ParseIndexerDeclaration);
+        var accessors = Assert.IsType<BlockIndexerBodyIndexerBodyNode>(declaration.Body).Accessors;
+        var setterExpression = Assert.IsType<ExpressionSetAccessorAccessorDeclarationNode>(accessors[0]).Expression;
+        var getterExpression = Assert.IsType<ExpressionGetAccessorAccessorDeclarationNode>(accessors[1]).Expression;
 
-        var indexer = Build(
-            new ExpressionSetAccessorAccessorDeclarationNode { Expression = setterExpression },
-            new ExpressionGetAccessorAccessorDeclarationNode { Expression = getterExpression });
+        var indexer = Build(declaration);
 
         var getter = Assert.IsType<PropertyAccessor>(indexer.Getter);
         var setter = Assert.IsType<PropertyAccessor>(indexer.Setter);
@@ -62,23 +66,13 @@ public sealed class ExplicitIndexerAccessorProjectionTests
         Assert.Null(setter.Body);
     }
 
-    private Indexer Build(params AccessorDeclarationNode[] accessors)
+    private Indexer Build(IndexerDeclarationNode declaration)
     {
         var host = new ClassType("Holder", "Probe", f.Types, null, null);
         host.FieldsList.Add(new Field("stored", f.Built.Type("Int32"), OwnershipKind.Unrestricted, new MemberModifiers())
         {
             DeclaringType = host,
         });
-        var declaration = new IndexerDeclarationNode
-        {
-            Type = BindingFragments.TypeName("Int32"),
-            Parameters = new ParameterListNode
-            {
-                Parameter = new ParameterNode { Type = BindingFragments.TypeName("Int32"), Name = BindingFragments.Token("slot") },
-                Parameters = [],
-            },
-            Body = new BlockIndexerBodyIndexerBodyNode { Accessors = [.. accessors] },
-        };
         var resolver = f.Builder.Resolver;
         new IndexerBuilder(f.Builder, resolver, new AccessorBuilder(f.Builder),
             new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics), new ConstraintResolver(f.Builder, resolver)).Resolve(declaration, host);
@@ -88,21 +82,5 @@ public sealed class ExplicitIndexerAccessorProjectionTests
         Assert.Same(host, indexer.DeclaringType);
         Assert.Same(declaration, indexer.DeclarationNode);
         return indexer;
-    }
-
-    private static ExpressionNode ReadStored()
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier("stored"));
-    }
-
-    private static ExpressionNode WriteStored()
-    {
-        var assignment = (AssignmentFormExpressionNode)ReadStored();
-        assignment.Assignment.Group0 = new AssignmentNodeGroup0
-        {
-            Operator = BindingFragments.Token("="),
-            Value = BindingFragments.Expression(BindingFragments.Identifier("value")),
-        };
-        return assignment;
     }
 }

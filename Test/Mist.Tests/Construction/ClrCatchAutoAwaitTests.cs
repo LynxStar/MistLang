@@ -36,7 +36,7 @@ public sealed class ClrCatchAutoAwaitTests
         var expected = f.Built.Interner.GetOrCreateConstructedType(task, [shapes.Result(f.Built.Type("Int32"), shapes.Text)]);
         f.Binding.TargetType = wantsTask ? expected : null;
         var bound = PostfixBinder.BindInvocation(Node(), group,
-            BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("operation"))), null, f.Binding, f.Builder);
+            ParsedSyntax.Parse("operation", MistParser.WithPositions.ParseArgumentList), null, f.Binding, f.Builder);
 
         var adapted = asyncContext || wantsTask ? bound : TaskResult.Dropped(bound);
         var call = Assert.IsType<InvocationExpression>(adapted);
@@ -93,9 +93,7 @@ public sealed class ClrCatchAutoAwaitTests
     public void AnInnerTaskCallStillAwaitsInsideALargerBoundaryLambdaResult()
     {
         var f = TaskReadingModel(out _, out var box);
-        var lambda = Lambda(
-            new InvocationSuffixPostfixSuffixNode(),
-            new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Value") });
+        var lambda = Lambda("() => read().Value");
         var result = new LambdaTrials(f.Binding, f.Builder, retainTaskResult: true).ResultType(lambda, []);
 
         Assert.Same(box.FieldsList[0].Type, result);
@@ -105,7 +103,7 @@ public sealed class ClrCatchAutoAwaitTests
     public void OnlyTheBoundaryLambdasOwnResultIsKeptAsItsTask()
     {
         var f = TaskReadingModel(out var taskOfBox, out var box);
-        var lambda = Lambda(new InvocationSuffixPostfixSuffixNode());
+        var lambda = Lambda("() => read()");
 
         Assert.Same(taskOfBox, new LambdaTrials(f.Binding, f.Builder, retainTaskResult: true).ResultType(lambda, []));
         Assert.Same(box, new LambdaTrials(f.Binding, f.Builder, retainTaskResult: false).ResultType(lambda, []));
@@ -127,12 +125,10 @@ public sealed class ClrCatchAutoAwaitTests
         return f;
     }
 
-    private static UnboundLambdaExpression Lambda(params PostfixSuffixNode[] suffixes)
+    private static UnboundLambdaExpression Lambda(string text)
     {
-        var node = BindingFragments.At<ExpressionLambdaLambdaExpressionNode>();
-        node.Modifiers = [];
-        node.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        node.Body = BindingFragments.Expression(BindingFragments.Identifier("read"), suffixes);
+        var node = Assert.IsType<ExpressionLambdaLambdaExpressionNode>(
+            ParsedSyntax.Parse(text, MistParser.WithPositions.ParseLambdaExpression));
         return new UnboundLambdaExpression(node);
     }
 }

@@ -20,8 +20,6 @@ namespace Mist.Tests.Construction;
 [Trait("Tier", "2")]
 public sealed class MemberNameConstructionTests
 {
-    private const int MemberOffset = 40;
-
     private readonly BindingFragments f = new();
 
     [Theory]
@@ -36,7 +34,7 @@ public sealed class MemberNameConstructionTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0344", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(MemberOffset + 1, diagnostic.Position().Start.Column);
+        Assert.Equal(kind == "field" ? 16 : 1, diagnostic.Position().Start.Column);
         Assert.Equal(new NameValue("Holder"), Assert.Single(diagnostic.Arguments));
         Assert.Equal("A member cannot have the same name as its enclosing type 'Holder'. Rename the member.", diagnostic.Message);
         Assert.Equal(["Holder"], MemberNames(holder));
@@ -81,11 +79,8 @@ public sealed class MemberNameConstructionTests
         switch(kind)
         {
             case "field":
-                var body = BindingFragments.At<TypeBodyDeclarationNode>(0);
-                body.Name = BindingFragments.Token("Holder");
-                body.Keyword = new ClassKeywordTypeKeywordNode();
-                body.Members = [new FieldMemberMemberDeclarationNode { Field = Field(name) }];
-                var withField = new ClassType("Holder", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body });
+                var declaration = ParsedSyntax.Parse($"class Holder {{ Int32 {name}; }}", MistParser.WithPositions.ParseTypeDeclaration);
+                var withField = new ClassType("Holder", "Probe", f.Types, null, declaration);
                 new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(withField);
                 return withField;
 
@@ -145,41 +140,18 @@ public sealed class MemberNameConstructionTests
         };
     }
 
-    private static FieldDeclarationNode Field(string name)
+    private static PropertyDeclarationNode ExpressionProperty(string name)
     {
-        var field = BindingFragments.At<FieldDeclarationNode>(MemberOffset);
-        field.Type = BindingFragments.TypeName("Int32");
-        field.Name = BindingFragments.Token(name);
-        return field;
+        return ParsedSyntax.Parse($"public Int32 {name} => value;", MistParser.WithPositions.ParsePropertyDeclaration);
     }
 
-    private static ExpressionBodiedPropertyPropertyDeclarationNode ExpressionProperty(string name)
+    private static PropertyDeclarationNode BlockProperty(string name)
     {
-        var property = BindingFragments.At<ExpressionBodiedPropertyPropertyDeclarationNode>(MemberOffset);
-        property.Modifiers = [new PublicModifierModifierNode()];
-        property.Type = BindingFragments.TypeName("Int32");
-        property.Name = BindingFragments.Token(name);
-        property.Body = BindingFragments.Expression(BindingFragments.Identifier("value"));
-        return property;
-    }
-
-    private static BlockPropertyPropertyDeclarationNode BlockProperty(string name)
-    {
-        var property = BindingFragments.At<BlockPropertyPropertyDeclarationNode>(MemberOffset);
-        property.Modifiers = [new PublicModifierModifierNode()];
-        property.Type = BindingFragments.TypeName("Int32");
-        property.Name = BindingFragments.Token(name);
-        property.Accessors = [BindingFragments.At<AutoGetAccessorAccessorDeclarationNode>(MemberOffset + 10)];
-        return property;
+        return ParsedSyntax.Parse($"public Int32 {name} {{ get; }}", MistParser.WithPositions.ParsePropertyDeclaration);
     }
 
     private static MethodDeclarationNode Method(string name)
     {
-        var method = BindingFragments.At<MethodDeclarationNode>(MemberOffset);
-        method.Modifiers = [new PublicModifierModifierNode()];
-        method.ReturnType = BindingFragments.TypeName("Int32");
-        method.Name = BindingFragments.Token(name);
-        method.Body = new CallableBlockBodyCallableBodyNode { Block = new BlockNode() };
-        return method;
+        return ParsedSyntax.Parse($"public Int32 {name}() {{ }}", MistParser.WithPositions.ParseMethodDeclaration);
     }
 }

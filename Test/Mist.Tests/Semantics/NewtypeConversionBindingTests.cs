@@ -148,8 +148,6 @@ public sealed class NewtypeConversionBindingTests
     [InlineData("var entered = (Swapped<int, string>)new Pair<string, int>(\"d\", 4);", "Pair<string,int>", "Swapped<int,string>", "Pair<string,int>", "copy")]
     [InlineData("Kept<int> entersAGenericCloneWithoutACast = new Held<int>(4);", "Held<int>", "Kept<int>", null, "plain")]
     [InlineData("Kept<int> entersFromAnotherInstance = (Kept<int>)new Held<string>(\"s\");", "Held<string>", "Kept<int>", "Held<int>", "copy")]
-    [InlineData("Crated<Entity> entersAnInstanceThatCannotBeCopied = (Crated<Entity>)new Crate<Entity>(entity);", "Crate<Entity>", "Crated<Entity>", "Crate<Entity>", "copy")]
-    [InlineData("Crate<Entity> leavesAnInstanceThatCannotBeCopied = (Crate<Entity>)new Crated<Entity>(entity);", "Crated<Entity>", "Crate<Entity>", "Crated<Entity>", "copy")]
     [InlineData("Chain<int> aSelfTypedSlotCopiesNothing = (Chain<int>)new Node<int>(1);", "Node<int>", "Chain<int>", null, "uncopyable")]
     [InlineData("Chain<int> intoTheNewtype = (Chain<int>)new Node<int>(1);", "Node<int>", "Chain<int>", null, "uncopyable")]
     [InlineData("IntChain aSelfTypedSlotCopiesNothingWhenClosed = (IntChain)new Node<int>(1);", "Node<int>", "IntChain", null, "uncopyable")]
@@ -176,8 +174,6 @@ public sealed class NewtypeConversionBindingTests
         source.ConstructorsList.Add(constructor);
         binding.Register(source);
         binding.Register(target);
-        binding.Register(f.Entity);
-        _ = binding.Local("entity", f.Entity);
 
         var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
             ParsedSyntax.Statement(text), binding.Binding, binding.Builder));
@@ -216,9 +212,6 @@ public sealed class NewtypeConversionBindingTests
         {
             case "Gauge":
                 Assert.Empty(created.Arguments);
-                break;
-            case "Crate<Entity>" or "Crated<Entity>":
-                Assert.Same(binding.Scope.Locals["entity"], Assert.IsType<LocalReferenceExpression>(Assert.Single(created.Arguments)).Local);
                 break;
             case "Pair<string,int>":
                 Assert.Collection(created.Arguments, first => assertLiteral(first, "d"), second => assertLiteral(second, 4));

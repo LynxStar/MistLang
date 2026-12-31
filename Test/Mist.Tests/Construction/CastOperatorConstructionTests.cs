@@ -1,7 +1,10 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -90,38 +93,60 @@ public sealed class CastOperatorConstructionTests
     [InlineData("Gauge", "g", "Position", "public static implicit operator Position(Gauge g) { return (Position)new Point(2); }")]
     [InlineData("Reading", "r", "Point", "public static implicit operator Point(Reading r) { return new Point(1); }")]
     [InlineData("Wrapper", "held", "Wrapper", "public static implicit operator Wrapper(Held<int> held) { return new Wrapper(); }")]
-    public void ADeclaredImplicitCastToANewtypeKeepsItsKindAndTypes(string ownerName, string parameterName, string targetName, string text)
+    public void ADeclaredImplicitCastKeepsItsSignatureAndBoundReturn(string ownerName, string parameterName, string targetName, string text)
     {
-        var owner = new ClassType(ownerName, "Probe", f.Types, null, null);
-        var point = HandBuiltModel.Struct("Point");
+        var owner = f.BuildClass(ownerName, $"public class {ownerName} {{ public {ownerName}() {{ }} }}");
+        var point = f.BuildStruct("Point", "public struct Point { private int hidden; public int X; public Point(int x) { this.X = x; this.hidden = x; } }");
         var position = HandBuiltModel.Struct("Position");
         position.CloneSource = point;
         position.CloneSourceType = point;
+        NewtypeConversions.Synthesize(position, f.Built.Interner);
         var held = f.BuildClass("Held<>", "public readonly class Held<T> { public T Item { get; } public Held(T item) { this.Item = item; } }");
-        f.Register(owner);
-        f.Register(point);
         f.Register(position);
         var syntax = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseCastOperatorDeclaration);
         var resolver = f.Builder.Resolver;
         var delegates = new DelegateResolver(f.Builder, new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics), resolver);
 
         new CastOperatorBuilder(f.Builder, resolver, delegates).Resolve(syntax, owner);
+        var recorded = Assert.Single(owner.CastOperatorsList);
+        BodyBinder.BindDelegate(recorded, f.Builder);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-        var recorded = Assert.Single(owner.CastOperatorsList);
         Assert.True(recorded.IsImplicit);
         Assert.True(recorded.Modifiers.IsStatic);
         Assert.Equal(parameterName, recorded.SourceParameter.Name);
         Assert.Same(targetName switch { "Position" => position, "Point" => point, _ => (ConcreteType)owner }, recorded.TargetType);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(recorded.Body!.Statements));
+        Assert.Same(recorded.TargetType, returned.TargetType);
+        var value = returned.Value;
+        if(ownerName == "Gauge")
+        {
+            var cast = Assert.IsType<CastExpression>(value);
+            Assert.Same(position, cast.TargetType);
+            Assert.Same(position, cast.Type);
+            Assert.Same(point, cast.ParameterType);
+            Assert.Same(Assert.Single(position.CastOperatorsList, op => op.CopiesClone && !op.IsImplicit), cast.Operator);
+            value = cast.Operand;
+        }
+
+        var created = Assert.IsType<NewExpression>(value);
         if(ownerName == "Wrapper")
         {
             var source = Assert.IsType<ConstructedType>(recorded.SourceParameter.Type);
             Assert.Same(held, source.Definition);
             Assert.Same(f.Built.Type("Int32"), Assert.Single(source.TypeArguments));
+            Assert.Same(owner, created.Type);
+            Assert.Same(Assert.Single(owner.ConstructorsList), created.Constructor);
+            Assert.Empty(created.Arguments);
         }
         else
         {
             Assert.Same(owner, recorded.SourceParameter.Type);
+            Assert.Same(point, created.Type);
+            Assert.Same(Assert.Single(point.ConstructorsList), created.Constructor);
+            var literal = Assert.IsType<LiteralExpression>(Assert.Single(created.Arguments));
+            Assert.Same(f.Built.Type("Int32"), literal.Type);
+            Assert.Equal(ownerName == "Gauge" ? 2 : 1, Assert.IsType<int>(literal.Value));
         }
     }
 

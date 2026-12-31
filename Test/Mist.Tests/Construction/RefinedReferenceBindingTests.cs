@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
@@ -144,11 +145,12 @@ public sealed class RefinedReferenceBindingTests
     }
 
     [Theory]
-    [InlineData("IFactory", "Factory", "Positive")]
-    [InlineData("IWriter", "Writer", "Positive")]
-    [InlineData("IFactory", "Factory", "Strong")]
-    [InlineData("IWriter", "Writer", "NonNegative")]
-    public void WrittenGenericInheritanceRetainsEachRefinedStorageArgument(string promised, string implemented, string argument)
+    [InlineData("IFactory", "Factory", "Positive", "public Factory() : base(1) { }", 1)]
+    [InlineData("IWriter", "Writer", "Positive", "", null)]
+    [InlineData("IFactory", "Factory", "Strong", "public Factory() : base(2) { }", 2)]
+    [InlineData("IWriter", "Writer", "NonNegative", "", null)]
+    public void WrittenGenericInheritanceRetainsEachRefinedStorageArgument(
+        string promised, string implemented, string argument, string body, int? baseArgument)
     {
         var f = new BindingFragments();
         var factory = promised == "IFactory";
@@ -165,12 +167,18 @@ public sealed class RefinedReferenceBindingTests
         new AbstractTypeBuilder(f.Builder, f.Builder.Resolver).Build(contract);
         var positive = BuildAlias(f, "Positive");
         var actual = argument == "Positive" ? positive : BuildAlias(f, argument);
-        var declaration = ParsedSyntax.Parse(
-            $"public class {implemented} : Base<{argument}>, {promised}<Positive> {{ }}",
-            MistParser.WithPositions.ParseTypeDeclaration);
-        var child = new ClassType(implemented, "Probe", f.Types, null, declaration);
-
-        f.Builder.Bases.Resolve(declaration, child);
+        var child = f.BuildClass(implemented, $"public class {implemented} : Base<{argument}>, {promised}<Positive> {{ {body} }}");
+        if(baseArgument is { } expected)
+        {
+            var constructor = Assert.Single(child.ConstructorsList);
+            BodyBinder.BindDelegate(constructor, f.Builder);
+            Assert.Equal(ConstructorChainKind.Base, constructor.ChainKind);
+            Assert.Same(Assert.Single(parent.ConstructorsList), constructor.ChainedConstructor);
+            Assert.Same(actual, Assert.Single(constructor.ChainParameterTypes!));
+            var literal = Assert.IsType<LiteralExpression>(Assert.Single(constructor.ChainArgumentsList));
+            Assert.Same(f.Built.Type("Int32"), literal.Type);
+            Assert.Equal(expected, Assert.IsType<int>(literal.Value));
+        }
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         var ancestor = Assert.IsType<ConstructedType>(child.BaseType);
@@ -179,8 +187,30 @@ public sealed class RefinedReferenceBindingTests
         Assert.Same(actual, Assert.Single(ancestor.TypeArguments));
         Assert.Same(contract, implementedContract.Definition);
         Assert.Same(positive, Assert.Single(implementedContract.TypeArguments));
-        Assert.Equal(factory ? "Make" : "Fill", Assert.Single(parent.MethodsList).Name);
-        Assert.Equal(factory ? "Make" : "Fill", Assert.Single(contract.MethodsList).Name);
+        AssertGenericReferenceSignature(parent, factory);
+        AssertGenericReferenceSignature(contract, factory);
+    }
+
+    private static void AssertGenericReferenceSignature(MemberType owner, bool returns)
+    {
+        var method = Assert.Single(owner.MethodsList);
+        var parameterType = Assert.Single(owner.TypeParametersList);
+        if(returns)
+        {
+            Assert.Equal("Make", method.Name);
+            Assert.True(method.Modifiers.IsRef);
+            Assert.Same(parameterType, method.ReturnType);
+            Assert.Empty(method.ParametersList);
+        }
+        else
+        {
+            Assert.Equal("Fill", method.Name);
+            var input = Assert.Single(method.ParametersList);
+            Assert.True(input.Modifier.IsRef);
+            Assert.Equal(ByRefDirection.Ref, input.Modifier.Direction);
+            Assert.False(input.Modifier.IsReadonly);
+            Assert.Same(parameterType, input.Type);
+        }
     }
 
     private static RefinedType BuildAlias(BindingFragments f, string name)

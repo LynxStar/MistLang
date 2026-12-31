@@ -1,7 +1,11 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -103,6 +107,53 @@ public sealed class NewtypeDeclarationPairingTests
                 Assert.Same(Assert.Single(clone.PropertiesList, property => property.Name == "Next").Type, refusal.Renamed);
             }
         }
+    }
+
+    [Theory]
+    [InlineData("Crated<Entity> entersAnInstanceThatCannotBeCopied = (Crated<Entity>)new Crate<Entity>(entity);", true)]
+    [InlineData("Crate<Entity> leavesAnInstanceThatCannotBeCopied = (Crate<Entity>)new Crated<Entity>(entity);", false)]
+    public void AGenericDerivedCopyClosesTheSynthesizedSignatureAtTheWrittenCast(string text, bool enters)
+    {
+        var f = new BindingFragments();
+        var crate = BuildSource(f, "Crate<>");
+        var crated = BuildClone(f, "Crated<>", "type Crated<C> = new Crate<C>;");
+        var entity = BuildSource(f, "Entity");
+        var interner = f.Built.Interner;
+
+        Assert.Empty(crated.CastOperatorsList);
+        CloneSynthesis.Run([crate, crated, entity], f.Built.Model);
+        Assert.True(crate.DerivedClone?.IsDerivedClone);
+        NewtypeConversions.SynthesizeDerived(crated, interner);
+
+        var c = Assert.Single(crated.TypeParametersList);
+        var openCrate = interner.GetOrCreateConstructedType(crate, [c]);
+        var openCrated = interner.GetOrCreateConstructedType(crated, [c]);
+        var exit = Assert.Single(crated.CastOperatorsList, op => ReferenceEquals(openCrated, op.SourceParameter.Type));
+        var entry = Assert.Single(crated.CastOperatorsList, op => ReferenceEquals(openCrate, op.SourceParameter.Type));
+        Assert.Equal(2, crated.CastOperatorsList.Count);
+        Assert.All(crated.CastOperatorsList, op => Assert.True(op is { CopiesClone: true, CopiesDerivedClone: true, IsImplicit: false }));
+        Assert.Same(openCrate, exit.TargetType);
+        Assert.Same(openCrated, entry.TargetType);
+
+        var source = enters ? crate : crated;
+        var parameterType = interner.GetOrCreateConstructedType(source, [entity]);
+        var targetType = interner.GetOrCreateConstructedType(enters ? crated : crate, [entity]);
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("entity", entity)).Local;
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement(text), f.Binding, f.Builder));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(targetType, declaration.Local.Type);
+        var cast = Assert.IsType<CastExpression>(declaration.Initializer);
+        Assert.Same(enters ? entry : exit, cast.Operator);
+        Assert.Same(targetType, cast.TargetType);
+        Assert.True(ConversionRelation.IsIdentity(targetType, cast.Type));
+        Assert.True(ConversionRelation.IsIdentity(parameterType, cast.ParameterType!));
+        var created = Assert.IsType<NewExpression>(cast.Operand);
+        Assert.Same(parameterType, created.Type);
+        Assert.Same(Assert.Single(source.ConstructorsList), created.Constructor);
+        var argument = Assert.IsType<LocalReferenceExpression>(Assert.Single(created.Arguments));
+        Assert.Same(local, argument.Local);
+        Assert.Same(entity, argument.Type);
     }
 
     private static ConcreteType BuildClone(BindingFragments f, string name, string text)

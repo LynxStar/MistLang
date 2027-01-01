@@ -37,101 +37,59 @@ public class ArrayLiteralPrettyPrinterTests
         return MistPrettyPrinter.Print(cu, source);
     }
 
-    [Fact]
-    public void ArrayLiteral_PrettyPrintsWithCommaSpace()
+    [Theory]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var x = [1, 2, 3];
+          }
+        }
+        """, "[1, 2, 3]")]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var x = [[1, 2], [3, 4]];
+          }
+        }
+        """, "[[1, 2], [3, 4]]")]
+    [InlineData("""
+        class Test {
+          void Run() {
+            int[] x = [];
+          }
+        }
+        """, "[]")]
+    [InlineData("""
+        class Test {
+          void Run() {
+            int[] x = int[];
+          }
+        }
+        """, "int[]")]
+    public void ArraySyntax_PrettyPrintsAsExpected(string source, string expected)
     {
-        const string source = """
-            class Test {
-              void Run() {
-                var x = [1, 2, 3];
-              }
-            }
-            """;
-
         var printed = PrettyPrint(source);
 
-        Assert.Contains("[1, 2, 3]", printed);
+        Assert.Contains(expected, printed);
     }
 
-    [Fact]
-    public void NestedArrayLiteral_PrettyPrintsCorrectly()
+    [Theory]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var x = [1, 2, 3];
+          }
+        }
+        """)]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var x = [[1, 2], [3, 4]];
+          }
+        }
+        """)]
+    public void ArrayLiteral_RoundTripIsStable(string source)
     {
-        const string source = """
-            class Test {
-              void Run() {
-                var x = [[1, 2], [3, 4]];
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("[[1, 2], [3, 4]]", printed);
-    }
-
-    [Fact]
-    public void EmptyArrayLiteral_PrettyPrintsAsBrackets()
-    {
-        const string source = """
-            class Test {
-              void Run() {
-                int[] x = [];
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("[]", printed);
-    }
-
-    [Fact]
-    public void TypeLiteralIntArray_PrettyPrintsAsIntBrackets()
-    {
-        const string source = """
-            class Test {
-              void Run() {
-                int[] x = int[];
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("int[]", printed);
-    }
-
-    [Fact]
-    public void ArrayLiteral_RoundTripIsStable()
-    {
-        const string source = """
-            class Test {
-              void Run() {
-                var x = [1, 2, 3];
-              }
-            }
-            """;
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void NestedArrayLiteral_RoundTripIsStable()
-    {
-        const string source = """
-            class Test {
-              void Run() {
-                var x = [[1, 2], [3, 4]];
-              }
-            }
-            """;
-
         var ast1 = ParseOrFail(source);
         var printed1 = MistPrettyPrinter.Print(ast1, source);
 

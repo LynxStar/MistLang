@@ -53,15 +53,18 @@ public class UnionTypeRefParsingTests
         return constituents;
     }
 
-    [Fact]
-    public void IntOrString_ProducesUnionTypeRefWithTwoConstituents()
+    [Theory]
+    [InlineData("int | string", 2)]
+    [InlineData("int | string | bool", 3)]
+    [InlineData("int[] | string", 2)]
+    public void UnionTypeRef_ProducesExpectedConstituentCount(string type, int expectedCount)
     {
-        var typeRef = GetVariableTypeRef("int | string");
+        var typeRef = GetVariableTypeRef(type);
 
         Assert.NotEmpty(typeRef.SingleTypeRefs);
         var constituents = GetAllConstituents(typeRef);
 
-        Assert.Equal(2, constituents.Count);
+        Assert.Equal(expectedCount, constituents.Count);
     }
 
     [Fact]
@@ -89,17 +92,6 @@ public class UnionTypeRefParsingTests
     }
 
     [Fact]
-    public void IntOrStringOrBool_ProducesUnionTypeRefWithThreeConstituents()
-    {
-        var typeRef = GetVariableTypeRef("int | string | bool");
-
-        Assert.NotEmpty(typeRef.SingleTypeRefs);
-        var constituents = GetAllConstituents(typeRef);
-
-        Assert.Equal(3, constituents.Count);
-    }
-
-    [Fact]
     public void IntOrStringOrBool_ConstituentsAreInSourceOrder()
     {
         var typeRef = GetVariableTypeRef("int | string | bool");
@@ -118,17 +110,6 @@ public class UnionTypeRefParsingTests
     }
 
     // ─── Test: int[] | string → array rank binds tighter than | ─────────
-
-    [Fact]
-    public void IntArrayOrString_ProducesUnionTypeRefWithTwoConstituents()
-    {
-        var typeRef = GetVariableTypeRef("int[] | string");
-
-        Assert.NotEmpty(typeRef.SingleTypeRefs);
-        var constituents = GetAllConstituents(typeRef);
-
-        Assert.Equal(2, constituents.Count);
-    }
 
     [Fact]
     public void IntArrayOrString_FirstConstituentIsIntArray()

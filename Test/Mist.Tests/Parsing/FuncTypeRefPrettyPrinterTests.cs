@@ -37,79 +37,36 @@ public class FuncTypeRefPrettyPrinterTests
         return MistPrettyPrinter.Print(cu, source);
     }
 
-    [Fact]
-    public void FuncType_AsParameterType_PrettyPrintsLowercaseKeyword()
+    [Theory]
+    [InlineData("""
+        class Test {
+          void Run(func<int, string> handler) {
+          }
+        }
+        """, "func<int, string>")]
+    [InlineData("""
+        class Test {
+          void Run(func<void> callback) {
+          }
+        }
+        """, "func<void>")]
+    [InlineData("""
+        class Test {
+          void Run(func<int, func<int, int>> curried) {
+          }
+        }
+        """, "func<int, func<int, int>>")]
+    [InlineData("""
+        class Test {
+          void Run(func<int, bool> | string value) {
+          }
+        }
+        """, "func<int, bool> | string")]
+    public void FuncType_PrettyPrintsLowercaseKeyword(string source, string expected)
     {
-        const string source = """
-            class Test {
-              void Run(func<int, string> handler) {
-              }
-            }
-            """;
-
         var printed = PrettyPrint(source);
 
-        Assert.Contains("func<int, string>", printed);
-    }
-
-    [Fact]
-    public void FuncType_ZeroParameter_PrettyPrintsLowercaseKeyword()
-    {
-        const string source = """
-            class Test {
-              void Run(func<void> callback) {
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("func<void>", printed);
-    }
-
-    [Fact]
-    public void FuncType_VoidReturn_PrettyPrintsLowercaseKeyword()
-    {
-        const string source = """
-            class Test {
-              void Run(func<int, void> handler) {
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("func<int, void>", printed);
-    }
-
-    [Fact]
-    public void FuncType_Nested_PrettyPrintsLowercaseKeyword()
-    {
-        const string source = """
-            class Test {
-              void Run(func<int, func<int, int>> curried) {
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("func<int, func<int, int>>", printed);
-    }
-
-    [Fact]
-    public void FuncType_AsUnionMember_PrettyPrintsLowercaseKeyword()
-    {
-        const string source = """
-            class Test {
-              void Run(func<int, bool> | string value) {
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("func<int, bool> | string", printed);
+        Assert.Contains(expected, printed);
     }
 
     [Fact]

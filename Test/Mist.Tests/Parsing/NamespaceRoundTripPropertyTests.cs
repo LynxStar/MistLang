@@ -87,38 +87,14 @@ public class NamespaceRoundTripPropertyTests
             .Label($"Mismatch.\nPrinted1:\n{printed1}\nPrinted2:\n{printed2}");
     }
 
-    [Fact]
-    public void FileScopedNamespace_RoundTrips()
+    [Theory]
+    [InlineData("namespace MyApp.Models;\nclass Player {\n}\n")]
+    [InlineData("namespace MyApp {\n    class Player {\n    }\n}\n")]
+    [InlineData("namespace First;\nclass A {\n}\n\nnamespace Second {\n    class B {\n    }\n}\n")]
+    [InlineData("using System;\n\nnamespace MyApp;\nclass Program {\n}\n")]
+    [InlineData("class A {\n}\nclass B {\n}\n")]
+    public void NamespaceAndTopLevelSyntax_RoundTrips(string source)
     {
-        var source = "namespace MyApp.Models;\nclass Player {\n}\n";
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void BlockNamespace_RoundTrips()
-    {
-        var source = "namespace MyApp {\n    class Player {\n    }\n}\n";
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void MultipleNamespaces_RoundTrip()
-    {
-        var source = "namespace First;\nclass A {\n}\n\nnamespace Second {\n    class B {\n    }\n}\n";
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void UsingAndNamespace_RoundTrips()
-    {
-        var source = "using System;\n\nnamespace MyApp;\nclass Program {\n}\n";
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void TypesOnly_RoundTrips()
-    {
-        var source = "class A {\n}\nclass B {\n}\n";
         AssertRoundTrip(source);
     }
 

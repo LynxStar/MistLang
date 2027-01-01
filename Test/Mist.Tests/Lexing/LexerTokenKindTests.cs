@@ -261,24 +261,16 @@ public class LexerTokenKindTests
             Assert.Equal((int)TokenKind.IDENTIFIER, t.Kind));
     }
 
-    [Fact]
-    public void Identifier_NotConfusedWithKeyword()
+    [Theory]
+    [InlineData("className")]
+    [InlineData("_myVar")]
+    public void Identifier_ProducesSingleIdentifierToken(string source)
     {
-        var tokens = LexDefaultTokens("className");
+        var tokens = LexDefaultTokens(source);
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.IDENTIFIER, tokens[0].Kind);
-        Assert.Equal("className", tokens[0].Lexeme);
-    }
-
-    [Fact]
-    public void Identifier_WithUnderscorePrefix()
-    {
-        var tokens = LexDefaultTokens("_myVar");
-
-        _ = Assert.Single(tokens);
-        Assert.Equal((int)TokenKind.IDENTIFIER, tokens[0].Kind);
-        Assert.Equal("_myVar", tokens[0].Lexeme);
+        Assert.Equal(source, tokens[0].Lexeme);
     }
 
     [Fact]

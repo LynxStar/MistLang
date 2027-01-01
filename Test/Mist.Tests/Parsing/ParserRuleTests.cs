@@ -36,18 +36,11 @@ public class ParserRuleTests
         Assert.NotNull(result.Tokens);
     }
 
-    [Fact]
-    public void ProgramWithOnlyComments_ParsesWithoutErrors()
+    [Theory]
+    [InlineData("// This is a comment\n// Another comment\n")]
+    [InlineData("   \t\n  \n  ")]
+    public void ProgramWithOnlyTrivia_ParsesWithoutErrors(string source)
     {
-        var source = "// This is a comment\n// Another comment\n";
-        var result = ParseSource(source);
-        Assert.Empty(result.Diagnostics);
-    }
-
-    [Fact]
-    public void ProgramWithOnlyWhitespace_ParsesWithoutErrors()
-    {
-        var source = "   \t\n  \n  ";
         var result = ParseSource(source);
         Assert.Empty(result.Diagnostics);
     }

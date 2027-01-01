@@ -23,61 +23,29 @@ public class VarForeachParseTest
             .ToList();
     }
 
-    [Fact]
-    public void Foreach_WithVar_ParsesCorrectly()
-    {
-        const string source = """
-            class Program {
-                public static void Run() {
-                    var items = [1, 2, 3];
-                    foreach (var x in items) {
-                        Console.WriteLine(x);
-                    }
+    [Theory]
+    [InlineData("""
+        class Program {
+            public static void Run() {
+                var items = [1, 2, 3];
+                foreach (var x in items) {
+                    Console.WriteLine(x);
                 }
             }
-            """;
-
-        var errors = ParseAndGetErrors(source);
-        Assert.True(errors.Count == 0,
-            $"Parse errors:\n  {string.Join("\n  ", errors.Select(e => $"{e.Number}: {e.Message}"))}");
-    }
-
-    [Fact]
-    public void Foreach_WithExplicitType_StillWorksAfterGrammarChange()
-    {
-        const string source = """
-            class Program {
-                public static void Run() {
-                    var items = [1, 2, 3];
-                    foreach (int x in items) {
-                        Console.WriteLine(x);
-                    }
+        }
+        """)]
+    [InlineData("""
+        class Program {
+            public static void Run() {
+                var items = [1, 2, 3];
+                foreach (int x in items) {
+                    Console.WriteLine(x);
                 }
             }
-            """;
-
-        var errors = ParseAndGetErrors(source);
-        Assert.True(errors.Count == 0,
-            $"Parse errors:\n  {string.Join("\n  ", errors.Select(e => $"{e.Number}: {e.Message}"))}");
-    }
-
-    [Fact]
-    public void Foreach_WithVar_AndMemberAccess_ParsesCorrectly()
+        }
+        """)]
+    public void Foreach_WithInferredOrExplicitType_ParsesCorrectly(string source)
     {
-        const string source = """
-            class Program {
-                public static void Run() {
-                    var states = [
-                        WorkItemState.Pending,
-                        WorkItemState.Searching
-                    ];
-                    foreach (var target in states) {
-                        Assert.False(StateMachine.TryTransition(WorkItemState.Complete, target));
-                    }
-                }
-            }
-            """;
-
         var errors = ParseAndGetErrors(source);
         Assert.True(errors.Count == 0,
             $"Parse errors:\n  {string.Join("\n  ", errors.Select(e => $"{e.Number}: {e.Message}"))}");

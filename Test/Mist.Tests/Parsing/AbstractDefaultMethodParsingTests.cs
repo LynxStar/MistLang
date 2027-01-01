@@ -146,18 +146,16 @@ public class AbstractDefaultMethodParsingTests
     }
 
     [Trait("Tier", "2")]
-    [Fact]
-    public void DefaultMethodBodyContainingLambda_DoesNotTriggerPropertyError()
+    [Theory]
+    [InlineData("""
+        abstract IFoo
+        {
+            int Compute() { var f = (x) => x + 1; return f(2); }
+        }
+        """)]
+    [InlineData("abstract IFoo { int Value { get; set; } }")]
+    public void AllowedAbstractMembers_DoNotTriggerPropertyError(string source)
     {
-        // A lambda's `=>` lives inside the method body (deeper brace depth) and must
-        // not be mistaken for an expression-bodied property at the member level.
-        var source = """
-            abstract IFoo
-            {
-                int Compute() { var f = (x) => x + 1; return f(2); }
-            }
-            """;
-
         var (_, diagnostics) = Parse(source);
 
         Assert.DoesNotContain(diagnostics,
@@ -186,38 +184,23 @@ public class AbstractDefaultMethodParsingTests
     }
 
     [Trait("Tier", "2")]
-    [Fact]
-    public void PropertyWithExpressionAccessorBody_EmitsDiagnostic()
+    [Theory]
+    [InlineData("abstract IFoo { int Value { get => 1; } }")]
+    [InlineData("abstract IFoo { int Value => 1; }")]
+    [InlineData("""
+        abstract IOuter
+        {
+            abstract IInner
+            {
+                int Value { get => 1; }
+            }
+        }
+        """)]
+    public void AbstractPropertyWithBody_EmitsDiagnostic(string source)
     {
-        var source = "abstract IFoo { int Value { get => 1; } }";
-
         var (_, diagnostics) = Parse(source);
 
         Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
-    }
-
-    [Trait("Tier", "2")]
-    [Fact]
-    public void ExpressionBodiedProperty_EmitsDiagnostic()
-    {
-        var source = "abstract IFoo { int Value => 1; }";
-
-        var (_, diagnostics) = Parse(source);
-
-        Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
-    }
-
-    [Trait("Tier", "2")]
-    [Fact]
-    public void ValidPropertySlot_DoesNotEmitDiagnostic()
-    {
-        var source = "abstract IFoo { int Value { get; set; } }";
-
-        var (_, diagnostics) = Parse(source);
-
-        Assert.DoesNotContain(diagnostics,
-            d => d.Number.Value == "MIST0127");
-        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
     }
 
     [Trait("Tier", "2")]
@@ -240,25 +223,6 @@ public class AbstractDefaultMethodParsingTests
 
         Assert.DoesNotContain(diagnostics,
             d => d.Number.Value == "MIST0127");
-    }
-
-    [Trait("Tier", "2")]
-    [Fact]
-    public void NestedAbstractPropertyWithBody_IsFlagged()
-    {
-        var source = """
-            abstract IOuter
-            {
-                abstract IInner
-                {
-                    int Value { get => 1; }
-                }
-            }
-            """;
-
-        var (_, diagnostics) = Parse(source);
-
-        Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
     }
 
     [Theory]

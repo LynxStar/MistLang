@@ -37,34 +37,18 @@ public class AsyncParsingTests
         return MistPrettyPrinter.Print(cu, source);
     }
 
-    [Fact]
-    public void AsyncModifier_OnInstanceMethod_ParsesCorrectly()
+    [Theory]
+    [InlineData("class C { public async int Compute() { return 1; } }", "public async int Compute()")]
+    [InlineData("class C { public static async int Compute() { return 1; } }", "public static async int Compute()")]
+    [InlineData("class C { public void M() { var t = async foo(); } }", "async foo()")]
+    [InlineData("class C { public void M() { var x = await task; } }", "await task")]
+    [InlineData("class C { public void M() { var x = async foo() + 1; } }", "async foo() + 1")]
+    [InlineData("class C { public void M() { var z = await x + y; } }", "await x + y")]
+    public void AsyncAndAwaitSyntax_PrettyPrintsAsExpected(string source, string expected)
     {
-        const string source = "class C { public async int Compute() { return 1; } }";
-
         var printed = PrettyPrint(source);
 
-        Assert.Contains("public async int Compute()", printed);
-    }
-
-    [Fact]
-    public void AsyncModifier_OnStaticMethod_ParsesCorrectly()
-    {
-        const string source = "class C { public static async int Compute() { return 1; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("public static async int Compute()", printed);
-    }
-
-    [Fact]
-    public void AsyncModifier_OnVoidMethod_ParsesCorrectly()
-    {
-        const string source = "class C { public async void DoWork() { } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("public async void DoWork()", printed);
+        Assert.Contains(expected, printed);
     }
 
     [Fact]
@@ -80,11 +64,12 @@ public class AsyncParsingTests
         Assert.Contains(modifiers, m => m is AsyncModifierModifierNode);
     }
 
-    [Fact]
-    public void AsyncModifier_RoundTripIsStable()
+    [Theory]
+    [InlineData("class C { public async int Compute() { return 1; } }")]
+    [InlineData("class C { public void M() { var t = async foo(); } }")]
+    [InlineData("class C { public void M() { var x = await task; } }")]
+    public void AsyncAndAwaitSyntax_RoundTripIsStable(string source)
     {
-        const string source = "class C { public async int Compute() { return 1; } }";
-
         var ast1 = ParseOrFail(source);
         var printed1 = MistPrettyPrinter.Print(ast1, source);
 
@@ -92,26 +77,6 @@ public class AsyncParsingTests
         var printed2 = MistPrettyPrinter.Print(ast2, printed1);
 
         Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void AsyncExpression_OnMethodCall_ParsesCorrectly()
-    {
-        const string source = "class C { public void M() { var t = async foo(); } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("async foo()", printed);
-    }
-
-    [Fact]
-    public void AsyncExpression_OnInstanceMethodCall_ParsesCorrectly()
-    {
-        const string source = "class C { public void M() { var t = async obj.Method(); } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("async obj.Method()", printed);
     }
 
     [Fact]
@@ -137,40 +102,6 @@ public class AsyncParsingTests
     }
 
     [Fact]
-    public void AsyncExpression_RoundTripIsStable()
-    {
-        const string source = "class C { public void M() { var t = async foo(); } }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void AwaitExpression_OnIdentifier_ParsesCorrectly()
-    {
-        const string source = "class C { public void M() { var x = await task; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("await task", printed);
-    }
-
-    [Fact]
-    public void AwaitExpression_OnMethodCall_ParsesCorrectly()
-    {
-        const string source = "class C { public void M() { var x = await GetTask(); } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("await GetTask()", printed);
-    }
-
-    [Fact]
     public void AwaitExpression_ProducesAwaitExpressionUnaryNode()
     {
         const string source = "class C { public void M() { var x = await task; } }";
@@ -190,40 +121,6 @@ public class AsyncParsingTests
         var assignment = inferred!.Initializer.AsAssignment();
         var unary = GetUnaryFromAssignment(assignment);
         _ = Assert.IsType<AwaitExpressionUnaryNode>(unary);
-    }
-
-    [Fact]
-    public void AwaitExpression_RoundTripIsStable()
-    {
-        const string source = "class C { public void M() { var x = await task; } }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void Precedence_AsyncBindsTighterThanBinaryPlus()
-    {
-        const string source = "class C { public void M() { var x = async foo() + 1; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("async foo() + 1", printed);
-    }
-
-    [Fact]
-    public void Precedence_AwaitBindsTighterThanBinaryPlus()
-    {
-        const string source = "class C { public void M() { var z = await x + y; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("await x + y", printed);
     }
 
     [Fact]

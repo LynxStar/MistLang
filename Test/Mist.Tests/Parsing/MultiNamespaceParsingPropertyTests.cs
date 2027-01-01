@@ -97,24 +97,11 @@ public class MultiNamespaceParsingPropertyTests
         Assert.Empty(cu.Usings);
     }
 
-    [Fact]
-    public void SingleFileScopedNamespace_ParsesCorrectly()
+    [Theory]
+    [InlineData("namespace MyApp;\nclass Program { }")]
+    [InlineData("namespace MyApp {\n    class Program { }\n}")]
+    public void SingleNamespace_ParsesCorrectly(string source)
     {
-        var source = "namespace MyApp;\nclass Program { }";
-        var result = ParseSource(source);
-
-        Assert.NotNull(result.Root);
-        _ = Assert.IsType<CompilationUnitNode>(result.Root);
-        Assert.Empty(result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var cu = (CompilationUnitNode)result.Root;
-        Assert.True(cu.Items.Length >= 1);
-    }
-
-    [Fact]
-    public void SingleBlockNamespace_ParsesCorrectly()
-    {
-        var source = "namespace MyApp {\n    class Program { }\n}";
         var result = ParseSource(source);
 
         Assert.NotNull(result.Root);

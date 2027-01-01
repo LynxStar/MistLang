@@ -47,97 +47,61 @@ public class StructInheritanceRoundTripTests
         Assert.Equal(printed1, printed2);
     }
 
-    [Fact]
-    public void RoundTrip_SingleBaseStruct()
+    [Theory]
+    [InlineData("""
+        struct Point {
+            int X;
+            int Y;
+        }
+        struct Point3D : Point {
+            int Z;
+        }
+        """)]
+    [InlineData("""
+        abstract IComparable {
+        }
+        struct Point {
+            int X;
+            int Y;
+        }
+        struct Point3D : Point, IComparable {
+            int Z;
+        }
+        """)]
+    [InlineData("""
+        struct Base<T> {
+            T Value;
+        }
+        struct TypedPoint : Base<int> {
+        }
+        """)]
+    [InlineData("""
+        struct Point {
+            int X;
+            int Y;
+        }
+        """)]
+    [InlineData("""
+        abstract IEquatable<T> {
+        }
+        struct Point {
+            int X;
+            int Y;
+        }
+        struct Point3D : Point, IEquatable<Point3D> {
+            int Z;
+        }
+        """)]
+    [InlineData("""
+        struct Base<T> {
+            T Value;
+        }
+        struct Derived<T> : Base<T> {
+            T Extra;
+        }
+        """)]
+    public void StructDeclaration_RoundTrips(string source)
     {
-        const string source = """
-            struct Point {
-                int X;
-                int Y;
-            }
-            struct Point3D : Point {
-                int Z;
-            }
-            """;
-
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void RoundTrip_BaseStructPlusAbstracts()
-    {
-        const string source = """
-            abstract IComparable {
-            }
-            struct Point {
-                int X;
-                int Y;
-            }
-            struct Point3D : Point, IComparable {
-                int Z;
-            }
-            """;
-
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void RoundTrip_BaseWithTypeArguments()
-    {
-        const string source = """
-            struct Base<T> {
-                T Value;
-            }
-            struct TypedPoint : Base<int> {
-            }
-            """;
-
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void RoundTrip_NoBase()
-    {
-        const string source = """
-            struct Point {
-                int X;
-                int Y;
-            }
-            """;
-
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void RoundTrip_BaseStructWithGenericAbstract()
-    {
-        const string source = """
-            abstract IEquatable<T> {
-            }
-            struct Point {
-                int X;
-                int Y;
-            }
-            struct Point3D : Point, IEquatable<Point3D> {
-                int Z;
-            }
-            """;
-
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void RoundTrip_GenericDerivedStruct()
-    {
-        const string source = """
-            struct Base<T> {
-                T Value;
-            }
-            struct Derived<T> : Base<T> {
-                T Extra;
-            }
-            """;
-
         AssertRoundTrip(source);
     }
 }

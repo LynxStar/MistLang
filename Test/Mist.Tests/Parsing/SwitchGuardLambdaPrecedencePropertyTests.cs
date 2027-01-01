@@ -273,29 +273,18 @@ public class SwitchGuardLambdaPrecedencePropertyTests
         _ = Assert.IsType<AssignmentFormExpressionNode>(arm.Result);
     }
 
-    [Fact]
-    public void Regression_ComparisonGuard_SplitsCorrectly()
+    [Theory]
+    [InlineData("int n when n > 7 => n.ToString(), _ => \"none\"", "n > 7")]
+    [InlineData("int n when isOdd(n) => n.ToString(), _ => \"none\"", "isOdd(n)")]
+    public void GuardExpression_IsSeparateFromArmResult(string arms, string expectedGuard)
     {
-        var source = Wrap("int n when n > 7 => n.ToString(), _ => \"none\"");
+        var source = Wrap(arms);
         var cu = ParseOrFail(source);
         var arm = SingleGuardedArm(cu);
 
         _ = Assert.IsType<VoidCoalescingNode>(arm.Guard!.Condition);
         Assert.Null(FindFirst<LambdaExpressionNode>(arm.Guard!));
-        Assert.Equal("n > 7", NormalizeWs(SpanText(source, arm.Guard!.Condition.Span)));
-        Assert.Equal("n.ToString()", NormalizeWs(SpanText(source, arm.Result.Span)));
-    }
-
-    [Fact]
-    public void Regression_InvokedPredicateGuard_SplitsCorrectly()
-    {
-        var source = Wrap("int n when isOdd(n) => n.ToString(), _ => \"none\"");
-        var cu = ParseOrFail(source);
-        var arm = SingleGuardedArm(cu);
-
-        _ = Assert.IsType<VoidCoalescingNode>(arm.Guard!.Condition);
-        Assert.Null(FindFirst<LambdaExpressionNode>(arm.Guard!));
-        Assert.Equal("isOdd(n)", NormalizeWs(SpanText(source, arm.Guard!.Condition.Span)));
+        Assert.Equal(expectedGuard, NormalizeWs(SpanText(source, arm.Guard!.Condition.Span)));
         Assert.Equal("n.ToString()", NormalizeWs(SpanText(source, arm.Result.Span)));
     }
 }

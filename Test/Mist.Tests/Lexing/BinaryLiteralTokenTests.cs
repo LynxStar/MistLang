@@ -151,48 +151,30 @@ public class BinaryLiteralTokenTests
             "0x_FF should not lex as a single HEX_LITERAL token");
     }
 
-    [Fact]
-    public void InvalidSeparator_ConsecutiveUnderscores_DoesNotProduceSingleIntegerLiteral()
+    [Theory]
+    [InlineData("1__000")]
+    [InlineData("100_L")]
+    public void InvalidSeparator_DoesNotProduceSingleIntegerLiteral(string source)
     {
-        var tokens = LexDefaultTokens("1__000");
+        var tokens = LexDefaultTokens(source);
 
         var isSingleIntegerLiteral = tokens.Count == 1
             && tokens[0].Kind == (int)TokenKind.INTEGER_LITERAL;
         Assert.False(isSingleIntegerLiteral,
-            "1__000 should not lex as a single INTEGER_LITERAL token");
+            $"{source} should not lex as a single INTEGER_LITERAL token");
     }
 
-    [Fact]
-    public void InvalidSeparator_BeforeSuffix_DoesNotProduceSingleIntegerLiteral()
+    [Theory]
+    [InlineData("1_.0")]
+    [InlineData("1._0")]
+    public void InvalidSeparator_DoesNotProduceSingleFloatLiteral(string source)
     {
-        var tokens = LexDefaultTokens("100_L");
-
-        var isSingleIntegerLiteral = tokens.Count == 1
-            && tokens[0].Kind == (int)TokenKind.INTEGER_LITERAL;
-        Assert.False(isSingleIntegerLiteral,
-            "100_L should not lex as a single INTEGER_LITERAL token");
-    }
-
-    [Fact]
-    public void InvalidSeparator_BeforeDecimalPoint_DoesNotProduceSingleFloatLiteral()
-    {
-        var tokens = LexDefaultTokens("1_.0");
+        var tokens = LexDefaultTokens(source);
 
         var isSingleFloatLiteral = tokens.Count == 1
             && tokens[0].Kind == (int)TokenKind.FLOAT_LITERAL;
         Assert.False(isSingleFloatLiteral,
-            "1_.0 should not lex as a single FLOAT_LITERAL token");
-    }
-
-    [Fact]
-    public void InvalidSeparator_AfterDecimalPoint_DoesNotProduceSingleFloatLiteral()
-    {
-        var tokens = LexDefaultTokens("1._0");
-
-        var isSingleFloatLiteral = tokens.Count == 1
-            && tokens[0].Kind == (int)TokenKind.FLOAT_LITERAL;
-        Assert.False(isSingleFloatLiteral,
-            "1._0 should not lex as a single FLOAT_LITERAL token");
+            $"{source} should not lex as a single FLOAT_LITERAL token");
     }
 
     [Theory]

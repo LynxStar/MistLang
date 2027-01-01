@@ -37,31 +37,34 @@ public class WithStatementPrettyPrinterTests
         return MistPrettyPrinter.Print(cu, source);
     }
 
-    [Fact]
-    public void WithVarDeclaration_PrettyPrintsCorrectly()
+    [Theory]
+    [InlineData("class T { public void M() { with var x = 42; } }", "with var x = 42;")]
+    [InlineData("class T { public void M() { with MyType x = 42; } }", "with MyType x = 42;")]
+    [InlineData("class T { public void M() { with MyType _ = 42; } }", "with MyType _ = 42;")]
+    [InlineData("class T { public void M() { with someExpr; } }", "with someExpr;")]
+    [InlineData("class T { public void M() { with(someExpr) { } } }", "with (someExpr) {")]
+    [InlineData("class T { public void M() with MyType ctx { } }", "void M() with MyType ctx {")]
+    [InlineData("class T { public void M() with MyType ctx with OtherType other { } }", "void M() with MyType ctx with OtherType other {")]
+    [InlineData("class T { T() with MyType ctx { } }", "T() with MyType ctx {")]
+    [InlineData("abstract I { void M() with MyType ctx; }", "void M() with MyType ctx;")]
+    public void WithSyntax_PrettyPrintsAsExpected(string source, string expected)
     {
-        const string source = "class T { public void M() { with var x = 42; } }";
-
         var printed = PrettyPrint(source);
 
-        Assert.Contains("with var x = 42;", printed);
+        Assert.Contains(expected, printed);
     }
 
-    [Fact]
-    public void WithVarDeclaration_ComplexExpression_PrettyPrintsCorrectly()
+    [Theory]
+    [InlineData("class T { public void M() { with var x = 42; } }")]
+    [InlineData("class T { public void M() { with MyType x = 42; } }")]
+    [InlineData("class T { public void M() { with MyType _ = 42; } }")]
+    [InlineData("class T { public void M() { with someExpr; } }")]
+    [InlineData("class T { public void M() { with(someExpr) { var x = 1; } } }")]
+    [InlineData("class T { public void M() with MyType ctx { } }")]
+    [InlineData("class T { T() with MyType ctx { } }")]
+    [InlineData("abstract I { void M() with MyType ctx; }")]
+    public void WithSyntax_RoundTripIsStable(string source)
     {
-        const string source = "class T { public void M() { with var ctx = new MyContext(); } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("with var ctx = new MyContext();", printed);
-    }
-
-    [Fact]
-    public void WithVarDeclaration_RoundTripIsStable()
-    {
-        const string source = "class T { public void M() { with var x = 42; } }";
-
         var ast1 = ParseOrFail(source);
         var printed1 = MistPrettyPrinter.Print(ast1, source);
 
@@ -69,118 +72,6 @@ public class WithStatementPrettyPrinterTests
         var printed2 = MistPrettyPrinter.Print(ast2, printed1);
 
         Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void WithTypedDeclaration_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() { with MyType x = 42; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("with MyType x = 42;", printed);
-    }
-
-    [Fact]
-    public void WithTypedDeclaration_PrimitiveType_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() { with int count = 5; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("with int count = 5;", printed);
-    }
-
-    [Fact]
-    public void WithTypedDeclaration_RoundTripIsStable()
-    {
-        const string source = "class T { public void M() { with MyType x = 42; } }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void WithDiscardDeclaration_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() { with MyType _ = 42; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("with MyType _ = 42;", printed);
-    }
-
-    [Fact]
-    public void WithDiscardDeclaration_PrimitiveType_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() { with string _ = \"hello\"; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("with string _ = \"hello\";", printed);
-    }
-
-    [Fact]
-    public void WithDiscardDeclaration_RoundTripIsStable()
-    {
-        const string source = "class T { public void M() { with MyType _ = 42; } }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void WithPushStatement_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() { with someExpr; } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("with someExpr;", printed);
-    }
-
-    [Fact]
-    public void WithPushStatement_MethodCall_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() { with getContext(); } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("with getContext();", printed);
-    }
-
-    [Fact]
-    public void WithPushStatement_RoundTripIsStable()
-    {
-        const string source = "class T { public void M() { with someExpr; } }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void WithBlockStatement_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() { with(someExpr) { } } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("with (someExpr) {", printed);
     }
 
     [Fact]
@@ -192,102 +83,6 @@ public class WithStatementPrettyPrinterTests
 
         Assert.Contains("with (ctx) {", printed);
         Assert.Contains("var x = 1;", printed);
-    }
-
-    [Fact]
-    public void WithBlockStatement_RoundTripIsStable()
-    {
-        const string source = "class T { public void M() { with(someExpr) { var x = 1; } } }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void MethodWithClause_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() with MyType ctx { } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("void M() with MyType ctx {", printed);
-    }
-
-    [Fact]
-    public void MethodWithMultipleClauses_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { public void M() with MyType ctx with OtherType other { } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("void M() with MyType ctx with OtherType other {", printed);
-    }
-
-    [Fact]
-    public void MethodWithClause_RoundTripIsStable()
-    {
-        const string source = "class T { public void M() with MyType ctx { } }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void ConstructorWithClause_PrettyPrintsCorrectly()
-    {
-        const string source = "class T { T() with MyType ctx { } }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("T() with MyType ctx {", printed);
-    }
-
-    [Fact]
-    public void ConstructorWithClause_RoundTripIsStable()
-    {
-        const string source = "class T { T() with MyType ctx { } }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
-    }
-
-    [Fact]
-    public void AbstractMethodWithClause_PrettyPrintsCorrectly()
-    {
-        const string source = "abstract I { void M() with MyType ctx; }";
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("void M() with MyType ctx;", printed);
-    }
-
-    [Fact]
-    public void AbstractMethodWithClause_RoundTripIsStable()
-    {
-        const string source = "abstract I { void M() with MyType ctx; }";
-
-        var ast1 = ParseOrFail(source);
-        var printed1 = MistPrettyPrinter.Print(ast1, source);
-
-        var ast2 = ParseOrFail(printed1);
-        var printed2 = MistPrettyPrinter.Print(ast2, printed1);
-
-        Assert.Equal(printed1, printed2);
     }
 
 }

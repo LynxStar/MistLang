@@ -49,85 +49,47 @@ public class BinaryChainPrettyPrinterRoundTripTests
         Assert.Equal(printed1, printed2);
     }
 
-    [Fact]
-    public void AdditiveChain_MixedOperators_PreservesAllOperands()
+    [Theory]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var r = 10 + 3 - 5;
+          }
+        }
+        """, "10 + 3 - 5")]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var z = 1 + 2 + 3 + 4;
+          }
+        }
+        """, "1 + 2 + 3 + 4")]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var m = 2 * 4 * 3;
+          }
+        }
+        """, "2 * 4 * 3")]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var e = 1 == 2 == 3;
+          }
+        }
+        """, "1 == 2 == 3")]
+    [InlineData("""
+        class Test {
+          void Run() {
+            var c = 1 < 2 < 3;
+          }
+        }
+        """, "1 < 2 < 3")]
+    public void BinaryChain_PreservesAllOperands(string source, string expected)
     {
-        const string source = """
-            class Test {
-              void Run() {
-                var r = 10 + 3 - 5;
-              }
-            }
-            """;
-
         var printed = PrettyPrint(source);
 
-        // Falsified if the middle operand is dropped (last-wins would print "10 - 5").
-        Assert.Contains("10 + 3 - 5", printed);
-    }
-
-    [Fact]
-    public void AdditiveChain_FourOperands_PreservesAllOperands()
-    {
-        const string source = """
-            class Test {
-              void Run() {
-                var z = 1 + 2 + 3 + 4;
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("1 + 2 + 3 + 4", printed);
-    }
-
-    [Fact]
-    public void MultiplicativeChain_ThreeOperands_PreservesAllOperands()
-    {
-        const string source = """
-            class Test {
-              void Run() {
-                var m = 2 * 4 * 3;
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("2 * 4 * 3", printed);
-    }
-
-    [Fact]
-    public void EqualityChain_ThreeOperands_PreservesAllOperands()
-    {
-        const string source = """
-            class Test {
-              void Run() {
-                var e = 1 == 2 == 3;
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("1 == 2 == 3", printed);
-    }
-
-    [Fact]
-    public void RelationalChain_ThreeOperands_PreservesAllOperands()
-    {
-        const string source = """
-            class Test {
-              void Run() {
-                var c = 1 < 2 < 3;
-              }
-            }
-            """;
-
-        var printed = PrettyPrint(source);
-
-        Assert.Contains("1 < 2 < 3", printed);
+        Assert.Contains(expected, printed);
     }
 
     [Fact]

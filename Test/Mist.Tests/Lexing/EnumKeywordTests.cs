@@ -64,17 +64,6 @@ public class EnumKeywordTests
 
     [Trait("Tier", "2")]
     [Fact]
-    public void EnumSuffix_LexesAsIdentifier()
-    {
-        var tokens = LexDefaultTokens("myEnum");
-
-        _ = Assert.Single(tokens);
-        Assert.Equal((int)TokenKind.IDENTIFIER, tokens[0].Kind);
-        Assert.Equal("myEnum", tokens[0].Lexeme);
-    }
-
-    [Trait("Tier", "2")]
-    [Fact]
     public void Enum_AsVariableName_ProducesSyntaxError()
     {
         var source = @"

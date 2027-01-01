@@ -65,117 +65,60 @@ public class TopLevelStatementRoundTripTests
         Assert.Equal(printed1, printed2);
     }
 
-    [Fact]
-    public void RoundTrip_SimpleVarDeclarations()
-    {
-        const string source = """
-            var x = 1;
-            var y = x;
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 2);
-    }
-
-    [Fact]
-    public void RoundTrip_TypedVariableDeclaration()
-    {
-        const string source = """
-            int x = 42;
-            string name = "hello";
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 2);
-    }
-
-    [Fact]
-    public void RoundTrip_ExpressionStatements()
-    {
-        const string source = """
-            var x = 1;
-            x = 2;
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 2);
-    }
-
-    [Fact]
-    public void RoundTrip_IfStatement()
-    {
-        const string source = """
-            var x = 1;
-            if (x == 1) {
-                var y = 2;
-            }
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 2);
-    }
-
-    [Fact]
-    public void RoundTrip_WhileStatement()
-    {
-        const string source = """
-            var i = 0;
-            while (i < 10) {
-                i = i + 1;
-            }
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 2);
-    }
-
-    [Fact]
-    public void RoundTrip_ForStatement()
-    {
-        const string source = """
-            for (var i = 0; i < 5; i = i + 1) {
-                var x = i;
-            }
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 1);
-    }
-
-    [Fact]
-    public void RoundTrip_ReturnStatement()
-    {
-        const string source = """
-            var x = 1;
-            return x;
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 2);
-    }
-
-    [Fact]
-    public void RoundTrip_StatementsWithTypeDeclaration()
-    {
-        const string source = """
-            var x = 1;
+    [Theory]
+    [InlineData("""
+        var x = 1;
+        var y = x;
+        """, 2)]
+    [InlineData("""
+        int x = 42;
+        string name = "hello";
+        """, 2)]
+    [InlineData("""
+        var x = 1;
+        x = 2;
+        """, 2)]
+    [InlineData("""
+        var x = 1;
+        if (x == 1) {
             var y = 2;
-            class Foo {
-            }
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 2);
-    }
-
-    [Fact]
-    public void RoundTrip_MultipleStatementTypes()
+        }
+        """, 2)]
+    [InlineData("""
+        var i = 0;
+        while (i < 10) {
+            i = i + 1;
+        }
+        """, 2)]
+    [InlineData("""
+        for (var i = 0; i < 5; i = i + 1) {
+            var x = i;
+        }
+        """, 1)]
+    [InlineData("""
+        var x = 1;
+        return x;
+        """, 2)]
+    [InlineData("""
+        var x = 1;
+        var y = 2;
+        class Foo {
+        }
+        """, 2)]
+    [InlineData("""
+        var x = 1;
+        int y = 2;
+        if (x == y) {
+            var z = 3;
+        }
+        while (x < 10) {
+            x = x + 1;
+        }
+        return 0;
+        """, 5)]
+    public void TopLevelStatements_RoundTripPreservingStatementCount(string source, int expectedStatementCount)
     {
-        const string source = """
-            var x = 1;
-            int y = 2;
-            if (x == y) {
-                var z = 3;
-            }
-            while (x < 10) {
-                x = x + 1;
-            }
-            return 0;
-            """;
-
-        AssertRoundTripPreserved(source, expectedStatementCount: 5);
+        AssertRoundTripPreserved(source, expectedStatementCount);
     }
 
     [Fact]

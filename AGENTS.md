@@ -174,10 +174,10 @@ infrastructure at hand pick the tier.
 
 | Tier | Scope | How many | Forbidden |
 |---|---|---|---|
-| 1 Unit | One function, input built directly | Most: hundreds to thousands | Any upstream stage, except the parser turning the test's own text into syntax; file I/O; processes; Roslyn; the real ambient provider or scope resolver |
-| 2 Functional | One module's internal chain | Many: tens to low hundreds | Running upstream stages to make input, except that parser; processes; Roslyn; another module's behavior |
-| 3 Component | One whole phase, real collaborators | Moderate: tens | Stages outside the domain; processes; Roslyn; asserting on stdout; property tests over 50 iterations |
-| 4 Integration | The seam between named stages | A handful per boundary, ~10–20 at most | Boundaries not under test; high-iteration property tests |
+| 1 Unit | One function, input built directly | Most: thousands | Any upstream stage, except the parser turning the test's own text into syntax; file I/O; processes; Roslyn; the real ambient provider or scope resolver |
+| 2 Functional | One module's internal chain | Many: thousands | Running upstream stages to make input, except that parser; processes; Roslyn; another module's behavior |
+| 3 Component | One whole phase, real collaborators | Moderate: hundreds | Stages outside the domain; processes; Roslyn; asserting on stdout; property tests over 50 iterations |
+| 4 Integration | The seam between named stages | A handful per boundary, about 100 in all | Boundaries not under test; high-iteration property tests |
 | 5 System | One sample, whole pipeline | Sparse, justified per test | More than one test per sample; generated programs; coverage a lower tier already has |
 | 6 Full system | `AllFeaturesV2` | Exactly 1, ever | A second orchestrator |
 
@@ -185,11 +185,11 @@ Cost rises with the tier and only Tiers 5 and 6 may be expensive: a collaborator
 large external resource, runs a compiler or starts a process is stubbed below Tier 5 unless the
 test lives in the area that owns it. The skill's "What a Tier May Cost" table is the budget.
 
-Every new or migrated test must declare its tier in runnable test metadata. With xUnit, use
+Every test declares its tier in runnable test metadata. With xUnit, use
 `[Trait("Tier", "1")]` through `[Trait("Tier", "6")]`: exactly one effective tier per test.
 Tag a class only when every test in it shares that tier; use method traits for mixed classes.
-Existing unclassified tests may remain unmarked until audited or migrated. An absent trait means
-unclassified; a folder, test name or `// Tier N` comment is not a classifier. The convention and
+A test with no tier trait is a defect to fix; a folder, test name or `// Tier N` comment is not
+a classifier. The convention and
 audit procedure live in `Test/AGENTS.md` under "Test tier classification".
 
 Review the implementation, including helpers and fixtures, against the claimed tier. A mismatch
@@ -217,10 +217,16 @@ exception. Count theory cases and repeated pipeline executions, not just classes
   module, and its tier is set by what runs on the tree.
 - **Text may make syntax, and only syntax.** A test at any tier may turn Mist text it holds into
   syntax nodes with the parser alone, in memory, through the one shared helper in
-  `Test/Mist.Tests/Helpers`. The test stays short, shows the program, and cannot build a shape the
-  parser never produces; its tier is set by what then runs on those nodes. Text may not make a
-  bound program: running the binder over a whole program to check one decision is the violation
-  above.
+  `Test/Mist.Tests/Helpers`. A test class keeps no method of its own for running text through the
+  lexer or the parser: an entry point the shared helper lacks is added there (`ParsedSyntax` for
+  syntax, `LexedText` for tokens). The test stays short, shows the program, and cannot build a
+  shape the parser never produces; its tier is set by what then runs on those nodes. Text may not
+  make a bound program: running the binder over a whole program to check one decision is the
+  violation above.
+- **Many inputs to one check are one theory.** A test that would differ from an existing test only
+  in its input and expected value is a new row of that test, not a new test. Add the row only when
+  its input makes the code under test do something no existing row does: `5 + 7` beside `6 + 8` is
+  one check.
 
 **These rules win.** A directory's AGENTS.md, a register entry or a spec's `tasks.md` that asks for
 a test at a tier these rules forbid is wrong. Do not follow it: flag the conflict to the user.

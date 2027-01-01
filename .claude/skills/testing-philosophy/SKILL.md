@@ -74,7 +74,7 @@ against the higher tier's budget.
 
 **Example:** Testing that `EmitIntegerLiteral(3000000000, UInt32Type)` returns `"3000000000U"`. You construct the literal and the type directly, call the method, assert on the string.
 
-**Quantity:** Most plentiful. Hundreds to thousands across the codebase.
+**Quantity:** Most plentiful. Thousands across the codebase.
 
 ---
 
@@ -86,7 +86,7 @@ against the higher tier's budget.
 
 **The syntax module.** The lexer, the parser and the pretty printer are one module: source text to tree and back. A test that lexes its own literal string and checks the tree, or prints a tree and parses it again, stays inside that module and is Tier 2.
 
-**Text may make syntax, and only syntax.** A test at any tier may turn Mist text it holds into syntax nodes with the parser alone, in memory, through the one shared helper in `Test/Mist.Tests/Helpers`. The test stays short, shows the program, and cannot build a shape the parser never produces; its tier is set by what then runs on those nodes. Text may not make a bound program: running the binder over a whole program to check one decision is the most common violation, described below.
+**Text may make syntax, and only syntax.** A test at any tier may turn Mist text it holds into syntax nodes with the parser alone, in memory, through the one shared helper in `Test/Mist.Tests/Helpers`. A test class keeps no method of its own for running text through the lexer or the parser: an entry point the shared helper lacks is added there (`ParsedSyntax` for syntax, `LexedText` for tokens). The test stays short, shows the program, and cannot build a shape the parser never produces; its tier is set by what then runs on those nodes. Text may not make a bound program: running the binder over a whole program to check one decision is the most common violation, described below.
 
 **Allowed infrastructure:**
 - Real implementations within the module under test
@@ -100,7 +100,7 @@ against the higher tier's budget.
 
 **Example:** Testing that `ScopeResolver.Lookup("Fibonacci", bodyScope)` walks up the scope chain and finds the method registered on the parent type scope. You construct the scopes and registered methods by hand.
 
-**Quantity:** Many. Tens to low hundreds.
+**Quantity:** Many. Thousands across the codebase.
 
 ---
 
@@ -125,7 +125,7 @@ against the higher tier's budget.
 
 **Example:** Feeding an AST (hand-constructed or parsed from a minimal source) into `ProgramModelBuilder.Build` with a stub ambient provider that registers the handful of CLR types the source names, then inspecting the resulting model's types, methods, and bound expressions. Or: building a `CsProgram` by hand and feeding it to `SourcePrinter.Print`, then asserting on the emitted `.cs` source strings without compiling them.
 
-**Quantity:** Moderate. Tens.
+**Quantity:** Moderate. Hundreds across the codebase.
 
 ---
 
@@ -155,7 +155,7 @@ Boundaries in the pipeline:
 
 **Example:** A test that parses Mist source, builds the ProgramModel, emits C#, and compiles it with Roslyn to verify the emitted source is valid C#. It does NOT execute the DLL -- that's a different boundary.
 
-**Quantity:** A handful per boundary. Low tens total.
+**Quantity:** A handful per boundary. About 100 in total.
 
 ---
 
@@ -225,7 +225,7 @@ This design makes progress impossible to lose silently. Deleting a reference rem
 
 ### Declare the tier in test metadata
 
-Every new or migrated test must carry its tier in the framework's discoverable metadata.
+Every test carries its tier in the framework's discoverable metadata.
 This repo uses xUnit: `[Trait("Tier", "1")]` through `[Trait("Tier", "6")]`.
 Exactly one effective tier per test. Tag a concrete class only if all tests share its tier;
 otherwise tag individual methods and leave the class untagged. Class and method traits combine,
@@ -236,8 +236,8 @@ scheduling collections independent. See `Test/AGENTS.md`, "Test tier classificat
 and runner filters. If another framework is used, use its native category/tag mechanism with
 the same six-tier meaning.
 
-Existing tests may remain unmarked until audited or migrated. Missing metadata means
-unclassified; do not infer Tier 1 from the folder, name, or a comment. Choose the tier from the
+Every test under `Test/` is tagged, and a test with no tag is a defect. Do not infer a tier
+from the folder, name, or a comment. Choose the tier from the
 invariant, then audit the implementation, including its helpers and fixtures. A tag claiming
 Tier 1 while exercising Tier 4 infrastructure is a defect, and relabelling does not excuse a
 single-stage invariant tested at the wrong tier.
@@ -263,6 +263,14 @@ Running the full pipeline (or most of it) to test a single-stage invariant. If y
 ### Property tests belong at the bottom
 
 High-iteration property-based tests (FsCheck `[Property]` with 100+ iterations) belong exclusively at Tier 1 (unit) or Tier 2 (functional). They are designed to find edge cases in a single rule or function. Running them at higher tiers multiplies cost without proportional value.
+
+### Many inputs to one check are one theory
+
+When several tests have the same body and differ only in the values they pass and expect, they are one test with several rows: `[Theory]` with `[InlineData]`, or `[MemberData]` where a value cannot be an attribute argument. Separate copies hide that they are one check, and each copy is one more place to change when the check changes.
+
+Before adding an input, ask what it makes the code under test do that no existing row does: another form of the construct, another branch or table entry, a boundary. If the answer is nothing, it is not added. Two pairs of numbers through the same addition are one check.
+
+A case that needs its own assertion or its own tier is its own test.
 
 ### Integration tests are about boundaries, not features
 

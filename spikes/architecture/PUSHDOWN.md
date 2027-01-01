@@ -158,6 +158,70 @@ Return ChangesRequested only for a removal where T asserted something U does not
 a path U does not take (that T is restored), for a change to anything other than a
 removal, or for a failing gate. Do not ask for more removals.
 
+## The fifth set: copies folded into theories
+
+The owner's standard for the form of a test, 2026-12-31: one test that tries many inputs
+is fine; many separate tests that differ only in their input are not. A scan of `main`
+found 313 tests in 105 groups where, within one class, the tests have the same body and
+differ only in literal values. Reading a few showed that not every member of a group
+checks something of its own. On 2027-01-01 the owner chose to fold each group into one
+theory and to drop the members that check nothing new. A brief for this set lists its
+groups: the file and the member methods. The scan and the whole list are under
+`spikes/architecture/audit/test-copies/` on this branch.
+
+The scan compared text, so a group is a candidate, not a verdict. Read each one.
+
+**Decide what each member checks.** The subject of a group is the construct or decision
+its class and its names say it tests: how a `with` statement prints, which type an
+inherited field resolves to. Read the code for that subject, then sort the members:
+
+- A member is kept when its input makes the subject's code do something no other kept
+  member's input does: another form of the construct, another branch or table entry, a
+  boundary, or an expected answer that can be wrong on its own.
+- A member is dropped when it differs from a kept member only in something the subject's
+  code does not look at: a name, a literal value, or a part of the input that the code
+  hands on to other code unread. A printer for a `with` statement prints its initializer
+  by calling the expression printer, whatever the expression is, so `with var x = 42;`
+  and `with var ctx = new MyContext();` are one check of the `with` statement. The other
+  code has tests of its own; this class is not the test for it.
+- When you cannot tell, keep the member.
+
+**Fold what is kept.** The kept members of a group become one method marked `[Theory]`,
+one row each, with the values that differed as its parameters: `[InlineData]` where the
+values can be attribute arguments, `[MemberData]` or `TheoryData` where they cannot.
+
+- The body and the assertions are the group's, reading the parameters where the literals
+  were. Nothing is asserted more weakly than before.
+- The theory stands where the first member stood, keeps the members' tier, and is named
+  for what every row checks.
+- Every parameter is used by the test. Do not add one that only labels a row.
+- A group with one member kept stays a `[Fact]`.
+- Two groups in one class stay two theories.
+
+**Leave the rest alone.** Do not fold tests the brief does not list, do not change a
+helper or a fixture, and do not drop a row from a theory that was already a theory. A
+private helper in the class that your change leaves with no caller is deleted.
+
+**The report** holds one entry per group: the theory's name, each row kept with a few
+words on what it checks that the others do not, and each member dropped with the row
+that covers it and what in the code shows the difference is not looked at. Then the
+totals: test methods and test cases before and after, by tier. It does not need to show
+that everything else a dropped member could have noticed is covered.
+
+"Why", "What to do with a class", the other sets, "Building the input" and "What a
+replacement is" do not apply. "Limits" and "Delivery" apply. Of "Done means", the build,
+the test suite and the format check apply, and this section's report replaces the counts
+and the table it asks for.
+
+The reviewer of a fifth-set task reads every dropped member at the parent commit, the row
+named for it, and the code the reason cites; and for every group reads the folded theory
+against its members at the parent commit. Return ChangesRequested only for a dropped
+member whose input the subject's code treats differently from the row named for it (that
+member comes back as a row), a kept row whose stated difference is only a name or a value
+the code does not tell apart (that row goes), an assertion changed in folding, a listed
+group left unfolded with no reason, a change to anything the brief does not list, or a
+failing gate.
+
 ## Building the input
 
 A function under test takes two kinds of input, and they are made differently.
@@ -246,7 +310,9 @@ design finding, not a failure.
 ## Done means
 
 - `dotnet build Mist.slnx` with zero warnings.
-- The full test suite passes: `tools/test-ledger/run.sh` with no filter, in the foreground.
+- The full test suite passes: start it as `Test/AGENTS.md` Rule 0 says, with no filter, and
+  do not end your turn before it has finished and you have read `summary.txt` and
+  `failures.txt`.
 - `dotnet format Mist.slnx --verify-no-changes` passes.
 - The report gives, for your classes: Tier 4 cases before and after, cases by tier
   after, and the replacement table.

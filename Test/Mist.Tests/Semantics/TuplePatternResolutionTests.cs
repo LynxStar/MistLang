@@ -153,18 +153,12 @@ public sealed class TuplePatternResolutionTests
         _ = Assert.Single(f.Errors("MIST0352"));
     }
 
-    [Fact]
-    public void AnElementBinderUnderOr_IsRefused()
+    [Theory]
+    [InlineData("(var a, 2) or (1, var b)")]
+    [InlineData("not (var a, var b)")]
+    public void TupleElementBindersAreRefusedWhereBindingsAreForbidden(string pattern)
     {
-        _ = f.BindPattern("(var a, 2) or (1, var b)", coords);
-
-        Assert.Equal(2, f.Errors("MIST0348").Count());
-    }
-
-    [Fact]
-    public void AnElementBinderUnderNot_IsRefused()
-    {
-        _ = f.BindPattern("not (var a, var b)", coords);
+        _ = f.BindPattern(pattern, coords);
 
         Assert.Equal(2, f.Errors("MIST0348").Count());
     }

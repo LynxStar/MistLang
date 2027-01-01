@@ -17,33 +17,20 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class InheritedGenericMemberTests
 {
-    [Fact]
-    public void AnInheritedGenericFieldTakesTheReceiversArgument()
+    [Theory]
+    [InlineData("var probe = renamed.Value;", "Standard.String")]
+    [InlineData("var probe = twoLevel.Value;", "Standard.Boolean")]
+    [InlineData("var probe = holdsArray.Value;", "Standard.Array<Int32, unknown>")]
+    [InlineData("var probe = same.Count;", "Standard.Int32")]
+    public void AnInheritedFieldTypeIsSubstitutedThroughItsBases(string statement, string expected)
     {
-        Assert.Equal("Standard.Int32", TypeOf("var probe = same.Value;"));
-    }
-
-    /// <summary>
-    /// The case a name-and-ordinal match answers wrongly: <c>Holder</c>'s parameter is <c>T</c> and
-    /// <c>Renamed</c>'s is <c>U</c>, so matching by name leaves the field an open <c>T</c>. Composing the
-    /// base construction's own mapping is what makes the spelling irrelevant.
-    /// </summary>
-    [Fact]
-    public void ABaseParameterRenamedByTheDeriverStillTakesTheReceiversArgument()
-    {
-        Assert.Equal("Standard.String", TypeOf("var probe = renamed.Value;"));
+        Assert.Equal(expected, TypeOf(statement));
     }
 
     [Fact]
     public void ARenamedInheritedFieldIsUsableAsItsSubstitutedType()
     {
         BindsCleanly("var probe = renamed.Value.Length;");
-    }
-
-    [Fact]
-    public void TwoLevelsOfGenericBaseCompose()
-    {
-        Assert.Equal("Standard.Boolean", TypeOf("var probe = twoLevel.Value;"));
     }
 
     /// <summary>
@@ -55,18 +42,6 @@ public sealed class InheritedGenericMemberTests
     {
         Assert.Equal("Standard.String", TypeOf("var probe = swapped.First;"));
         Assert.Equal("Standard.Int32", TypeOf("var probe = swapped.Second;"));
-    }
-
-    [Fact]
-    public void ABaseArgumentThatIsItselfConstructedSubstitutesThrough()
-    {
-        Assert.Equal("Standard.Array<Int32, unknown>", TypeOf("var probe = holdsArray.Value;"));
-    }
-
-    [Fact]
-    public void AnInheritedMemberNamingNoParameterIsUnaffected()
-    {
-        Assert.Equal("Standard.Int32", TypeOf("var probe = same.Count;"));
     }
 
     [Theory]

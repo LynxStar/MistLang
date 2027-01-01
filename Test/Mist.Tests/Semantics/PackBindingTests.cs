@@ -33,31 +33,23 @@ public sealed class PackBindingTests
         return [.. type.TypeArguments.Select(argument => argument.Name)];
     }
 
-    [Fact]
-    public void EmptyPack_IsWellFormed()
+    [Theory]
+    [InlineData("F<int>", new[] { "[]", "Int32" })]
+    [InlineData("F<int, string>", new[] { "[Int32]", "String" })]
+    [InlineData("F<int, string, bool>", new[] { "[Int32, String]", "Boolean" })]
+    [InlineData("F<[], bool>", new[] { "[]", "Boolean" })]
+    [InlineData("TwoPacks<[int, int], [string]>", new[] { "[Int32, Int32]", "[String]" })]
+    public void PackArgumentsBindToTheirExpectedSlots(string type, string[] expected)
     {
-        Assert.Equal(["[]", "Int32"], Slots(Fixture(), "F<int>"));
+        Assert.Equal(expected, Slots(Fixture(), type));
     }
 
-    [Fact]
-    public void ArityMatchingTheSlotCount_StillBinds()
+    [Theory]
+    [InlineData("Between<int, string, bool, double>", new[] { "Int32", "[String, Boolean]", "Double" })]
+    [InlineData("Between<int, bool>", new[] { "Int32", "[]", "Boolean" })]
+    public void AMiddlePackBindsBetweenBothFixedEnds(string type, string[] expected)
     {
-        // TArgs is bound to a list holding int, not to a bare int, though the counts match.
-        Assert.Equal(["[Int32]", "String"], Slots(Fixture(), "F<int, string>"));
-    }
-
-    [Fact]
-    public void SurplusArguments_GoToThePack()
-    {
-        Assert.Equal(["[Int32, String]", "Boolean"], Slots(Fixture(), "F<int, string, bool>"));
-    }
-
-    [Fact]
-    public void MiddlePack_BindsInwardFromBothEnds()
-    {
-        Assert.Equal(
-            ["Int32", "[String, Boolean]", "Double"],
-            Slots(Fixture(), "Between<int, string, bool, double>"));
+        Assert.Equal(expected, Slots(Fixture(), type));
     }
 
     [Fact]
@@ -86,22 +78,6 @@ public sealed class PackBindingTests
         Assert.Empty(f.Binding.Diagnostics.ToImmutableArray());
     }
 
-    [Fact]
-    public void BracketsSupplyAnEmptyPackExplicitly()
-    {
-        Assert.Equal(["[]", "Boolean"], Slots(Fixture(), "F<[], bool>"));
-    }
-
-    /// <summary>
-    /// Brackets are what let a list carry more than one pack: with each supplied directly, the
-    /// argument count matches the slot count and nothing has to work out where one pack ends.
-    /// </summary>
-    [Fact]
-    public void SeveralBracketedPacks_AreEachSuppliedDirectly()
-    {
-        Assert.Equal(["[Int32, Int32]", "[String]"], Slots(Fixture(), "TwoPacks<[int, int], [string]>"));
-    }
-
     /// <summary>
     /// A pack makes the count flexible upward only, so the slots around it are a floor. Reported as
     /// the shortfall it is rather than as an unresolved name, which needs lookup to probe past the
@@ -117,11 +93,5 @@ public sealed class PackBindingTests
 
         var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0411" && d.Severity == DiagnosticSeverity.Error);
         Assert.Contains("needs at least 2 type arguments", error.Message);
-    }
-
-    [Fact]
-    public void JustEnoughForTheFixedSlots_BindsAnEmptyPack()
-    {
-        Assert.Equal(["Int32", "[]", "Boolean"], Slots(Fixture(), "Between<int, bool>"));
     }
 }

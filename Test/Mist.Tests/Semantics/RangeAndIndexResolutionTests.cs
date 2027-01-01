@@ -83,20 +83,14 @@ public sealed class RangeAndIndexResolutionTests
         Assert.Equal("Standard.Int32", constructed.TypeArguments[0].FullyQualifiedName);
     }
 
-    [Fact]
-    public void SlicingASlicedArrayStillYieldsAnIndexableArray()
+    [Theory]
+    [InlineData("numbers[1..3][^1]", "Standard.Int32")]
+    [InlineData("word[1..3]", "Standard.String")]
+    public void SlicedValuesHaveTheExpectedResultType(string expression, string expected)
     {
-        var sliced = ElementAccess("numbers[1..3][^1]");
+        var sliced = ElementAccess(expression);
 
-        Assert.Equal("Standard.Int32", sliced.Type.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void SlicingAStringYieldsAString()
-    {
-        var sliced = ElementAccess("word[1..3]");
-
-        Assert.Equal("Standard.String", sliced.Type.FullyQualifiedName);
+        Assert.Equal(expected, sliced.Type.FullyQualifiedName);
     }
 
     [Fact]

@@ -126,22 +126,15 @@ public sealed partial class OverloadSelectionTests
         Assert.Null(creation.Constructor);
     }
 
-    [Fact]
-    public void MixedNumericArguments_SelectTheOnlyApplicableOverload()
+    [Theory]
+    [InlineData("var chosen = Mixer.Take(i, d);", "Standard.Double")]
+    [InlineData("var chosen = Mixer.Take(i, i);", "Standard.Int32")]
+    public void NumericOverloadSelectionPicksTheExpectedParameterTypes(string statement, string expected)
     {
-        var invocation = Mixer().Initializer<InvocationExpression>("var chosen = Mixer.Take(i, d);");
+        var invocation = Mixer().Initializer<InvocationExpression>(statement);
 
         Assert.NotNull(invocation.Method);
-        Assert.All(invocation.Method.ParametersList, p => Assert.Equal("Standard.Double", p.Type.FullyQualifiedName));
-    }
-
-    [Fact]
-    public void AnExactMatch_BeatsAWidening()
-    {
-        var invocation = Mixer().Initializer<InvocationExpression>("var chosen = Mixer.Take(i, i);");
-
-        Assert.NotNull(invocation.Method);
-        Assert.All(invocation.Method.ParametersList, p => Assert.Equal("Standard.Int32", p.Type.FullyQualifiedName));
+        Assert.All(invocation.Method.ParametersList, p => Assert.Equal(expected, p.Type.FullyQualifiedName));
     }
 
     [Fact]

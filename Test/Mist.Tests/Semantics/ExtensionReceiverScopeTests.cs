@@ -23,22 +23,14 @@ public sealed class ExtensionReceiverScopeTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    [Fact]
-    public void StaticMember_DoesNotSeeTheReceiver()
+    [Theory]
+    [InlineData("public static int Read() { return self.Size; }")]
+    [InlineData("public int Read() { return zzzNoSuchIdentifier; }")]
+    public void AnUnavailableNameInAnExtensionMethodIsReported(string declaration)
     {
         var f = new BindingFragments();
 
-        BindMethod(f, "public static int Read() { return self.Size; }");
-
-        Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error).Number.Value);
-    }
-
-    [Fact]
-    public void UnknownIdentifierInABody_IsReported()
-    {
-        var f = new BindingFragments();
-
-        BindMethod(f, "public int Read() { return zzzNoSuchIdentifier; }");
+        BindMethod(f, declaration);
 
         Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error).Number.Value);
     }

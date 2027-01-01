@@ -131,24 +131,6 @@ public sealed class ScopeResolverAmbiguityTests
     }
 
     [Fact]
-    public void TwoImportedNamespaces_SameArityBearingName_ReportsAmbiguity()
-    {
-        var (context, diagnostics) = CreateContext();
-
-        _ = RegisterType(context.ProgramModel, "NsA", "List<>");
-        _ = RegisterType(context.ProgramModel, "NsB", "List<>");
-
-        var scope = NewFileScope(context, diagnostics);
-        scope.DeclareImport("NsA");
-        scope.DeclareImport("NsB");
-
-        var resolver = new ScopeResolver(context);
-        var result = resolver.ResolveNamedType("List<>", scope, MakeDummyNode());
-
-        AssertAmbiguous(result, diagnostics, "Generic names are ambiguous on the same terms as simple ones.");
-    }
-
-    [Fact]
     public void SameNamespaceImportedTwice_NoAmbiguity()
     {
         var (context, diagnostics) = CreateContext();

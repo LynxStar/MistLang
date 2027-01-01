@@ -27,12 +27,17 @@ public sealed class SwitchExpressionResolutionTests
         Assert.Equal("Standard.String", expression.Type.FullyQualifiedName);
     }
 
-    [Fact]
-    public void ArmsThatDisagree_HaveNoCommonType()
+    [Theory]
+    [InlineData("""n switch { 1 => "one", _ => 2 }""", "MIST0347")]
+    [InlineData("n switch { }", "MIST0346")]
+    [InlineData("u switch { int i => 0, _ => i }", "MIST0296")]
+    [InlineData("u switch { int i => 0, string s when i > 5 => 1, _ => 2 }", "MIST0296")]
+    [InlineData("u switch { int i or string => 0, _ => 1 }", "MIST0348")]
+    public void AnInvalidSwitchExpressionReportsItsDiagnostic(string expression, string diagnostic)
     {
-        _ = f.BindPostfix("""n switch { 1 => "one", _ => 2 }""");
+        _ = f.BindPostfix(expression);
 
-        _ = Assert.Single(f.Errors("MIST0347"));
+        _ = Assert.Single(f.Errors(diagnostic));
     }
 
     [Fact]
@@ -41,14 +46,6 @@ public sealed class SwitchExpressionResolutionTests
         _ = f.BindStatement("""string label = n switch { 1 => "one", _ => 2 };""");
 
         Assert.Empty(f.Errors("MIST0347"));
-    }
-
-    [Fact]
-    public void ASwitchWithNoArms_IsReported()
-    {
-        _ = f.BindPostfix("n switch { }");
-
-        _ = Assert.Single(f.Errors("MIST0346"));
     }
 
     [Fact]
@@ -95,36 +92,14 @@ public sealed class SwitchExpressionResolutionTests
         _ = Assert.IsType<UnresolvedExpression>(f.BindPostfix("u switch { (0, 0) => 1, _ => 0 }"));
     }
 
-    [Fact]
-    public void AnArmsBinding_IsReadableInItsOwnResult()
+    [Theory]
+    [InlineData("u switch { int i => i, _ => 0 }")]
+    [InlineData("u switch { int i when i > 5 => 1, _ => 0 }")]
+    public void AnArmsBindingIsReadableInItsOwnGuardOrResult(string expression)
     {
-        _ = f.BindPostfix("u switch { int i => i, _ => 0 }");
+        _ = f.BindPostfix(expression);
 
         Assert.Empty(f.Errors("MIST0296"));
-    }
-
-    [Fact]
-    public void AnArmsBinding_IsReadableInItsOwnGuard()
-    {
-        _ = f.BindPostfix("u switch { int i when i > 5 => 1, _ => 0 }");
-
-        Assert.Empty(f.Errors("MIST0296"));
-    }
-
-    [Fact]
-    public void AnArmsBinding_IsNotReadableInASiblingArm()
-    {
-        _ = f.BindPostfix("u switch { int i => 0, _ => i }");
-
-        _ = Assert.Single(f.Errors("MIST0296"));
-    }
-
-    [Fact]
-    public void AnArmsBinding_IsNotReadableInASiblingGuard()
-    {
-        _ = f.BindPostfix("u switch { int i => 0, string s when i > 5 => 1, _ => 2 }");
-
-        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
@@ -142,14 +117,6 @@ public sealed class SwitchExpressionResolutionTests
 
         Assert.Empty(f.Errors("MIST0367"));
         Assert.Empty(f.Errors("MIST0296"));
-    }
-
-    [Fact]
-    public void ABindingUnderAnArmsDisjunction_IsStillRefused()
-    {
-        _ = f.BindPostfix("u switch { int i or string => 0, _ => 1 }");
-
-        _ = Assert.Single(f.Errors("MIST0348"));
     }
 
     private SwitchExpression SwitchIn(string statement)

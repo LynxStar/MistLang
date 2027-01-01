@@ -112,12 +112,14 @@ public sealed class ConstructedGenericMemberAccessTests
     }
 
     [Trait("Tier", "2")]
-    [Fact]
-    public void ANestedTypeWrittenInTypePositionIsTheCarriedType()
+    [Theory]
+    [InlineData("Box<int>.Wrapper w = Box<int>.Wrapper.Make();", "Box<int>.Wrapper")]
+    [InlineData("Derived<int>.Inner i = new();", "Base<int>.Inner")]
+    public void ANestedTypeInTypePositionCarriesItsConstruction(string statement, string display)
     {
-        var declaration = new Fixture().Types.Declare("Box<int>.Wrapper w = Box<int>.Wrapper.Make();");
+        var declaration = new Fixture().Types.Declare(statement);
 
-        Assert.Equal("Box<int>.Wrapper", TypeDisplay.Mist(declaration.Local.Type));
+        Assert.Equal(display, TypeDisplay.Mist(declaration.Local.Type));
         Assert.Same(declaration.Initializer!.Type, declaration.Local.Type);
     }
 
@@ -128,16 +130,6 @@ public sealed class ConstructedGenericMemberAccessTests
         var creation = new Fixture().Bind<NewExpression>("Box<string>.Wrapper w = new();");
 
         Assert.Equal("Box<string>.Wrapper", TypeDisplay.Mist(creation.Type));
-    }
-
-    [Trait("Tier", "2")]
-    [Fact]
-    public void ANestedTypeOnAGenericBaseIsNamedThroughTheDeriverInTypePosition()
-    {
-        var declaration = new Fixture().Types.Declare("Derived<int>.Inner i = new();");
-
-        Assert.Equal("Base<int>.Inner", TypeDisplay.Mist(declaration.Local.Type));
-        Assert.Same(declaration.Initializer!.Type, declaration.Local.Type);
     }
 
     [Trait("Tier", "2")]

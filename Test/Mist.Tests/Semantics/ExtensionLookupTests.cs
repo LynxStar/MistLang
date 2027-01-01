@@ -54,35 +54,14 @@ public sealed class ExtensionLookupTests
         return invocation.Method.ReturnType.Name;
     }
 
-    [Fact]
-    public void AnExtensionMemberIsFoundWhenTheTypeHasNone()
+    [Theory]
+    [InlineData("dog.OnlyAnimal()", "String")]
+    [InlineData("dog.Own()", "String")]
+    [InlineData("dog.Universal()", "Int32")]
+    [InlineData("dog.Named()", "Int32")]
+    public void LookupSelectsTheExpectedMemberAcrossExtensionScopes(string call, string expected)
     {
-        Assert.Equal("String", ReturnTypeOf("dog.OnlyAnimal()"));
-    }
-
-    /// <summary>
-    /// Own members win, and nothing states that rule: extension lookup runs on the MISS path, so a
-    /// name the type answers never reaches it. Pinned because moving the hook earlier would silently
-    /// change which method a call means.
-    /// </summary>
-    [Fact]
-    public void AnOwnMemberBeatsAnExtensionOfTheSameName()
-    {
-        // The two Own members differ only in return type, which is what makes the choice visible.
-        Assert.Equal("String", ReturnTypeOf("dog.Own()"));
-    }
-
-    [Fact]
-    public void AUniversalMemberSurvivesAMoreSpecificBlock()
-    {
-        Assert.Equal("Int32", ReturnTypeOf("dog.Universal()"));
-    }
-
-    [Fact]
-    public void TheMoreSpecificReceiverWins()
-    {
-        // Both blocks declare Named; only the return type says which one was taken.
-        Assert.Equal("Int32", ReturnTypeOf("dog.Named()"));
+        Assert.Equal(expected, ReturnTypeOf(call));
     }
 
     [Fact]

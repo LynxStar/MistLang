@@ -112,15 +112,17 @@ public sealed class EnumArgumentOverloadTests
         Assert.Equal("MIST0376", Assert.Single(fragments.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
-    [Fact]
-    public void AnIndexersLambdaThatNeedsNoUnderlyingValueKeepsTheIndexer()
+    [Theory]
+    [InlineData("String", 1)]
+    [InlineData("Boolean", 0)]
+    public void IndexerSelectionUsesAnEnumConversionOnlyAsAFallback(string alternateParameter, int selectedIndexer)
     {
         DeclareNumberAndTextPicks();
-        var list = Indexed(Function(mode), Function(fragments.Built.Type("String")));
+        var list = Indexed(Function(mode), Function(fragments.Built.Type(alternateParameter)));
 
         var access = Assert.IsType<IndexExpression>(Bind(ParsedSyntax.Expression("list[x => api.Pick(x)]")));
 
-        Assert.Same(list.IndexersList[1], access.Indexer);
+        Assert.Same(list.IndexersList[selectedIndexer], access.Indexer);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
     }
 
@@ -141,18 +143,6 @@ public sealed class EnumArgumentOverloadTests
 
         Assert.Same(list.IndexersList[0], access.Indexer);
         Assert.Same(exact, access.Index.Type);
-        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
-    }
-
-    [Fact]
-    public void AnIndexNothingElseAnswersLetsItsLambdaTakeTheUnderlyingValue()
-    {
-        DeclareNumberAndTextPicks();
-        var list = Indexed(Function(mode), Function(fragments.Built.Type("Boolean")));
-
-        var access = Assert.IsType<IndexExpression>(Bind(ParsedSyntax.Expression("list[x => api.Pick(x)]")));
-
-        Assert.Same(list.IndexersList[0], access.Indexer);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
     }
 

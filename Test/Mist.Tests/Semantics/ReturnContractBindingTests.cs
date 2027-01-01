@@ -22,19 +22,12 @@ public sealed class ReturnContractBindingTests
         Assert.Same(fragment.Built.Type("Int32"), returned.TargetType);
     }
 
-    [Fact]
-    public void ABareTopLevelReturnIsNoExitCode()
+    [Theory]
+    [InlineData(true, "return;")]
+    [InlineData(false, "return 7;")]
+    public void AReturnWithoutAnExitCodeValueUsesTheVoidTarget(bool topLevel, string statement)
     {
-        var returned = Bound(Method(topLevel: true, "return;"));
-
-        Assert.False(returned.IsExitCode);
-        Assert.Same(fragment.Built.Type("Void"), returned.TargetType);
-    }
-
-    [Fact]
-    public void AValuedReturnInAVoidMethodAnswersToVoid()
-    {
-        var returned = Bound(Method(topLevel: false, "return 7;"));
+        var returned = Bound(Method(topLevel: topLevel, statement));
 
         Assert.False(returned.IsExitCode);
         Assert.Same(fragment.Built.Type("Void"), returned.TargetType);

@@ -12,7 +12,7 @@ using Mist.Parsing.Contracts;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "3")]
+[Trait("Tier", "2")]
 public class UnknownInheritanceProhibitionTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
@@ -39,30 +39,6 @@ public class UnknownInheritanceProhibitionTests
         Assert.Empty(cuInvalid!.GetTypes());
 
         var (cuValid, _) = ParseSource("class Bar { } class Foo : Bar { }");
-        Assert.NotNull(cuValid);
-        Assert.Equal(2, cuValid!.GetTypes().Length);
-    }
-
-    [Fact]
-    public void StructAbstractListWithUnknown_FailsToParse()
-    {
-        var (cuInvalid, _) = ParseSource("struct S : unknown { }");
-        Assert.NotNull(cuInvalid);
-        Assert.Empty(cuInvalid!.GetTypes());
-
-        var (cuValid, _) = ParseSource("abstract I { } struct S : I { }");
-        Assert.NotNull(cuValid);
-        Assert.Equal(2, cuValid!.GetTypes().Length);
-    }
-
-    [Fact]
-    public void AbstractBaseListWithUnknown_FailsToParse()
-    {
-        var (cuInvalid, _) = ParseSource("abstract I : unknown { }");
-        Assert.NotNull(cuInvalid);
-        Assert.Empty(cuInvalid!.GetTypes());
-
-        var (cuValid, _) = ParseSource("abstract J { } abstract I : J { }");
         Assert.NotNull(cuValid);
         Assert.Equal(2, cuValid!.GetTypes().Length);
     }

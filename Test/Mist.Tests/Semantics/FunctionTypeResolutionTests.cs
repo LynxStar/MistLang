@@ -38,13 +38,14 @@ public sealed class FunctionTypeResolutionTests
         Assert.Equal("Standard.Boolean", function.ReturnType.FullyQualifiedName);
     }
 
-    [Fact]
-    public void TwoSpellingsOfOneSignatureReachOneInternedType()
+    [Theory]
+    [InlineData("func<int, bool>", "func<int, bool>")]
+    [InlineData("func<int, bool>[]", "(func<int, bool>)[]")]
+    public void EquivalentFunctionTypeReferencesShareAnInternedType(string first, string second)
     {
-
         var f = TypeFragment();
 
-        Assert.Same(f.ResolveType("func<int, bool>"), f.ResolveType("func<int, bool>"));
+        Assert.Same(f.ResolveType(first), f.ResolveType(second));
     }
 
     [Fact]
@@ -62,15 +63,6 @@ public sealed class FunctionTypeResolutionTests
         var array = Assert.IsType<ConstructedType>(TypeFragment().ResolveType("func<int, bool>[2]"));
 
         Assert.Equal(2L, Assert.IsType<LiftedType>(array.TypeArguments[1]).Value);
-    }
-
-    [Fact]
-    public void TheSuffixedSpellingAndTheParenthesizedOneReachOneInternedType()
-    {
-
-        var f = TypeFragment();
-
-        Assert.Same(f.ResolveType("func<int, bool>[]"), f.ResolveType("(func<int, bool>)[]"));
     }
 
     [Fact]
@@ -133,34 +125,23 @@ public sealed class FunctionTypeResolutionTests
         Assert.Equal("Standard.Int32", Assert.Single(lambda.Parameters).Type.FullyQualifiedName);
     }
 
-    [Fact]
-    public void AnAnnotatedLambdaParameterStandsWithoutATarget()
+    [Theory]
+    [InlineData("var f = (int x) => x;", "Standard.Int32")]
+    [InlineData("var f = (int n) => { return \"text\"; };", "Standard.String")]
+    public void AnAnnotatedLambdasBodyDeterminesItsReturnType(string statement, string expected)
     {
-        var lambda = LambdaIn("var f = (int x) => x;");
+        var lambda = LambdaIn(statement);
         var function = Assert.IsType<FunctionType>(lambda.Type);
 
-        Assert.Equal("Standard.Int32", function.ReturnType.FullyQualifiedName);
+        Assert.Equal(expected, function.ReturnType.FullyQualifiedName);
     }
 
-    [Fact]
-    public void AnUntypedLambdaParameterWithNoTargetIsRefused()
+    [Theory]
+    [InlineData("var f = x => x;", "MIST0360", "x")]
+    [InlineData("func<int, int> f = (x, y) => x;", "MIST0359", "(x, y) => x")]
+    public void ALambdaWhoseParametersCannotBeBoundIsRefused(string statement, string diagnostic, string at)
     {
-        AssertBindingDiagnostic("var f = x => x;", "MIST0360", "x");
-    }
-
-    [Fact]
-    public void ALambdaOfTheWrongArityForItsTargetIsRefused()
-    {
-        AssertBindingDiagnostic("func<int, int> f = (x, y) => x;", "MIST0359", "(x, y) => x");
-    }
-
-    [Fact]
-    public void ABlockLambdasResultIsReadOffItsReturns()
-    {
-        var lambda = LambdaIn("var f = (int n) => { return \"text\"; };");
-        var function = Assert.IsType<FunctionType>(lambda.Type);
-
-        Assert.Equal("Standard.String", function.ReturnType.FullyQualifiedName);
+        AssertBindingDiagnostic(statement, diagnostic, at);
     }
 
     [Fact]
@@ -172,11 +153,13 @@ public sealed class FunctionTypeResolutionTests
         Assert.Equal(WellKnownTypes.Void.FullyQualifiedName, function.ReturnType.FullyQualifiedName);
     }
 
-    [Fact]
-    public void ABlockLambdaWhoseReturnsDisagreeIsRefused()
+    [Theory]
+    [InlineData("""var f = (int n) => { if (n > 0) { return 1; } return "text"; };""", "MIST0361")]
+    [InlineData("func<int, int> f = Overloaded.Add;", "MIST0387")]
+    [InlineData("func<long, int> f = Overloaded.Pick;", "MIST0387")]
+    public void AnIncompatibleLambdaOrMethodGroupIsRefused(string statement, string diagnostic)
     {
-        AssertBindingDiagnostic(
-            """var f = (int n) => { if (n > 0) { return 1; } return "text"; };""", "MIST0361", null);
+        AssertBindingDiagnostic(statement, diagnostic, null);
     }
 
     /// <summary>
@@ -213,22 +196,6 @@ public sealed class FunctionTypeResolutionTests
         var reference = FunctionReferenceIn("func<string, void> f = Overloaded.Sink;");
 
         Assert.Equal("Sink", reference.Method.Name);
-    }
-
-    [Fact]
-    public void AMethodGroupOfTheWrongArityDoesNotConvert()
-    {
-        AssertBindingDiagnostic("func<int, int> f = Overloaded.Add;", "MIST0387", null);
-    }
-
-    /// <summary>
-    /// Identity per position and not assignability: an <c>int</c> parameter would WIDEN to a long at a
-    /// call, but a delegate binds by exact signature, so the conversion is declined.
-    /// </summary>
-    [Fact]
-    public void AMethodGroupWhoseParameterMerelyWidensDoesNotConvert()
-    {
-        AssertBindingDiagnostic("func<long, int> f = Overloaded.Pick;", "MIST0387", null);
     }
 
     [Theory]

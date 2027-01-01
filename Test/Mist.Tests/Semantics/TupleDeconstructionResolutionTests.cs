@@ -71,33 +71,15 @@ public sealed class TupleDeconstructionResolutionTests
         Assert.Equal("Probe.Greeter", literal.Elements[1].Type.FullyQualifiedName);
     }
 
-    [Fact]
-    public void ATargetCountOtherThanTheSourcesArityIsRefused()
+    [Theory]
+    [InlineData("var (n, s, extra) = pair;", "MIST0365")]
+    [InlineData("var (only) = pair;", "MIST0365")]
+    [InlineData("var (n, s) = g;", "MIST0366")]
+    public void AnInvalidTupleDeconstructionReportsItsDiagnostic(string statement, string diagnostic)
     {
-        _ = f.BindStatement("var (n, s, extra) = pair;");
+        _ = f.BindStatement(statement);
 
-        _ = Assert.Single(f.Errors("MIST0365"));
-    }
-
-    /// <summary>
-    /// The var form's repetition is <c>*</c> where its typed sibling's is a required second element, so a
-    /// ONE-target deconstruction parses. Nothing can satisfy it: a tuple needs two elements, so the arity
-    /// it asks for is unreachable rather than merely unmatched.
-    /// </summary>
-    [Fact]
-    public void ASingleTargetVarFormParsesAndIsRefusedOnArity()
-    {
-        _ = f.BindStatement("var (only) = pair;");
-
-        _ = Assert.Single(f.Errors("MIST0365"));
-    }
-
-    [Fact]
-    public void ASourceThatIsNotATupleIsRefused()
-    {
-        _ = f.BindStatement("var (n, s) = g;");
-
-        _ = Assert.Single(f.Errors("MIST0366"));
+        _ = Assert.Single(f.Errors(diagnostic));
     }
 
     [Fact]

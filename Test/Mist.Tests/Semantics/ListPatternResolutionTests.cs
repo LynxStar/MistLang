@@ -112,12 +112,14 @@ public sealed class ListPatternResolutionTests
         Assert.All(pattern.Elements, element => Assert.IsType<ComparisonPattern>(element.Subpattern));
     }
 
-    [Fact]
-    public void MoreThanOneSliceIsRefused()
+    [Theory]
+    [InlineData("[.. var a, 30, .. var b]", "MIST0357")]
+    [InlineData("not [.. var middle]", "MIST0348")]
+    public void AnInvalidListPatternReportsItsDiagnostic(string pattern, string diagnostic)
     {
-        _ = f.BindPattern("[.. var a, 30, .. var b]", numbers);
+        _ = f.BindPattern(pattern, numbers);
 
-        _ = Assert.Single(f.Errors("MIST0357"));
+        _ = Assert.Single(f.Errors(diagnostic));
     }
 
     [Fact]
@@ -147,14 +149,6 @@ public sealed class ListPatternResolutionTests
         _ = f.BindPattern("[var a, 20] or [10, var b]", numbers);
 
         Assert.Equal(2, f.Errors("MIST0348").Count());
-    }
-
-    [Fact]
-    public void ASliceBinderUnderNotIsRefused()
-    {
-        _ = f.BindPattern("not [.. var middle]", numbers);
-
-        _ = Assert.Single(f.Errors("MIST0348"));
     }
 
     [Fact]

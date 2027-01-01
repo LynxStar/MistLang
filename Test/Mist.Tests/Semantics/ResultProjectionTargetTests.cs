@@ -35,10 +35,12 @@ public sealed class ResultProjectionTargetTests
         Assert.Same(success ? successPayload : errorPayload, actual);
     }
 
-    [Fact]
-    public void OrdinaryMethodDoesNotInheritAResultPayload()
+    [Theory]
+    [InlineData("(void).Inspect()")]
+    [InlineData("value.AsFailure()")]
+    public void AnOrdinaryCallOrUnparenthesizedReceiverGetsNoProjectionTarget(string expression)
     {
-        var node = ParsedSyntax.Postfix("(void).Inspect()");
+        var node = ParsedSyntax.Postfix(expression);
 
         Assert.Null(ResultPropagationBinder.ProjectionTarget(node, Context(ExpectedResult())));
     }
@@ -71,14 +73,6 @@ public sealed class ResultProjectionTargetTests
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
         var node = ParsedSyntax.Postfix(text);
-
-        Assert.Null(ResultPropagationBinder.ProjectionTarget(node, Context(ExpectedResult())));
-    }
-
-    [Fact]
-    public void UnparenthesizedIdentifierDoesNotReceiveAContextualPayloadType()
-    {
-        var node = ParsedSyntax.Postfix("value.AsFailure()");
 
         Assert.Null(ResultPropagationBinder.ProjectionTarget(node, Context(ExpectedResult())));
     }

@@ -58,31 +58,25 @@ public sealed class UnknownStorageBanTests
         Assert.Empty(fragments.Errors(StorageId));
     }
 
-    [Fact]
-    public void AFieldTypedByAnOpenTypeParameter_IsAccepted()
-    {
-        _ = fragments.BuildClass("Box<>", """
-            public class Box<T>
+    [Theory]
+    [InlineData("Box<>", """
+        public class Box<T>
+        {
+            public T slot;
+        }
+        """)]
+    [InlineData("Probe", """
+        public class Probe
+        {
+            public static unknown Passthrough(unknown value)
             {
-                public T slot;
+                return value;
             }
-            """);
-
-        Assert.Empty(fragments.Errors(StorageId));
-    }
-
-    [Fact]
-    public void UnknownAsAParameterOrReturnType_IsAccepted()
+        }
+        """)]
+    public void ADeclarationOutsideTheUnknownStorageBanIsAccepted(string name, string declaration)
     {
-        _ = fragments.BuildClass("Probe", """
-            public class Probe
-            {
-                public static unknown Passthrough(unknown value)
-                {
-                    return value;
-                }
-            }
-            """);
+        _ = fragments.BuildClass(name, declaration);
 
         Assert.Empty(fragments.Errors(StorageId));
     }

@@ -372,16 +372,12 @@ public sealed class PropertyPatternResolutionTests
         Assert.Null(pattern.Binding);
     }
 
-    [Fact]
-    public void EverySubpatternBinder_IsReadableInTheGuardedBranch()
+    [Theory]
+    [InlineData("if (a is { Age: int years, Name: var who }) { var probe = $\"{who}{years}\"; }")]
+    [InlineData("if (a is { Name: var who } && who.Length > 0) { }")]
+    public void APropertySubpatternBindingIsReadableWhereItsConditionHolds(string statement)
     {
-        BindsCleanly("if (a is { Age: int years, Name: var who }) { var probe = $\"{who}{years}\"; }");
-    }
-
-    [Fact]
-    public void ASubpatternBinder_IsReadableLaterInItsOwnCondition()
-    {
-        BindsCleanly("if (a is { Name: var who } && who.Length > 0) { }");
+        BindsCleanly(statement);
     }
 
     [Fact]
@@ -415,18 +411,12 @@ public sealed class PropertyPatternResolutionTests
         _ = Assert.Single(f.Errors("MIST0296"));
     }
 
-    [Fact]
-    public void ASubpatternBinderUnderOr_IsRefused()
+    [Theory]
+    [InlineData("{ Name: var who } or { Age: > 3 }")]
+    [InlineData("not { Name: var who }")]
+    public void APropertySubpatternBinderIsRefusedWhereBindingsAreForbidden(string pattern)
     {
-        _ = f.BindPattern("{ Name: var who } or { Age: > 3 }", animal);
-
-        _ = Assert.Single(f.Errors("MIST0348"));
-    }
-
-    [Fact]
-    public void ASubpatternBinderUnderNot_IsRefused()
-    {
-        _ = f.BindPattern("not { Name: var who }", animal);
+        _ = f.BindPattern(pattern, animal);
 
         _ = Assert.Single(f.Errors("MIST0348"));
     }

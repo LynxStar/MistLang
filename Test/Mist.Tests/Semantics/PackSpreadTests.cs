@@ -15,20 +15,14 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class PackSpreadTests
 {
-    [Fact]
-    public void SpreadIntoATypeArgumentList_ExpandsInPlace()
+    [Theory]
+    [InlineData("A<int, string>", "F<int, string, void>")]
+    [InlineData("A", "F<void>")]
+    public void ATypeArgumentSpreadExpandsToTheSameSlotsAsItsElements(string spread, string expanded)
     {
         var f = new Fixture();
 
-        Assert.Equal(f.Slots("F<int, string, void>"), f.Slots("A<int, string>"));
-    }
-
-    [Fact]
-    public void EmptyPackSpread_ExpandsToNothing()
-    {
-        var f = new Fixture();
-
-        Assert.Equal(f.Slots("F<void>"), f.Slots("A"));
+        Assert.Equal(f.Slots(expanded), f.Slots(spread));
     }
 
     [Fact]

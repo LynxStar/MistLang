@@ -73,22 +73,15 @@ public sealed class ConformanceResolutionTests
         _ = Assert.IsType<NotFoundResult>(found);
     }
 
-    [Fact]
-    public void AnInheritedSlot_RecordsTheDeclaringAbstractRatherThanTheNamedOne()
+    [Theory]
+    [InlineData("Inherited", "Probe.IBase")]
+    [InlineData("Join", "Probe.IWithArgs")]
+    public void AMappingRecordsTheAbstractThatDeclaredItsSlot(string slot, string declarer)
     {
         var f = new Fixture();
-        var mapping = Assert.Single(f.InheritedSlots().Mappings, candidate => candidate.TargetName == "Inherited");
+        var mapping = Assert.Single(f.InheritedSlots().Mappings, candidate => candidate.TargetName == slot);
 
-        Assert.Equal("Probe.IBase", mapping.Declarer.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void ASlotDeclaredOnTheNamedAbstract_RecordsThatAbstract()
-    {
-        var f = new Fixture();
-        var mapping = Assert.Single(f.InheritedSlots().Mappings, candidate => candidate.TargetName == "Join");
-
-        Assert.Equal("Probe.IWithArgs", mapping.Declarer.FullyQualifiedName);
+        Assert.Equal(declarer, mapping.Declarer.FullyQualifiedName);
     }
 
     [Theory]
@@ -247,24 +240,17 @@ public sealed class ConformanceResolutionTests
         Assert.Equal(2, mappings.Select(mapping => mapping.Declarer).Distinct().Count());
     }
 
-    [Fact]
-    public void AMappingNamingNoSlot_IsRefused()
+    [Theory]
+    [InlineData("with Logger : INamed { GetLabel as Absent; }", "MIST0401")]
+    [InlineData("with Logger : INamed { Absent as Name; }", "MIST0402")]
+    [InlineData("with Logger : Logger { GetLabel as GetLabel; }", "MIST0397")]
+    public void AnInvalidConformance_ReportsItsDiagnostic(string declaration, string diagnostic)
     {
         var f = new Fixture();
 
-        f.Build("with Logger : INamed { GetLabel as Absent; }");
+        f.Build(declaration);
 
-        _ = Assert.Single(f.Errors, d => d.Number.Value == "MIST0401");
-    }
-
-    [Fact]
-    public void AMappingNamingNoSourceMember_IsRefused()
-    {
-        var f = new Fixture();
-
-        f.Build("with Logger : INamed { Absent as Name; }");
-
-        _ = Assert.Single(f.Errors, d => d.Number.Value == "MIST0402");
+        _ = Assert.Single(f.Errors, d => d.Number.Value == diagnostic);
     }
 
     [Fact]
@@ -298,16 +284,6 @@ public sealed class ConformanceResolutionTests
         f.Build("with INamed : IOther { Name as Other; }");
 
         _ = Assert.Single(f.Errors, d => d.Number.Value == "MIST0396");
-    }
-
-    [Fact]
-    public void AConformanceToAConcreteType_IsRefused()
-    {
-        var f = new Fixture();
-
-        f.Build("with Logger : Logger { GetLabel as GetLabel; }");
-
-        _ = Assert.Single(f.Errors, d => d.Number.Value == "MIST0397");
     }
 
     /// <summary>

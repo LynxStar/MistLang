@@ -391,103 +391,69 @@ public class AbstractRoundTripPropertyTests
             .Label($"Mismatch.\nPrinted1:\n{printed1}\nPrinted2:\n{printed2}");
     }
 
-    [Fact]
-    public void RoundTrip_EmptyAbstract()
+    [Theory]
+    [InlineData("abstract IEmpty {}")]
+    [InlineData("""
+        abstract IWorker
+        {
+            void DoWork();
+            int GetValue();
+            void Process(int x);
+        }
+        """)]
+    [InlineData("""
+        abstract IBase
+        {
+            void BaseMethod();
+        }
+
+        abstract IDerived : IBase
+        {
+            void DerivedMethod();
+        }
+        """)]
+    [InlineData("""
+        abstract IRunnable
+        {
+            void Run();
+        }
+
+        class Runner : IRunnable
+        {
+            void Run() {}
+        }
+        """)]
+    [InlineData("""
+        abstract IComparable
+        {
+            int CompareTo();
+        }
+
+        struct Point : IComparable
+        {
+            int x;
+        }
+        """)]
+    [InlineData("""
+        abstract IShape
+        {
+            int Area();
+            void Draw();
+        }
+
+        public class Circle : IShape
+        {
+            int radius;
+        }
+
+        struct Square : IShape
+        {
+            int side;
+        }
+        """)]
+    public void AbstractDeclarations_RoundTrip(string source)
     {
-        var ast = ParsedSyntax.Parse("abstract IEmpty {}", WithPositions.ParseCompilationUnit);
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_AbstractWithMethods()
-    {
-        var ast = ParsedSyntax.Parse("""
-            abstract IWorker
-            {
-                void DoWork();
-                int GetValue();
-                void Process(int x);
-            }
-            """, WithPositions.ParseCompilationUnit);
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_AbstractInheritance()
-    {
-        var ast = ParsedSyntax.Parse("""
-            abstract IBase
-            {
-                void BaseMethod();
-            }
-
-            abstract IDerived : IBase
-            {
-                void DerivedMethod();
-            }
-            """, WithPositions.ParseCompilationUnit);
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_ClassImplementingAbstract()
-    {
-        var ast = ParsedSyntax.Parse("""
-            abstract IRunnable
-            {
-                void Run();
-            }
-
-            class Runner : IRunnable
-            {
-                void Run() {}
-            }
-            """, WithPositions.ParseCompilationUnit);
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_StructImplementingAbstract()
-    {
-        var ast = ParsedSyntax.Parse("""
-            abstract IComparable
-            {
-                int CompareTo();
-            }
-
-            struct Point : IComparable
-            {
-                int x;
-            }
-            """, WithPositions.ParseCompilationUnit);
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_MixedDeclarations()
-    {
-        var ast = ParsedSyntax.Parse("""
-            abstract IShape
-            {
-                int Area();
-                void Draw();
-            }
-
-            public class Circle : IShape
-            {
-                int radius;
-            }
-
-            struct Square : IShape
-            {
-                int side;
-            }
-            """, WithPositions.ParseCompilationUnit);
+        var ast = ParsedSyntax.Parse(source, WithPositions.ParseCompilationUnit);
 
         AssertRoundTrip(ast);
     }

@@ -9,46 +9,23 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class LocalFunctionModifierAttributionTests
 {
-    [Fact]
-    public void IntrinsicIsReportedAtTheDeclaration()
+    [Theory]
+    [InlineData("intrinsic")]
+    [InlineData("readonly")]
+    [InlineData("owned")]
+    [InlineData("ref")]
+    [InlineData("affine")]
+    public void AForbiddenLocalFunctionModifierIsReportedAtTheDeclaration(string modifier)
     {
-        AssertForbidden("intrinsic");
+        AssertForbidden(modifier);
     }
 
-    [Fact]
-    public void BareReadonlyIsReportedAtTheDeclaration()
+    [Theory]
+    [InlineData("pure")]
+    [InlineData("local readonly")]
+    public void AnAdmittedReadonlyLocalFunctionRecordsReadonly(string modifier)
     {
-        AssertForbidden("readonly");
-    }
-
-    [Fact]
-    public void OwnedIsReportedAtTheDeclaration()
-    {
-        AssertForbidden("owned");
-    }
-
-    [Fact]
-    public void RefIsReportedAtTheDeclaration()
-    {
-        AssertForbidden("ref");
-    }
-
-    [Fact]
-    public void AffineIsReportedAtTheDeclaration()
-    {
-        AssertForbidden("affine");
-    }
-
-    [Fact]
-    public void PureIsAdmittedWithImpliedReadonly()
-    {
-        AssertAdmittedReadonly("pure");
-    }
-
-    [Fact]
-    public void LocalReadonlyIsAdmitted()
-    {
-        AssertAdmittedReadonly("local readonly");
+        AssertAdmittedReadonly(modifier);
     }
 
     private static void AssertForbidden(string keyword)

@@ -40,10 +40,14 @@ public sealed class TypeParameterDomainTests
         return type;
     }
 
-    [Fact]
-    public void OrdinaryParameter_RangesOverType()
+    [Theory]
+    [InlineData("<T>", "Standard.Type")]
+    [InlineData("<params TArgs, TResult>", "Standard.Array<Type, unknown>")]
+    [InlineData("<N:Small>", "Probe.Small")]
+    [InlineData("<Type[3]:TArgs>", "Standard.Array<Type, 3>")]
+    public void ATypeParameterHasTheExpectedDomain(string parameters, string expected)
     {
-        Assert.Equal("Standard.Type", Domain("<T>", ordinal: 0));
+        Assert.Equal(expected, Domain(parameters, ordinal: 0));
     }
 
     [Theory]
@@ -68,26 +72,6 @@ public sealed class TypeParameterDomainTests
         Assert.Equal("Standard.Int32", Domain(declaration, ordinal: 1));
     }
 
-    [Fact]
-    public void PackParameter_RangesOverAnArrayOfType()
-    {
-        // `params TArgs` is the dependent parameter `Type[]:TArgs`, so its domain is the array, not Type
-        // and not a kind of its own.
-        Assert.Equal(
-            "Standard.Array<Type, unknown>",
-            Domain("<params TArgs, TResult>", ordinal: 0));
-    }
-
-    [Fact]
-    public void RefinementAlias_IsAdmittedByWhatItRefines()
-    {
-        // The spelling the standard library actually uses: Array's length is declared against the
-        // alias, so rejecting it would refuse Standard itself.
-        Assert.Equal(
-            "Probe.Small",
-            Domain("<N:Small>", ordinal: 0));
-    }
-
     [Theory]
     [InlineData("string")]
     [InlineData("float")]
@@ -105,13 +89,5 @@ public sealed class TypeParameterDomainTests
 
         var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0407" && d.Severity == DiagnosticSeverity.Error);
         Assert.Contains(keyword, error.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void FixedSizePack_PinsTheArityInItsDomain()
-    {
-        Assert.Equal(
-            "Standard.Array<Type, 3>",
-            Domain("<Type[3]:TArgs>", ordinal: 0));
     }
 }

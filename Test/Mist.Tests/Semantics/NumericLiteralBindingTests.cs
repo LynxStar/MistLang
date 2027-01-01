@@ -96,13 +96,15 @@ public sealed class NumericLiteralBindingTests
         AssertLiteral(expected, Bind($"-{lexeme}"));
     }
 
-    [Fact]
-    public void AnOrdinaryNegatedLiteral_StaysANegation()
+    [Theory]
+    [InlineData("-5", 5, "Int32")]
+    [InlineData("-(2147483648)", 2147483648U, "Int64")]
+    public void ARegularNegationPreservesItsOperandAndBindsToTheExpectedType(string expression, object operand, string expected)
     {
-        var negation = Assert.IsType<UnaryExpression>(Bind("-5"));
+        var negation = Assert.IsType<UnaryExpression>(Bind(expression));
 
-        AssertLiteral(5, negation.Operand);
-        Assert.Equal("Int32", negation.Type.Name);
+        AssertLiteral(operand, negation.Operand);
+        Assert.Equal(expected, negation.Type.Name);
     }
 
     [Theory]
@@ -137,15 +139,6 @@ public sealed class NumericLiteralBindingTests
         var negation = Assert.IsType<UnaryExpression>(Bind($"-{lexeme}"));
 
         _ = Assert.IsType<ErrorType>(negation.Type);
-    }
-
-    [Fact]
-    public void AParenthesizedBoundary_IsNoBoundary()
-    {
-        var negation = Assert.IsType<UnaryExpression>(Bind("-(2147483648)"));
-
-        AssertLiteral(2147483648U, negation.Operand);
-        Assert.Equal("Int64", negation.Type.Name);
     }
 
     private Expression Bind(string text)

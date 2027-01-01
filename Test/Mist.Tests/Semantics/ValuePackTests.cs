@@ -237,11 +237,13 @@ public sealed class ValuePackTests
         Assert.Empty(f.Errors());
     }
 
-    [Fact]
-    public void ProjectionPastTheEndOfThePack_IsRefused()
+    [Theory]
+    [InlineData("b", "b.Item4")]
+    [InlineData("sub", "sub.Item3")]
+    public void AProjectionPastTheEndOfADirectOrInheritedPackIsRefused(string receiver, string expression)
     {
-        var f = ProjectionReceiver("b");
-        _ = f.BindPostfix("b.Item4");
+        var f = ProjectionReceiver(receiver);
+        _ = f.BindPostfix(expression);
 
         _ = Assert.Single(f.Errors("MIST0301"));
     }
@@ -263,15 +265,6 @@ public sealed class ValuePackTests
         var local = Assert.IsType<LocalDeclarationStatement>(f.BindStatement($"var x = {access};"));
 
         Assert.Equal(expected, TypeDisplay.Mist(local.Local.Type));
-    }
-
-    [Fact]
-    public void AnInheritedProjectionPastTheEndOfTheBasesPack_IsRefused()
-    {
-        var f = ProjectionReceiver("sub");
-        _ = f.BindPostfix("sub.Item3");
-
-        _ = Assert.Single(f.Errors("MIST0301"));
     }
 
     [Fact]

@@ -44,13 +44,15 @@ public sealed class TypePackDeclarationTests
         _ = PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), new BindingContext(f.Binding.Scope, owner), f.Binding.Builder);
     }
 
-    [Fact]
+    [Theory]
     [Trait("Tier", "1")]
-    public void ParamsSpelling_IsAnUnbracketedPack()
+    [InlineData("<params TArgs, TResult>")]
+    [InlineData("<Type[]:TArgs, TResult>")]
+    public void BothLonePackSpellingsDeclareAnUnbracketedPack(string parameters)
     {
         Assert.Equal(
             (TypePackKind.Unbracketed, null),
-            Pack("<params TArgs, TResult>", ordinal: 0));
+            Pack(parameters, ordinal: 0));
     }
 
     [Fact]
@@ -60,15 +62,6 @@ public sealed class TypePackDeclarationTests
         Assert.Equal(
             (TypePackKind.None, null),
             Pack("<params TArgs, TResult>", ordinal: 1));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void LoneExplicitPack_IsUnbracketedToo()
-    {
-        Assert.Equal(
-            (TypePackKind.Unbracketed, null),
-            Pack("<Type[]:TArgs, TResult>", ordinal: 0));
     }
 
     [Fact]

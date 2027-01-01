@@ -27,20 +27,14 @@ public sealed class PatternResolutionTests
         _ = f.Local("a", animal);
     }
 
-    [Fact]
-    public void ATypePatternBinding_HasTheTestedType()
+    [Theory]
+    [InlineData("if (u is int i) { var probe = i; }", "Standard.Int32")]
+    [InlineData("if (a is Dog d) { var probe = d; }", "Probe.Dog")]
+    public void ATypePatternBindingHasTheTestedType(string statement, string expected)
     {
-        var narrowed = BranchLocal("if (u is int i) { var probe = i; }");
+        var narrowed = BranchLocal(statement);
 
-        Assert.Equal("Standard.Int32", narrowed.Type.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void ATypePatternBinding_NarrowsAwayFromTheScrutineesType()
-    {
-        var narrowed = BranchLocal("if (a is Dog d) { var probe = d; }");
-
-        Assert.Equal("Probe.Dog", narrowed.Type.FullyQualifiedName);
+        Assert.Equal(expected, narrowed.Type.FullyQualifiedName);
     }
 
     [Fact]
@@ -114,22 +108,13 @@ public sealed class PatternResolutionTests
         Assert.NotNull(Assert.IsType<CatchAllPattern>(f.BindPattern("var v", UnknownType.Instance)).Binding);
     }
 
-    /// <summary>
-    /// An emission that writes the test as the condition and hoists the binding into the branch cannot
-    /// express this: the binding would not exist yet where this conjunction reads it.
-    /// </summary>
-    [Fact]
-    public void ATypePatternBinding_IsReadableLaterInItsOwnCondition()
+    [Theory]
+    [InlineData("if (u is int i && i > 0) { }")]
+    [InlineData("if (u is int i) { var probe = i; }")]
+    [InlineData("while (u is int i) { var probe = i; u = \"done\"; }")]
+    public void ATypePatternBindingIsReadableWhereItsConditionHolds(string statement)
     {
-        _ = f.BindStatement("if (u is int i && i > 0) { }");
-
-        Assert.Empty(f.Errors("MIST0296"));
-    }
-
-    [Fact]
-    public void ATypePatternBinding_IsReadableInTheGuardedBranch()
-    {
-        _ = f.BindStatement("if (u is int i) { var probe = i; }");
+        _ = f.BindStatement(statement);
 
         Assert.Empty(f.Errors("MIST0296"));
     }
@@ -156,14 +141,6 @@ public sealed class PatternResolutionTests
         _ = f.BindStatements("if (u is int i) { } if (u is string i) { }");
 
         Assert.Empty(f.Errors("MIST0367"));
-        Assert.Empty(f.Errors("MIST0296"));
-    }
-
-    [Fact]
-    public void AWhileConditionsBinding_IsReadableInTheLoopBody()
-    {
-        _ = f.BindStatement("while (u is int i) { var probe = i; u = \"done\"; }");
-
         Assert.Empty(f.Errors("MIST0296"));
     }
 
@@ -289,18 +266,12 @@ public sealed class PatternResolutionTests
         Assert.Equal("i", Assert.Single(conjunction.Operands.Take(1)).Binding?.Name);
     }
 
-    [Fact]
-    public void ADisjunctionOperand_MayNotBind()
+    [Theory]
+    [InlineData("int i or string")]
+    [InlineData("not int i")]
+    public void ATypePatternBinderIsRefusedWhereBindingsAreForbidden(string pattern)
     {
-        _ = f.BindPattern("int i or string", UnknownType.Instance);
-
-        _ = Assert.Single(f.Errors("MIST0348"));
-    }
-
-    [Fact]
-    public void ANegatedOperand_MayNotBind()
-    {
-        _ = f.BindPattern("not int i", UnknownType.Instance);
+        _ = f.BindPattern(pattern, UnknownType.Instance);
 
         _ = Assert.Single(f.Errors("MIST0348"));
     }

@@ -86,30 +86,19 @@ public sealed class RefArgumentNarrowingBindingTests
         Assert.Same(Optional, first.Arguments[0].Type);
     }
 
-    [Fact]
-    public void ALendThroughARefLocalEndsTheNarrowingOfTheLocalItNames()
+    [Theory]
+    [InlineData("n", "Clear(ref r, m);")]
+    [InlineData("r", "Clear(ref n, m);")]
+    public void ARefArgumentEndsNarrowingOfSharedStorage(string narrowed, string call)
     {
         _ = f.Local("n", Optional);
         _ = f.Local("m", Int);
         _ = Bind("ref var r = n;");
-        Narrow("n");
+        Narrow(narrowed);
 
-        _ = Bind("Clear(ref r, m);");
+        _ = Bind(call);
 
-        Assert.Same(Optional, Read("n").Type);
-    }
-
-    [Fact]
-    public void ALendOfALocalEndsTheNarrowingOfARefLocalNamingIt()
-    {
-        _ = f.Local("n", Optional);
-        _ = f.Local("m", Int);
-        _ = Bind("ref var r = n;");
-        Narrow("r");
-
-        _ = Bind("Clear(ref n, m);");
-
-        Assert.Same(Optional, Read("r").Type);
+        Assert.Same(Optional, Read(narrowed).Type);
     }
 
     [Fact]

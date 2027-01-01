@@ -1,0 +1,107 @@
+file	private methods that lex or parse
+Test/Mist.Tests/Backend/LibraryOutputEmissionTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/ClosingQualifierParseTests.cs	Parse
+Test/Mist.Tests/ConstructedGenericMemberAccessParseTests.cs	Parse
+Test/Mist.Tests/Driver/CompilerDriverExternalAssemblyTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Driver/CompilerDriverGlobalUsingsTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Driver/CompilerDriverOrchestrationTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Driver/EntryPointManifestSeamTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Driver/PackageResolutionStageTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Driver/ReferencedManifestDependenciesTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Driver/StandardPipelineProgressSeamTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Driver/StdlibParseCacheTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/GenericMethodValueParseTests.cs	Parse
+Test/Mist.Tests/Integration/ClrTupleSignatureRuntimeTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Integration/CultureInvariantEmissionTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Integration/FunctionTypeBridgeTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Integration/GeneratedProjectNullabilityTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Integration/MemoizationCorrectnessAndPerformanceTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Integration/NativeDefaultInterfaceRuntimeTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Integration/PipelineDebugTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Integration/ResolvedPackagesReachV2CompilationTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Lexing/AccessibilityKeywordTests.cs	LexDefaultTokens
+Test/Mist.Tests/Lexing/CompoundAssignmentTokenTests.cs	Kinds
+Test/Mist.Tests/Lexing/EnumKeywordTests.cs	LexDefaultTokens
+Test/Mist.Tests/Lexing/ExchangeTokenTests.cs	Kinds
+Test/Mist.Tests/Lexing/LexerRoundTripPropertyTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Lexing/LexerTokenKindTests.cs	LexDefaultTokens, LexAllTokens
+Test/Mist.Tests/Lexing/OptionalOperatorTokenPriorityTests.cs	LexDefaultTokens
+Test/Mist.Tests/Lexing/PipeTokenTests.cs	LexDefaultTokens
+Test/Mist.Tests/Parsing/AbstractDefaultMethodClassificationPropertyTests.cs	ParseMember
+Test/Mist.Tests/Parsing/AbstractDefaultMethodParsingTests.cs	Parse
+Test/Mist.Tests/Parsing/AccessorPromiseSyntaxTests.cs	Parse
+Test/Mist.Tests/Parsing/AdhocRefinementRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/ArrayLiteralParserTests.cs	ParseOrFail, GetInitializerExpression
+Test/Mist.Tests/Parsing/ArrayLiteralPrettyPrinterTests.cs	ParseOrFail, PrettyPrint
+Test/Mist.Tests/Parsing/AssociatedTypeRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/AsyncAwaitRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/AsyncParsingTests.cs	ParseOrFail, PrettyPrint
+Test/Mist.Tests/Parsing/BinaryChainPrettyPrinterRoundTripTests.cs	ParseOrFail, PrettyPrint, AssertRoundTripStable
+Test/Mist.Tests/Parsing/CompoundRefinementSyntaxTests.cs	Parse
+Test/Mist.Tests/Parsing/ConstraintClauseParsingTests.cs	ParseSource, ParseWithoutErrors
+Test/Mist.Tests/Parsing/ConstraintClauseRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/DefaultConstraintRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/EnumRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/ExpressionFormPrintingTests.cs	Parse
+Test/Mist.Tests/Parsing/FuncTypeRefPrettyPrinterTests.cs	ParseOrFail, PrettyPrint
+Test/Mist.Tests/Parsing/FunctionAllocationParseTests.cs	Parse
+Test/Mist.Tests/Parsing/FunctionTypeSuffixParseTests.cs	Parse
+Test/Mist.Tests/Parsing/GeneratedAstFidelityTests.cs	Parse
+Test/Mist.Tests/Parsing/LambdaExpressionParserTests.cs	ParseOrFail, ParseVarInitializer, ParseExpressionStatement, ParseSwitchArms
+Test/Mist.Tests/Parsing/LambdaPrecedencePropertyTests.cs	ParseOrFail, TopLevelExpression
+Test/Mist.Tests/Parsing/LambdaReachabilityPropertyTests.cs	ParseOrFail, CheckAssignmentRhs, CheckCallArgument, CheckReturnValue, CheckNestedLambdaBody
+Test/Mist.Tests/Parsing/LambdaRoundTripPropertyTests.cs	ParseOrFail, PrintOnce
+Test/Mist.Tests/Parsing/MultiNamespaceParsingPropertyTests.cs	ParseSource
+Test/Mist.Tests/Parsing/NewtypeMissingSemicolonPropertyTests.cs	ParseSource
+Test/Mist.Tests/Parsing/NewtypeParserPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/NewtypeRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/NullablePrefixParsingTests.cs	ParseSource
+Test/Mist.Tests/Parsing/OperatorAndIntrinsicGrammarTests.cs	ParseSource
+Test/Mist.Tests/Parsing/OptionalOperatorParsingPropertyTests.cs	ParseOrFail, GetExpressionFromStatement
+Test/Mist.Tests/Parsing/OptionalSuffixPrintingTests.cs	Parse
+Test/Mist.Tests/Parsing/OptionalTypeSuffixPropertyTests.cs	ParseOrFail, GetVariableTypeRef
+Test/Mist.Tests/Parsing/OwnershipRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/OwnershipV2RoundTripPropertyTests.cs	TryParse
+Test/Mist.Tests/Parsing/ParseIncompleteLocationTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Parsing/ParserDiagnosticOriginTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Parsing/ParserRuleTests.cs	ParseSource
+Test/Mist.Tests/Parsing/ParserTokenScanTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Parsing/PrinterArmRoundTripTests.cs	AssertPrintsBackUnchanged, Parse
+Test/Mist.Tests/Parsing/PropertyPatternParsingTests.cs	Parse
+Test/Mist.Tests/Parsing/PuritySyntaxTests.cs	Parse
+Test/Mist.Tests/Parsing/QualifiedTypeDomainGrammarTests.cs	Parse
+Test/Mist.Tests/Parsing/ReadonlyLocalParsingTests.cs	ParseSource
+Test/Mist.Tests/Parsing/RefParameterRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/RefRebindParsingTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Parsing/RefinementTypeRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/SlotBorrowAndMovingPatternSyntaxTests.cs	ParseWithErrors
+Test/Mist.Tests/Parsing/StackallocRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/StampableSyntaxTests.cs	Parse
+Test/Mist.Tests/Parsing/StdlibParseCompletenessTests.cs	ParseFile
+Test/Mist.Tests/Parsing/StructInheritanceRoundTripTests.cs	ParseOrFail, AssertRoundTrip
+Test/Mist.Tests/Parsing/SubstructuralModifierRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/SwitchExpressionRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/SwitchGuardLambdaPrecedencePropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/TopLevelStatementParsingTests.cs	ParseSource
+Test/Mist.Tests/Parsing/TopLevelStatementRoundTripTests.cs	ParseOrFail, AssertRoundTripPreserved
+Test/Mist.Tests/Parsing/TupleDisambiguationTests.cs	ParseOrFail, GetFirstVarDecl
+Test/Mist.Tests/Parsing/TupleRoundTripPropertyTests.cs	TryParse, AssertRoundTripPreserved
+Test/Mist.Tests/Parsing/TypeAliasParserPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/TypeAliasRoundTripPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Parsing/TypeArgumentDiagnosticTests.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Parsing/TypeArgumentParsingPerformanceTest.cs	(none: constructs a lexer or parser inline)
+Test/Mist.Tests/Parsing/TypeReferencePreservationPropertyTests.cs	ParseOrFail, GetVariableTypeRef
+Test/Mist.Tests/Parsing/UninitializedGenericLocalParseTests.cs	ParseStatement
+Test/Mist.Tests/Parsing/UnionParserPropertyTests.cs	ParseOrFail, GetVariableTypeRef
+Test/Mist.Tests/Parsing/UnionPrettyPrinterPropertyTests.cs	ParseOrFail, PrettyPrintProgram
+Test/Mist.Tests/Parsing/UnionTypeRefParsingTests.cs	ParseOrFail, GetVariableTypeRef
+Test/Mist.Tests/Parsing/UnknownTypeParserTests.cs	ParseSource
+Test/Mist.Tests/Parsing/UnknownTypeRoundTripPropertyTests.cs	ParseOrFail, AssertRoundTripPreserved
+Test/Mist.Tests/Parsing/VarForeachParseTest.cs	ParseAndGetErrors
+Test/Mist.Tests/Parsing/VariadicsGrammarParsingTests.cs	ParseSource, ParseOrFail
+Test/Mist.Tests/Parsing/VariadicsPrettyPrinterTests.cs	ParseOrFail, PrintNormalized
+Test/Mist.Tests/Parsing/WithStatementParsingTests.cs	ParseSource
+Test/Mist.Tests/Parsing/WithStatementPrettyPrinterTests.cs	ParseOrFail, PrettyPrint
+Test/Mist.Tests/ReadonlyContexts/ReadonlyParsingPropertyTests.cs	ParseOrFail
+Test/Mist.Tests/Semantics/NestedScopingPropertyTests.cs	ParseSource, VerifyNestedTypeModifiers
+Test/Mist.Tests/Semantics/UnknownInheritanceProhibitionTests.cs	ParseSource

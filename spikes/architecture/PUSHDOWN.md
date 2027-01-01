@@ -222,6 +222,78 @@ the code does not tell apart (that row goes), an assertion changed in folding, a
 group left unfolded with no reason, a change to anything the brief does not list, or a
 failing gate.
 
+## The sixth set: one shared way to parse a whole file
+
+On `main` at `e51cec7a1`, 82 test classes outside `Test/Mist.Tests/Helpers` hold 115
+private methods, 1,581 lines, that do the same few things: build a `SourceText`, run it
+through `Mist.Lexing.MistLexer` and `Mist.Parsing.MistParser`, and then return the result,
+fail the test when there are errors, print the tree back, or return the tokens. Ten bodies
+account for 70 of the 115, and one is copied 25 times. The owner cares most about one
+concept being implemented in many places, and approved moving these onto one shared helper
+on 2027-01-01. The scan and its list are under `spikes/architecture/audit/test-helpers/`
+on this branch.
+
+This set changes how the text reaches the lexer and the parser, and nothing else. What
+each test parses, which entry point it goes through and what it asserts stay as they are.
+
+**Add the shared entry points.** They go in `Test/Mist.Tests/Helpers/ParsedSyntax.cs`,
+which is the one shared helper the testing rules name, beside the entry points it has:
+
+- the parser stage's result for a whole file, with its diagnostics, for a test that
+  expects errors;
+- the compilation unit for a whole file, failing the test with the errors and the text
+  when there is an error;
+- a whole file printed back by `MistPrettyPrinter`.
+
+The tokens of a text on the default channel, without the end-of-file token, go in one small
+class beside it in the same folder, because tokens are not syntax nodes.
+
+These run the same stage classes the private methods run, `Mist.Lexing.MistLexer` and
+`Mist.Parsing.MistParser` through `ILexer` and `IParser`. They do not go through the rule
+entry `ParsedSyntax.Parse` already has: the subject of most of these tests is those two
+stages. Add as few methods as the callers need, and no two that do the same thing under
+different names.
+
+**Convert the callers.** In each class, replace every call to a private method of this
+kind with the shared entry point that does the same thing, then delete the private method
+and the lexer and parser fields only it used.
+
+- A test that parsed a whole file still parses a whole file. Do not move a test onto
+  `ParsedSyntax.Statement`, `Expression` or another fragment entry, and do not change its
+  text or its assertions.
+- A private method that does more than this (parses, then picks a node out of the tree or
+  checks a round trip) keeps its own part and calls the shared entry point for the rest.
+- Where two private methods differ in a way a test can see (a file name a test asserts
+  on, failing on any diagnostic where another fails on errors only, answering nothing
+  where another fails), keep the difference with a parameter or one more method, and say
+  which. Where they differ only in how they report a failure, the shared one fails the
+  test with the errors and the text.
+- A test body that repeats the same lines inline is converted the same way.
+
+**Leave alone** a test that hands the lexer or the parser object to other code (the
+driver, a pipeline, a cache) or needs its own object for what it checks (its reuse across
+calls, its timing); and `ProgramModelProbe.cs`, `StandardModelProbe.cs`,
+`StdlibTestHelper.cs` and `VariadicsCompilerFixture.cs` under `Helpers`.
+
+**The report** holds the shared entry points with their signatures; one line per class:
+the private methods removed and the entry point each call now uses; each private method
+kept, with the reason; and the number of classes outside `Helpers` that construct a lexer
+or a parser, before and after. No test is added, removed or moved to another tier, so the
+test counts by tier do not change.
+
+"Why", "What to do with a class", the other sets and "What a replacement is" do not
+apply. "Limits" and "Delivery" apply; where "Building the input" says not to add a second
+text-to-syntax helper, this set extends the one that exists. Of "Done means", the build,
+the test suite and the format check apply, and this section's report replaces the counts
+and the table it asks for.
+
+The reviewer of a sixth-set task reads every removed private method at the parent commit
+against the shared entry point its calls now use. Return ChangesRequested only for a call
+whose replacement differs in a way a test can see (other stages, another condition for
+failing, a file name a test asserts on), a change to a test's text or assertions, two
+shared entry points that do the same thing, a private copy kept with no reason, a change
+to anything this section does not cover, or a failing gate.
+
 ## Building the input
 
 A function under test takes two kinds of input, and they are made differently.

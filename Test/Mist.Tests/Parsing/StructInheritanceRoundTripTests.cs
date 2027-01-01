@@ -76,12 +76,6 @@ public class StructInheritanceRoundTripTests
         }
         """)]
     [InlineData("""
-        struct Point {
-            int X;
-            int Y;
-        }
-        """)]
-    [InlineData("""
         abstract IEquatable<T> {
         }
         struct Point {

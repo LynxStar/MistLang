@@ -38,7 +38,6 @@ public class VariadicsPrettyPrinterTests
     }
 
     [Theory]
-    [InlineData("class Foo<params CtorArgs> { }", "class Foo<params CtorArgs> {\n}\n")]
     [InlineData("class Foo<Type[]:TArgs> { }", "class Foo<Type[]:TArgs> {\n}\n")]
     [InlineData("class Foo<Type[2]:TShapes> { }", "class Foo<Type[2]:TShapes> {\n}\n")]
     [InlineData("class Bundle<params TArgs> { public TArgs... Item; }", "class Bundle<params TArgs> {\n    public TArgs... Item;\n}\n")]

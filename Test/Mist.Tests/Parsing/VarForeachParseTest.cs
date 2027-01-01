@@ -1,22 +1,14 @@
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 [Trait("Tier", "2")]
 public class VarForeachParseTest
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     private static List<Diagnostic> ParseAndGetErrors(string source)
     {
-        var sourceText = new SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        _ = Parser.Parse(tokens, bag);
+        var (_, bag) = ParsedSyntax.ParseFile(source, "test.mist");
 
         return bag.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)

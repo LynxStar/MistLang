@@ -7,8 +7,7 @@ using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -34,9 +33,6 @@ public sealed class AbstractMethodClassificationScenario
 [Trait("Tier", "2")]
 public class AbstractDefaultMethodClassificationPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     private static readonly string[] AbstractNames = ["IGreeting", "IRepository", "ICalc", "IService"];
     private static readonly string[] MethodNames = ["Run", "Greet", "Compute", "Name", "Process", "Build"];
     private static readonly string[] ReturnTypes = ["void", "int", "string", "bool"];
@@ -96,10 +92,7 @@ public class AbstractDefaultMethodClassificationPropertyTests
 
     private static (MemberDeclarationNode? Member, ImmutableArray<Diagnostic> Diagnostics) ParseMember(string source)
     {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(source, "test.mist");
         var diagnostics = bag.ToImmutableArray();
 
         if(result.Root is not CompilationUnitNode cu)

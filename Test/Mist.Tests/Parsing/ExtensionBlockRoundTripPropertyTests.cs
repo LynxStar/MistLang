@@ -7,14 +7,13 @@ using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 [Trait("Tier", "2")]
 public class ExtensionBlockRoundTripPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
 
 #pragma warning disable CA1034
     public record ExtensionBlockScenario(
@@ -256,10 +255,7 @@ public class ExtensionBlockRoundTripPropertyTests
     {
         var source = scenario.Source;
 
-        var sourceText1 = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag1 = new DiagnosticBag();
-        var tokens1 = Lexer.Lex(sourceText1, bag1);
-        var result1 = Parser.Parse(tokens1, bag1);
+        var (result1, bag1) = ParsedSyntax.ParseFile(source, "test.mist");
 
         var errors1 = bag1.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -288,10 +284,7 @@ public class ExtensionBlockRoundTripPropertyTests
                 .Label($"printed1 lost the `extension` keyword for {scenario}\nSource:\n{source}\nPrinted:\n{printed1}");
         }
 
-        var sourceText2 = new Mist.Common.Source.SourceText("test.mist", printed1);
-        var bag2 = new DiagnosticBag();
-        var tokens2 = Lexer.Lex(sourceText2, bag2);
-        var result2 = Parser.Parse(tokens2, bag2);
+        var (result2, bag2) = ParsedSyntax.ParseFile(printed1, "test.mist");
 
         var errors2 = bag2.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)

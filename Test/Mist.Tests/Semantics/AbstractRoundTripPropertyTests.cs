@@ -13,9 +13,6 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public class AbstractRoundTripPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static Storm.Runtime.Token Tok(string lexeme)
     {
         return new(
@@ -365,10 +362,7 @@ public class AbstractRoundTripPropertyTests
             return false.ToProperty().Label("printed1 was empty");
         }
 
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", printed1);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(printed1, "test.mist");
 
         var errors = bag.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -463,10 +457,7 @@ public class AbstractRoundTripPropertyTests
         var printed1 = MistPrettyPrinter.Print(ast);
         Assert.False(string.IsNullOrWhiteSpace(printed1), "Pretty-printed output should not be empty");
 
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", printed1);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(printed1, "test.mist");
 
         var errors = bag.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)

@@ -4,20 +4,13 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
-using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 [Trait("Tier", "2")]
 public class LambdaRoundTripPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     // ─── Arbitrary registration ──────────────────────────────────────────────
 
     public static Arbitrary<RoundTripScenario> ArbitraryRoundTripScenario()
@@ -26,33 +19,6 @@ public class LambdaRoundTripPropertyTests
     }
 
     // ─── Parse + pretty-print helpers ────────────────────────────────────────
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
-    }
-
-    private static string PrintOnce(string source)
-    {
-        var ast = ParseOrFail(source);
-        return MistPrettyPrinter.Print(ast, source);
-    }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Property 6: Pretty-Print Round-Trip
@@ -67,7 +33,7 @@ public class LambdaRoundTripPropertyTests
         string printed1;
         try
         {
-            printed1 = PrintOnce(scenario.Source);
+            printed1 = ParsedSyntax.PrintFile(scenario.Source, "test.mist");
         }
         catch(Exception ex)
         {
@@ -78,7 +44,7 @@ public class LambdaRoundTripPropertyTests
         string printed2;
         try
         {
-            printed2 = PrintOnce(printed1);
+            printed2 = ParsedSyntax.PrintFile(printed1, "test.mist");
         }
         catch(Exception ex)
         {

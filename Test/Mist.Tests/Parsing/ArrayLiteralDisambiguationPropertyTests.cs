@@ -4,8 +4,8 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -29,9 +29,6 @@ public sealed class DisambiguationScenario
 [Trait("Tier", "2")]
 public class ArrayLiteralDisambiguationPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static readonly string[] ValidIdentifiers =
         ["arr", "x", "data", "items", "list", "values", "nums", "result", "buf", "vec"];
 
@@ -43,25 +40,6 @@ public class ArrayLiteralDisambiguationPropertyTests
             select new DisambiguationScenario(ValidIdentifiers[nameIdx], expr);
 
         return gen.ToArbitrary();
-    }
-
-    private static CompilationUnitNode? ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            return null;
-        }
-
-        return result.Root as CompilationUnitNode;
     }
 
     /// <summary>
@@ -231,7 +209,7 @@ public class ArrayLiteralDisambiguationPropertyTests
     public Property IndexAccess_ProducesIndexSuffix(DisambiguationScenario scenario)
     {
         var source = BuildIndexAccessSource(scenario.Name, scenario.IndexExpr);
-        var root = ParseSource(source);
+        var root = ParsedSyntax.TryParseFile(source, "test.mist");
 
         if(root is null)
         {
@@ -272,7 +250,7 @@ public class ArrayLiteralDisambiguationPropertyTests
     public Property ArrayLiteralInExpressionPosition_ProducesArrayLiteralNode(DisambiguationScenario scenario)
     {
         var source = BuildArrayLiteralSource(scenario.IndexExpr);
-        var root = ParseSource(source);
+        var root = ParsedSyntax.TryParseFile(source, "test.mist");
 
         if(root is null)
         {

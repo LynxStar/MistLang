@@ -1,28 +1,15 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 [Trait("Tier", "2")]
 public class TopLevelStatementParsingTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     [Fact]
     public void VarDeclaration_AtFileScope_ParsesWithoutErrors()
     {
-        var result = ParseSource("var x = 1;");
+        var result = ParsedSyntax.ParseFile("var x = 1;", "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
     }
@@ -30,7 +17,7 @@ public class TopLevelStatementParsingTests
     [Fact]
     public void VarDeclaration_AtFileScope_ProducesStatementItemTopLevelItemNode()
     {
-        var result = ParseSource("var x = 1;");
+        var result = ParsedSyntax.ParseFile("var x = 1;", "test.mist").Result;
 
         var cu = Assert.IsType<CompilationUnitNode>(result.Root);
         Assert.NotEmpty(cu.Items);
@@ -40,7 +27,7 @@ public class TopLevelStatementParsingTests
     [Fact]
     public void VarDeclaration_AtFileScope_HasStatementProperty()
     {
-        var result = ParseSource("var x = 1;");
+        var result = ParsedSyntax.ParseFile("var x = 1;", "test.mist").Result;
 
         var cu = Assert.IsType<CompilationUnitNode>(result.Root);
         var statementItem = Assert.IsType<StatementItemTopLevelItemNode>(cu.Items[0]);
@@ -56,7 +43,7 @@ public class TopLevelStatementParsingTests
             var z = x;
             """;
 
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var cu = Assert.IsType<CompilationUnitNode>(result.Root);
@@ -72,7 +59,7 @@ public class TopLevelStatementParsingTests
             class Foo { }
             """;
 
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var cu = Assert.IsType<CompilationUnitNode>(result.Root);

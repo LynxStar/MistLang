@@ -9,14 +9,12 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
 using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 public class DefaultPrettyPrinterPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static Storm.Runtime.Token Tok(string lexeme)
     {
         return MistTypeGenerator.MakeToken(lexeme);
@@ -403,10 +401,7 @@ public class DefaultPrettyPrinterPropertyTests
 
     private static string? ParseAndPrint(string source)
     {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(source, "test.mist");
 
         var hasStubWarning = bag.ToImmutableArray()
             .Any(d => d.Number.Value == "MIST0121");

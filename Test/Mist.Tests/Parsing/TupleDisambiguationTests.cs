@@ -1,38 +1,17 @@
 // Feature: value-tuples — Unit tests for parser disambiguation
 // **Validates: Requirements 7.1, 7.3, 7.5**
 
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 [Trait("Tier", "2")]
 public class TupleDisambiguationTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0,
-            $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-
-        return Assert.IsType<CompilationUnitNode>(result.Root);
-    }
-
     private static VariableDeclarationStatementNode GetFirstVarDecl(string source)
     {
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var typeDecl = Assert.IsType<BodyTypeTypeDeclarationNode>(cu.GetTypes()[0]);
         var methodMember = Assert.IsType<MethodMemberMemberDeclarationNode>(typeDecl.TypeBody.Members[0]);
         var block = methodMember.Method.Body.GetBlock();
@@ -68,7 +47,7 @@ public class TupleDisambiguationTests
             }
             """;
 
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var typeDecl = Assert.IsType<BodyTypeTypeDeclarationNode>(cu.GetTypes()[0]);
         var fieldMember = Assert.IsType<FieldMemberMemberDeclarationNode>(typeDecl.TypeBody.Members[0]);
 
@@ -160,7 +139,7 @@ public class TupleDisambiguationTests
             }
             """;
 
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var typeDecl = Assert.IsType<BodyTypeTypeDeclarationNode>(cu.GetTypes()[0]);
         var methodMember = Assert.IsType<MethodMemberMemberDeclarationNode>(typeDecl.TypeBody.Members[0]);
 

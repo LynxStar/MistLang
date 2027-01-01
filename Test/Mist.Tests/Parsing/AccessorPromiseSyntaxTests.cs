@@ -1,11 +1,7 @@
 // Purity Requirements 1.5 and 1.7: an accessor may state its own promise ahead of its accessibility.
 
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -38,9 +34,9 @@ public sealed class AccessorPromiseSyntaxTests
     [InlineData("class C { int P { get; private set; } }", PrivateModifier)]
     public void SourceToAstToPrettyPrinter_AnAccessorsOwnPromiseSurvives(string source, params string[] nodeTypeNames)
     {
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         foreach(var spelling in Spellings.Where(spelling => source.Contains(spelling, StringComparison.Ordinal)))
         {
@@ -59,20 +55,10 @@ public sealed class AccessorPromiseSyntaxTests
     [Fact]
     public void SourceToAst_AnAccessorsLocalReadonlyIsOnePromiseOnTheAccessorAndNoModifierOnTheDeclaration()
     {
-        var root = Parse("class C { int P { local readonly get; set; } }");
+        var root = ParsedSyntax.ParseFileOrFail("class C { int P { local readonly get; set; } }", "probe.mist");
 
         Assert.Equal(1, Descendants(root).Count(node => node.GetType().Name == LocalReadonlyPromise));
         Assert.DoesNotContain(Descendants(root), node => node.GetType().Name is "LocalModifierModifierNode" or "ReadonlyModifierModifierNode");
-    }
-
-    private static CompilationUnitNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var text = new SourceText("probe.mist", source);
-        var result = new MistParser().Parse(new MistLexer().Lex(text, diagnostics), diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        return Assert.IsType<CompilationUnitNode>(result.Root);
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)

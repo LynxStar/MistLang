@@ -25,6 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Mist.Tests\Helpers\LexedText.cs" Link="Helpers\LexedText.cs" />
     <Compile Include="..\Mist.Tests\Helpers\ParsedSyntax.cs" Link="Helpers\ParsedSyntax.cs" />
     <Using Include="Xunit" />
   </ItemGroup>

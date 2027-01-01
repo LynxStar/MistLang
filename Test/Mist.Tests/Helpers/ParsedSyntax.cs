@@ -1,13 +1,61 @@
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.Lexing.Contracts;
+using Mist.Parsing.Contracts;
 using Grammar = Mist.Parsing.Grammar;
+using MistPrettyPrinter = Mist.Parsing.MistPrettyPrinter;
+using StageParser = Mist.Parsing.MistParser;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Helpers;
 
 internal static class ParsedSyntax
 {
+    public static (ParseResult Result, DiagnosticBag Diagnostics) ParseFile(string text, string path)
+    {
+        return ParseFile(new SourceText(path, text));
+    }
+
+    public static (ParseResult Result, DiagnosticBag Diagnostics) ParseFile(SourceText source)
+    {
+        var diagnostics = new DiagnosticBag();
+        var result = ParseTokens(LexedText.Scan(source, diagnostics), diagnostics);
+        return (result, diagnostics);
+    }
+
+    public static ParseResult ParseTokens(TokenStream tokens, DiagnosticBag diagnostics)
+    {
+        IParser parser = new StageParser();
+        return parser.Parse(tokens, diagnostics);
+    }
+
+    public static CompilationUnitNode ParseFileOrFail(string text, string path, bool requireNoDiagnostics = false)
+    {
+        var (result, diagnostics) = ParseFile(text, path);
+        var failures = diagnostics.Admitted
+            .Where(diagnostic => requireNoDiagnostics || diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        if(failures.Length > 0)
+        {
+            var messages = string.Join(Environment.NewLine, failures.Select(diagnostic => diagnostic.Message));
+            Assert.Fail($"{messages}{Environment.NewLine}{text}");
+        }
+
+        return Assert.IsType<CompilationUnitNode>(result.Root);
+    }
+
+    public static CompilationUnitNode? TryParseFile(string text, string path)
+    {
+        var (result, diagnostics) = ParseFile(text, path);
+        return diagnostics.HasErrors ? null : result.Root as CompilationUnitNode;
+    }
+
+    public static string PrintFile(string text, string path)
+    {
+        return MistPrettyPrinter.Print(ParseFileOrFail(text, path), text);
+    }
+
     public static StatementNode Statement(string text)
     {
         return Parse(text, MistParser.WithPositions.ParseStatement);

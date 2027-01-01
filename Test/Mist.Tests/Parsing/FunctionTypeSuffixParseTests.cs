@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -22,7 +23,7 @@ public sealed class FunctionTypeSuffixParseTests
     [InlineData("type Stages = func<int, int>[];")]
     public void AnArrayRankAfterAFunctionTypeBelongsToTheFunctionType(string source)
     {
-        var funcRef = Assert.Single(Descendants(Parse(source)).OfType<FuncSingleTypeRefSingleTypeRefNode>());
+        var funcRef = Assert.Single(Descendants(ParsedSyntax.ParseFileOrFail(source, "probe.mist")).OfType<FuncSingleTypeRefSingleTypeRefNode>());
 
         _ = Assert.IsType<UnsizedArrayRankArrayRankSuffixNode>(funcRef.ArrayRank);
         Assert.Null(funcRef.Optional);
@@ -40,7 +41,7 @@ public sealed class FunctionTypeSuffixParseTests
     [InlineData("type MaybeStep = func<int, int>?;")]
     public void AnOptionalSuffixAfterAFunctionTypeBelongsToTheFunctionType(string source)
     {
-        var funcRef = Assert.Single(Descendants(Parse(source)).OfType<FuncSingleTypeRefSingleTypeRefNode>());
+        var funcRef = Assert.Single(Descendants(ParsedSyntax.ParseFileOrFail(source, "probe.mist")).OfType<FuncSingleTypeRefSingleTypeRefNode>());
 
         Assert.Null(funcRef.ArrayRank);
         _ = Assert.NotNull(funcRef.Optional);
@@ -51,7 +52,7 @@ public sealed class FunctionTypeSuffixParseTests
     public void ASizedRankAfterAFunctionTypeKeepsItsLength()
     {
         var funcRef = Assert.Single(
-            Descendants(Parse("class Probe { void Run(func<int, int>[2] steps) { } }")).OfType<FuncSingleTypeRefSingleTypeRefNode>());
+            Descendants(ParsedSyntax.ParseFileOrFail("class Probe { void Run(func<int, int>[2] steps) { } }", "probe.mist")).OfType<FuncSingleTypeRefSingleTypeRefNode>());
 
         Assert.Equal("2", Assert.IsType<SizedArrayRankArrayRankSuffixNode>(funcRef.ArrayRank).Size.Lexeme);
     }
@@ -61,7 +62,7 @@ public sealed class FunctionTypeSuffixParseTests
     public void AnArrayOfFunctionsIsItselfOptionalWhenBothSuffixesAreWritten()
     {
         var funcRef = Assert.Single(
-            Descendants(Parse("class Probe { void Run(func<int, int>[]? steps) { } }")).OfType<FuncSingleTypeRefSingleTypeRefNode>());
+            Descendants(ParsedSyntax.ParseFileOrFail("class Probe { void Run(func<int, int>[]? steps) { } }", "probe.mist")).OfType<FuncSingleTypeRefSingleTypeRefNode>());
 
         _ = Assert.IsType<UnsizedArrayRankArrayRankSuffixNode>(funcRef.ArrayRank);
         _ = Assert.NotNull(funcRef.Optional);
@@ -72,7 +73,7 @@ public sealed class FunctionTypeSuffixParseTests
     public void AFunctionTypeWithNoSuffixTakesNeitherFromWhatFollowsIt()
     {
         var funcRef = Assert.Single(
-            Descendants(Parse("class Probe { void Run() { func<int, int> step = steps[0]; } }")).OfType<FuncSingleTypeRefSingleTypeRefNode>());
+            Descendants(ParsedSyntax.ParseFileOrFail("class Probe { void Run() { func<int, int> step = steps[0]; } }", "probe.mist")).OfType<FuncSingleTypeRefSingleTypeRefNode>());
 
         Assert.Null(funcRef.ArrayRank);
         Assert.Null(funcRef.Optional);
@@ -82,7 +83,7 @@ public sealed class FunctionTypeSuffixParseTests
     [Fact]
     public void TheParenthesizedSpellingStillCarriesTheRankOnTheParentheses()
     {
-        var nodes = Descendants(Parse("class Probe { void Run((func<int, int>)[] steps) { } }")).ToList();
+        var nodes = Descendants(ParsedSyntax.ParseFileOrFail("class Probe { void Run((func<int, int>)[] steps) { } }", "probe.mist")).ToList();
 
         var parenRef = Assert.Single(nodes.OfType<ParenthesizedTypeRefSingleTypeRefNode>());
         _ = Assert.IsType<UnsizedArrayRankArrayRankSuffixNode>(parenRef.ArrayRank);
@@ -101,7 +102,7 @@ public sealed class FunctionTypeSuffixParseTests
     [InlineData("type MaybeStep = (func<int, int>)?;")]
     public void AnOptionalSuffixAfterParenthesesBelongsToTheParentheses(string source)
     {
-        var nodes = Descendants(Parse(source)).ToList();
+        var nodes = Descendants(ParsedSyntax.ParseFileOrFail(source, "probe.mist")).ToList();
 
         var parenRef = Assert.Single(nodes.OfType<ParenthesizedTypeRefSingleTypeRefNode>());
         Assert.Null(parenRef.ArrayRank);
@@ -115,7 +116,7 @@ public sealed class FunctionTypeSuffixParseTests
     [Trait("Tier", "3")]
     public void AParenthesizedArrayIsItselfOptionalWhenBothSuffixesAreWritten()
     {
-        var nodes = Descendants(Parse("class Probe { void Run((func<int, int>)[]? steps) { } }")).ToList();
+        var nodes = Descendants(ParsedSyntax.ParseFileOrFail("class Probe { void Run((func<int, int>)[]? steps) { } }", "probe.mist")).ToList();
 
         var parenRef = Assert.Single(nodes.OfType<ParenthesizedTypeRefSingleTypeRefNode>());
         _ = Assert.IsType<UnsizedArrayRankArrayRankSuffixNode>(parenRef.ArrayRank);
@@ -132,9 +133,7 @@ public sealed class FunctionTypeSuffixParseTests
     [InlineData("class Probe { void Run((func<int, int>)[]?[] steps) { } }")]
     public void ASuffixOutOfOrderAfterParenthesesIsRefused(string source)
     {
-        var diagnostics = new DiagnosticBag();
-        var text = new Mist.Common.Source.SourceText("probe.mist", source);
-        _ = new Mist.Parsing.MistParser().Parse(new Mist.Lexing.MistLexer().Lex(text, diagnostics), diagnostics);
+        var (_, diagnostics) = ParsedSyntax.ParseFile(source, "probe.mist");
 
         Assert.Contains(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
@@ -147,9 +146,9 @@ public sealed class FunctionTypeSuffixParseTests
     [InlineData("class Probe { void Run((func<int, int>?)? step) { } }")]
     public void PrintingAnOptionalParenthesizedTypeAndParsingItBackIsTheSameTree(string source)
     {
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         var firstRef = Assert.Single(Descendants(first).OfType<ParenthesizedTypeRefSingleTypeRefNode>());
         var secondRef = Assert.Single(Descendants(second).OfType<ParenthesizedTypeRefSingleTypeRefNode>());
@@ -167,9 +166,9 @@ public sealed class FunctionTypeSuffixParseTests
     [InlineData("class Probe { void Run(func<int, int>[]? steps) { } }")]
     public void PrintingASuffixedFunctionTypeAndParsingItBackIsTheSameTree(string source)
     {
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         var firstRef = Assert.Single(Descendants(first).OfType<FuncSingleTypeRefSingleTypeRefNode>());
         var secondRef = Assert.Single(Descendants(second).OfType<FuncSingleTypeRefSingleTypeRefNode>());
@@ -182,18 +181,6 @@ public sealed class FunctionTypeSuffixParseTests
     private static string Shape(Storm.Runtime.SyntaxNode node)
     {
         return $"{node.GetType().Name}({string.Join(",", node.Children().Where(child => child is not null).Select(Shape))})";
-    }
-
-    private static Storm.Runtime.SyntaxNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var text = new Mist.Common.Source.SourceText("probe.mist", source);
-        var result = new Mist.Parsing.MistParser().Parse(new Mist.Lexing.MistLexer().Lex(text, diagnostics), diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        Assert.NotNull(result.Root);
-
-        return result.Root;
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)

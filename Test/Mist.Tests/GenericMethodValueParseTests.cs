@@ -1,10 +1,8 @@
 // `Api.Same<int>` with no call after it is a method value exactly where
 // `>` is followed by a token that ends an expression.
 
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Lexing;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests;
 
@@ -79,8 +77,8 @@ public sealed class GenericMethodValueParseTests
     {
         var first = Parse(statement);
         var printed = MistPrettyPrinter.Print(first);
-        var diagnostics = new DiagnosticBag();
-        var second = new MistParser().Parse(new MistLexer().Lex(new SourceText("printed.mist", printed), diagnostics), diagnostics).Root;
+        var (parsed, diagnostics) = ParsedSyntax.ParseFile(printed, "printed.mist");
+        var second = parsed.Root;
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.NotNull(second);
@@ -94,15 +92,8 @@ public sealed class GenericMethodValueParseTests
 
     private static Storm.Runtime.SyntaxNode Parse(string statement)
     {
-        var source = new SourceText(
-            "probe.mist", $"public class Probe {{ public static func<int, int> Run() {{ {statement} }} }}");
-        var diagnostics = new DiagnosticBag();
-        var result = new MistParser().Parse(new MistLexer().Lex(source, diagnostics), diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.NotNull(result.Root);
-
-        return result.Root;
+        var source = $"public class Probe {{ public static func<int, int> Run() {{ {statement} }} }}";
+        return ParsedSyntax.ParseFileOrFail(source, "probe.mist");
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)

@@ -1,7 +1,5 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -10,17 +8,6 @@ namespace Mist.Tests.Parsing;
 [Trait("Tier", "2")]
 public class OperatorAndIntrinsicGrammarTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     private static TypeBodyDeclarationNode? GetStructDeclaration(CompilationUnitNode cu)
     {
         var types = cu.GetTypes();
@@ -47,7 +34,7 @@ public class OperatorAndIntrinsicGrammarTests
     public void Task2_1_IntrinsicModifier_AllowedAtTypeLevel_OnStruct()
     {
         var source = "intrinsic public struct Int32 { }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -69,7 +56,7 @@ public class OperatorAndIntrinsicGrammarTests
     {
         var source = "intrinsic public struct Int32 { " +
                      "intrinsic public static Int32 operator +(Int32 a, Int32 b); }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -97,7 +84,7 @@ public class OperatorAndIntrinsicGrammarTests
             "public struct Vec { " +
             "public static Int32 operator +(Int32 a, Int32 b) { return a; } " +
             "}";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -128,7 +115,7 @@ public class OperatorAndIntrinsicGrammarTests
             "public struct Vec { " +
             "public static Int32 operator -(Int32 a) { return a; } " +
             "}";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -172,7 +159,7 @@ public class OperatorAndIntrinsicGrammarTests
             "public struct S { " +
             $"public static S operator {opText}(S a, S b); " +
             "}";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -195,7 +182,7 @@ public class OperatorAndIntrinsicGrammarTests
             "public struct S { " +
             "public static S operator +(S a, S b); " +
             "}";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -218,7 +205,7 @@ public class OperatorAndIntrinsicGrammarTests
             "intrinsic public struct Int32 { " +
             "intrinsic public static Int32 operator +(Int32 a, Int32 b); " +
             "}";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -243,7 +230,7 @@ public class OperatorAndIntrinsicGrammarTests
             "intrinsic public struct Int32 { " +
             "intrinsic public Int32(); " +
             "}";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -265,7 +252,7 @@ public class OperatorAndIntrinsicGrammarTests
     public void Task4_1_OrdinaryMethodBlockBody_StillParses()
     {
         var source = "public class T { public void M() { } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 

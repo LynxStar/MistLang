@@ -3,28 +3,16 @@
 
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 [Trait("Tier", "2")]
 public class VariadicsGrammarParsingTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     private static CompilationUnitNode ParseOrFail(string source)
     {
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
         var errors = result.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .ToList();

@@ -1,6 +1,5 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Lexing;
 
@@ -32,7 +31,6 @@ public sealed class ExchangeTokenTests
 
     private static TokenKind[] Kinds(string source)
     {
-        var stream = new Mist.Lexing.MistLexer().Lex(new SourceText("tokens.mist", source), new DiagnosticBag());
-        return [.. stream.DefaultChannelTokens.Where(token => token.Kind != (int)TokenKind.EndOfFile).Select(token => (TokenKind)token.Kind)];
+        return [.. LexedText.DefaultTokens(source, "tokens.mist").Select(token => (TokenKind)token.Kind)];
     }
 }

@@ -1,10 +1,8 @@
 // A member named through an instantiation, `Task<int>.WhenAll(x)`, is
 // one primary rather than a comparison chain.
 
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Lexing;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests;
 
@@ -12,15 +10,8 @@ public sealed class ConstructedGenericMemberAccessParseTests
 {
     private static Storm.Runtime.SyntaxNode Parse(string statement)
     {
-        var source = new SourceText(
-            "probe.mist", $"public class Probe {{ public static void Run() {{ {statement} }} }}");
-        var diagnostics = new DiagnosticBag();
-        var tokens = new MistLexer().Lex(source, diagnostics);
-        var result = new MistParser().Parse(tokens, diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.NotNull(result.Root);
-        return result.Root;
+        var source = $"public class Probe {{ public static void Run() {{ {statement} }} }}";
+        return ParsedSyntax.ParseFileOrFail(source, "probe.mist");
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)

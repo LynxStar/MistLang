@@ -5,11 +5,8 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
-using Mist.Generated;
-using Mist.Lexing.Contracts;
 using Mist.Parsing;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -33,9 +30,6 @@ public sealed class AdhocRefinementRoundTripScenario
 [Trait("Tier", "2")]
 public class AdhocRefinementRoundTripPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     private static readonly string[] ClassNames = ["Array", "Matrix", "Buffer", "Container"];
     private static readonly string[] StructNames = ["Cell", "Entry", "Slot", "Wrapper"];
     private static readonly string[] AbstractNames = ["ISized", "IBounded", "ICapacity"];
@@ -232,27 +226,6 @@ public class AdhocRefinementRoundTripPropertyTests
         return GenScenario().ToArbitrary();
     }
 
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
-    }
-
     // ═══════════════════════════════════════════════════════════════════════
     // Property 1: Pretty-print round-trip (idempotence)
     // ═══════════════════════════════════════════════════════════════════════
@@ -260,7 +233,7 @@ public class AdhocRefinementRoundTripPropertyTests
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(AdhocRefinementRoundTripPropertyTests) })]
     public Property RoundTrip_AdhocRefinementConstraints_PrintParseIsIdempotent(AdhocRefinementRoundTripScenario scenario)
     {
-        var ast1 = ParseOrFail(scenario.Source);
+        var ast1 = ParsedSyntax.ParseFileOrFail(scenario.Source, "test.mist");
 
         var printed1 = MistPrettyPrinter.Print(ast1, scenario.Source);
 
@@ -269,7 +242,7 @@ public class AdhocRefinementRoundTripPropertyTests
             return false.ToProperty().Label("printed1 was empty");
         }
 
-        var ast2 = ParseOrFail(printed1);
+        var ast2 = ParsedSyntax.ParseFileOrFail(printed1, "test.mist");
 
         var printed2 = MistPrettyPrinter.Print(ast2, printed1);
 

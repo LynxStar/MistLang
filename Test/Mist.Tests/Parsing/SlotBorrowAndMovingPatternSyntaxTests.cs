@@ -1,9 +1,7 @@
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -96,9 +94,7 @@ public sealed class SlotBorrowAndMovingPatternSyntaxTests
 
     private static (Storm.Runtime.SyntaxNode? Root, IReadOnlyList<Diagnostic> Errors) ParseWithErrors(string source)
     {
-        var diagnostics = new DiagnosticBag();
-        var text = new SourceText("probe.mist", source);
-        var result = new MistParser().Parse(new MistLexer().Lex(text, diagnostics), diagnostics);
+        var (result, diagnostics) = ParsedSyntax.ParseFile(source, "probe.mist");
 
         return (result.Root, diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToList());
     }

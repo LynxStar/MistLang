@@ -1,7 +1,6 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
 using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -9,17 +8,6 @@ namespace Mist.Tests.Parsing;
 [Trait("Tier", "2")]
 public class WithStatementParsingTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     private static StatementNode? GetFirstStatement(ParseResult result)
     {
         if(result.Root is not CompilationUnitNode cu)
@@ -50,7 +38,7 @@ public class WithStatementParsingTests
     public void WithVarDeclaration_ParsesCorrectly()
     {
         var source = "class T { public void M() { with var x = 42; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -63,7 +51,7 @@ public class WithStatementParsingTests
     public void WithVarDeclaration_WithComplexExpression_ParsesCorrectly()
     {
         var source = "class T { public void M() { with var ctx = new MyContext(); } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -74,7 +62,7 @@ public class WithStatementParsingTests
     public void WithTypedDeclaration_ParsesCorrectly()
     {
         var source = "class T { public void M() { with MyType x = 42; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -88,7 +76,7 @@ public class WithStatementParsingTests
     public void WithTypedDeclaration_PrimitiveType_ParsesCorrectly()
     {
         var source = "class T { public void M() { with int count = 5; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -101,7 +89,7 @@ public class WithStatementParsingTests
     public void WithDiscardDeclaration_ParsesCorrectly()
     {
         var source = "class T { public void M() { with MyType _ = 42; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -114,7 +102,7 @@ public class WithStatementParsingTests
     public void WithDiscardDeclaration_PrimitiveType_ParsesCorrectly()
     {
         var source = "class T { public void M() { with string _ = \"hello\"; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -125,7 +113,7 @@ public class WithStatementParsingTests
     public void WithPushStatement_ParsesCorrectly()
     {
         var source = "class T { public void M() { with someExpr; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -137,7 +125,7 @@ public class WithStatementParsingTests
     public void WithPushStatement_MethodCall_ParsesCorrectly()
     {
         var source = "class T { public void M() { with getContext(); } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -148,7 +136,7 @@ public class WithStatementParsingTests
     public void WithBlockStatement_ParsesCorrectly()
     {
         var source = "class T { public void M() { with(someExpr) { } } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -161,7 +149,7 @@ public class WithStatementParsingTests
     public void WithBlockStatement_WithBody_ParsesCorrectly()
     {
         var source = "class T { public void M() { with(ctx) { int x = 1; } } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         var stmt = GetFirstStatement(result);
@@ -174,7 +162,7 @@ public class WithStatementParsingTests
     public void MethodWithClause_ParsesCorrectly()
     {
         var source = "class T { public void M() with MyType ctx { } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         if(result.Root is CompilationUnitNode cu)
@@ -194,7 +182,7 @@ public class WithStatementParsingTests
     public void MethodWithMultipleClauses_ParsesCorrectly()
     {
         var source = "class T { public void M() with MyType ctx with OtherType other { } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         if(result.Root is CompilationUnitNode cu)
@@ -213,7 +201,7 @@ public class WithStatementParsingTests
     public void AbstractMethodWithClause_ParsesCorrectly()
     {
         var source = "abstract I { void M() with MyType ctx; }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         if(result.Root is CompilationUnitNode cu)
@@ -232,7 +220,7 @@ public class WithStatementParsingTests
     public void ConstructorWithClause_ParsesCorrectly()
     {
         var source = "class T { T() with MyType ctx { } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
         if(result.Root is CompilationUnitNode cu)

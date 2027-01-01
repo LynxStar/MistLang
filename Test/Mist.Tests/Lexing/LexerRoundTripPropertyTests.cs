@@ -3,16 +3,13 @@ using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
-using Mist.Lexing;
-using Mist.Lexing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Lexing;
 
 [Trait("Tier", "1")]
 public class LexerRoundTripPropertyTests
 {
-    private static readonly ILexer Lexer = new MistLexer();
-
     public static Arbitrary<string> ArbitraryString()
     {
         var snippets = new[]
@@ -58,9 +55,7 @@ public class LexerRoundTripPropertyTests
         }
 
         var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-
-        var tokenStream = Lexer.Lex(sourceText, bag);
+        var tokenStream = LexedText.Scan(sourceText, new DiagnosticBag());
 
         var concatenated = string.Concat(
             tokenStream.AllTokens.Select(t => t.Lexeme));
@@ -77,9 +72,7 @@ public class LexerRoundTripPropertyTests
         }
 
         var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-
-        var tokenStream = Lexer.Lex(sourceText, bag);
+        var tokenStream = LexedText.Scan(sourceText, new DiagnosticBag());
 
         var tokens = tokenStream.AllTokens;
         var endOfFile = (int)Generated.TokenKind.EndOfFile;

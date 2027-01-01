@@ -5,8 +5,7 @@ using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Source;
-using Mist.Lexing;
-using Mist.Parsing;
+using Mist.Tests.Helpers;
 using Storm.Runtime;
 
 namespace Mist.Tests.Parsing;
@@ -14,9 +13,6 @@ namespace Mist.Tests.Parsing;
 [Trait("Tier", "2")]
 public class ParserOriginAssignmentPropertyTests
 {
-    private static readonly MistLexer Lexer = new();
-    private static readonly MistParser Parser = new();
-
     private static Gen<string> GenValidMistSource()
     {
         return Gen.OneOf(
@@ -87,9 +83,7 @@ public class ParserOriginAssignmentPropertyTests
     public Property AllNodes_HaveParsedOrigin_WithCorrectSourceText(MistSourceScenario scenario)
     {
         var sourceText = new Mist.Common.Source.SourceText(scenario.Path, scenario.Source);
-        var bag = new Mist.Common.Diagnostics.DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var result = ParsedSyntax.ParseFile(sourceText).Result;
 
         if(result.Root is null)
         {
@@ -123,10 +117,7 @@ public class ParserOriginAssignmentPropertyTests
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(ParserOriginAssignmentPropertyTests) })]
     public Property AllNodes_ShareSameParsedOriginInstance(MistSourceScenario scenario)
     {
-        var sourceText = new Mist.Common.Source.SourceText(scenario.Path, scenario.Source);
-        var bag = new Mist.Common.Diagnostics.DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var result = ParsedSyntax.ParseFile(scenario.Source, scenario.Path).Result;
 
         if(result.Root is null)
         {

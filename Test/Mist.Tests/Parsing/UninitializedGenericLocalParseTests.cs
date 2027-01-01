@@ -1,6 +1,5 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -60,12 +59,8 @@ public sealed class UninitializedGenericLocalParseTests
 
     private static StatementNode ParseStatement(string statement)
     {
-        var source = new SourceText("probe.mist", $"public class Probe {{ public static void Run() {{ {statement} }} }}");
-        var diagnostics = new DiagnosticBag();
-        var result = new Mist.Parsing.MistParser().Parse(new Mist.Lexing.MistLexer().Lex(source, diagnostics), diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-        var unit = Assert.IsType<CompilationUnitNode>(result.Root);
+        var source = $"public class Probe {{ public static void Run() {{ {statement} }} }}";
+        var unit = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var type = (BodyTypeTypeDeclarationNode)unit.GetTypes()[0];
         var method = ((MethodMemberMemberDeclarationNode)type.TypeBody.Members[0]).Method;
 

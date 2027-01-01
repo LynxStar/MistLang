@@ -4,10 +4,8 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Parsing;
@@ -18,33 +16,9 @@ namespace Mist.Tests.Parsing;
 [Trait("Tier", "2")]
 public class SwitchGuardLambdaPrecedencePropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     // ═══════════════════════════════════════════════════════════════════════
     // Helpers
     // ═══════════════════════════════════════════════════════════════════════
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
-    }
 
     private static T? FindFirst<T>(SyntaxNode root) where T : SyntaxNode
     {
@@ -223,7 +197,7 @@ public class SwitchGuardLambdaPrecedencePropertyTests
     [Property(MaxTest = 200, Arbitrary = new[] { typeof(SwitchGuardLambdaPrecedencePropertyTests) })]
     public Property GuardAndResultSplitCorrectly_GuardIsNotALambda(SwitchGuardScenario scenario)
     {
-        var cu = ParseOrFail(scenario.Source);
+        var cu = ParsedSyntax.ParseFileOrFail(scenario.Source, "test.mist");
         var arm = SingleGuardedArm(cu);
 
         // Condition is typed VoidCoalescingNode, so non-null is enough.
@@ -263,7 +237,7 @@ public class SwitchGuardLambdaPrecedencePropertyTests
     public void Regression_BareIdentifierGuard_DoesNotSwallowTrailingLambda()
     {
         var source = Wrap("int n when predicate => n.ToString(), _ => \"none\"");
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var arm = SingleGuardedArm(cu);
 
         _ = Assert.IsType<VoidCoalescingNode>(arm.Guard!.Condition);
@@ -279,7 +253,7 @@ public class SwitchGuardLambdaPrecedencePropertyTests
     public void GuardExpression_IsSeparateFromArmResult(string arms, string expectedGuard)
     {
         var source = Wrap(arms);
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var arm = SingleGuardedArm(cu);
 
         _ = Assert.IsType<VoidCoalescingNode>(arm.Guard!.Condition);

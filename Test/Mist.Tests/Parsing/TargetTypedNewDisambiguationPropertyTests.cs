@@ -4,8 +4,8 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -29,9 +29,6 @@ public sealed class NewDisambiguationScenario
 [Trait("Tier", "2")]
 public class TargetTypedNewDisambiguationPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static readonly string[] ValidTypeNames =
         ["Point", "Config", "Settings", "Options", "Data", "State", "Node", "Item", "Result", "Value"];
 
@@ -48,25 +45,6 @@ public class TargetTypedNewDisambiguationPropertyTests
             select new NewDisambiguationScenario(ValidTypeNames[typeIdx], args);
 
         return gen.ToArbitrary();
-    }
-
-    private static CompilationUnitNode? ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            return null;
-        }
-
-        return result.Root as CompilationUnitNode;
     }
 
     private static string BuildFullyTypedNewSource(NewDisambiguationScenario scenario)
@@ -177,7 +155,7 @@ public class TargetTypedNewDisambiguationPropertyTests
     public Property FullyTypedNew_AlwaysProducesObjectCreationExpression(NewDisambiguationScenario scenario)
     {
         var source = BuildFullyTypedNewSource(scenario);
-        var root = ParseSource(source);
+        var root = ParsedSyntax.TryParseFile(source, "test.mist");
 
         if(root is null)
         {
@@ -203,7 +181,7 @@ public class TargetTypedNewDisambiguationPropertyTests
     public Property TargetTypedNew_AlwaysProducesTargetTypedNewExpression(NewDisambiguationScenario scenario)
     {
         var source = BuildTargetTypedNewSource(scenario);
-        var root = ParseSource(source);
+        var root = ParsedSyntax.TryParseFile(source, "test.mist");
 
         if(root is null)
         {
@@ -231,7 +209,7 @@ public class TargetTypedNewDisambiguationPropertyTests
     public Property NewWithPropertyInitializer_ProducesAnonymousTypeExpression(NewDisambiguationScenario scenario)
     {
         var source = BuildTargetTypedNewNoArgsSource(scenario);
-        var root = ParseSource(source);
+        var root = ParsedSyntax.TryParseFile(source, "test.mist");
 
         if(root is null)
         {

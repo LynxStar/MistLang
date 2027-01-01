@@ -4,8 +4,8 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -31,9 +31,6 @@ public sealed class ArrayLiteralTrailingCommaScenario
 [Trait("Tier", "2")]
 public class ArrayLiteralTrailingCommaPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     public static Arbitrary<ArrayLiteralTrailingCommaScenario> ArbitraryScenario()
     {
         var gen =
@@ -42,25 +39,6 @@ public class ArrayLiteralTrailingCommaPropertyTests
             select new ArrayLiteralTrailingCommaScenario(elements);
 
         return gen.ToArbitrary();
-    }
-
-    private static CompilationUnitNode? ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            return null;
-        }
-
-        return result.Root as CompilationUnitNode;
     }
 
     private static string BuildSourceWithoutTrailingComma(IReadOnlyList<int> elements)
@@ -158,8 +136,8 @@ public class ArrayLiteralTrailingCommaPropertyTests
         var sourceWithout = BuildSourceWithoutTrailingComma(scenario.Elements);
         var sourceWith = BuildSourceWithTrailingComma(scenario.Elements);
 
-        var rootWithout = ParseSource(sourceWithout);
-        var rootWith = ParseSource(sourceWith);
+        var rootWithout = ParsedSyntax.TryParseFile(sourceWithout, "test.mist");
+        var rootWith = ParsedSyntax.TryParseFile(sourceWith, "test.mist");
 
         if(rootWithout is null)
         {

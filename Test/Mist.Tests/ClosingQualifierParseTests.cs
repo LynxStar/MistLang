@@ -1,11 +1,7 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
 using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests;
@@ -109,7 +105,7 @@ public sealed class ClosingQualifierParseTests
     [Trait("Tier", "2")]
     public void QualifiedMemberSyntaxSurvivesThePrintToParserBoundary()
     {
-        var first = Parse("""
+        var first = ParsedSyntax.ParseFileOrFail("""
             public class Probe : IA<1>
             {
                 int IA<1>.Size() { return 17; }
@@ -118,8 +114,8 @@ public sealed class ClosingQualifierParseTests
                 int IP.Count { get; set; }
                 int IP<2>.Count => 3;
             }
-            """);
-        var second = Parse(MistPrettyPrinter.Print(first));
+            """, "probe.mist", requireNoDiagnostics: true);
+        var second = ParsedSyntax.ParseFileOrFail(MistPrettyPrinter.Print(first), "probe.mist", requireNoDiagnostics: true);
 
         Assert.Equal(Shape(first), Shape(second));
         Assert.Equal(Members(first), Members(second));
@@ -127,20 +123,9 @@ public sealed class ClosingQualifierParseTests
 
     private static void AssertSourceMembers(params (string Source, string? Owner, string Name, bool HasArguments)[] cases)
     {
-        var root = Parse($"public class Probe {{ {string.Join(" ", cases.Select(item => item.Source))} }}");
+        var root = ParsedSyntax.ParseFileOrFail($"public class Probe {{ {string.Join(" ", cases.Select(item => item.Source))} }}", "probe.mist", requireNoDiagnostics: true);
 
         Assert.Equal(cases.Select(item => (item.Owner, item.Name, item.HasArguments)), Members(root));
-    }
-
-    private static SyntaxNode Parse(string source)
-    {
-        var text = new SourceText("probe.mist", source);
-        var diagnostics = new DiagnosticBag();
-        var root = new MistParser().Parse(new MistLexer().Lex(text, diagnostics), diagnostics).Root;
-
-        Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.NotNull(root);
-        return root;
     }
 
     private static IEnumerable<(string? Owner, string Name, bool HasArguments)> Members(SyntaxNode root)

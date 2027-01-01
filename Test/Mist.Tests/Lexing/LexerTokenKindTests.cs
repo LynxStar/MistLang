@@ -1,30 +1,15 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Lexing;
 
 [Trait("Tier", "1")]
 public class LexerTokenKindTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-
-    private static IReadOnlyList<Storm.Runtime.Token> LexDefaultTokens(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var stream = Lexer.Lex(sourceText, bag);
-        return stream.DefaultChannelTokens
-            .Where(t => t.Kind != (int)TokenKind.EndOfFile)
-            .ToList();
-    }
-
     private static IReadOnlyList<Storm.Runtime.Token> LexAllTokens(string source)
     {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var stream = Lexer.Lex(sourceText, bag);
-        return stream.AllTokens
+        return LexedText.Scan(new Mist.Common.Source.SourceText("test.mist", source), new DiagnosticBag()).AllTokens
             .Where(t => t.Kind != (int)TokenKind.EndOfFile)
             .ToList();
     }
@@ -53,7 +38,7 @@ public class LexerTokenKindTests
     [InlineData("this", TokenKind.THIS)]
     public void Keyword_ProducesCorrectTokenKind(string keyword, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(keyword);
+        var tokens = LexedText.DefaultTokens(keyword, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -77,7 +62,7 @@ public class LexerTokenKindTests
     [InlineData("string", TokenKind.STRING)]
     public void PrimitiveTypeKeyword_ProducesCorrectTokenKind(string keyword, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(keyword);
+        var tokens = LexedText.DefaultTokens(keyword, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -90,7 +75,7 @@ public class LexerTokenKindTests
     public void ReservedKeyword_IntrinsicAndOperator_ProduceCorrectTokenKind(
         string keyword, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(keyword);
+        var tokens = LexedText.DefaultTokens(keyword, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -105,7 +90,7 @@ public class LexerTokenKindTests
         string keyword, TokenKind expectedKind)
     {
         var source = $"int {keyword} = 0;";
-        var tokens = LexDefaultTokens(source);
+        var tokens = LexedText.DefaultTokens(source, "test.mist");
 
         Assert.True(tokens.Count >= 2,
             $"Expected at least 2 tokens for source '{source}', got {tokens.Count}");
@@ -124,7 +109,7 @@ public class LexerTokenKindTests
     public void ReservedKeyword_IntrinsicAndOperator_DoNotMatchPrefixOrSuffix(string identifier)
     {
         // Keyword matching needs a whole-word boundary: maximal munch takes the longer identifier.
-        var tokens = LexDefaultTokens(identifier);
+        var tokens = LexedText.DefaultTokens(identifier, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.IDENTIFIER, tokens[0].Kind);
@@ -140,7 +125,7 @@ public class LexerTokenKindTests
     [InlineData(">=", TokenKind.GREATER_THAN_OR_EQUAL)]
     public void MultiCharOperator_ProducesCorrectTokenKind(string op, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(op);
+        var tokens = LexedText.DefaultTokens(op, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -149,7 +134,7 @@ public class LexerTokenKindTests
     [Fact]
     public void MultiCharOperator_NotSplitIntoSingleCharTokens()
     {
-        var tokens = LexDefaultTokens("&&");
+        var tokens = LexedText.DefaultTokens("&&", "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.LOGICAL_AND, tokens[0].Kind);
@@ -164,7 +149,7 @@ public class LexerTokenKindTests
     [InlineData("200UL", TokenKind.INTEGER_LITERAL)]
     public void IntegerLiteral_ProducesCorrectTokenKind(string literal, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -177,7 +162,7 @@ public class LexerTokenKindTests
     [InlineData("0x0", TokenKind.HEX_LITERAL)]
     public void HexLiteral_ProducesCorrectTokenKind(string literal, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -191,7 +176,7 @@ public class LexerTokenKindTests
     [InlineData("99.9m", TokenKind.FLOAT_LITERAL)]
     public void FloatLiteral_ProducesCorrectTokenKind(string literal, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -204,7 +189,7 @@ public class LexerTokenKindTests
     [InlineData("\"escaped\\ntext\"", TokenKind.STRING_LITERAL)]
     public void StringLiteral_ProducesCorrectTokenKind(string literal, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -217,7 +202,7 @@ public class LexerTokenKindTests
     [InlineData("'\\0'", TokenKind.CHAR_LITERAL)]
     public void CharLiteral_ProducesCorrectTokenKind(string literal, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -228,7 +213,7 @@ public class LexerTokenKindTests
     {
         var allTokens = LexAllTokens("   ");
 
-        var defaultTokens = LexDefaultTokens("   ");
+        var defaultTokens = LexedText.DefaultTokens("   ", "test.mist");
 
         Assert.NotEmpty(allTokens);
         Assert.Empty(defaultTokens);
@@ -240,7 +225,7 @@ public class LexerTokenKindTests
     {
         var allTokens = LexAllTokens("// this is a comment");
 
-        var defaultTokens = LexDefaultTokens("// this is a comment");
+        var defaultTokens = LexedText.DefaultTokens("// this is a comment", "test.mist");
 
         var commentTokens = allTokens.Where(t => t.Kind == (int)TokenKind.LINE_COMMENT).ToList();
         Assert.NotEmpty(commentTokens);
@@ -252,7 +237,7 @@ public class LexerTokenKindTests
     {
         var source = "x // comment\n y";
         var allTokens = LexAllTokens(source);
-        var defaultTokens = LexDefaultTokens(source);
+        var defaultTokens = LexedText.DefaultTokens(source, "test.mist");
 
         Assert.True(allTokens.Count > defaultTokens.Count,
             "AllTokens should contain more tokens than DefaultChannelTokens due to hidden tokens");
@@ -266,7 +251,7 @@ public class LexerTokenKindTests
     [InlineData("_myVar")]
     public void Identifier_ProducesSingleIdentifierToken(string source)
     {
-        var tokens = LexDefaultTokens(source);
+        var tokens = LexedText.DefaultTokens(source, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.IDENTIFIER, tokens[0].Kind);
@@ -276,7 +261,7 @@ public class LexerTokenKindTests
     [Fact]
     public void InterpolatedStringStart_ProducesCorrectTokenKind()
     {
-        var tokens = LexDefaultTokens("$\"");
+        var tokens = LexedText.DefaultTokens("$\"", "test.mist");
 
         Assert.Contains(tokens, t => t.Kind == (int)TokenKind.INTERPOLATED_STRING_START);
     }

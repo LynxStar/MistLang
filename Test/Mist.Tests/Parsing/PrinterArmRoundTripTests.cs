@@ -1,9 +1,5 @@
 using System.Text.RegularExpressions;
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -87,20 +83,10 @@ public sealed partial class PrinterArmRoundTripTests
 
     private static void AssertPrintsBackUnchanged(string source)
     {
-        var printed = MistPrettyPrinter.Print(Parse(source), source);
+        var printed = ParsedSyntax.PrintFile(source, "probe.mist");
 
         Assert.Equal(source, Whitespace().Replace(printed, " ").Trim());
-        Assert.Equal(printed, MistPrettyPrinter.Print(Parse(printed), printed));
-    }
-
-    private static Storm.Runtime.SyntaxNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var result = new MistParser().Parse(new MistLexer().Lex(new SourceText("probe.mist", source), diagnostics), diagnostics);
-
-        Assert.DoesNotContain(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-
-        return Assert.IsAssignableFrom<Storm.Runtime.SyntaxNode>(result.Root);
+        Assert.Equal(printed, ParsedSyntax.PrintFile(printed, "probe.mist"));
     }
 
     [GeneratedRegex(@"\s+")]

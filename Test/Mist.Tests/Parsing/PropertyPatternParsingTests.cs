@@ -1,9 +1,6 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Parsing;
@@ -28,13 +25,13 @@ public sealed class PropertyPatternParsingTests
         string subpatternBinding)
     {
         var source = $"type DogAlias = Creatures.Dog; class Probe {{ void Run(object value) {{ if(value is {pattern}) {{ }} }} }}";
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "property-pattern.mist");
         AssertPropertyPattern(first, typeName, bindingName, propertyName, subpatternBinding);
 
         var printed = MistPrettyPrinter.Print(first);
         Assert.Contains($"value is {pattern}", printed, StringComparison.Ordinal);
 
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "property-pattern.mist");
         AssertPropertyPattern(second, typeName, bindingName, propertyName, subpatternBinding);
         Assert.Equal(printed, MistPrettyPrinter.Print(second));
     }
@@ -48,7 +45,7 @@ public sealed class PropertyPatternParsingTests
         string bindingName)
     {
         var source = $"class Probe {{ void Run(object value) {{ if(value is {pattern}) {{ }} }} }}";
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "property-pattern.mist");
         var propertyPattern = Assert.Single(Descendants(first).OfType<PropertyPatternPrimaryPatternNode>());
 
         Assert.Equal(typeName, QualifiedName(propertyPattern.TypeName));
@@ -57,7 +54,7 @@ public sealed class PropertyPatternParsingTests
 
         var printed = MistPrettyPrinter.Print(first);
         Assert.Contains($"value is {pattern}", printed, StringComparison.Ordinal);
-        Assert.Equal(printed, MistPrettyPrinter.Print(Parse(printed)));
+        Assert.Equal(printed, MistPrettyPrinter.Print(ParsedSyntax.ParseFileOrFail(printed, "property-pattern.mist")));
     }
 
     [Theory]
@@ -68,12 +65,12 @@ public sealed class PropertyPatternParsingTests
     public void SourceToAst_WholeBindingStopsBeforeConditionConjunctAndSwitchGuard(string statement)
     {
         var source = $"class Probe {{ void Run(object value) {{ {statement} }} }}";
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "property-pattern.mist");
         var propertyPattern = Assert.Single(Descendants(first).OfType<PropertyPatternPrimaryPatternNode>());
 
         Assert.Contains(propertyPattern.Name?.Lexeme, new[] { "dog", "whole" });
         var printed = MistPrettyPrinter.Print(first);
-        Assert.Equal(printed, MistPrettyPrinter.Print(Parse(printed)));
+        Assert.Equal(printed, MistPrettyPrinter.Print(ParsedSyntax.ParseFileOrFail(printed, "property-pattern.mist")));
     }
 
     [Theory]
@@ -82,7 +79,7 @@ public sealed class PropertyPatternParsingTests
     public void SourceToAst_PropertyPatternOrderingPreservesPlainTypePatterns(string pattern, Type expectedType)
     {
         var source = $"class Probe {{ void Run(object value) {{ if(value is {pattern}) {{ }} }} }}";
-        var primary = Assert.Single(Descendants(Parse(source)).OfType<PrimaryPatternNode>());
+        var primary = Assert.Single(Descendants(ParsedSyntax.ParseFileOrFail(source, "property-pattern.mist")).OfType<PrimaryPatternNode>());
 
         Assert.Equal(expectedType, primary.GetType());
     }
@@ -109,16 +106,6 @@ public sealed class PropertyPatternParsingTests
         return name is null
             ? null
             : string.Join(".", new[] { name.IDENTIFIER.Lexeme }.Concat(name.IDENTIFIERs.Select(token => token.Lexeme)));
-    }
-
-    private static CompilationUnitNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var tokens = new MistLexer().Lex(new SourceText("property-pattern.mist", source), diagnostics);
-        var result = new MistParser().Parse(tokens, diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        return Assert.IsType<CompilationUnitNode>(result.Root);
     }
 
     private static IEnumerable<SyntaxNode> Descendants(SyntaxNode node)

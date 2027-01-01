@@ -3,9 +3,9 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -15,9 +15,6 @@ namespace Mist.Tests.Parsing;
 [Trait("Tier", "2")]
 public class TypeLiteralPrettyPrinterPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static readonly string[] PrimitiveTypeKeywords =
     [
         "int", "uint", "long", "ulong", "short", "ushort",
@@ -74,15 +71,6 @@ public class TypeLiteralPrettyPrinterPropertyTests
             select new RoundTripTestCase(keyword, pos.Label, pos.Builder(keyword));
 
         return gen.ToArbitrary();
-    }
-
-    private static CompilationUnitNode? ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-        return result.Root as CompilationUnitNode;
     }
 
     private static List<TypeLiteralExpressionPrimaryNode> FindTypeLiterals(Storm.Runtime.SyntaxNode node)
@@ -142,8 +130,7 @@ public class TypeLiteralPrettyPrinterPropertyTests
         Arbitrary = new[] { typeof(TypeLiteralPrettyPrinterPropertyTests) })]
     public bool PrettyPrinter_RoundTrip_PreservesTypeLiterals(RoundTripTestCase testCase)
     {
-        var ast1 = ParseSource(testCase.Source);
-        if(ast1 is null)
+        if(ParsedSyntax.ParseFile(testCase.Source, "test.mist").Result.Root is not CompilationUnitNode ast1)
         {
             return false;
         }
@@ -154,8 +141,7 @@ public class TypeLiteralPrettyPrinterPropertyTests
             return false;
         }
 
-        var ast2 = ParseSource(printed);
-        if(ast2 is null)
+        if(ParsedSyntax.ParseFile(printed, "test.mist").Result.Root is not CompilationUnitNode ast2)
         {
             return false;
         }

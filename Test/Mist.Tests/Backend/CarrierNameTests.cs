@@ -40,11 +40,6 @@ public sealed class CarrierNameTests
         Assert.DoesNotContain('>', name);
     }
 
-    /// <summary>
-    /// The bracket cases above are carried by StripArity, which truncates at the first angle bracket.
-    /// Any other illegal character survives that, so the reduction has to be a filter; removing it
-    /// leaves the bracket tests passing.
-    /// </summary>
     [Fact]
     public void FileStem_IsSanitisedToo()
     {

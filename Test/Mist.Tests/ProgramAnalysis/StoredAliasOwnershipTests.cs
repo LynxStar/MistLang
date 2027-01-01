@@ -37,16 +37,12 @@ public sealed class StoredAliasOwnershipTests
         Refused(fragments.RefLocalAliasingAnOwnedField(), "MIST0614", "Held");
     }
 
-    [Fact]
-    public void OwnedBindingStoredIntoANonOwningFieldIsRefusedAtTheStore()
+    [Theory]
+    [InlineData(false, "MIST0486", "non-owning field 'Plain'")]
+    [InlineData(true, "MIST0227", "'o'")]
+    public void OwnedBindingStorageReportsTheInvalidStoreOrLaterUse(bool intoTuple, string diagnostic, string member)
     {
-        Refused(fragments.OwnedBindingStoredThenMoved(intoTuple: false), "MIST0486", "non-owning field 'Plain'");
-    }
-
-    [Fact]
-    public void OwnedBindingStoredIntoATupleIsMoved()
-    {
-        Refused(fragments.OwnedBindingStoredThenMoved(intoTuple: true), "MIST0227", "'o'");
+        Refused(fragments.OwnedBindingStoredThenMoved(intoTuple), diagnostic, member);
     }
 
     [Fact]

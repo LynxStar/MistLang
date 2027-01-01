@@ -43,28 +43,13 @@ public sealed class ReturnLengthResolutionTests
         Assert.Empty(Numbers());
     }
 
-    [Fact]
-    public void ALengthNestedInTheReturnTypeKeepsRefusingTheName()
+    [Theory]
+    [InlineData("Box<int[n]>")]
+    [InlineData("Ring<n>")]
+    [InlineData("int[n]?")]
+    public void ReturnLengthNameRequiresATopLevelNonOptionalArray(string type)
     {
-        var syntax = ParsedSyntax.Parse("Box<int[n]>", MistParser.WithPositions.ParseTypeReference);
-        _ = f.Builder.Resolver.ResolveReturnType(syntax, f.Scope, [n]);
-
-        Assert.Equal(["MIST0487"], Numbers());
-    }
-
-    [Fact]
-    public void AnotherTypesSlotInTheReturnTypeKeepsRefusingTheName()
-    {
-        var syntax = ParsedSyntax.Parse("Ring<n>", MistParser.WithPositions.ParseTypeReference);
-        _ = f.Builder.Resolver.ResolveReturnType(syntax, f.Scope, [n]);
-
-        Assert.Equal(["MIST0487"], Numbers());
-    }
-
-    [Fact]
-    public void AnOptionalArrayIsNotAnArrayReturnType()
-    {
-        var syntax = ParsedSyntax.Parse("int[n]?", MistParser.WithPositions.ParseTypeReference);
+        var syntax = ParsedSyntax.Parse(type, MistParser.WithPositions.ParseTypeReference);
         _ = f.Builder.Resolver.ResolveReturnType(syntax, f.Scope, [n]);
 
         Assert.Equal(["MIST0487"], Numbers());

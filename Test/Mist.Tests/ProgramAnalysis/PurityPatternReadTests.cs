@@ -16,11 +16,13 @@ public sealed class PurityPatternReadTests
     private const string ReadsMutable = "MIST0138";
     private const string CallsImpure = "MIST0139";
 
-    [Fact]
+    [Theory]
     [Trait("Tier", "2")]
-    public void CountedListPatternSlicesThroughAnImpureSliceMethod()
+    [InlineData(false, "call 'Slice'")]
+    [InlineData(true, "read 'Count'")]
+    public void CountedListPatternSliceReportsItsFirstImpureRead(bool impureCount, string member)
     {
-        PurityAssertions.Refused(fixture.CountedListPatternSlice(impureCount: false, PurityFragments.SliceThrough.ImpureMethod), CallsImpure, "call 'Slice'");
+        PurityAssertions.Refused(fixture.CountedListPatternSlice(impureCount, PurityFragments.SliceThrough.ImpureMethod), CallsImpure, member);
     }
 
     [Fact]
@@ -35,13 +37,6 @@ public sealed class PurityPatternReadTests
     public void ACountedListPatternWhoseMembersArePureIsAdmitted()
     {
         Assert.Empty(fixture.CountedListPatternSlice(impureCount: false, PurityFragments.SliceThrough.PureMethod));
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void ACountRefusedForTheListPatternIsNotRefusedAgainForItsSlice()
-    {
-        PurityAssertions.Refused(fixture.CountedListPatternSlice(impureCount: true, PurityFragments.SliceThrough.ImpureMethod), CallsImpure, "read 'Count'");
     }
 
     [Fact]

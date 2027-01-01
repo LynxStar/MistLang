@@ -12,16 +12,13 @@ public sealed class CarrierNameTests
         return new ClassType(name, "App", new Scope(null), null, null);
     }
 
-    [Fact]
-    public void PlainReceiver_KeepsItsName()
+    [Theory]
+    [InlineData("Greeting", "/x/Program.mist", 0, "GreetingExtensions_Program_0")]
+    [InlineData("Greeting", "/x/Program.mist", 2, "GreetingExtensions_Program_2")]
+    [InlineData("Outer.Inner", "/x/Lib.mist", 0, "OuterInnerExtensions_Lib_0")]
+    public void ExtensionCarrierName_UsesReceiverFileAndIndex(string receiver, string sourcePath, int index, string expected)
     {
-        Assert.Equal("GreetingExtensions_Program_0", CarrierNames.For(Named("Greeting"), "/x/Program.mist", 0));
-    }
-
-    [Fact]
-    public void IndexDistinguishesBlocksInOneFile()
-    {
-        Assert.Equal("GreetingExtensions_Program_2", CarrierNames.For(Named("Greeting"), "/x/Program.mist", 2));
+        Assert.Equal(expected, CarrierNames.For(Named(receiver), sourcePath, index));
     }
 
     [Fact]
@@ -48,12 +45,6 @@ public sealed class CarrierNameTests
     /// Any other illegal character survives that, so the reduction has to be a filter; removing it
     /// leaves the bracket tests passing.
     /// </summary>
-    [Fact]
-    public void ReceiverNameKeepsOnlyIdentifierCharacters()
-    {
-        Assert.Equal("OuterInnerExtensions_Lib_0", CarrierNames.For(Named("Outer.Inner"), "/x/Lib.mist", 0));
-    }
-
     [Fact]
     public void FileStem_IsSanitisedToo()
     {

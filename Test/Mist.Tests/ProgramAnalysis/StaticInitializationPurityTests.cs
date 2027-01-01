@@ -44,10 +44,12 @@ public sealed class StaticInitializationPurityTests
         Refused(fragments.EnumVariantReadRunsMemberValueInitializers(), CallsImpure, "static initializers of 'Level'");
     }
 
-    [Fact]
-    public void StaticComputedPropertyOfANoisyType()
+    [Theory]
+    [InlineData("static initializers of 'Noisy'")]
+    [InlineData("read 'Seed'")]
+    public void ReadingAStaticComputedPropertyCanRunImpureTypeInitializers(string message)
     {
-        Refused(fragments.NoisyTypeUsed(PurityFragments.NoisySite.ComputedProperty), CallsImpure, "static initializers of 'Noisy'");
+        Refused(fragments.NoisyTypeUsed(PurityFragments.NoisySite.ComputedProperty), CallsImpure, message);
     }
 
     [Fact]
@@ -66,12 +68,6 @@ public sealed class StaticInitializationPurityTests
     public void MethodGroupConversionJudgesStaticInitializers()
     {
         Refused(fragments.NoisyTypeUsed(PurityFragments.NoisySite.MethodGroup), PureFunctionRequired, "static initializers of 'Noisy'");
-    }
-
-    [Fact]
-    public void ReadingAStaticComputedPropertyOfATypeWithAStaticConstructor()
-    {
-        Refused(fragments.NoisyTypeUsed(PurityFragments.NoisySite.ComputedProperty), CallsImpure, "read 'Seed'");
     }
 
     [Fact]

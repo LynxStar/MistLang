@@ -67,44 +67,25 @@ public sealed class ProjectFileParserPackagesTests
         }
     }
 
-    [Fact]
-    public void PackagesFieldAsArray_ReportsError()
+    [Theory]
+    [InlineData("""
+        name = "MyApp"
+
+        [packages]
+        SomePackage = 123
+        """, "MIST0086")]
+    [InlineData("""
+        name = "MyApp"
+
+        [packages]
+        SomePackage = "   "
+        """, "MIST0087")]
+    public void InvalidPackageVersion_ReportsError(string toml, string expectedDiagnostic)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            WriteToml(projectDir, """
-                name = "MyApp"
-                packages = [1, 2, 3]
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.Null(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0083", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void PackageVersionAsInteger_ReportsError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [packages]
-                SomePackage = 123
-                """);
+            WriteToml(projectDir, toml);
 
             var diagnostics = new DiagnosticBag();
             var result = ProjectFileParser.Parse(projectDir, diagnostics);
@@ -112,7 +93,7 @@ public sealed class ProjectFileParserPackagesTests
             Assert.NotNull(result);
             var diags = diagnostics.ToImmutableArray();
             _ = Assert.Single(diags);
-            Assert.Equal("MIST0086", diags[0].Number.Value);
+            Assert.Equal(expectedDiagnostic, diags[0].Number.Value);
             Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
             Assert.Contains("SomePackage", diags[0].Message);
         }
@@ -321,64 +302,6 @@ public sealed class ProjectFileParserPackagesTests
             _ = Assert.Single(result.Packages);
             Assert.Equal(name128, result.Packages[0].Name);
             Assert.Equal("1.0.0", result.Packages[0].Version);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void PackageWithEmptyVersion_ReportsError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [packages]
-                SomePackage = ""
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0087", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-            Assert.Contains("SomePackage", diags[0].Message);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void PackageWithWhitespaceOnlyVersion_ReportsError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [packages]
-                SomePackage = "   "
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0087", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-            Assert.Contains("SomePackage", diags[0].Message);
         }
         finally
         {

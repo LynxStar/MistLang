@@ -14,16 +14,12 @@ public sealed class FrozenInputTests
 
     private readonly PurityFragments fragments = new();
 
-    [Fact]
-    public void RefLocalOverARefReturningCallOnAFrozenReceiver()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WritingThroughARefReturningCallOnAFrozenReceiverIsRefused(bool throughLocal)
     {
-        Refused(fragments.RefReturningCall(OwnershipKind.Frozen, throughLocal: true), Writes, "a frozen input");
-    }
-
-    [Fact]
-    public void WriteThroughARefReturningCallOnAFrozenReceiver()
-    {
-        Refused(fragments.RefReturningCall(OwnershipKind.Frozen, throughLocal: false), Writes, "a frozen input");
+        Refused(fragments.RefReturningCall(OwnershipKind.Frozen, throughLocal), Writes, "a frozen input");
     }
 
     [Fact]

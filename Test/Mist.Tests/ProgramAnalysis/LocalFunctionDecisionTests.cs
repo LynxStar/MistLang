@@ -138,21 +138,14 @@ public sealed class LocalFunctionDecisionTests
         Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), HandBuiltModel.Block(with)));
     }
 
-    [Fact]
-    public void AnAssignmentInsideTheFunctionDoesNotCountAtTheCall()
+    [Theory]
+    [InlineData("written only inside", "MIST0220")]
+    [InlineData("two calls before assignment", "MIST0221")]
+    public void AnUnassignedCaptureIsRefusedAtTheFirstCall(string form, string expectedDiagnostic)
     {
-        var finding = Assert.Single(Findings("written only inside"));
+        var finding = Assert.Single(Findings(form));
 
-        Assert.Equal("MIST0220", finding.Number.Value);
-        Assert.Equal(41, finding.Position().Start.Column);
-    }
-
-    [Fact]
-    public void AnUnassignedCaptureIsReportedOncePerPath()
-    {
-        var finding = Assert.Single(Findings("two calls before assignment"));
-
-        Assert.Equal("MIST0221", finding.Number.Value);
+        Assert.Equal(expectedDiagnostic, finding.Number.Value);
         Assert.Equal(41, finding.Position().Start.Column);
     }
 

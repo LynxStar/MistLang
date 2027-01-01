@@ -28,28 +28,17 @@ public sealed class NamespaceShapeDecisionTests
         Assert.Empty(f.Model.Namespaces);
     }
 
-    [Fact]
-    public void AFileScopedNamespaceAfterABlockIsRefusedAtTheFileScopedDeclaration()
+    [Theory]
+    [InlineData("namespace First { }\nnamespace Second;", 20, 17)]
+    [InlineData("namespace First;\nusing System;\nnamespace Second { }", 31, 18)]
+    public void MixedNamespaceStylesAreRefusedAtTheSecondDeclaration(string text, int start, int length)
     {
         var f = new Shapes();
 
-        var fileNamespace = f.Build("namespace First { }\nnamespace Second;");
+        var fileNamespace = f.Build(text);
 
         Assert.Null(fileNamespace);
-        Assert.Equal([("MIST0291", 20, 17)], f.Findings());
-        Assert.Equal(DiagnosticSeverity.Error, Assert.Single(f.Diagnostics.Admitted).Severity);
-        Assert.Empty(f.Model.Namespaces);
-    }
-
-    [Fact]
-    public void ABlockAfterAFileScopedNamespaceIsRefusedAtTheBlock()
-    {
-        var f = new Shapes();
-
-        var fileNamespace = f.Build("namespace First;\nusing System;\nnamespace Second { }");
-
-        Assert.Null(fileNamespace);
-        Assert.Equal([("MIST0291", 31, 18)], f.Findings());
+        Assert.Equal([("MIST0291", start, length)], f.Findings());
         Assert.Equal(DiagnosticSeverity.Error, Assert.Single(f.Diagnostics.Admitted).Severity);
         Assert.Empty(f.Model.Namespaces);
     }

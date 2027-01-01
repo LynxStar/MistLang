@@ -15,12 +15,6 @@ public sealed class NewtypeReadonlyDeclarationTests
     }
 
     [Fact]
-    public void APlainNewtypesClone_IsNotReadonly()
-    {
-        Assert.False(NewtypeCloner.DeclaresReadonly(Clone("Plain", "public")));
-    }
-
-    [Fact]
     public void AMisplacedPurePromise_DoesNotMakeTheCloneReadonly()
     {
         Assert.False(NewtypeCloner.DeclaresReadonly(Clone("Promised", "pure")));

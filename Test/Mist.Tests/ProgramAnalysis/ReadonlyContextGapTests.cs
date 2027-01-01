@@ -23,10 +23,14 @@ public sealed class ReadonlyContextGapTests
         Assert.Equal(WritesThroughRef, finding.Number.Value);
     }
 
-    [Fact]
-    public void AReadonlyMember_MayStillFillAnArrayItAllocated()
+    [Theory]
+    [InlineData("readonly-method-fills-an-array-it-allocated")]
+    [InlineData("readonly-method-matches-an-auto-property-in-a-pattern")]
+    [InlineData("readonly-method-reads-an-extension-getter-that-only-reads")]
+    [InlineData("readonly-method-clones-through-a-clone-that-reads-only-its-source")]
+    public void AReadonlyMember_MayUseOperationsWithoutExternalWrites(string fragment)
     {
-        Assert.Empty(Analyze("readonly-method-fills-an-array-it-allocated"));
+        Assert.Empty(Analyze(fragment));
     }
 
     [Theory]
@@ -45,25 +49,15 @@ public sealed class ReadonlyContextGapTests
         Assert.Equal(SetsProperty, Assert.Single(Analyze(fragment)).Number.Value);
     }
 
-    [Fact]
-    public void AReadonlyMember_MayMatchAnAutoPropertyInAPattern()
+    [Theory]
+    [InlineData("readonly-method-reads-an-extension-getter-that-writes-a-static", "Ext")]
+    [InlineData("readonly-method-clones-through-a-clone-that-writes-a-static", "Clone")]
+    public void AReadonlyMember_MayNotCallASideEffectingMember(string fragment, string member)
     {
-        Assert.Empty(Analyze("readonly-method-matches-an-auto-property-in-a-pattern"));
-    }
-
-    [Fact]
-    public void AReadonlyMember_MayNotReadASideEffectingExtensionGetter()
-    {
-        var finding = Assert.Single(Analyze("readonly-method-reads-an-extension-getter-that-writes-a-static"));
+        var finding = Assert.Single(Analyze(fragment));
 
         Assert.Equal(CallsMutable, finding.Number.Value);
-        Assert.Contains("Ext", finding.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AReadonlyMember_MayReadAnExtensionGetterThatOnlyReads()
-    {
-        Assert.Empty(Analyze("readonly-method-reads-an-extension-getter-that-only-reads"));
+        Assert.Contains(member, finding.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -80,21 +74,6 @@ public sealed class ReadonlyContextGapTests
     public void AReadonlyMember_MayCallAConversionThatWritesNothing(string fragment)
     {
         Assert.Empty(Analyze(fragment));
-    }
-
-    [Fact]
-    public void AReadonlyMember_MayNotCloneThroughASideEffectingClone()
-    {
-        var finding = Assert.Single(Analyze("readonly-method-clones-through-a-clone-that-writes-a-static"));
-
-        Assert.Equal(CallsMutable, finding.Number.Value);
-        Assert.Contains("Clone", finding.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AReadonlyMember_MayCloneThroughACloneThatReadsOnlyItsSource()
-    {
-        Assert.Empty(Analyze("readonly-method-clones-through-a-clone-that-reads-only-its-source"));
     }
 
     [Theory]

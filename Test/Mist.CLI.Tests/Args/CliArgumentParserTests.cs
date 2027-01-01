@@ -130,47 +130,18 @@ public class CliArgumentParserTests
     }
 
     [Trait("Tier", "2")]
-    [Fact]
-    public void Parse_MissingBackendValue_ReportsError()
+    [Theory]
+    [InlineData("--backend")]
+    [InlineData("--output")]
+    [InlineData("--bin")]
+    [InlineData("--foobar")]
+    public void Parse_InvalidFlagArgument_ReportsError(string flag)
     {
-        var result = CliArgumentParser.Parse(["--backend"]);
+        var result = CliArgumentParser.Parse([flag]);
 
         Assert.Null(result.Arguments);
         _ = Assert.Single(result.Errors);
-        Assert.Contains("--backend", result.Errors[0].Message);
-    }
-
-    [Trait("Tier", "2")]
-    [Fact]
-    public void Parse_MissingOutputValue_ReportsError()
-    {
-        var result = CliArgumentParser.Parse(["--output"]);
-
-        Assert.Null(result.Arguments);
-        _ = Assert.Single(result.Errors);
-        Assert.Contains("--output", result.Errors[0].Message);
-    }
-
-    [Trait("Tier", "2")]
-    [Fact]
-    public void Parse_MissingBinValue_ReportsError()
-    {
-        var result = CliArgumentParser.Parse(["--bin"]);
-
-        Assert.Null(result.Arguments);
-        _ = Assert.Single(result.Errors);
-        Assert.Contains("--bin", result.Errors[0].Message);
-    }
-
-    [Trait("Tier", "2")]
-    [Fact]
-    public void Parse_UnknownFlag_ReportsError()
-    {
-        var result = CliArgumentParser.Parse(["--foobar"]);
-
-        Assert.Null(result.Arguments);
-        _ = Assert.Single(result.Errors);
-        Assert.Contains("--foobar", result.Errors[0].Message);
+        Assert.Contains(flag, result.Errors[0].Message);
     }
 
     [Trait("Tier", "3")]

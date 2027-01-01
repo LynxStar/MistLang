@@ -113,16 +113,12 @@ public sealed class PurityInferenceTests
         Assert.Empty(fixture.ThroughAnAutoGetter(settable: true, OwnershipKind.Frozen));
     }
 
-    [Fact]
-    public void AutoGetterOverMutableStorageReadThroughAFreshLocal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutoGetterOverMutableStorageIsPureOnALocalReceiver(bool owned)
     {
-        Assert.Empty(fixture.ThroughAnAutoGetterOfALocal(owned: false));
-    }
-
-    [Fact]
-    public void AutoGetterOverMutableStorageSetAndReadThroughAnOwnedLocal()
-    {
-        Assert.Empty(fixture.ThroughAnAutoGetterOfALocal(owned: true));
+        Assert.Empty(fixture.ThroughAnAutoGetterOfALocal(owned));
     }
 
     [Fact]

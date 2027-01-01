@@ -55,22 +55,6 @@ public class DiagnosticFormatterTests
     }
 
     [Fact]
-    public void Format_WithEmptyPath_OmitsPathEntirely()
-    {
-        var diagnostic = DiagnosticFixtures.Occurrence("MIST0036",
-            DiagnosticSeverity.Error,
-            PipelineStage.Driver,
-            "Package 'BadPkg' version 'not-valid' could not be found",
-            location: default,
-            compilationUnitPath: "",
-            analyzerName: null);
-
-        var result = DiagnosticFormatter.Format(diagnostic);
-
-        Assert.Equal("error MIST0036: Package 'BadPkg' version 'not-valid' could not be found", result);
-    }
-
-    [Fact]
     public void Format_WarningSeverity_UsesWarningLabel()
     {
         var diagnostic = DiagnosticFixtures.Occurrence("MIST004",

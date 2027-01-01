@@ -19,18 +19,13 @@ public sealed class SnippetWorkerResponseTests
             [Result("second.mist")], 0));
     }
 
-    [Fact]
-    public void RefusesSubstitutedPathAtSameCount()
+    [Theory]
+    [InlineData("second.mist", "other.mist")]
+    [InlineData("first.mist", "second.mist")]
+    public void RefusesResultsThatDoNotMatchAssignedPathsInOrder(string first, string second)
     {
         _ = Assert.Throws<IOException>(() => SnippetWorkers.ValidateResponse(["second.mist", "first.mist"],
-            [Result("second.mist"), Result("other.mist")], 0));
-    }
-
-    [Fact]
-    public void RefusesReorderedResults()
-    {
-        _ = Assert.Throws<IOException>(() => SnippetWorkers.ValidateResponse(["second.mist", "first.mist"],
-            [Result("first.mist"), Result("second.mist")], 0));
+            [Result(first), Result(second)], 0));
     }
 
     private static SnippetResult Result(string path)

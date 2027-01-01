@@ -35,31 +35,19 @@ public class ConsoleProgressReporterTests
         Assert.Equal(expected, writer.ToString());
     }
 
-    [Fact]
-    public void ReportBuildSummary_Succeeded_WritesCorrectFormat()
+    [Theory]
+    [InlineData(true, 0, 0, 1.5, "Build succeeded  0 error(s), 0 warning(s)  Total: 1.50s")]
+    [InlineData(false, 3, 1, 2.34, "Build failed  3 error(s), 1 warning(s)  Total: 2.34s")]
+    public void ReportBuildSummary_WritesCorrectFormat(bool succeeded, int errorCount, int warningCount, double seconds, string expected)
     {
         using var writer = new StringWriter();
         var reporter = new ConsoleProgressReporter(writer);
-        var totalElapsed = TimeSpan.FromSeconds(1.5);
+        var totalElapsed = TimeSpan.FromSeconds(seconds);
 
-        reporter.ReportBuildSummary(succeeded: true, errorCount: 0, warningCount: 0, totalElapsed);
-
-        Assert.Equal(
-            $"Build succeeded  0 error(s), 0 warning(s)  Total: 1.50s{Environment.NewLine}",
-            writer.ToString());
-    }
-
-    [Fact]
-    public void ReportBuildSummary_Failed_WritesCorrectFormat()
-    {
-        using var writer = new StringWriter();
-        var reporter = new ConsoleProgressReporter(writer);
-        var totalElapsed = TimeSpan.FromSeconds(2.34);
-
-        reporter.ReportBuildSummary(succeeded: false, errorCount: 3, warningCount: 1, totalElapsed);
+        reporter.ReportBuildSummary(succeeded, errorCount, warningCount, totalElapsed);
 
         Assert.Equal(
-            $"Build failed  3 error(s), 1 warning(s)  Total: 2.34s{Environment.NewLine}",
+            expected + Environment.NewLine,
             writer.ToString());
     }
 }

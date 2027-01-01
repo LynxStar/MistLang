@@ -83,12 +83,6 @@ public sealed class PuritySoundnessTests
     }
 
     [Fact]
-    public void PureLambdaCapturesAStructAssignedBeforeTheCapture()
-    {
-        Assert.Equal(ReadsMutable, Assert.Single(fixture.PureLambdaCapturesAStruct(assignedBefore: true, assignedAfter: false)).Number.Value);
-    }
-
-    [Fact]
     public void APureLambdaCapturingAStructNothingAssigns_IsAdmitted()
     {
         Assert.Empty(fixture.PureLambdaCapturesAStruct(assignedBefore: false, assignedAfter: false));

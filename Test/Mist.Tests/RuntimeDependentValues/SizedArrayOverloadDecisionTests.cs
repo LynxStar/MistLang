@@ -94,19 +94,12 @@ public sealed class SizedArrayOverloadDecisionTests
         Assert.Same(expected, Choose([rival, expected], arguments).Selected);
     }
 
-    [Fact]
-    public void CandidatesThatEachDropADifferentLengthAreAmbiguous()
+    [Theory]
+    [InlineData("int[], int[2]", "int[2], int[]", "int[2], int[2]")]
+    [InlineData("int[], object", "object, string", "int[2], string")]
+    public void OverloadsThatEachWinOneArgumentAreAmbiguous(string first, string second, string arguments)
     {
-        var choice = Choose([Take("int[], int[2]"), Take("int[2], int[]")], "int[2], int[2]");
-
-        Assert.Null(choice.Selected);
-        Assert.Equal(2, choice.Ambiguous.Count);
-    }
-
-    [Fact]
-    public void AnUnsizedArrayAndAWiderTypeThatEachWinOneArgumentAreAmbiguous()
-    {
-        var choice = Choose([Take("int[], object"), Take("object, string")], "int[2], string");
+        var choice = Choose([Take(first), Take(second)], arguments);
 
         Assert.Null(choice.Selected);
         Assert.Equal(2, choice.Ambiguous.Count);

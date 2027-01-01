@@ -105,16 +105,12 @@ public sealed class CountedReadRuleTests
         Assert.Equal(id, findings.SingleOrDefault()?.Number.Value);
     }
 
-    [Fact]
-    public void PureMethodSlicesThroughAnImpureSlice()
+    [Theory]
+    [InlineData(true, false, "call 'Slice'")]
+    [InlineData(false, true, "read 'Count'")]
+    public void PureMethodCannotSliceThroughAnImpureMember(bool impureSlice, bool impureCount, string member)
     {
-        PurityAssertions.Refused(fixture.SliceRead(new PurityAnalyzer(), PurityFragments.PureStatic, impureSlice: true, impureCount: false), "MIST0139", "call 'Slice'");
-    }
-
-    [Fact]
-    public void PureMethodSlicesThroughAnImpureCount()
-    {
-        PurityAssertions.Refused(fixture.SliceRead(new PurityAnalyzer(), PurityFragments.PureStatic, impureSlice: false, impureCount: true), "MIST0139", "read 'Count'");
+        PurityAssertions.Refused(fixture.SliceRead(new PurityAnalyzer(), PurityFragments.PureStatic, impureSlice, impureCount), "MIST0139", member);
     }
 
     [Fact]

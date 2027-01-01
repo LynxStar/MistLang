@@ -25,22 +25,15 @@ public sealed class TypeInspectorTests(TypeInspectorProjectionFixture projection
         Assert.Contains("    Finalize: HIDDEN: finalizer", lines);
     }
 
-    [Fact]
-    public void Codec_WithholdsItsPointerOverloads_NamingTheType_AndKeepsTheOthers()
+    [Theory]
+    [InlineData(Fixtures + "." + nameof(Codec), "    method GetBytes(string) -> byte[]", "    GetBytes: HIDDEN: signature uses System.Char*")]
+    [InlineData(Fixtures + ".Bag`1", "    indexer this[int]: T", "    " + Fixtures + "." + nameof(IKeyed) + ".Item: HIDDEN: non-public")]
+    public void InteropProjection_ReportsVisibleAndHiddenMembers(string typeName, string visible, string hidden)
     {
-        var lines = Report($"{Fixtures}.{nameof(Codec)}");
+        var lines = Report(typeName);
 
-        Assert.Contains("    method GetBytes(string) -> byte[]", lines);
-        Assert.Contains("    GetBytes: HIDDEN: signature uses System.Char*", lines);
-    }
-
-    [Fact]
-    public void Bag_ReportsItsIndexerAsMistDeclaresOne_AndWithholdsTheExplicitInterfaceOne()
-    {
-        var lines = Report($"{Fixtures}.Bag`1");
-
-        Assert.Contains("    indexer this[int]: T", lines);
-        Assert.Contains($"    {Fixtures}.{nameof(IKeyed)}.Item: HIDDEN: non-public", lines);
+        Assert.Contains(visible, lines);
+        Assert.Contains(hidden, lines);
     }
 
     [Fact]

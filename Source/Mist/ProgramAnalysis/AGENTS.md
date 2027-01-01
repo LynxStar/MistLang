@@ -66,9 +66,9 @@ strictly. Each thing a rule reports, and each thing it deliberately does
 A decision that cannot be called without compiling a program is a rule to refactor, not a reason to
 climb a tier.
 
-Every new or migrated rule test declares its tier with `[Trait("Tier", "N")]`, as specified in
+Every rule test declares its tier with `[Trait("Tier", "N")]`, as specified in
 `Test/AGENTS.md` under "Test tier classification". Class traits apply only to classes whose tests
-all share a tier; mixed classes use method traits. Existing unclassified tests may remain unmarked.
+all share a tier; mixed classes use method traits. A test with no tier trait is a defect.
 
 The one claim that crosses stages is no-cascade — one mistake, one complaint, across Stages 4 and 5.
 That is the Stage 4→5 seam: a handful of Tier 4 tests in total, never one per rule or per case.

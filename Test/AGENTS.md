@@ -7,10 +7,10 @@ required for all test code.
 
 # Test tier classification
 
-Every new or migrated test must carry a discoverable tier. Use xUnit's native
+Every test carries a discoverable tier. Use xUnit's native
 `[Trait("Tier", "N")]`, with the exact key `Tier` and a value from `"1"` to `"6"`: Unit, Functional,
-Component, Integration, System and Full system respectively. Existing tests may stay unmarked
-until classified; missing metadata means unclassified, never Tier 1 by default.
+Component, Integration, System and Full system respectively. No test is unmarked: a test
+with no tier trait is a defect, never Tier 1 by default.
 
 Each test has exactly one effective tier. Put the trait on a concrete test class when all its
 tests share a tier. In a mixed class, leave the class untagged and tag each test method. xUnit

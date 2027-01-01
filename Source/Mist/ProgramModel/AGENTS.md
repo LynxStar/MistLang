@@ -105,8 +105,8 @@ ProgramModel is tested like every other part of the compiler, by the testing phi
 
 After a batch, build, then run the tests that cover what you changed (`--filter`).
 
-Every new or migrated test declares its tier with `[Trait("Tier", "N")]` following
-`Test/AGENTS.md`, "Test tier classification". Existing unclassified tests may remain unmarked;
+Every test declares its tier with `[Trait("Tier", "N")]` following
+`Test/AGENTS.md`, "Test tier classification". A test with no tier trait is a defect;
 classify the implementation and its helpers before assigning a tag.
 
 - Run the full test suite (`tools/test-ledger/run.sh`, see `Test/AGENTS.md`) only when:

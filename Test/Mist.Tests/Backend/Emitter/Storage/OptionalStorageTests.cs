@@ -45,8 +45,8 @@ public sealed class OptionalStorageTests
         owned.Assembly = assembly;
 
         Assert.True(OptionalStorage.Choose(token, type).Type is CsConstructed { Definition.Name: "Nullable" });
-        Assert.IsType<OptionalStorage.Slot>(OptionalStorage.Choose(token, type, addressable: true));
-        Assert.IsType<OptionalStorage.Slot>(OptionalStorage.Choose(owned, new CsNamed("Probe", "Gauge")));
+        _ = Assert.IsType<OptionalStorage.Slot>(OptionalStorage.Choose(token, type, addressable: true));
+        _ = Assert.IsType<OptionalStorage.Slot>(OptionalStorage.Choose(owned, new CsNamed("Probe", "Gauge")));
     }
 
     [Fact]

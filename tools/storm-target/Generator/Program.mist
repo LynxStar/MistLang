@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Storm.Analyze;
+using Storm.Diagnostics;
+using Storm.Emit;
+using Storm.Frontend;
+using Storm.IR;
+using Storm.Output;
+using Storm.Resolve;
+using Storm.Validate;
+
+public static class Program
+{
+    public static int Main(string[] args)
+    {
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: <root.storm> <origin type> <output folder>");
+            return 2;
+        }
+
+        var originType = args[1];
+        var folder = args[2];
+        var resolution = new StormImportResolver(path => Read(path)).Resolve(args[0]);
+        if (!Passed(resolution.Diagnostics, resolution.Succeeded)) { return 1; }
+
+        var storm = StormGrammar.Build(resolution);
+        if (!Passed(storm.Diagnostics, storm.Succeeded)) { return 1; }
+
+        if (!Passed(NameResolutionPass.Run(storm), true)) { return 1; }
+        if (!Passed(ModeValidationPass.Run(storm), true)) { return 1; }
+        if (!Passed(LeftRecursionPass.Run(storm), true)) { return 1; }
+        if (!Passed(InlinePrefixVerification.Verify(storm), true)) { return 1; }
+        if (!Passed(ReachabilityPass.Run(storm), true)) { return 1; }
+        if (!Passed(TraitValidationPass.Run(storm), true)) { return 1; }
+
+        var lowered = GrammarIRLowering.Lower(storm);
+        if (!Passed(lowered.Diagnostics, lowered.Succeeded)) { return 1; }
+
+        if (lowered.Grammar is GrammarIR grammar && resolution.FilesByPath[resolution.RootPath].GrammarDeclaration is StormGrammarDecl declared)
+        {
+            var traits = TraitIRBuilder.Build(storm);
+            var warnings = new List<StormDiagnostic>();
+            var plan = MemoizationAnalysisPass.Run(grammar, warnings);
+            if (!Passed(warnings, true)) { return 1; }
+
+            var context = new EmissionContext(declared.Name + ".Generated", declared.Name, grammar, plan, traits.Traits, traits.RuleTraitBindings, false);
+            return Write(context, originType, folder);
+        }
+
+        Console.Error.WriteLine("No root grammar");
+        return 1;
+    }
+
+    private static int Write(EmissionContext context, string originType, string folder)
+    {
+        var nodes = AstRenderer.Render(new List<EmissionContext> { context }, originType);
+        foreach (var refusal in nodes.Diagnostics) { Console.Error.WriteLine(refusal); }
+
+        var lexer = LexerRenderer.Render(context);
+        var parser = ParserRenderer.Render(context);
+        if (nodes.Diagnostics.Count == 0 && lexer is string lexerText && parser is string parserText)
+        {
+            foreach (var file in nodes.Files)
+            {
+                var text = file.Value;
+                if (file.Key == context.GrammarName + ".Ast.mist") { text = SeedConstruction.Allow(text); }
+                File.WriteAllText(Path.Combine(folder, file.Key), text);
+            }
+
+            File.WriteAllText(Path.Combine(folder, context.GrammarName + ".Lexer.mist"), lexerText);
+            File.WriteAllText(Path.Combine(folder, context.GrammarName + ".Parser.mist"), parserText);
+            return 0;
+        }
+
+        if (lexer is EmissionError unlexable) { Console.Error.WriteLine(unlexable.Message); }
+        if (parser is EmissionError unparsable) { Console.Error.WriteLine(unparsable.Message); }
+        return 1;
+    }
+
+    private static bool Passed(IReadOnlyList<StormDiagnostic> diagnostics, bool succeeded)
+    {
+        var passed = succeeded;
+        foreach (var diagnostic in diagnostics)
+        {
+            Console.Error.WriteLine($"{diagnostic.Severity} {diagnostic.Id}: {diagnostic.Message}");
+            if (diagnostic.Severity == StormDiagnosticSeverity.Error) { passed = false; }
+        }
+
+        return passed;
+    }
+
+    private static string? Read(string path)
+    {
+        if (File.Exists(path)) { return File.ReadAllText(path); }
+        return void;
+    }
+}

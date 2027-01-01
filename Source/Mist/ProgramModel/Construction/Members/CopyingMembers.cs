@@ -27,7 +27,7 @@ internal sealed class CopyingMembers
         found.UnionWith(methods.Where(method => Copies(method, slot, definition) || ReturnsOrdinaryArray(method, slot)));
         found.UnionWith(nested.Where(type => type.TypeParams is null && Copies(type, slot, definition)));
 
-        found.UnionWith(body.BaseClause is null ? [] : body.BaseList.Children().OfType<BaseTypeRefNode>()
+        found.UnionWith(body.BaseList is not { } bases ? [] : bases.Children().OfType<BaseTypeRefNode>()
             .Where(listed => definition(Name(listed.Name), listed.TypeArgs is { } arguments ? arguments.TypeArguments.Length + 1 : 0) is not ConcreteType && Copies(listed, slot, definition)));
 
         var byName = methods.ToLookup(method => (method.Name.Lexeme, Count(method.Parameters)));

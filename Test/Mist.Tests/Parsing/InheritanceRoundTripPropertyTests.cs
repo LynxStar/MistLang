@@ -247,7 +247,7 @@ public class InheritanceRoundTripPropertyTests
         var description = string.Join(", ",
             classDecls.Select(c =>
             {
-                var basePart = c.BaseClause is not null ? $" : {c.BaseList.First.Name.IDENTIFIER.Lexeme}" : "";
+                var basePart = c.BaseClause is { } listed ? $" : {listed.First.Name.IDENTIFIER.Lexeme}" : "";
                 return $"{c.Name.Lexeme}{basePart}";
             }));
 

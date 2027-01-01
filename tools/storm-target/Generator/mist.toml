@@ -1,0 +1,4 @@
+name = "StormMistTarget"
+
+[references]
+Storm = { path = "../../../Source/Storm.SourceGenerator/Source/Storm" }

@@ -102,7 +102,7 @@ public sealed partial class MistPrettyPrinter
             && !ReferenceEquals(GetAssignmentValueTarget(group.Value), assignment.Target))
         {
             var value = EmitExpression(group.Value);
-            var op = group.Operator.Lexeme ?? "=";
+            var op = string.IsNullOrEmpty(group.Operator.Lexeme) ? "=" : group.Operator.Lexeme;
             return $"{target} {op} {value}";
         }
 

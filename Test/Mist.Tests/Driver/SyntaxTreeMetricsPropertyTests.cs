@@ -2,47 +2,34 @@ using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Driver;
+using Mist.Generated;
 
 namespace Mist.Tests.Driver;
 
 public class SyntaxTreeMetricsPropertyTests
 {
-#pragma warning disable CA1034 // Nested type is a test fixture used by FsCheck Arbitrary.
-    public sealed class TestNode : Storm.Runtime.SyntaxNode
-    {
-        private readonly Storm.Runtime.SyntaxNode[] children;
-
-        public TestNode(Storm.Runtime.SyntaxNode[] children)
-        {
-            this.children = children;
-        }
-
-        public override IEnumerable<Storm.Runtime.SyntaxNode> Children()
-        {
-            return children;
-        }
-    }
-#pragma warning restore CA1034
-
-    private static Gen<TestNode> GenTree(int maxDepth)
+    private static Gen<BlockNode> GenTree(int maxDepth)
     {
         if(maxDepth <= 0)
         {
-            return Gen.Constant(new TestNode(Array.Empty<Storm.Runtime.SyntaxNode>()));
+            return Gen.Constant(new BlockNode());
         }
 
         return Gen.Choose(0, 4).SelectMany(childCount =>
             Gen.ArrayOf(GenTree(maxDepth - 1), childCount)
-                .Select(children => new TestNode(children)));
+                .Select(children => new BlockNode
+                {
+                    Statements = [.. children.Select(child => new BlockStatementStatementNode { BlockStatement = child })],
+                }));
     }
 
-    public static Arbitrary<TestNode> ArbTestNode()
+    public static Arbitrary<BlockNode> ArbBlock()
     {
         return GenTree(5).ToArbitrary();
     }
 
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(SyntaxTreeMetricsPropertyTests) })]
-    public bool CountNodes_EqualsOnePlusSumOfChildCounts(TestNode root)
+    public bool CountNodes_EqualsOnePlusSumOfChildCounts(BlockNode root)
     {
         var actual = SyntaxTreeMetrics.CountNodes(root);
         var expected = 1 + root.Children().Sum(SyntaxTreeMetrics.CountNodes);

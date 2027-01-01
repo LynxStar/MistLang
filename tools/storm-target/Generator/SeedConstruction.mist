@@ -1,0 +1,91 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+// C# consumers build nodes with object initializers, so every node whose constructor takes its children also gets one that
+// leaves them null, as the C# target does. The parser keeps calling the constructor Storm rendered.
+public static class SeedConstruction
+{
+    public static string Allow(string source)
+    {
+        var output = new List<string>();
+        var node = "";
+        var pending = new List<string>();
+        foreach (var line in source.Split('\n'))
+        {
+            if (line.StartsWith("public "))
+            {
+                node = Declared(line);
+            }
+
+            if (pending.Count > 0)
+            {
+                pending.Add(line);
+                if (line == "    }")
+                {
+                    output.AddRange(Absent(node, pending));
+                    output.Add("");
+                    output.AddRange(pending);
+                    pending = new List<string>();
+                }
+            }
+            else if (node != "" && line.StartsWith($"    public {node}("))
+            {
+                pending.Add(line);
+            }
+            else
+            {
+                output.Add(line);
+            }
+        }
+
+        return string.Join("\n", output);
+    }
+
+    private static string Declared(string line)
+    {
+        var words = line.Split(' ').ToList();
+        var index = words.IndexOf("class") + 1;
+        if (index > 0 && index < words.Count)
+        {
+            return words[index];
+        }
+
+        return "";
+    }
+
+    private static List<string> Absent(string node, List<string> constructor)
+    {
+        var types = Parameters(constructor[0]);
+        var output = new List<string> { $"    public {node}()" };
+        foreach (var line in constructor.Skip(1))
+        {
+            var sides = line.TrimEnd(';').Split(" = ").ToList();
+            if (sides.Count == 2)
+            {
+                output.Add($"{sides[0]} = Mist.Common.Source.SeedNode.Absent<{types[sides[1]]}>();");
+            }
+            else
+            {
+                output.Add(line);
+            }
+        }
+
+        return output;
+    }
+
+    private static Dictionary<string, string> Parameters(string header)
+    {
+        var types = new Dictionary<string, string>();
+        foreach (var parameter in header.Split('(').Last().TrimEnd(')').Split(", "))
+        {
+            var words = parameter.Split(' ').ToList();
+            if (words.Count == 2)
+            {
+                types[words[1]] = words[0];
+            }
+        }
+
+        return types;
+    }
+}

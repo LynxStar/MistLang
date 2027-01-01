@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- StormMistArtifacts names the bin folder tools/storm-target/build.sh filled. Assembly references do not flow
+       through project references, so each project that builds on the compiler takes them here. -->
+  <ItemGroup Condition="'$(StormMistArtifacts)' != '' and ('$(MSBuildProjectName)' == 'Mist' or '@(ProjectReference->WithMetadataValue('Filename', 'Mist'))@(ProjectReference->WithMetadataValue('Filename', 'Mist.CLI'))' != '')">
+    <Reference Include="$(StormMistArtifacts)/MistStormTarget.dll" />
+    <Reference Include="$(StormMistArtifacts)/MistStormSeam.dll" />
+  </ItemGroup>
+
+</Project>

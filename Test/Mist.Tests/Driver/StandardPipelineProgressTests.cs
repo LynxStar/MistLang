@@ -5,6 +5,7 @@ using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts;
 using Mist.Tests.Helpers;
+using DriverEmission = Mist.Driver.Emission;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Driver;
@@ -22,7 +23,7 @@ public sealed class StandardPipelineProgressTests
     {
         var emitted = new CompilerResult(true, "bin/Probe.dll", []);
 
-        var result = Pipeline(emit: (_, _, _) => new Emission(emitted, 3)).Execute(Input());
+        var result = Pipeline(emit: (_, _, _) => new DriverEmission(emitted, 3)).Execute(Input());
 
         Assert.Same(emitted, result);
         Assert.Equal(["start 4", "complete 4", "start 5", "complete 5", "start 6", "complete 6"], reporter.Sequence);
@@ -111,7 +112,7 @@ public sealed class StandardPipelineProgressTests
     {
         var failed = new CompilerResult(false, null, []);
 
-        var result = Pipeline(emit: (_, _, _) => new Emission(failed, 5)).Execute(Input());
+        var result = Pipeline(emit: (_, _, _) => new DriverEmission(failed, 5)).Execute(Input());
 
         Assert.Same(failed, result);
         Assert.Equal(["start 6", "complete 6"], reporter.Sequence.TakeLast(2));
@@ -145,7 +146,7 @@ public sealed class StandardPipelineProgressTests
             emit: (_, _, _) =>
             {
                 disposedAtEmission = lifetime.Disposed;
-                return new Emission(new CompilerResult(true, null, []), 0);
+                return new DriverEmission(new CompilerResult(true, null, []), 0);
             }).Execute(Input());
 
         Assert.False(disposedAtEmission);
@@ -164,10 +165,10 @@ public sealed class StandardPipelineProgressTests
     private StandardPipeline Pipeline(
         Func<PipelineInput, ModelBuild>? build = null,
         Action<IProgramModel, DiagnosticBag, AnalysisTimings>? analyze = null,
-        Func<IProgramModel, Func<string, Type?>, PipelineInput, Emission>? emit = null)
+        Func<IProgramModel, Func<string, Type?>, PipelineInput, DriverEmission>? emit = null)
     {
         analyze ??= (_, _, _) => ran.Add("analyze");
-        emit ??= (_, _, _) => Ran("emit", new Emission(new CompilerResult(true, null, []), 0));
+        emit ??= (_, _, _) => Ran("emit", new DriverEmission(new CompilerResult(true, null, []), 0));
 
         return new StandardPipeline(
             reporter,

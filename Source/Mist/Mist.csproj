@@ -32,7 +32,11 @@
     <PackageReference Include="NuGet.Versioning" Version="6.12.4" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(StormMistArtifacts)' != ''">
+    <Compile Remove="Common\Source\NodeOrigin.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(StormMistArtifacts)' == ''">
     <ProjectReference Include="..\Storm.SourceGenerator\Storm.SourceGenerator.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
